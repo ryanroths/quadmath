@@ -283,8 +283,12 @@ export function stepStuckHold(prev, info, dt) {
   return (prev || 0) + (Number.isFinite(step) ? Math.max(0, step) : 0);
 }
 
+// In Easy mode the page's stuck test (stepStuck: info.stuck, info.stuckS its
+// hold) decides the pose; elsewhere the quad turtled on the floor does.
 export function shouldToastFlip(info) {
-  if (!isStuckInverted(info)) return false;
+  if (!info) return false;
+  const pose = info.easy && info.stuck != null ? !!info.stuck : isStuckInverted(info);
+  if (!pose) return false;
   const held = info.heldS == null ? 0 : +info.heldS;
   return held >= STUCK_HOLD_S - 1e-9;
 }
@@ -298,11 +302,20 @@ export function shouldToastFlip(info) {
 // - Otherwise the turtle gesture, armed: full throttle and a hard roll. On
 //   the bf core an arm while flipped turtles too, so the roll alone does.
 // Then how to respawn: R, or the touch RESPAWN button.
+// Easy mode, stuck (stepStuck): STUCK rather than FLIPPED when it is not lying
+// tipped on what is under it (leaning on a box under 60 degrees, or held up
+// off it: propped on a wall, a bridge); once a turtle there has failed
+// (turtleFailed: Betaflight's crash flip did not bring it up, a slot), only
+// the respawn (stuckRespawnText).
 export function flipHintText(info) {
   const i = info || {};
   if (i.threeD) return i.touch ? 'FLIPPED — TAP RESPAWN' : 'FLIPPED — R TO RESPAWN';
   const respawn = i.touch ? ' · OR RESPAWN' : ' · R RESPAWNS';
-  if (i.easy) return 'FLIPPED — FULL ROLL OR PITCH STICK' + respawn;
+  if (i.easy && i.turtleFailed) return stuckRespawnText(i);
+  if (i.easy) {
+    const propped = !!i.stuck && (!(+i.upZ < EASY_TURTLE_UP_Z) || +i.clearanceM > STUCK_SUPPORT_M);
+    return (propped ? 'STUCK' : 'FLIPPED') + ' — FULL ROLL OR PITCH STICK' + respawn;
+  }
   if (i.core === 'bf' && (i.radio || !i.flipAux)) {
     if (!i.flipAux) return 'FLIPPED — NO TURTLE SWITCH IN THE DIFF' + respawn;
     return 'FLIPPED — ' + (i.armed ? 'DISARM, ' : '') + 'AUX' + i.flipAux + ' ON, ARM, ROLL' + respawn;
@@ -324,19 +337,80 @@ export function wantsTurtle(info) {
   return true;
 }
 
+// What the stuck hint says once a turtle has not freed the quad: respawn,
+// with R, or the touch RESPAWN button.
+export function stuckRespawnText(info) {
+  return info && info.touch ? 'STUCK — TAP RESPAWN' : 'STUCK — R TO RESPAWN';
+}
+
 // Easy mode's turtle: at rest and not upright (on its back or on any side), a
 // full roll or pitch stick, armed or not and at any throttle. info: upZ,
-// clearanceM, contact, speed, omega, threeD, r, p (sticks).
+// clearanceM, contact, speed, omega, threeD, r, p (sticks), stuck (the page's
+// stuck test, stepStuck: in Easy mode it also turtles a quad propped,
+// wedged or leaning, where clearance alone reads it as off the floor).
 export const EASY_TURTLE_STICK = 0.9;
 export const EASY_TURTLE_UP_Z = 0.5;
 export function wantsEasyTurtle(info) {
   if (!info || info.threeD) return false;
+  if (info.stuck) return Math.abs(info.r || 0) >= EASY_TURTLE_STICK || Math.abs(info.p || 0) >= EASY_TURTLE_STICK;
   const upZ = info.upZ == null ? 1 : +info.upZ;
   if (!(upZ < EASY_TURTLE_UP_Z)) return false;
   const contact = !!info.contact || (info.clearanceM != null && +info.clearanceM <= 0.04);
   if (!contact) return false;
   if (!(+info.speed < STUCK_SPEED_MS) || !(+info.omega < STUCK_OMEGA)) return false;
   return Math.abs(info.r || 0) >= EASY_TURTLE_STICK || Math.abs(info.p || 0) >= EASY_TURTLE_STICK;
+}
+
+// ---- Stuck: at rest where it cannot fly off ----
+// A quad is stuck when, for STUCK_STILL_S, it is all of:
+// - supported: touching something (contactFlags: the bf core's, bit 0 the
+//   floor, bit 1 a box), or within STUCK_SUPPORT_M of what is under it
+//   (clearanceM, the only test on the js core, which has no contact flags);
+// - still: under STUCK_SPEED_MS, and the body rate's running mean (over about
+//   STUCK_STILL_S) under STUCK_MEAN_OMEGA. Armed and propped on a wall the PID
+//   buzzes at a mean of 1.2-1.3 rad/s, 2.9 at most (sim-core v0.9.0, the
+//   Air65); a brush past a wall is never under STUCK_SPEED_MS for a second;
+// - not in a flying pose: tipped past 60 degrees (up Z under
+//   EASY_TURTLE_UP_Z), or leaning on a box (contact bit 1) past
+//   STUCK_LEAN_DEG with its thrust carrying under STUCK_THRUST_CARRY of its
+//   weight (twr times up Z): held up by a side face or an edge. Perched
+//   upright on a box top, a shelf or the floor is a flying pose; so is level
+//   across a gap between two tops (box contact, clearance to the floor).
+// Measured on sim-core v0.9.0 (the Air65, crash x4): nose into a wall at the
+// keys' hover throttle props it mid-air at 71 degrees (#389); upside down on
+// a 60 or 100 mm bridge clearance reads 48 or 88 mm; on its side in a 36 mm
+// slot, up Z -0.2; leaning disarmed on a wall at 55 degrees (up Z 0.57, both
+// flags). info: upZ, clearanceM, contactFlags, speed, omega, twr, threeD.
+export const STUCK_SUPPORT_M = 0.04;
+export const STUCK_STILL_S = 1;
+export const STUCK_MEAN_OMEGA = 3;       // rad/s
+export const STUCK_LEAN_DEG = 30;
+export const STUCK_THRUST_CARRY = 0.5;
+const STUCK_LEAN_UP_Z = Math.cos(STUCK_LEAN_DEG * Math.PI / 180);
+
+export function stuckPose(info) {
+  if (!info || info.threeD) return false;
+  const flags = info.contactFlags | 0;
+  const supported = (flags & 3) !== 0 || (info.clearanceM != null && +info.clearanceM <= STUCK_SUPPORT_M);
+  if (!supported) return false;
+  if (!(+info.speed < STUCK_SPEED_MS)) return false;
+  const upZ = info.upZ == null ? 1 : +info.upZ;
+  if (upZ < EASY_TURTLE_UP_Z) return true;
+  return (flags & 2) !== 0 && upZ < STUCK_LEAN_UP_Z && (+info.twr || 0) * upZ < STUCK_THRUST_CARRY;
+}
+
+// One sample (dt: seconds of sim time). state: { pose, heldS, omegaMean,
+// stuck }, {} to start; the pose broken starts it over.
+export function stepStuck(state, info, dt) {
+  if (!stuckPose(info)) return { pose: false, heldS: 0, omegaMean: 0, stuck: false };
+  const was = state || {};
+  const step = Number.isFinite(+dt) ? Math.max(0, +dt) : 0;
+  const omega = Number.isFinite(+(info && info.omega)) ? +info.omega : 0;
+  const heldS = (+was.heldS || 0) + step;
+  const omegaMean = was.pose && Number.isFinite(was.omegaMean)
+    ? was.omegaMean + (omega - was.omegaMean) * Math.min(1, step / STUCK_STILL_S)
+    : omega;
+  return { pose: true, heldS, omegaMean, stuck: heldS >= STUCK_STILL_S - 1e-9 && omegaMean < STUCK_MEAN_OMEGA };
 }
 
 // ---- The first-flight card ----
@@ -1150,7 +1224,9 @@ export function createFeel(ctx) {
       stuckHoldS = 0;
       return;
     }
-    stuckHoldS = stepStuckHold(stuckHoldS, payload, dt);
+    // Easy mode: the page's stuck test (stepStuck) holds the time.
+    if (payload.easy && payload.stuck != null) stuckHoldS = payload.stuck ? +payload.stuckS || 0 : 0;
+    else stuckHoldS = stepStuckHold(stuckHoldS, payload, dt);
     if (!shouldToastFlip({ ...payload, heldS: stuckHoldS })) return;
     const now = typeof performance !== 'undefined' && performance.now ? performance.now() : 0;
     if (now - flippedToastAt < 2500) return;

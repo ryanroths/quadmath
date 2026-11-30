@@ -167,7 +167,10 @@ export function isLanded(info) {
 // sample: t, threeD, dt (s), armed, autoArm (false: the throttle never arms),
 // ready (false: the sticks are not proven safe yet, so nothing counts), landed,
 // crashed (a crash is latched, or the quad lies upside down), blocked (no arm
-// from here: upside down, where the stick turtles it).
+// from here: upside down, where the stick turtles it), stuck (the page's stuck
+// test, sim-feel.js stepStuck: propped, wedged or leaning, still for a second;
+// armed there it disarms, 'stuck', wherever it is: propped on a wall mid-air
+// it drops, as #389's did not).
 // The disarm waits for the throttle to have been raised since the arm, so
 // Space or the touch ARM button at idle on the pad stays armed until the pilot
 // flies. A throttle-up that arms is that raise: the next sample may already
@@ -191,6 +194,11 @@ export function stepEasyArm(state, sample) {
       next.downS = 0;
       next.raised = false;
       return { state: next, arm: false, disarm: true, reason: 'crash' };
+    }
+    if (s.stuck) {
+      next.downS = 0;
+      next.raised = false;
+      return { state: next, arm: false, disarm: true, reason: 'stuck' };
     }
     if (s.landed && safe && next.raised) {
       next.downS += dt;

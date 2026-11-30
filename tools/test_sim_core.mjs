@@ -789,7 +789,8 @@ test('the page: F is flipKey: a bf flip logged once as a sim assist, else the ne
   assert.ok(html.includes("if(e.key.toLowerCase()==='f')flipKey();"));
   assert.equal(html.split("==='f')").length - 1, 1, 'nothing else on F');
   const fk = html.slice(html.indexOf('function flipKey(){'), html.indexOf('function noteSimFlip(){'));
-  assert.ok(fk.includes('const r=core.startFlip();\n  if(r===true)noteSimFlip();'));
+  // Flipped on the floor, or stuck past 60 degrees in Easy mode (stuckTipped).
+  assert.ok(fk.includes('const r=core.startFlip(stuckTipped());\n  if(r===true)noteSimFlip();'));
   assert.equal(fk.split('noteSimFlip()').length - 1, 1, 'logged only for an F that started a flip');
   assert.ok(fk.includes("else if(r==='not-flipped')toggleFlightMode();"));
   assert.ok(fk.includes("toast('SIM FLIP IS ON THE BF CORE ONLY')"), 'the js core: a toast, no flip');

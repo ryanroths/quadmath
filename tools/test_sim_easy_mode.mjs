@@ -25,7 +25,7 @@ import { dirname, join, extname } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { stepEasyArm, EASY_ARM_HOLD_S, EASY_DISARM_HOLD_S, isLanded, armHintText } from '../sim-3d.js';
-import { wantsEasyTurtle, flipHintText, isStuckInverted } from '../sim-feel.js';
+import { wantsEasyTurtle, flipHintText, isStuckInverted, stepStuck } from '../sim-feel.js';
 import {
   AETR_MAP, ARM_SWITCH_PREFIX, AXIS_MAP_PREFIX, RADIO_PRESET_PREFIX, SWITCHES_PREFIX, GP_ID_KEY, sanitizeId,
   loadRadioSwitches, saveRadioSwitches, switchesAxisMap, auxNumberOfAxis, normalizeSwitches,
@@ -470,7 +470,9 @@ const SURFACES = [
   ['a slab', [{ min: [-1, -1, 0], max: [1, 1, 0.3] }], 0.3],
 ];
 
-async function restRig(q, boxes, top) {
+// at: { pos, vel, ms } puts it down there instead (module metres), moving, and
+// lets it settle ms (1500 by default).
+async function restRig(q, boxes, top, at = null) {
   const core = await createBfCore({
     SimCore,
     wasm: readFileSync(join(root, 'vendor/sim-core/sim-core.wasm')),
@@ -491,8 +493,9 @@ async function restRig(q, boxes, top) {
     }
   };
   rig.run(400);
-  core.teleport({ x: 0, y: 0, z: top + 0.1 }, q);
-  rig.run(1500);
+  if (at) core.teleport(at.pos, q, at.vel || { x: 0, y: 0, z: 0 });
+  else core.teleport({ x: 0, y: 0, z: top + 0.1 }, q);
+  rig.run(at && at.ms ? at.ms : 1500);
   return rig;
 }
 
@@ -517,24 +520,82 @@ for (const [where, boxes, top] of SURFACES) {
   }
 }
 
-// Skipped since sim-core v0.9.0 (owner, 2026-11-23; quadmath#364 item 13): on
-// the floor's Coulomb friction (floorFriction 0.2, provisional) the duct slides
-// out and the quad comes to rest on its back (up Z -0.787), at every lean from
-// 60 to 88 degrees and every drop height tried, a lip at its foot or not;
-// v0.8.0's drag of 0.85 a tick held it propped (up Z -0.42). Rebuilt once the
-// owner's slide video sets the floor's friction, from a propped pose that
-// physics gives.
-test('bf core: resting against a wall, on a duct and leaning on it, the stick brings it back', {
-  skip: 'no propped rest on sim-core v0.9.0\'s floor friction (provisional); rebuilt after the slide video (quadmath#364 item 13)',
-}, async () => {
-  const half = -75 * Math.PI / 360;
-  const rig = await restRig({ x: Math.sin(half), y: 0, z: 0, w: Math.cos(half) }, [{ min: [-1, 0.04, 0], max: [1, 0.24, 1] }], -0.025);
-  assert.ok(rig.upZ() > -0.7 && rig.upZ() < 0.5, `propped, neither upright nor on its back (up Z ${rig.upZ().toFixed(3)})`);
-  assert.equal(rig.core.startEasyTurtle(1, 0), true);
+// Resting against a wall, re-posed (skipped from sim-core v0.9.0 to the stuck
+// fix; quadmath#364 item 13, #389). On v0.9.0's floor, put down touching a
+// wall and drifting into it at 5 cm/s, a lean of 60 to 68 degrees topples back
+// onto its feet in 3 to 10 s (55 degrees is on the way, at 2.5 s), 76 and over
+// slides out onto its back; 72 holds (up Z 0.29 to 0.33 over 10 s, the floor
+// and the wall). Propped on the wall mid-air under throttle holds too, and
+// the rule before the stuck test refused it: 1.47 m up is not on the floor.
+// The stuck test (sim-feel.js stepStuck, sampled here every 4 ms as the
+// page's poll) passes both.
+function stuckOn(rig) {
+  let st = {};
+  rig.each = () => {
+    const s = rig.core.getState();
+    st = stepStuck(st, { upZ: rig.upZ(), clearanceM: s.clearance, contactFlags: s.contactFlags, twr: s.twr,
+      speed: Math.hypot(s.velocity.x, s.velocity.y, s.velocity.z), omega: Math.hypot(s.omega.x, s.omega.y, s.omega.z) }, 0.004);
+  };
+  return () => st;
+}
+const WALL_AHEAD = [{ min: [0.1, -1, 0], max: [0.4, 1, 3] }];
+
+// Put down nose-up at 72 degrees, belly to a wall ahead and touching it (the
+// hull's reach at that tilt, the Air65), drifting into it at 5 cm/s.
+test('bf core: resting against a wall, on a duct and leaning on it at 72 degrees: stuck, and the stick brings it back', async () => {
+  const half = -36 * Math.PI / 180;
+  const rig = await restRig({ x: 0, y: Math.sin(half), z: 0, w: Math.cos(half) }, WALL_AHEAD, 0,
+    { pos: { x: 0.0768, y: 0, z: 0.0432 }, vel: { x: 0.05, y: 0, z: 0 }, ms: 2500 });
+  const stuck = stuckOn(rig);
+  rig.run(1200);
+  rig.each = null;
+  const s = rig.core.getState();
+  const speed = Math.hypot(s.velocity.x, s.velocity.y, s.velocity.z), omega = Math.hypot(s.omega.x, s.omega.y, s.omega.z);
+  assert.ok(rig.upZ() > 0.2 && rig.upZ() < 0.45, `propped on the wall, neither upright nor on its back (up Z ${rig.upZ().toFixed(3)})`);
+  assert.equal(s.contactFlags, 3, 'on the floor and the wall');
+  assert.equal(stuck().stuck, true, 'stuck');
+  assert.equal(wantsEasyTurtle({ upZ: rig.upZ(), clearanceM: s.clearance, speed, omega, r: 1, p: 0, stuck: true }), true);
+  assert.equal(rig.core.startEasyTurtle(1, 0, true, true), true);
   const out = toFlyable(rig);
   assert.deepEqual(rig.events, ['flip', 'upright', 'rearm']);
   assert.ok(out.ms < 300, `upright to flyable: ${out.ms} ms`);
   assert.equal(rig.core.getState().armed, true, flags(rig.core));
+});
+
+// Armed in angle, pitched 70 degrees nose into the wall 1.5 m up at 0.55
+// throttle, the stick held into it 1.5 s: propped on the wall at 71 degrees,
+// 1.47 m up, the PID buzzing at a mean of about 1.3 rad/s. Easy mode's stuck
+// disarm (stepEasyArm: 'stuck') drops it; it lands upright.
+test('bf core: propped on a wall mid-air under throttle: stuck, and Easy mode drops it; it lands upright', async () => {
+  const half = 35 * Math.PI / 180;
+  const rig = await restRig({ x: 0, y: 0, z: 0, w: 1 }, WALL_AHEAD, 0, { pos: { x: -1, y: 0, z: 0.03 }, ms: 300 });
+  rig.core.setMode('angle');
+  rig.core.setArm(true, { holdThrottle: true });
+  rig.run(400);
+  assert.equal(rig.core.getState().armed, true);
+  rig.core.teleport({ x: 0.055, y: 0, z: 1.5 }, { x: 0, y: Math.sin(half), z: 0, w: Math.cos(half) }, { x: 0.3, y: 0, z: 0 });
+  rig.stick = { r: 0, p: 0.4, y: 0, t: 0.55 };
+  const stuck = stuckOn(rig);
+  rig.run(1500);
+  rig.stick.p = 0;
+  let at = null;
+  for (let ms = 0; ms < 4000 && !at; ms += 20) {
+    rig.run(20);
+    if (stuck().stuck) at = { z: rig.core.getState().position.z, upZ: rig.upZ(), contact: rig.core.getState().contactFlags };
+  }
+  rig.each = null;
+  assert.ok(at, 'stuck within 4 s of letting the stick go');
+  assert.ok(at.z > 1 && at.upZ < 0.5 && (at.contact & 2), `propped mid-air on the wall (z ${at && at.z.toFixed(2)} m, up Z ${at && at.upZ.toFixed(2)})`);
+  const s0 = rig.core.getState();
+  const out = stepEasyArm({ raised: true }, { t: 0.55, dt: DT, armed: s0.armed, autoArm: true, ready: true,
+    landed: isLanded({ clearanceM: s0.clearance, speed: 0, omega: 0 }), crashed: false, stuck: true });
+  assert.equal(out.reason, 'stuck', 'Easy mode disarms it there');
+  rig.core.setArm(false);
+  rig.stick = { r: 0, p: 0, y: 0, t: 0 };
+  rig.run(3000);
+  const s = rig.core.getState();
+  assert.equal(s.armed, false);
+  assert.ok(s.clearance <= 0.04 && rig.upZ() > 0.9, `dropped, and upright on the floor (up Z ${rig.upZ().toFixed(3)}, clearance ${s.clearance.toFixed(3)} m)`);
 });
 
 test('bf core: rearm false lets go disarmed, for a radio on its switches', async () => {
@@ -850,7 +911,51 @@ const PAGE = String.raw`(() => {
     if (c.kind === 'bf') s.bfCore().teleport({ x: c.position.x, y: c.position.y, z: 2.5 }, q, { x: 0, y: 0, z: -25 });
     else { window._qp.position.z = 2.5; window._qp.velocity.z = -40; }
   }
-  window.__easy = { s, wait, until, axis, thr, upZ, tickUp, lowS, held, simWait, speed, landed, settled, fc, menus, state, flip, drop, spots, restOn, recover, frames, framesUntil };
+  // Boxes (module metres about spot's x and y, z from the floor) put into the
+  // map's colliders, and the quad put back at spot so the bf core is sent the
+  // world (bfSpawn sends it when it changed; Betaflight reboots, disarmed).
+  // Returns the count before, for unbox().
+  function resend(spot, ws) { s.placeQuadAt(-spot.y * ws, 0.15, -spot.x * ws, 0); }
+  function box(spot, list, ws) {
+    const cols = s.colliders(), n0 = cols.length;
+    const B = cols[0].constructor, V = cols[0].min.constructor;
+    for (const b of list) {
+      const lo = [spot.x + b.min[0], spot.y + b.min[1], b.min[2]], hi = [spot.x + b.max[0], spot.y + b.max[1], b.max[2]];
+      cols.push(new B(new V(-hi[1] * ws, lo[2] * ws, -hi[0] * ws), new V(-lo[1] * ws, hi[2] * ws, -lo[0] * ws)));
+    }
+    resend(spot, ws);
+    return n0;
+  }
+  function unbox(n0, spot, ws) { s.colliders().length = n0; resend(spot, ws); }
+  // On every frame until stopped: whether the stuck test passed (an armed
+  // quad's lasts one poll: the stuck disarm starts it over), each toast shown,
+  // each Easy disarm's reason and the pose on the frame it showed, whether a
+  // turtle ran, and whether it was ever disarmed.
+  function watch() {
+    let on = true;
+    const out = { stuck: false, toasts: [], reasons: [], at: [], turtle: false, disarmed: false };
+    let reason = s.easy().disarmReason, toastWas = null;
+    const el = document.getElementById('toast');
+    const f = () => {
+      if (!on) return;
+      const e = s.easy();
+      if (e.stuck && e.stuck.stuck) out.stuck = true;
+      if (e.disarmReason !== reason) {
+        reason = e.disarmReason;
+        out.reasons.push(reason);
+        out.at.push({ z: s.coreState().position.z, upZ: upZ(), contact: s.coreState().contactFlags });
+      }
+      const t = el && el.style.opacity === '1' ? el.textContent : null;
+      if (t && t !== toastWas && !out.toasts.includes(t)) out.toasts.push(t);
+      toastWas = t;
+      if (s.bfCore() && s.bfCore().turtlePhase !== null) out.turtle = true;
+      if (!s.coreState().armed) out.disarmed = true;
+      requestAnimationFrame(f);
+    };
+    requestAnimationFrame(f);
+    return () => { on = false; return out; };
+  }
+  window.__easy = { s, wait, until, axis, thr, upZ, tickUp, lowS, held, simWait, speed, landed, settled, fc, menus, state, flip, drop, spots, restOn, recover, frames, framesUntil, box, unbox, watch };
   return true;
 })()`;
 
@@ -1233,6 +1338,47 @@ test('Easy mode in Chrome', { timeout: 10 * 60 * 1000 }, async (t) => {
         assert.equal(r.saved.on, false);
         assert.equal(r.held, true, 'the page held the throttle down a second');
         assert.equal(r.armed, true, 'arms by throttle again');
+
+        // The arm switch in Easy mode (the wizard's, kept with the switches
+        // off): its disarm always disarms, as on the quad. Flipped to disarm it
+        // holds the quad there (the throttle does not arm: ARM SWITCH OFF)
+        // until it leaves that position. Sitting at disarm from the start (as
+        // above), the throttle arms.
+        r = await js(`
+          E.thr(0.25);
+          if (!E.s.coreState().armed) { E.thr(0); await E.held(${HOLD_S}); E.thr(0.5); await E.until(() => E.s.coreState().armed, 1500); E.thr(0.25); }
+          E.axis(7, 1);
+          await E.simWait(300);
+          const before = E.s.coreState().armed;
+          const w = E.watch();
+          E.axis(7, 0);   // a 3-position switch's middle: out of its arm position
+          const off = await E.until(() => !E.s.coreState().armed, 1500);
+          const latched = E.s.easy().armSwitchOff;
+          E.axis(7, -1);
+          E.thr(0);
+          const held = await E.held(${HOLD_S});
+          E.thr(0.5);
+          await E.simWait(600);
+          const blocked = !E.s.coreState().armed;
+          E.thr(0);
+          E.axis(7, 1);
+          const held2 = await E.held(${HOLD_S});
+          E.thr(0.5);
+          const again = await E.until(() => E.s.coreState().armed, 1500);
+          E.thr(0.25);
+          E.axis(7, -1);
+          const offAgain = await E.until(() => !E.s.coreState().armed, 1500);
+          E.thr(0);
+          return JSON.stringify({ before, off, latched, held, blocked, held2, again, offAgain, ...w() });`);
+        console.log('the arm switch in Easy mode: ' + JSON.stringify(r));
+        assert.equal(r.before, true, 'armed, the switch at arm');
+        assert.equal(r.off, true, 'out of its arm position (the middle) it disarms, in Easy mode');
+        assert.equal(r.latched, true, 'held there');
+        assert.equal(r.held, true);
+        assert.equal(r.blocked, true, 'at disarm, the throttle does not arm');
+        assert.ok(r.toasts.includes('ARM SWITCH OFF'), 'says why: ' + r.toasts.join(' | '));
+        assert.equal(r.again, true, 'back at arm, the throttle arms');
+        assert.equal(r.offAgain, true, 'and the switch disarms again');
 
         // The wizard again, turtle and angle skipped: the stick still turtles.
         r = await js(`
@@ -1865,6 +2011,301 @@ test('Easy mode in Chrome', { timeout: 10 * 60 * 1000 }, async (t) => {
         });
       });
     }
+    // Stuck (sim-feel.js stepStuck) on the page, the bf core, the keyboard
+    // (Angle), the sticks on setTestStick: boxes put in the map's colliders
+    // about a spot on the open floor (E.box), one case at a time.
+    await t.test('stuck on the bf core: propped on a wall mid-air it drops; on 6 and 10 cm bridges a full stick turtles it; in a slot the respawn hint, R or RESPAWN on touch; perched 5 s armed, nothing', async () => {
+      await pass('map=rig', {}, async ({ js, key }) => {
+        const where = await js(`window._feel.hideFirstRun(); return JSON.stringify(E.spots(${WS}));`);
+        const spot = where.floor;
+        assert.ok(spot, 'open floor found');
+        const S = (o) => `E.s.setTestStick(${JSON.stringify(o)});`;
+        const STILL = S({ r: 0, p: 0, y: 0, t: 0 });
+        const setup = (boxes) => `const spot = ${JSON.stringify(spot)}, ws = ${WS};
+          const n0 = E.box(spot, ${JSON.stringify(boxes)}, ws);
+          ${STILL}
+          await E.simWait(800, 12000);`;
+        const done = 'E.unbox(n0, spot, ws);';
+        // On its side across a 36 mm slot, settled stuck; a full roll; the turtle's end.
+        const SLOT = [{ min: [-0.5, -0.3, 0], max: [0.5, -0.018, 0.2] }, { min: [-0.5, 0.018, 0], max: [0.5, 0.3, 0.2] }];
+        const slotTurtle = `const h = 37.5 * Math.PI / 180;
+          E.s.bfCore().teleport({ x: spot.x, y: spot.y, z: 0.07 }, { x: Math.sin(h), y: 0, z: 0, w: Math.cos(h) }, { x: 0, y: 0, z: 0 });
+          const stuck = await E.until(() => E.s.easy().stuck.stuck, 8000);
+          const pose = { upZ: E.upZ(), clearance: E.s.coreState().clearance };
+          ${S({ r: 1, p: 0, y: 0, t: 0 })}
+          const started = await E.until(() => E.s.bfCore().turtlePhase !== null, 3000);
+          await E.until(() => E.s.bfCore().turtlePhase === null, 12000);
+          // The roll still held: no new turtle over the respawn hint.
+          await E.simWait(600, 8000);
+          const restarted = E.s.bfCore().turtlePhase !== null;
+          ${STILL}`;
+
+        // (a) Nose into a wall mid-air under throttle, armed: propped, stuck,
+        // disarmed there ('stuck'), it drops; upright, or a full stick turtles it.
+        let r = await js(`${setup([{ min: [0.1, -1, 0], max: [0.4, 1, 3] }])}
+          const held = await E.held(${HOLD_S});
+          ${S({ r: 0, p: 0, y: 0, t: 0.6 })}
+          const armed = await E.until(() => E.s.coreState().armed, 3000);
+          const w = E.watch();
+          const h = 35 * Math.PI / 180;
+          E.s.bfCore().teleport({ x: spot.x + 0.055, y: spot.y, z: 1.5 }, { x: 0, y: Math.sin(h), z: 0, w: Math.cos(h) }, { x: 0.3, y: 0, z: 0 });
+          ${S({ r: 0, p: 0.4, y: 0, t: 0.55 })}
+          await E.simWait(1500, 12000);
+          ${S({ r: 0, p: 0, y: 0, t: 0.55 })}
+          const dropped = await E.until(() => E.s.easy().disarmReason === 'stuck', 15000);
+          ${STILL}
+          const rest = await E.until(E.settled, 10000);
+          const lying = E.upZ();
+          let turtled = null;
+          if (lying < 0.9) {
+            ${S({ r: 1, p: 0, y: 0, t: 0 })}
+            turtled = await E.until(() => E.s.bfCore().turtlePhase === null && E.upZ() > 0.9 && E.s.coreState().armed, 8000);
+            ${STILL}
+          }
+          const seen = w();
+          const out = { ...seen, held, armed, dropped, at: seen.at[0], rest, lying, turtled, upZ: E.upZ(), clearance: E.s.coreState().clearance };
+          ${done}
+          return JSON.stringify(out);`);
+        console.log('stuck (a), propped mid-air: ' + JSON.stringify(r));
+        assert.equal(r.armed, true, 'armed by the throttle');
+        assert.equal(r.dropped, true, "Easy mode's stuck disarm");
+        assert.deepEqual(r.reasons, ['stuck'], 'one Easy disarm, stuck');
+        // Where frames are slow the page reads it later and it has slid some
+        // way down the wall (node: 1.47 m, held): off the floor still.
+        assert.ok(r.at.z > 0.3 && r.at.upZ < 0.5 && (r.at.contact & 2), `propped on the wall, tipped, off the floor (${JSON.stringify(r.at)})`);
+        assert.ok(r.toasts.includes('STUCK — DISARMED'), 'says why: ' + r.toasts.join(' | '));
+        assert.equal(r.rest, true, 'came to rest');
+        assert.ok(r.clearance <= 0.04, 'on the floor');
+        if (r.lying < 0.9) assert.equal(r.turtled, true, 'lying tipped: a full stick turtled it');
+        assert.ok(r.upZ > 0.9, `upright (${r.upZ.toFixed(3)})`);
+
+        // (b) Upside down on a 60 and a 100 mm bridge (the canopy over the gap,
+        // clearance over 4 cm): stuck, the hint says STUCK, a full roll turtles
+        // it and it re-arms.
+        for (const h of [0.06, 0.1]) {
+          const half = 88 * Math.PI / 180;
+          r = await js(`${setup([{ min: [-0.3, -0.3, 0], max: [-0.025, 0.3, h] }, { min: [0.025, -0.3, 0], max: [0.3, 0.3, h] }])}
+            const w = E.watch();
+            E.s.bfCore().teleport({ x: spot.x, y: spot.y, z: ${h} + 0.025 }, { x: ${Math.sin(half)}, y: 0, z: 0, w: ${Math.cos(half)} }, { x: 0, y: 0, z: 0 });
+            const stuck = await E.until(() => E.s.easy().stuck.stuck, 8000);
+            const pose = { upZ: E.upZ(), clearance: E.s.coreState().clearance, contact: E.s.coreState().contactFlags };
+            const hinted = await E.until(() => document.getElementById('toast').textContent === 'STUCK — FULL ROLL OR PITCH STICK · R RESPAWNS', 8000);
+            await E.simWait(1300, 12000);
+            ${S({ r: 1, p: 0, y: 0, t: 0 })}
+            const started = await E.until(() => E.s.bfCore().turtlePhase !== null, 3000);
+            const back = await E.until(() => E.s.bfCore().turtlePhase === null && E.upZ() > 0.9 && E.s.coreState().armed, 8000);
+            ${STILL}
+            const out = { ...w(), stuck, pose, hinted, started, back, upZ: E.upZ() };
+            ${done}
+            return JSON.stringify(out);`);
+          console.log(`stuck (b), a ${h * 1000} mm bridge: ` + JSON.stringify(r));
+          assert.ok(r.pose.upZ < -0.9 && r.pose.clearance > 0.04 && (r.pose.contact & 2), `upside down on the bridge, clearance ${(r.pose.clearance * 1000).toFixed(0)} mm`);
+          assert.equal(r.stuck, true, 'stuck');
+          assert.equal(r.hinted, true, 'the STUCK hint: ' + r.toasts.join(' | '));
+          assert.equal(r.started, true, 'a full roll starts the turtle');
+          assert.equal(r.back, true, 'upright and re-armed');
+        }
+
+        // (c) On its side in a 36 mm slot: stuck; the turtle cannot lift it
+        // there (crash flip pushes it into the slot's side) and ends 'stuck':
+        // the respawn hint, R on the keyboard (touch: its own pass, below),
+        // and it stays up while it is stuck there; R respawns.
+        r = await js(`${setup(SLOT)}
+          const w = E.watch();
+          ${slotTurtle}
+          const keyHint = await E.until(() => document.getElementById('toast').textContent === 'STUCK — R TO RESPAWN', 4000);
+          const failed = E.s.easy().turtleFailed;
+          // The hint again on its own cadence (sim-feel.js noteFlip, 2.5 s), still the respawn.
+          document.getElementById('toast').textContent = '';
+          const again = await E.until(() => document.getElementById('toast').textContent === 'STUCK — R TO RESPAWN', 8000);
+          const out = { ...w(), stuck, pose, started, restarted, keyHint, failed, again, upZ: E.upZ() };
+          return JSON.stringify(out);`);
+        console.log('stuck (c), a slot: ' + JSON.stringify(r));
+        assert.ok(r.pose.upZ < 0.5, `on its side (up Z ${r.pose.upZ.toFixed(2)})`);
+        assert.equal(r.stuck, true, 'stuck');
+        assert.equal(r.started, true, 'a full roll starts the turtle');
+        assert.ok(r.upZ < 0.5, 'still in the slot');
+        assert.equal(r.failed, true, "the turtle ended 'stuck'");
+        assert.equal(r.restarted, false, 'the roll still held does not start another');
+        assert.equal(r.keyHint, true, 'the respawn hint, R: ' + r.toasts.join(' | '));
+        assert.equal(r.again, true, 'and again while it stays stuck: ' + r.toasts.join(' | '));
+        await key('rawKeyDown', 'r', 'KeyR', 82);
+        await key('keyUp', 'r', 'KeyR', 82);
+        r = await js(`const spot = ${JSON.stringify(spot)}, ws = ${WS};
+          const up = await E.until(() => E.upZ() > 0.9 && !E.s.easy().stuck.pose, 6000);
+          const out = { up, upZ: E.upZ() };
+          E.s.colliders().length = E.s.colliders().length - 2;
+          E.s.placeQuadAt(-spot.y * ws, 0.15, -spot.x * ws, 0);
+          return JSON.stringify(out);`);
+        assert.equal(r.up, true, `R respawns it upright (up Z ${r.upZ.toFixed(2)})`);
+
+        // Perched upright on a box top, and level across a gap between two tops
+        // (box contact, clearance to the floor 0.3 m): Space-armed, 5 s at idle,
+        // nothing: never stuck, no disarm, no turtle, no hint.
+        for (const [name, boxes] of [['a box top', [{ min: [-0.3, -0.3, 0], max: [0.3, 0.3, 0.3] }]],
+          ['across a gap', [{ min: [-0.3, -0.3, 0], max: [-0.025, 0.3, 0.3] }, { min: [0.025, -0.3, 0], max: [0.3, 0.3, 0.3] }]]]) {
+          r = await js(`${setup(boxes)}
+            E.s.bfCore().teleport({ x: spot.x, y: spot.y, z: 0.33 }, { x: 0, y: 0, z: 0, w: 1 }, { x: 0, y: 0, z: 0 });
+            await E.simWait(300, 6000);
+            const rest = await E.until(() => E.speed() < 0.05, 6000);
+            // Past Easy mode's crash memory (3 s): E.box's respawn at the spot
+            // puts the quad inside the boxes, and the page counts it thrown
+            // out of them as a crash.
+            await E.simWait(3300, 20000);
+            return JSON.stringify({ rest, contact: E.s.coreState().contactFlags, clearance: E.s.coreState().clearance, x: E.s.coreState().position.x - spot.x });`);
+          console.log(`perched, ${name}, at rest: ` + JSON.stringify(r));
+          assert.equal(r.rest, true, `${name}: at rest`);
+          if (name === 'across a gap') assert.ok(r.clearance > 0.2, `${name}: the CG over the gap (clearance ${r.clearance.toFixed(3)} m)`);
+          // Space once (a rawKeyDown and its keyUp: a keyDown as well is a second press).
+          await key('rawKeyDown', ' ', 'Space', 32);
+          await key('keyUp', ' ', 'Space', 32);
+          r = await js(`const spot = ${JSON.stringify(spot)}, ws = ${WS};
+            const armed = await E.until(() => E.s.coreState().armed, 3000);
+            const w = E.watch();
+            const reason0 = E.s.easy().disarmReason;
+            await E.simWait(5000, 30000);
+            const out = { armed, ...w(), reason0, reason: E.s.easy().disarmReason, still: E.s.coreState().armed, upZ: E.upZ(), contact: E.s.coreState().contactFlags, clearance: E.s.coreState().clearance };
+            const n0 = E.s.colliders().length - ${boxes.length};
+            E.unbox(n0, spot, ws);
+            await E.simWait(600, 8000);
+            return JSON.stringify(out);`);
+          console.log(`perched, ${name}: ` + JSON.stringify(r));
+          assert.equal(r.armed, true, `${name}: Space arms`);
+          assert.ok(r.contact & 2, `${name}: on the box`);
+          assert.ok(r.upZ > 0.95, `${name}: upright`);
+          assert.equal(r.stuck, false, `${name}: never stuck`);
+          assert.equal(r.disarmed, false, `${name}: never disarmed`);
+          assert.equal(r.turtle, false, `${name}: no turtle`);
+          assert.equal(r.reason, r.reason0, `${name}: no Easy disarm`);
+          assert.ok(!r.toasts.some((x) => /STUCK|FLIPPED/.test(x)), `${name}: no hint: ` + r.toasts.join(' | '));
+          assert.equal(r.still, true, `${name}: still armed 5 s in`);
+        }
+
+        // Half on a 4 cm step: it rests leaning on the step's edge (about 45
+        // degrees, box and floor), stuck. The throttle's arm starts the stuck
+        // test over: it is not disarmed as stuck, it levels and flies.
+        r = await js(`${setup([{ min: [-0.3, 0.01, 0], max: [0.3, 0.4, 0.04] }])}
+          const a = -15 * Math.PI / 180;
+          E.s.bfCore().teleport({ x: spot.x, y: spot.y, z: 0.08 }, { x: Math.sin(a), y: 0, z: 0, w: Math.cos(a) }, { x: 0, y: 0, z: 0 });
+          // E.box's respawn throws the quad out of the step first; the body
+          // rate's running mean comes down from that before the second counts.
+          const stuck = await E.until(() => E.s.easy().stuck.stuck, 20000);
+          const pose = { upZ: E.upZ(), contact: E.s.coreState().contactFlags };
+          await E.simWait(3300, 20000);
+          const held = await E.held(${HOLD_S});
+          const w = E.watch();
+          ${S({ r: 0, p: 0, y: 0, t: 0.6 })}
+          const armed = await E.until(() => E.s.coreState().armed, 3000);
+          const flew = await E.until(() => E.s.coreState().position.z > 0.5, 6000);
+          ${S({ r: 0, p: 0, y: 0, t: 0.45 })}
+          const out = { ...w(), stuck, pose, held, armed, flew };
+          ${STILL}
+          ${done}
+          await E.simWait(1500, 12000);
+          return JSON.stringify(out);`);
+        console.log('half on a step: ' + JSON.stringify(r));
+        assert.ok(r.pose.upZ > 0.5 && r.pose.upZ < 0.87 && r.pose.contact === 3, 'leaning 30 to 60 degrees on the step and the floor: ' + JSON.stringify(r.pose));
+        assert.equal(r.stuck, true, 'stuck');
+        assert.equal(r.armed, true, 'the throttle arms it');
+        assert.deepEqual(r.reasons, [], 'no Easy disarm');
+        assert.equal(r.flew, true, 'it flies off the step');
+      });
+
+      // The slot on touch: the respawn hint points at the RESPAWN button.
+      await pass('map=rig', { storage: { quadmathSimInputChoice: 'touch' } }, async ({ js }) => {
+        const where = await js(`window._feel.hideFirstRun();
+          window._touch.read = () => ({ r: 0, p: 0, y: 0, t: 0 });
+          window._touch.enabled = true;
+          return JSON.stringify(E.spots(${WS}));`);
+        const spot = where.floor;
+        assert.ok(spot, 'open floor found');
+        const S = (o) => `E.s.setTestStick(${JSON.stringify(o)});`;
+        const STILL = S({ r: 0, p: 0, y: 0, t: 0 });
+        const SLOT = [{ min: [-0.5, -0.3, 0], max: [0.5, -0.018, 0.2] }, { min: [-0.5, 0.018, 0], max: [0.5, 0.3, 0.2] }];
+        const r = await js(`const spot = ${JSON.stringify(spot)}, ws = ${WS};
+          E.box(spot, ${JSON.stringify(SLOT)}, ws);
+          ${STILL}
+          await E.simWait(800, 12000);
+          const w = E.watch();
+          const h = 37.5 * Math.PI / 180;
+          E.s.bfCore().teleport({ x: spot.x, y: spot.y, z: 0.07 }, { x: Math.sin(h), y: 0, z: 0, w: Math.cos(h) }, { x: 0, y: 0, z: 0 });
+          const stuck = await E.until(() => E.s.easy().stuck.stuck, 8000);
+          ${S({ r: 1, p: 0, y: 0, t: 0 })}
+          const started = await E.until(() => E.s.bfCore().turtlePhase !== null, 3000);
+          await E.until(() => E.s.bfCore().turtlePhase === null, 12000);
+          ${STILL}
+          const touchHint = await E.until(() => document.getElementById('toast').textContent === 'STUCK — TAP RESPAWN', 4000);
+          return JSON.stringify({ ...w(), touch: window._touch.enabled, stuck, started, touchHint, failed: E.s.easy().turtleFailed });`);
+        console.log('stuck (c), a slot on touch: ' + JSON.stringify(r));
+        assert.equal(r.touch, true, 'the touch sticks are on');
+        assert.equal(r.stuck, true);
+        assert.equal(r.started, true);
+        assert.equal(r.failed, true);
+        assert.equal(r.touchHint, true, 'on touch, RESPAWN: ' + r.toasts.join(' | '));
+      });
+    });
+
+    // #389's shape on the keys: the keys' hover spring (Angle) by a shelf, an
+    // arrow held into its side props the quad there, tipped past 60 degrees,
+    // still. Easy mode now disarms it there and it drops; from the floor it
+    // flies again (W), or an arrow turtles it first.
+    await t.test('the keyboard, #389: an arrow held into a shelf at the hover props it; stuck, Easy mode disarms it and it drops; then it flies again', async () => {
+      await pass('map=rig', {}, async ({ js, key }) => {
+        const down = (k, c, vk) => key('rawKeyDown', k, c, vk).then(() => key('keyDown', k, c, vk));
+        const up = (k, c, vk) => key('keyUp', k, c, vk);
+        const where = await js(`window._feel.hideFirstRun(); return JSON.stringify(E.spots(${WS}));`);
+        const spot = where.floor;
+        assert.ok(spot, 'open floor found');
+        // A shelf unit: its face 15 cm ahead of the pad (+x, the way the
+        // quad faces), floor to 5 m (W's climb stops where the spring catches
+        // it, 1.2 to 3.6 m as frames run; #389's props were 0.6 to 3.6 m up).
+        let r = await js(`const spot = ${JSON.stringify(spot)}, ws = ${WS};
+          E.box(spot, [{ min: [0.15, -1, 0], max: [0.6, 1, 5] }], ws);
+          await E.simWait(800, 12000);
+          return JSON.stringify(await E.held(${HOLD_S}));`);
+        assert.equal(r, true, 'the page held the throttle down a second');
+        await down('w', 'KeyW', 87);
+        // W held: it arms, lifts and climbs to about 1.2 m; let go, the spring holds it there.
+        r = await js(`const a = await E.until(() => E.s.coreState().armed, 3000);
+          const high = await E.until(() => E.s.coreState().position.z > 1.2, 20000);
+          return JSON.stringify({ a, high, z: E.s.coreState().position.z });`);
+        await up('w', 'KeyW', 87);
+        assert.equal(r.a, true, 'W arms');
+        assert.equal(r.high, true, 'W climbs: z ' + r.z);
+        r = await js(`window.__w389 = E.watch();
+          await E.simWait(600, 8000);
+          return JSON.stringify({ armed: E.s.coreState().armed, z: E.s.coreState().position.z, x: E.s.coreState().position.x - ${JSON.stringify(spot.x)} });`);
+        console.log('#389 by the shelf: ' + JSON.stringify(r));
+        assert.equal(r.armed, true, 'hovering by the shelf');
+        await down('ArrowUp', 'ArrowUp', 38);
+        await js('await E.simWait(2000, 20000); return "1";');
+        await up('ArrowUp', 'ArrowUp', 38);
+        r = await js(`const dropped = await E.until(() => !E.s.coreState().armed, 15000);
+          const reason = E.s.easy().disarmReason;
+          const rest = await E.until(E.settled, 10000);
+          return JSON.stringify({ dropped, reason, rest, upZ: E.upZ(), clearance: E.s.coreState().clearance, armed: E.s.coreState().armed, ...window.__w389() });`);
+        console.log('#389 on the keys: ' + JSON.stringify(r));
+        assert.equal(r.dropped, true, 'disarmed');
+        assert.equal(r.reason, 'stuck', "Easy mode's stuck disarm (" + JSON.stringify(r.at) + ')');
+        assert.ok(r.at[0].upZ < 0.5 && (r.at[0].contact & 2) && r.at[0].z > 0.3, 'propped on the shelf, tipped, off the floor: ' + JSON.stringify(r.at[0]));
+        assert.ok(r.toasts.includes('STUCK — DISARMED'), 'says why: ' + r.toasts.join(' | '));
+        assert.equal(r.rest, true, 'came to rest');
+        assert.ok(r.clearance <= 0.04, 'on the floor');
+        if (r.upZ < 0.9) {
+          await down('ArrowRight', 'ArrowRight', 39);
+          r = await js(`const back = await E.until(() => E.s.bfCore().turtlePhase === null && E.upZ() > 0.9, 8000); return JSON.stringify({ back });`);
+          await up('ArrowRight', 'ArrowRight', 39);
+          assert.equal(r.back, true, 'an arrow turtles it');
+          await js('await E.simWait(600, 8000); return "1";');
+        }
+        r = await js(`return JSON.stringify(await E.held(${HOLD_S}));`);
+        await down('w', 'KeyW', 87);
+        r = await js(`const a = await E.until(() => E.s.coreState().armed, 3000); const lifted = await E.until(() => E.s.coreState().clearance > 0.2, 6000); return JSON.stringify({ a, lifted });`);
+        await up('w', 'KeyW', 87);
+        assert.deepEqual(r, { a: true, lifted: true }, 'W flies it again');
+      });
+    });
+
     await t.test('the launch screen and the menu: Space does not arm behind them; flying, it arms; with the menu up, it disarms (as the menu closes)', async () => {
       await pass('', { storage: { quadmathSimInputChoice: 'keyboard' } }, async ({ js, key }) => {
         const space = async () => { await key('rawKeyDown', ' ', 'Space', 32); await key('keyUp', ' ', 'Space', 32); };

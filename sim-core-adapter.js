@@ -768,11 +768,13 @@ export async function createBfCore({ SimCore, wasm, airframe, diff, world }) {
     // FLIP and ARM off (on its back beside a wall the Air65 stands on its edge
     // against it and walks up in about 1.7 s). Only upside down on the floor
     // (up Z under -0.35 within 4 cm of it, as the page's bfFlippedOnFloor),
-    // or to take over a turtle the pilot started that is not upright yet. true
+    // stuck (the page's stuck test, sim-feel.js stepStuck, past 60 degrees:
+    // propped on a box, on a bridge, in a slot), or to take over a turtle the
+    // pilot started that is not upright yet. true
     // when it starts; otherwise why not, nothing changed: 'busy' (an F flip
     // under way, or a turtle past upright), 'not-flipped', 'radio' (the radio's
     // switches fly) or 'no-switch' (no FLIP OVER AFTER CRASH in the diff).
-    startFlip() {
+    startFlip(stuck = false) {
       if (turtle) {
         if (auto || turtle === 'rearm') return 'busy';
         auto = newAuto();
@@ -780,7 +782,7 @@ export async function createBfCore({ SimCore, wasm, airframe, diff, world }) {
         simFlips++;
         return true;
       }
-      if (!(upZ() < -0.35 && sim.state.groundClearance <= 0.04)) return 'not-flipped';
+      if (!stuck && !(upZ() < -0.35 && sim.state.groundClearance <= 0.04)) return 'not-flipped';
       if (auxSource === 'radio') return 'radio';
       if (!core.startTurtle()) return 'no-switch';
       auto = newAuto();
@@ -795,10 +797,12 @@ export async function createBfCore({ SimCore, wasm, airframe, diff, world }) {
     // disarmed. Not an assist: not counted as an F flip. The page takes the AUX
     // channels from a radio here for the length of the turtle (a switch layout
     // with no turtle switch); true when it starts, otherwise 'busy',
-    // 'not-flipped' or 'no-switch'.
-    startEasyTurtle(r, p, rearm = true) {
+    // 'not-flipped' or 'no-switch'. stuck: the page's stuck test passed
+    // (sim-feel.js stepStuck: propped, wedged or leaning, still for a second),
+    // where clearance alone reads it as off the floor.
+    startEasyTurtle(r, p, rearm = true, stuck = false) {
       if (turtle) return 'busy';
-      if (!(upZ() < 0.5 && sim.state.groundClearance <= 0.04)) return 'not-flipped';
+      if (!stuck && !(upZ() < 0.5 && sim.state.groundClearance <= 0.04)) return 'not-flipped';
       if (!ranges.some((x) => x.box === 35)) return 'no-switch';
       auxSource = 'page';
       core.startTurtle();

@@ -1422,7 +1422,7 @@ import {
   WS as CORE_WS, TICK_US, SAMPLE_US, toScene, toModule, boxToModule, emptyState,
   createJsCore, createBfCore, contactPlant, armingFlagNames, switchAux, rangeActive,
   BF_CLASS_TUNES, bfClassDiff,
-} from "./sim-core-adapter.js?v=2c623fc457f6";
+} from "./sim-core-adapter.js?v=93dfaf4b6189";
 import {LINE_URL_MAX,LINE_ID_RE,lineForLink,lineLink,lineFromHash,decodeLineCode,lineBannerText} from "./sim-share.js?v=c7b112319e28";
 import {pilotNameProblem,pilotNameKey} from "./sim-pilot-names.js?v=265d8504aeef";
 import {openRoom,createRoom,roomsUrl,normalizeRoomCode,roomPilotName,POSE_HZ,ROOM_MAX} from "./sim-ghost-rooms.js?v=11abf898ae0b";
@@ -1434,7 +1434,7 @@ import {
   throttleCollective, armHintText, stepEasyArm, isLanded, EASY_ARM_HOLD_S,
   stepKeysHover, keysHoverSeed, KEYS_HINT,
   sticksUnsafe, stepThrottleWatch, controllerArmHelp, RADIO_CENTRE_TOL, PAD_CENTRE_TOL,
-} from "./sim-3d.js?v=878163602740";
+} from "./sim-3d.js?v=0c80ba73eb8c";
 import {
   WHOOP_KEY, PHYSICS_VER, BOUNCE_MAPS,
   normalizeWhoop, loadWhoop, saveWhoop, whoopScale, whoopGroundK,
@@ -1497,11 +1497,11 @@ import {
   normalizeRoomSpec, loadRoom, saveRoom, planRoom, roomSignature,
   formatRoomSize, parseRoomQuery,
 } from "./sim-room.js?v=fa1444cf6cd6";
-import {createFeel,applyRatePreset,RATE_PRESETS,loadFloatiness,saveFloatiness,FLOATINESS_KEY,loadFov,saveFov,fovChosen,VFOV_DEFAULT,CAM_TILT_PRESETS,loadCamDeg,saveCamDeg,nudgeCamDeg,bodyUpZ,wantsTurtle,wantsEasyTurtle,EASY_TURTLE_UP_Z,
+import {createFeel,applyRatePreset,RATE_PRESETS,loadFloatiness,saveFloatiness,FLOATINESS_KEY,loadFov,saveFov,fovChosen,VFOV_DEFAULT,CAM_TILT_PRESETS,loadCamDeg,saveCamDeg,nudgeCamDeg,bodyUpZ,wantsTurtle,wantsEasyTurtle,EASY_TURTLE_UP_Z,stepStuck,stuckRespawnText,
   loadFirstFlight,saveFirstFlight,stepFirstFlight,firstFlightInput,FIRST_FLIGHT_TEXT,FIRST_FLIGHT_KEYS_IMG,FIRST_FLIGHT_KEYS_ALT,FIRST_FLIGHT_PACK_TEXT,
   loadStickOverlay,saveStickOverlay,stickOverlayOn,createStickOverlay,STICK_OVERLAY_PHONE,
   SPEED_UNITS,SPEED_UNITS_KEY,loadSpeedUnits,saveSpeedUnits,speedUnitsOn,speedText,
-  legendHtml,keysCardHtml,SAFARI_RADIO_LINE} from "./sim-feel.js?v=28e0cbc4444c";
+  legendHtml,keysCardHtml,SAFARI_RADIO_LINE} from "./sim-feel.js?v=f01895513a8b";
 import {LOOK,lookVfov,yawBlurPx,lookShadowProxy,lookEnableKtx2} from "./sim-look.js?v=73378d552076";
 import {
   RATE_TYPES, RATE_TYPE_LABELS, RATE_FIELDS, RATE_SLIDER_RANGES,
@@ -4433,6 +4433,7 @@ function placeQuadAt(x,y,z,yaw,opts){
   // A fresh pack after an arm: a second pack started.
   if(opts&&opts.freshPack&&countPings.has('arm'))countNote('pack2');
   state.pos.set(x,Math.max(0.15,y),z);state.vel.set(0,0,0);state.q.identity();
+  stuckState={};turtleFailed=false;turtleRetryWait=false;
   prevGatePos.copy(state.pos);
   qp.reset(toModule(state.pos,{x:0,y:0,z:0}));
   const h=Number.isFinite(yaw)&&yaw?yaw*0.5:0;
@@ -4643,8 +4644,74 @@ function easyMode(){return !switchesOn();}
 function pageOwnsAngle(){return switchesOn()&&!radioSwitches.angle;}
 // Who turtles with the sticks: Easy mode, and a wizard with no turtle switch.
 function stickTurtleOn(){return easyMode()||!radioSwitches.turtle;}
+// Stuck (sim-feel.js stepStuck): at rest where it cannot fly off, propped on
+// a wall mid-air, upside down on a bridge, wedged in a slot, leaning on a box,
+// still for a second. Stepped once a poll on sim time (stepStuckState), before
+// the gates read it. In Easy mode it turtles on a full stick, Space and F
+// where clearance alone reads the quad as off the floor, disarms an armed quad
+// there (it drops: #389), and drives the stuck hint. The radio's own switches
+// (Betaflight disarms and crash-flips at any attitude) and free flight are
+// left alone: a brush past a wall is never still for a second.
+let stuckState={};
+let turtleFailed=false;             // a turtle here ended 'stuck' (a slot): the hint is the respawn
+let turtleRetryWait=false;          // after such an end, the next stick turtle waits for the stick to come back
+function stepStuckState(dt){
+  const v=cs.velocity,w=cs.omega;
+  stuckState=stepStuck(stuckState,{upZ:bodyUpZ(cs.quaternion),clearanceM:cs.clearance,contactFlags:cs.contactFlags,
+    speed:Math.hypot(v.x,v.y,v.z),omega:Math.hypot(w.x,w.y,w.z),twr:cs.twr,threeD},dt);
+  if(!stuckState.pose)turtleFailed=false;
+  if(turtleRetryWait&&Math.abs(stick.r)<0.5&&Math.abs(stick.p)<0.5)turtleRetryWait=false;
+}
+// A turtle that could not free it: the respawn hint, and no new stick turtle
+// until the stick has come back (held through the end, it would start one at
+// once and cover the hint).
+function noteTurtleFailed(){
+  turtleFailed=true;
+  turtleRetryWait=true;
+  toast(stuckRespawnText({touch:!!(touchCtl&&touchCtl.enabled)}));
+}
+function stuckNow(){return easyMode()&&!!stuckState.stuck;}
+// Stuck and tipped past 60 degrees: a turtle's pose (Space, F). Leaning
+// under that an arm flies it off (angle mode levels it).
+function stuckTipped(){return stuckNow()&&bodyUpZ(cs.quaternion)<EASY_TURTLE_UP_Z;}
+// Easy mode with a radio or gamepad whose arm switch the wizard saved (kept
+// when "use my radio switches" is off; Easy mode reads no other switch): out
+// of its arm position it always disarms, as on the quad (Betaflight arms only
+// in the switch's range: a 3-position switch's middle disarms too), a turtle
+// under way included. Then it holds the quad there (easySwOff: no arm, no
+// turtle, no F flip) until it is back at arm. Sitting out of arm from the
+// start, Easy mode's throttle arms as before. An empty poll (Chrome's list
+// can be empty a moment with the pad plugged in) changes nothing.
+let easySwPrev=null;
+let easySwOff=false;
+let swOffToastAt=-Infinity;
+function swOffToast(){
+  const t=performance.now();
+  if(t-swOffToastAt<1500)return;
+  swOffToastAt=t;
+  toast('ARM SWITCH OFF');
+}
+function tickEasyArmSwitch(gp){
+  const sw=gpConnected&&radioSwitches&&radioSwitches.arm;
+  if(!sw){easySwPrev=null;easySwOff=false;return;}
+  const v=gp?armSwitchValue(gp,sw):null;
+  if(v==null||!Number.isFinite(v))return;
+  const on=v>0.5;
+  const left=!on&&easySwPrev!=null&&easySwPrev>0.5;
+  easySwPrev=v;
+  if(on){easySwOff=false;return;}
+  if(!left)return;
+  easySwOff=true;
+  if(coreArmed()||(core.kind!=='bf'&&jsTurtle)){
+    jsTurtle=null;
+    coreDisarm();
+    if(core.kind!=='bf')toast('DISARMED');
+    syncTouchModeBtn();
+  }
+}
 function setRadioSwitches(rec){
   radioSwitches=rec;
+  easySwPrev=null;easySwOff=false;   // Easy mode's arm switch reads the new record afresh
   if(gpName)saveRadioSwitches(gpName,rec);
   armSwState={prev:null};
   easyArmState={};
@@ -5440,6 +5507,7 @@ function padRecentlyGone(gp){
 }
 function loadDeviceProfile(id,gp){
   radioSwitches=loadRadioSwitches(id);
+  easySwPrev=null;easySwOff=false;   // Easy mode's arm switch: this device's, read afresh
   const prof=loadRadioProfile(id);
   radioPreset=prof.radioPreset;
   axisMap=prof.axisMap;
@@ -5807,6 +5875,7 @@ function fillArmSwitchUI(gp,map){
   if(live){
     if(!gpConnected)live.textContent='plug a radio to map an arm switch';
     else if(armDetecting)live.textContent='listening — flip a switch (aux, not a stick)';
+    else if(!has&&easyMode()&&radioSwitches&&radioSwitches.arm)live.textContent='Easy mode: throttle arms, your arm switch disarms';
     else if(!has)live.textContent=autoArmOn?'no arm switch — throttle down 1 s, then up to fly':'no arm switch — Space to arm';
     else{
       const v=gp?armSwitchValue(gp,arm):null;
@@ -6154,7 +6223,7 @@ function syncEasyControls(){
   document.querySelectorAll('.switches-info').forEach(el=>{
     el.textContent=!gpConnected?'plug a radio to use its switches':
       switchesOn()?switchesSummary():
-      'off: throttle arms, full stick turtles';
+      'off: throttle arms, full stick turtles'+(radioSwitches&&radioSwitches.arm?', your arm switch disarms':'');
   });
 }
 function wireEasyControls(root){
@@ -6250,6 +6319,7 @@ function tryArm(opts){
   // goes through (toggleArm, coreDisarm do not come here).
   if(document.body.classList.contains('menu-open')){toast('CLOSE THE MENU TO ARM');return false;}
   firstFlightAttempt=true;
+  if(easySwOff&&easyMode()){swOffToast();return false;}
   if(armGate&&padLive){toast('STICKS NOT SAFE');return false;}
   // A bf class waits for Betaflight: armed on the js core meanwhile, the quad
   // would be respawned and disarmed mid-flight when the bf core takes over.
@@ -6262,12 +6332,20 @@ function tryArm(opts){
     // Flipped on the floor, an arm is a turtle: AUX3 high with it, so
     // Betaflight arms into crash flip (bfTurtleTick runs the rest).
     if(bfFlippedOnFloor()&&core.startTurtle()){toast('TURTLE');return true;}
+    // Stuck past 60 degrees where that reads off the floor (a bridge, a slot):
+    // Easy mode's turtle, aimed the short way over, with its 3 s 'stuck' end.
+    if(stuckTipped()&&core.startEasyTurtle(1,0,true,true)===true){toast('TURTLE');return true;}
+    // An arm flies: the stuck test starts over, so a lean the arm's thrust
+    // lifts off (angle mode levels it) is not disarmed as stuck on the next
+    // poll. Left at idle there, it is, a second on.
+    stuckState={};
     // Betaflight decides: AUX1 goes high (with the throttle held low until it
     // arms, for a throttle-rise auto-arm) and bfArmWatch() reports the outcome.
     core.setArm(true,{holdThrottle:!!(opts&&opts.fromAuto)});
     bfArmAsk();
     return true;
   }
+  stuckState={};
   qp.arm();
   qp.setPhysicsHz(PHYSICS_HZ_FAST);
   return true; // ARMED: armFxWatch, on the frame the core shows it
@@ -6303,14 +6381,15 @@ function padIsRadio(gp){
 let bfArmAsked=false;
 let bfArmPendingMs=null;
 let bfWasArmed=false;
+let bfStuckDisarm=false;            // Easy mode's stuck disarm: its DISARMED says why
 function bfArmAsk(){bfArmAsked=true;bfArmPendingMs=null;}
 // Once a frame on the bf core: toast what Betaflight did with the arm intent.
 // A turtle's own disarm and arms are not news.
 function bfArmWatch(){
   if(core.kind!=='bf')return;
   if(core.turtlePhase!=null){bfWasArmed=cs.armed;return;}
-  if(cs.armed&&!bfWasArmed){bfArmAsked=false;bfArmPendingMs=null;} // ARMED: armFxWatch
-  else if(!cs.armed&&bfWasArmed){if(!yardSt.muteDisarm)toast('DISARMED');yardSt.muteDisarm=false;}
+  if(cs.armed&&!bfWasArmed){bfArmAsked=false;bfArmPendingMs=null;bfStuckDisarm=false;} // ARMED: armFxWatch
+  else if(!cs.armed&&bfWasArmed){if(!yardSt.muteDisarm)toast(bfStuckDisarm?'STUCK — DISARMED':'DISARMED');yardSt.muteDisarm=false;bfStuckDisarm=false;}
   else if(bfArmPendingMs!=null&&!cs.armed&&simClockMs-bfArmPendingMs>300){
     bfArmPendingMs=null;
     core.setArm(false);
@@ -6339,7 +6418,9 @@ function armFxWatch(){
   }else if(!yardSt.muteDisarm)simAudio.cue('disarm',{muteBeeperS:core.kind==='bf'?DISARM_BEEPER_MUTE_S:0});
 }
 function tickArming(gp,dt){
-  if(calib||switchWiz||easyTurtleBusy()){easyReady=false;return;}
+  if(calib||switchWiz){easyReady=false;return;}
+  if(easyMode())tickEasyArmSwitch(gp);
+  if(easyTurtleBusy()){easyReady=false;return;}
   const map=liveMap||(gp?liveAxisMap(gp):null);
   if(armDetecting&&gp){
     const found=detectArmSwitch(armDetectPrev,gp,map);
@@ -6383,6 +6464,7 @@ function tickEasyArm(dt){
   const speed=Math.hypot(cs.velocity.x,cs.velocity.y,cs.velocity.z);
   const omega=Math.hypot(cs.omega.x,cs.omega.y,cs.omega.z);
   const flipped=!threeD&&bodyUpZ(cs.quaternion)<EASY_TURTLE_UP_Z&&cs.clearance<=0.04;
+  const stuck=stuckNow();
   const out=stepEasyArm(easyArmState,{
     t:stick.t,threeD,dt,armed:coreArmed(),autoArm:autoArmOn,
     // The keys' own throttle only: a test stick (setTestStick) over it is not
@@ -6391,12 +6473,13 @@ function tickEasyArm(dt){
     ready:!(armGate&&padLive),
     landed:isLanded({clearanceM:cs.clearance,speed,omega}),
     crashed:flipped||simClockMs-easyCrashAt<EASY_CRASH_MEMORY_MS,
-    blocked:flipped,
+    blocked:flipped||stuckTipped(),
+    stuck,
   });
   easyArmState=out.state;
   // The 1 s hold done, so the next raise arms: a tick, and a controller's hint
   // says "Ready". Not on the keyboard, whose W arms from rest with no hold.
-  const ready=!out.arm&&!coreArmed()&&!flipped&&autoArmOn&&out.state.lowS>=EASY_ARM_HOLD_S-1e-9&&stickInputKind()!=='keyboard';
+  const ready=!out.arm&&!coreArmed()&&!flipped&&!stuckTipped()&&!easySwOff&&autoArmOn&&out.state.lowS>=EASY_ARM_HOLD_S-1e-9&&stickInputKind()!=='keyboard';
   if(ready&&!easyReady)simAudio.cue('ready');
   easyReady=ready;
   if(out.arm){
@@ -6406,7 +6489,10 @@ function tickEasyArm(dt){
   }else if(out.disarm){
     easyDisarmReason=out.reason;
     easyCrashAt=-Infinity;
-    if(core.kind!=='bf')toast('DISARMED');
+    // Stuck: it drops, and a turtle waits for a fresh second at rest (the
+    // stick held into the wall that propped it is not a turtle mid-air).
+    if(out.reason==='stuck'){stuckState={};bfStuckDisarm=core.kind==='bf'&&!!cs.armed;}
+    if(core.kind!=='bf')toast(out.reason==='stuck'?'STUCK — DISARMED':'DISARMED');
     coreDisarm();
     syncTouchModeBtn();
   }
@@ -6582,17 +6668,29 @@ function jsTick(stick,tUs){
 // swings the body's up straight onto the world's, braking into level (flat on
 // its back, the first of it the way the stick is pushed); it lets go level and
 // the next poll re-arms (Easy mode).
+// Not level JS_TURTLE_STUCK_S in: let go, the stuck hint (as the bf core's
+// turtle ends 'stuck').
+const JS_TURTLE_STUCK_S=3;
 let jsTurtle=null;
 let jsTurtleDone=false;
 function jsEasyTurtle(st,dt,clr){
   const upZ=bodyUpZ(qp.quaternion);
   if(!jsTurtle){
     if(upZ>=EASY_TURTLE_UP_Z)return;
-    if(!wantsEasyTurtle({upZ,clearanceM:clr,speed:Math.hypot(qp.velocity.x,qp.velocity.y,qp.velocity.z),omega:Math.hypot(qp.omega.x,qp.omega.y,qp.omega.z),threeD,r:st.r,p:st.p}))return;
+    if(!wantsEasyTurtle({upZ,clearanceM:clr,speed:Math.hypot(qp.velocity.x,qp.velocity.y,qp.velocity.z),omega:Math.hypot(qp.omega.x,qp.omega.y,qp.omega.z),threeD,r:st.r,p:st.p,stuck:stuckNow()}))return;
+    if(turtleRetryWait)return;
+    if(easyMode()&&easySwOff){swOffToast();return;}
     if(qp.armed)qp.disarm();
     const roll=Math.abs(st.r)>=Math.abs(st.p);
-    jsTurtle={x:roll?(st.r<0?-1:1):0,y:roll?0:(st.p<0?-1:1),w:0};
+    jsTurtle={x:roll?(st.r<0?-1:1):0,y:roll?0:(st.p<0?-1:1),w:0,s:0};
     toast('TURTLE');
+  }
+  jsTurtle.s+=dt;
+  if(jsTurtle.s>JS_TURTLE_STUCK_S){
+    qp.omega.x=qp.omega.y=0;
+    jsTurtle=null;
+    noteTurtleFailed();
+    return;
   }
   const tilt=Math.acos(Math.max(-1,Math.min(1,upZ)));
   if(tilt<0.03){
@@ -11321,6 +11419,7 @@ function pollInput(){
   tickFirstFlight(dt);
   readInput(dt);
   if(testStick){stick.r=testStick.r;stick.p=testStick.p;stick.y=testStick.y;stick.t=testStick.t;stick.aux=null;}
+  stepStuckState(dt);
   tickArming(pollGp,dt);
   if(core.kind==='bf'&&!bfRadio()&&armGate&&padLive&&coreArmed())core.setArm(false);
   // The sim's own turtle steps on the core's samples while they run (bfTurtleSample).
@@ -11328,7 +11427,7 @@ function pollInput(){
   if(core.kind==='bf'&&!bfRadio()&&!turtleOnTicks)bfTurtleTick();
   if(jsTurtleDone){
     jsTurtleDone=false;
-    if(easyMode()&&tryArm({fromAuto:true})){
+    if(easyMode()&&!easySwOff&&tryArm({fromAuto:true})){
       turtleRearmed();
       // The hold (below) zeroes roll and pitch from this poll's sample on, but
       // the js core arms now and still runs the ticks up to that sample's stamp
@@ -11377,15 +11476,19 @@ function bfFlippedOnFloor(){
   return bodyUpZ(cs.quaternion)<-0.35&&cs.clearance<=0.04;
 }
 // Easy mode's gesture on the bf core: upside down at rest, a full stick.
+// Stuck counts in Easy mode only: a wizard with no turtle switch keeps the
+// rule on the floor, so the page never takes a radio's AUX mid-air (bfRadioAux).
 function bfWantsEasyTurtle(){
-  return wantsEasyTurtle({upZ:bodyUpZ(cs.quaternion),clearanceM:cs.clearance,speed:Math.hypot(cs.velocity.x,cs.velocity.y,cs.velocity.z),omega:Math.hypot(cs.omega.x,cs.omega.y,cs.omega.z),threeD,r:stick.r,p:stick.p});
+  return wantsEasyTurtle({upZ:bodyUpZ(cs.quaternion),clearanceM:cs.clearance,speed:Math.hypot(cs.velocity.x,cs.velocity.y,cs.velocity.z),omega:Math.hypot(cs.omega.x,cs.omega.y,cs.omega.z),threeD,r:stick.r,p:stick.p,stuck:stuckNow()});
 }
 function bfTurtleTick(){
   if(core.turtlePhase==null){
     if(stickTurtleOn()){
       if(bfWantsEasyTurtle()){
+        if(turtleRetryWait)return;
+        if(easyMode()&&easySwOff){swOffToast();return;}
         const roll=Math.abs(stick.r)>=Math.abs(stick.p);
-        const r=core.startEasyTurtle(roll?Math.sign(stick.r):0,roll?0:Math.sign(stick.p),easyMode());
+        const r=core.startEasyTurtle(roll?Math.sign(stick.r):0,roll?0:Math.sign(stick.p),easyMode()&&!easySwOff,stuckNow());
         if(r===true)toast('TURTLE');
         else if(r==='no-switch')toast('NO TURTLE SWITCH IN THE DIFF');
       }
@@ -11405,7 +11508,7 @@ function bfTurtleTick(){
   else if(ev==='rearm'&&core.sim.fc.armed)turtleRearmed();
   else if(ev==='rearm')bfArmAsk();
   else if(ev==='ended')toast('DISARMED');
-  else if(ev==='stuck'&&easyTurtle)toast('STUCK — R RESPAWNS');
+  else if(ev==='stuck'&&easyTurtle)noteTurtleFailed();
   else if(ev==='stuck')toast('SIM FLIP STUCK — R RESPAWNS');
   else if(ev==='refused'){
     const why=armingFlagNames(cs.armingDisableFlags);
@@ -11460,7 +11563,8 @@ function flipKey(){
     else toggleFlightMode();
     return;
   }
-  const r=core.startFlip();
+  if(easyMode()&&easySwOff&&(bfFlippedOnFloor()||stuckTipped())){swOffToast();return;}
+  const r=core.startFlip(stuckTipped());
   if(r===true)noteSimFlip();
   else if(r==='not-flipped')toggleFlightMode();
   else if(r==='radio')toast('FLIP ON THE RADIO — AUX'+(core.auxOf('flip')||'?')+' ON, ARM, ROLL');
@@ -11536,8 +11640,9 @@ function loop(now){
       feel.noteFlip({upZ,clearanceM,contact,speed,omega,dt,armed:cs.armed,
         core:cs.kind,radio:bfRadio(),threeD,touch:!!(touchCtl&&touchCtl.enabled),
         easy:stickTurtleOn(),
+        stuck:easyMode()&&!threeD?!!stuckState.stuck:null,stuckS:stuckState.heldS||0,turtleFailed,
         flipAux:core.kind==='bf'?(bfRadio()?pilotAux('turtle'):core.auxOf('flip')):null,
-        turtling:core.kind==='bf'&&(core.turtlePhase!=null||cs.crashFlip)});
+        turtling:core.kind==='bf'?(core.turtlePhase!=null||cs.crashFlip):!!jsTurtle});
     }
     if(coach&&coach.isActive()){
       coach.tick(state,dt,{
@@ -12141,7 +12246,7 @@ Object.assign(window._sim,{usingGltf:()=>usingGltf,confirmSaves:()=>looks&&looks
   // it, the throttle before it, the calibration offer, ready; the input pick.
   armHelp:()=>({gate:armGate,why:armGateWhy,pre:Object.assign({},padPre),stuck:thrStuck,watch:Object.assign({},thrWatch),ready:easyReady,cal:armCalOffer,
     choice:feel?feel.loadInputChoice():null,kind:stickInputKind(),aside:[...padsAside]}),
-  easy:()=>({mode:easyMode(),switches:radioSwitches,wizard:switchWiz?{step:switchWiz.step,picks:switchWiz.picks}:null,flightMode,arm:easyArmState,jsTurtle,crashAt:easyCrashAt,disarmReason:easyDisarmReason,stickHold:turtleStickHold}),
+  easy:()=>({mode:easyMode(),switches:radioSwitches,wizard:switchWiz?{step:switchWiz.step,picks:switchWiz.picks}:null,flightMode,arm:easyArmState,jsTurtle,crashAt:easyCrashAt,disarmReason:easyDisarmReason,stickHold:turtleStickHold,stuck:{...stuckState},turtleFailed,turtleRetryWait,armSwitchOff:easySwOff}),
   encodeBuild,decodeBuild,BUILD_KEY,ROOM_KEY,COACH_KEY,DAILY_KEY,BOARD_KEY,SKIN_KEY,applyRoomSpec,planRoom,
   encodeDuel,dailyTrackFor,weeklyTrackFor,DUEL_KIND,unlockedSkins,allSkins,loadSecrets,
   TRICKS_KEY,tricks,
