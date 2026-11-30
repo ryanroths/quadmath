@@ -554,7 +554,7 @@ test('bf core: resting against a wall, on a duct and leaning on it at 72 degrees
   assert.ok(rig.upZ() > 0.2 && rig.upZ() < 0.45, `propped on the wall, neither upright nor on its back (up Z ${rig.upZ().toFixed(3)})`);
   assert.equal(s.contactFlags, 3, 'on the floor and the wall');
   assert.equal(stuck().stuck, true, 'stuck');
-  assert.equal(wantsEasyTurtle({ upZ: rig.upZ(), clearanceM: s.clearance, speed, omega, r: 1, p: 0, stuck: true }), true);
+  assert.equal(wantsEasyTurtle({ upZ: rig.upZ(), clearanceM: s.clearance, speed, omega, r: 1, p: 0, stuck: stuck().stuck }), true);
   assert.equal(rig.core.startEasyTurtle(1, 0, true, true), true);
   const out = toFlyable(rig);
   assert.deepEqual(rig.events, ['flip', 'upright', 'rearm']);
@@ -2082,28 +2082,43 @@ test('Easy mode in Chrome', { timeout: 10 * 60 * 1000 }, async (t) => {
         // (b) Upside down on a 60 and a 100 mm bridge (the canopy over the gap,
         // clearance over 4 cm): stuck, the hint says STUCK, a full roll turtles
         // it and it re-arms.
-        for (const h of [0.06, 0.1]) {
+        // How the turtle starts there: the full roll (60 mm), Space (100 mm:
+        // an arm while stuck past 60 degrees is Easy mode's turtle), F (the
+        // sim's flip, logged as an assist).
+        for (const [h, how] of [[0.06, 'roll'], [0.1, 'space'], [0.1, 'f']]) {
           const half = 88 * Math.PI / 180;
           r = await js(`${setup([{ min: [-0.3, -0.3, 0], max: [-0.025, 0.3, h] }, { min: [0.025, -0.3, 0], max: [0.3, 0.3, h] }])}
-            const w = E.watch();
+            window.__n0 = n0;
+            window.__wb = E.watch();
             E.s.bfCore().teleport({ x: spot.x, y: spot.y, z: ${h} + 0.025 }, { x: ${Math.sin(half)}, y: 0, z: 0, w: ${Math.cos(half)} }, { x: 0, y: 0, z: 0 });
             const stuck = await E.until(() => E.s.easy().stuck.stuck, 8000);
             const pose = { upZ: E.upZ(), clearance: E.s.coreState().clearance, contact: E.s.coreState().contactFlags };
             const hinted = await E.until(() => document.getElementById('toast').textContent === 'STUCK — FULL ROLL OR PITCH STICK · R RESPAWNS', 8000);
             await E.simWait(1300, 12000);
-            ${S({ r: 1, p: 0, y: 0, t: 0 })}
+            return JSON.stringify({ stuck, pose, hinted, flips0: E.s.bfCore().simFlips });`);
+          const before = r;
+          if (how === 'roll') await js(`${S({ r: 1, p: 0, y: 0, t: 0 })} return '1';`);
+          else if (how === 'space') { await key('rawKeyDown', ' ', 'Space', 32); await key('keyUp', ' ', 'Space', 32); }
+          else { await key('rawKeyDown', 'f', 'KeyF', 70); await key('keyUp', 'f', 'KeyF', 70); }
+          r = await js(`const spot = ${JSON.stringify(spot)}, ws = ${WS}, n0 = window.__n0;
             const started = await E.until(() => E.s.bfCore().turtlePhase !== null, 3000);
+            const auto = E.s.bfCore().turtleAuto;
             const back = await E.until(() => E.s.bfCore().turtlePhase === null && E.upZ() > 0.9 && E.s.coreState().armed, 8000);
             ${STILL}
-            const out = { ...w(), stuck, pose, hinted, started, back, upZ: E.upZ() };
+            const out = { ...window.__wb(), started, auto, back, flips: E.s.bfCore().simFlips, upZ: E.upZ() };
             ${done}
             return JSON.stringify(out);`);
-          console.log(`stuck (b), a ${h * 1000} mm bridge: ` + JSON.stringify(r));
+          r = { ...before, ...r };
+          console.log(`stuck (b), a ${h * 1000} mm bridge, ${how}: ` + JSON.stringify(r));
           assert.ok(r.pose.upZ < -0.9 && r.pose.clearance > 0.04 && (r.pose.contact & 2), `upside down on the bridge, clearance ${(r.pose.clearance * 1000).toFixed(0)} mm`);
           assert.equal(r.stuck, true, 'stuck');
           assert.equal(r.hinted, true, 'the STUCK hint: ' + r.toasts.join(' | '));
-          assert.equal(r.started, true, 'a full roll starts the turtle');
-          assert.equal(r.back, true, 'upright and re-armed');
+          assert.equal(r.started, true, `${how} starts the turtle`);
+          assert.equal(r.back, true, `${how}: upright and re-armed`);
+          if (how === 'f') {
+            assert.equal(r.flips, r.flips0 + 1, 'F: one sim flip, counted');
+            assert.ok(r.toasts.some((x) => /SIM FLIP/.test(x)), 'F: logged as a sim assist: ' + r.toasts.join(' | '));
+          }
         }
 
         // (c) On its side in a 36 mm slot: stuck; the turtle cannot lift it

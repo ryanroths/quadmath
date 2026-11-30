@@ -4681,7 +4681,9 @@ function stuckTipped(){return stuckNow()&&bodyUpZ(cs.quaternion)<EASY_TURTLE_UP_
 // under way included. Then it holds the quad there (easySwOff: no arm, no
 // turtle, no F flip) until it is back at arm. Sitting out of arm from the
 // start, Easy mode's throttle arms as before. An empty poll (Chrome's list
-// can be empty a moment with the pad plugged in) changes nothing.
+// can be empty a moment with the pad plugged in) changes nothing; a pad
+// silent PAD_GONE_MS is dropped, and the keyboard or touch picked drops it
+// (dropPad: gpConnected false), which clears the hold.
 let easySwPrev=null;
 let easySwOff=false;
 let swOffToastAt=-Infinity;
