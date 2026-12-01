@@ -45,6 +45,7 @@ import {
 import { fetchBuiltinTracks, PUBLIC_MAPS, encodeShare, trackLink } from '../sim-tracks.js';
 import { BUILTIN_BOARD_TRACKS } from '../sim-builtin-boards.js';
 import { buildPath } from './coach_rig_autopilot.mjs';
+import { SEGMENTS as RIG_DAILY_SEGMENTS, loadLinks as loadRigLinks } from './rig_daily.mjs';
 import { mapWorld } from './coach_rig_pilot.mjs';
 import { toModule } from '../sim-core-adapter.js';
 import { sqliteD1 } from './d1_sqlite.mjs';
@@ -88,6 +89,30 @@ function rigWaypoints(track) {
   return wps;
 }
 const PATH_PLAN = (wps) => ({ wps: wps.map((p) => ({ p, v: 9 })), yaw0: 0, limits: { lat: 12, acc: 9, dec: 13 }, vEnd: 9 });
+// A generated Rig course (the weekly, a daily: t.course, segments joined by
+// '>'): the line the Coach autopilot flies it on (tools/rig_daily.mjs), each
+// segment's waypoints and the planned link to the next (rig_daily_links.json),
+// no link after the last (the course is a line), from 1 m before its first
+// waypoint (gate 0) along the segment's way in. rigWaypoints' three points a
+// gate, each gate pointed at the next, ran the W49 weekly back through the
+// tunnel's side wall at gate 2. Other tracks: rigWaypoints.
+let rigLinks = null;
+function courseWaypoints(track) {
+  const ids = String(track.course || '').split('>');
+  if (!track.course || ids.some((id) => !RIG_DAILY_SEGMENTS[id])) return rigWaypoints(track);
+  rigLinks = rigLinks || loadRigLinks();
+  const out = [];
+  ids.forEach((id, k) => {
+    const w = RIG_DAILY_SEGMENTS[id].wps;
+    if (k === 0) {
+      const a = w[0].p, b = w[1].p, L = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]) || 1;
+      out.push([a[0] - (b[0] - a[0]) / L, a[1] - (b[1] - a[1]) / L, a[2] - (b[2] - a[2]) / L]);
+    }
+    out.push(...w.map((q) => [...q.p]));
+    if (k + 1 < ids.length) out.push(...rigLinks[id + '>' + ids[k + 1]].wps.map((q) => [...q.p]));
+  });
+  return out;
+}
 // The teleport flight's pace (FLY in the page; the model in the Rig Loop
 // test below): the speed, m/s, for the frame about to step, from the quad's
 // path distance d (m) at its start. marks: the path distances of the gates'
@@ -248,14 +273,28 @@ test('the test\'s flight of the Rig Loop: clear of the Rig\'s boxes, and its sam
 
 // The weekly the Chrome test flies is the week's (weeklyTrackFor, a generated
 // Rig course), so the flight must hold for any week CI runs in: the same
-// path, every gate in order, and the weekly's own check passes it.
-test('the test\'s flight of the weekly: this week and the next 13, every gate in order, the weekly check passes', () => {
+// path (courseWaypoints), 5 cm clear of the Rig's boxes, each gate's centre
+// within half its sphere of the path (the page's flight ends a frame at the
+// path's nearest point to it), every gate in order, and the weekly's own
+// check passes it.
+test('the test\'s flight of the weekly: this week and the next 13, clear of the boxes, every gate in order, the weekly check passes', async () => {
   const now = Date.now();
+  const world = await mapWorld('rig');
   for (let k = 0; k < 14; k++) {
     const week = utcWeekId(now + k * 7 * 864e5);
     const t = weeklyTrackFor(week);
     assert.equal(t.map, 'rig', week + ' on the Rig');
-    const path = buildPath(PATH_PLAN(rigWaypoints(t)));
+    const path = buildPath(PATH_PLAN(courseWaypoints(t)));
+    const R = 0.05;
+    const hits = path.filter((q, i) => i % 5 === 0).filter((q) => {
+      const m = toModule({ x: q.p.x * WS, y: q.p.y * WS, z: q.p.z * WS }, {});
+      return world.boxes.some((b) => m.x > b.min[0] - R && m.x < b.max[0] + R && m.y > b.min[1] - R && m.y < b.max[1] + R && m.z > b.min[2] - R && m.z < b.max[2] + R);
+    });
+    assert.equal(hits.length, 0, week + ' (' + t.course + '): within 5 cm of a box: ' + JSON.stringify(hits.slice(0, 3).map((q) => q.p)));
+    for (const [i, g] of t.gates.entries()) {
+      const off = Math.min(...path.map((q) => Math.hypot(q.p.x - g.x / WS, q.p.y - g.y / WS, q.p.z - g.z / WS)));
+      assert.ok(off < 0.5 * g.size * 0.8 / WS, week + ' gate ' + i + ': ' + off.toFixed(3) + ' m off the path, sphere ' + (g.size * 0.8 / WS).toFixed(3) + ' m');
+    }
     const S = pathLengths(path);
     const at = (d) => { let lo = 0, hi = S.length - 1; while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (S[mid] <= d) lo = mid; else hi = mid; } return path[lo].p; };
     const near = (g) => { let b = 0, bd = Infinity; path.forEach((q, i) => { const d = Math.hypot(q.p.x - g.x / WS, q.p.y - g.y / WS, q.p.z - g.z / WS); if (d < bd) { bd = d; b = i; } }); return S[b]; };
@@ -413,10 +452,19 @@ const FLY = String.raw`import('/tools/coach_rig_autopilot.mjs').then((A) => {
     // the sphere entered (size * 0.8 u, sim-tracks.js gateRadius), and the
     // path distance of each centre. ends: frame ends inside; near: the
     // closest frame end, in radii.
+    // Each gate's mark: the path's nearest point to its centre on the pass
+    // after the last gate's mark (a path that doubles back near a gate, as
+    // past a tunnel's mouth, has a nearer point on the wrong leg): from there
+    // on, the nearest until the path is a metre past a close one.
+    let from = 0;
     const gates = t.gates.map((g) => {
-      let m = 0, e = Infinity;
-      path.forEach((q, i) => { const k = Math.hypot(q.p.x - g.x / 3.5, q.p.y - g.y / 3.5, q.p.z - g.z / 3.5); if (k < e) { e = k; m = S[i]; } });
-      return { x: g.x, y: g.y, z: g.z, r: (g.size || 7) * 0.8, at: m, ends: 0, near: Infinity };
+      let m = from, e = Infinity;
+      for (let i = from; i < path.length; i++) {
+        const k = Math.hypot(path[i].p.x - g.x / 3.5, path[i].p.y - g.y / 3.5, path[i].p.z - g.z / 3.5);
+        if (k < e) { e = k; m = i; } else if (e < 0.5 && k > e + 1) break;
+      }
+      from = m;
+      return { x: g.x, y: g.y, z: g.z, r: (g.size || 7) * 0.8, at: S[m], ends: 0, near: Infinity };
     });
     const marks = gates.map((g) => g.at).sort((x, y) => x - y);
     const pace = ${paceSpeed};
@@ -490,7 +538,13 @@ const FLY = String.raw`import('/tools/coach_rig_autopilot.mjs').then((A) => {
       const p = at(Math.min(f.d, f.total));
       f.kick = kicks.some((k) => Math.abs(f.d - k) < 0.3);
       const q = f.kick ? { x: p.x, y: p.y + 0.5, z: p.z } : p;
-      b.teleport(core(q), { x: 0, y: 0, z: 0, w: 1 }, core(along(f.d, f.v)));
+      // Moving on the chord to where the frame should end (its speed for the
+      // sim time it can step), not along the tangent: a frame flies straight,
+      // and on the W49 tower's zigzag the tangent's 250 ms carried the quad
+      // 0.86 m off the path, out of gate 10's sphere.
+      const tt = (f.dt > 0 ? Math.min(f.dt, 250) : 250) / 1000, e = Math.min(f.d + f.v * tt, f.total);
+      const pe = at(e), vel = e > f.d + 1e-6 ? { x: (pe.x - p.x) / tt, y: (pe.y - p.y) / tt, z: (pe.z - p.z) / tt } : along(f.d, f.v);
+      b.teleport(core(q), { x: 0, y: 0, z: 0, w: 1 }, core(vel));
     };
     // A flight that ran out with no finish: the first gate the page still
     // waits for (its OSD), gates no frame end went into, the gates entered
@@ -503,7 +557,7 @@ const FLY = String.raw`import('/tools/coach_rig_autopilot.mjs').then((A) => {
         missed: f.entries.filter((e) => e[2] === 'miss').map((e) => ({ gate: e[0], frame: e[1], ms: f.log[e[1]] ? f.log[e[1]][1] : null })),
         gates: gates.map((x, i) => [i, x.ends, +x.near.toFixed(2)]),
         around: g ? f.log.filter((l) => l[4] >= g.at - 1 && l[3] <= g.at + 1) : [],
-        simMax: f.simMax, paced: f.paced, frames: f.log.length };
+        simMax: f.simMax, paced: f.paced, frames: f.log.length, disarm: f.disarm || null };
     };
     // Done: still where it is, hovering.
     const stop = () => { const c = s.coreState(); if (c.position) b.teleport({ x: c.position.x, y: c.position.y, z: c.position.z }, { x: 0, y: 0, z: 0, w: 1 }, { x: 0, y: 0, z: 0 }); };
@@ -524,6 +578,7 @@ const FLY = String.raw`import('/tools/coach_rig_autopilot.mjs').then((A) => {
       if (f.d >= f.total) { f.over = true; f.ms = Math.round(performance.now() - f.t0); f.ran = true; f.report = report(); stop(); return; }
       const cs = s.coreState(), thr = s.stickOverlay().stick.t;
       if (cs.armed) f.armed++;
+      else if (!f.disarm) { const e = s.easy ? s.easy() : {}; f.disarm = { frame: f.frames, d: +f.d.toFixed(2), why: e.disarmReason || null, flags: cs.armingDisableFlags }; }
       f.thrMin = Math.min(f.thrMin, thr); f.thrMax = Math.max(f.thrMax, thr);
       if (simAt != null && cs.position) { const w = core(at(Math.min(f.d + f.v * (s.simClockMs() - simAt) / 1000, f.total))); f.drift = Math.max(f.drift, Math.hypot(cs.position.x - w.x, cs.position.y - w.y, cs.position.z - w.z)); }
       const now = performance.now(), ms = now - last;
@@ -1160,7 +1215,7 @@ test('desktop: a bumpy run says on the lap panel why it is not on the board; the
     await P.until(async () => /^weekly-/.test((await P.state()).track), 10000, 'on the weekly');
     const wk = JSON.parse(await P.evaluate(`JSON.stringify(window._sim.findTrack(window._sim.track()))`));
     assert.equal(wk.map, 'rig', 'this week\'s course is on the Rig');
-    await P.flyTrack(rigWaypoints(wk), 4);
+    await P.flyTrack(courseWaypoints(wk), 4);
     s = await P.until(async () => { const x = await P.state(); return x.card.up && x.card.asking ? x : null; }, 10000, 'the weekly\'s result card');
     assert.equal(s.card.kind, 'weekly');
     assert.equal(s.card.paused, true);
