@@ -88,6 +88,23 @@ function rigWaypoints(track) {
   return wps;
 }
 const PATH_PLAN = (wps) => ({ wps: wps.map((p) => ({ p, v: 9 })), yaw0: 0, limits: { lat: 12, acc: 9, dec: 13 }, vEnd: 9 });
+// The teleport flight's pace (FLY in the page; the model in the Rig Loop
+// test below): the speed, m/s, for the frame about to step, from the quad's
+// path distance d (m) at its start. marks: the path distances of the gates'
+// centres, ascending. dtMs: the most sim time the frame can step (its
+// timestamp less that of the last frame that stepped the sim; the core runs
+// at most 250 ms of a frame, vendor/sim-core/sim-core.js
+// MAX_TICKS_PER_ADVANCE). The page checks the gates once a frame, against
+// spheres as small as 0.48 m across (the Rig Loop's gates 8 and 9: size
+// 1.05 u, r = 0.84 u = 0.24 m), and 2 m/s steps up to 0.5 m a frame. So a
+// frame whose step at v would pass the next gate's centre ends on that
+// centre instead: every gate gets a frame end at its middle, whatever the
+// frames, at most one short frame a gate.
+function paceSpeed(d, marks, dtMs, v) {
+  const t = (dtMs > 0 ? Math.min(dtMs, 250) : 250) / 1000;
+  const c = marks.find((m) => m > d + 0.02);
+  return c == null ? v : Math.min(v, (c - d) / t);
+}
 const pathLengths = (path) => {
   const S = [0];
   for (let i = 1; i < path.length; i++) S.push(S[i - 1] + Math.hypot(path[i].p.x - path[i - 1].p.x, path[i].p.y - path[i - 1].p.y, path[i].p.z - path[i - 1].p.z));
@@ -160,6 +177,57 @@ test('the test\'s flight of the Rig Loop: clear of the Rig\'s boxes, and its sam
     assert.equal(r.ok, true, speed + ' m/s: ' + r.reason);
     assert.equal(r.held, false, 'over the floor');
     assert.ok(flightSpikes(samples, 65) <= 1, 'no force spikes');
+  }
+  // FLY's pace (paceSpeed) at 2 m/s, from 0.6 m before gate 0 as the page
+  // starts, its frames of a given length or a CI-like mix (a frame over 250
+  // ms runs as 250), the first of any length: a frame end inside every
+  // gate's sphere, where the page checks the gates. (At a flat 2 m/s, 250 ms
+  // frames whose phase puts them 0.5 m apart over gate 8 or 9 leave it out.)
+  // And its samples, 15 Hz of sim time from gate 0, pass the Worker's check:
+  // the short frame at each gate is no force spike.
+  const marks = t.gates.map(near).sort((a, b) => a - b);
+  const fly = (frames, first) => {
+    const steps = [];
+    let d = Math.max(0, d0 - 0.6);
+    // To the last gate's centre, where the page's finish is.
+    while (d < d1 - 0.02) {
+      const ms = steps.length ? frames[(steps.length - 1) % frames.length] : first;
+      const v = paceSpeed(d, marks, ms, 2), run = Math.min(ms, 250);
+      steps.push({ d, v, run, end: d + v * run / 1000 });
+      d = steps[steps.length - 1].end;
+    }
+    return steps;
+  };
+  const inside = (e, g) => { const q = at(Math.min(e, d1)); return Math.hypot(q.x - g.x / WS, q.y - g.y / WS, q.z - g.z / WS) < (g.size || 7) * 0.8 / WS; };
+  const mixes = [[1000 / 60], [184], [250], [778], [184, 250, 120, 778, 300, 160, 465, 558]];
+  for (const frames of mixes) {
+    const what = frames.map(Math.round).join('/') + ' ms frames';
+    for (let first = 1; first <= 250; first += 3) {
+      const steps = fly(frames, first);
+      const missed = t.gates.map((g, i) => (steps.some((st) => inside(st.end, g)) ? -1 : i)).filter((i) => i >= 0);
+      assert.deepEqual(missed, [], what + ', the first ' + first + ' ms: a frame end in every gate');
+    }
+    const steps = fly(frames, frames[0]), samples = [];
+    let simMs = 0, nextMs = 0, from = null;
+    for (const st of steps) {
+      for (; nextMs < simMs + st.run; nextMs += 67) {
+        const x = st.d + st.v * (nextMs - simMs) / 1000;
+        if (x < d0 || x > d1) continue;
+        if (from == null) from = nextMs;
+        const q = at(x);
+        samples.push([nextMs - from, +(q.x * WS).toFixed(2), +(q.y * WS).toFixed(2), +(q.z * WS).toFixed(2), 0, 0, 0, 1]);
+      }
+      simMs += st.run;
+    }
+    const last = steps[steps.length - 1], q = at(d1);
+    samples.push([Math.round(simMs - (last.end - d1) / last.v * 1000) - from, +(q.x * WS).toFixed(2), +(q.y * WS).toFixed(2), +(q.z * WS).toFixed(2), 0, 0, 0, 1]);
+    const pass = lineRunPasses(samples, t);
+    assert.ok(pass.start >= 0 && pass.finish >= 0, what + ': every gate in order');
+    const timeMs = samples[pass.finish][0] - samples[pass.start][0];
+    const ghost = { v: 1, phys: PHYS_VER, track: t.id, name: 'Tester', lapTime: timeMs, samples };
+    const r = await normalizeBuiltinSubmit({ track: t.id, trackHash: await builtinTrackHash(t), frameMm: 65, name: 'Tester', timeMs, ghost, token: 'x' }, BUILTIN_BOARD_TRACKS);
+    assert.equal(r.ok, true, what + ': ' + r.reason);
+    assert.ok(flightSpikes(samples, 65) <= 1, what + ': no force spikes (' + flightSpikes(samples, 65) + ')');
   }
   // With the page test's eight bumps (its refused run), at 2 m/s (FLY's most): refused
   // for them, every gate still flown.
@@ -340,39 +408,102 @@ const FLY = String.raw`import('/tools/coach_rig_autopilot.mjs').then((A) => {
     d = Math.max(0, d - 0.6);
     const b = s.bfCore();
     const core = (p) => ({ x: -p.z, y: -p.x, z: p.y });
-    // Along the path at a speed held in sim time, whatever the frames. The
-    // quad is armed (flyTrack) and holds a hover throttle (o.hover), so the
-    // core's own steps carry it through each frame as a flown quad moves:
-    // before each frame steps the sim (__preFrame), it is put where the path
-    // is at the frame's start, moving along the path at speed, and the next
-    // put only corrects the drift. The ghost's samples, taken on the core's
-    // 4 ms ticks inside the frame, then follow the path at their own times.
-    // At most 2 m/s: a 330 ms frame (10x CPU throttle) moves it 0.66 m, inside
-    // the smallest gate's 0.8 m (the page checks gates once a frame).
+    const scene = (c) => ({ x: -c.y, y: c.z, z: -c.x });
+    // The track's gates as the page checks them: centres (u), the radius of
+    // the sphere entered (size * 0.8 u, sim-tracks.js gateRadius), and the
+    // path distance of each centre. ends: frame ends inside; near: the
+    // closest frame end, in radii.
+    const gates = t.gates.map((g) => {
+      let m = 0, e = Infinity;
+      path.forEach((q, i) => { const k = Math.hypot(q.p.x - g.x / 3.5, q.p.y - g.y / 3.5, q.p.z - g.z / 3.5); if (k < e) { e = k; m = S[i]; } });
+      return { x: g.x, y: g.y, z: g.z, r: (g.size || 7) * 0.8, at: m, ends: 0, near: Infinity };
+    });
+    const marks = gates.map((g) => g.at).sort((x, y) => x - y);
+    const pace = ${paceSpeed};
+    // Along the path, whatever the frames. The quad is armed (flyTrack) and
+    // holds a hover throttle (o.hover), so the core's own steps carry it
+    // through each frame as a flown quad moves: before each frame steps the
+    // sim (__preFrame), the path distance moves on by the last frame's speed
+    // times the sim time it ran, the quad is put there, moving along the path
+    // at this frame's speed, and the put only corrects the drift. The ghost's
+    // samples, taken on the core's 4 ms ticks inside the frame, then follow
+    // the path at their own times. At most 2 m/s, and a frame that would pass
+    // a gate's centre ends on it (paceSpeed): at a flat 2 m/s, CI's 465 to
+    // 778 ms frames (run as 250 ms) moved the quad 0.5 m, over gate 8 or 9's
+    // 0.46 m of path inside the sphere, and each later gate was a miss.
     // (Tried: put still, unarmed, rising at the speed the frame's free fall
     // takes back: once the ghost was sampled on ticks, each long frame's fall
     // read as hits; moved after the frame by its length, a short frame after
     // a long one made a 50 m/s step; by wall time 10 cm a frame at most, the
     // speed swung with the frames.)
     const v = Math.min(speed, 2);
-    const d0 = d;
     const f = W.flight = { over: false, frames: 0, longestMs: 0, d, total: S[S.length - 1], t0: performance.now(), speed: v,
       // What the keys and the core do between frames: armed frames, the
       // throttle held, the quad's furthest drift from the path at a frame's end.
-      armed: 0, thrMin: Infinity, thrMax: -Infinity, drift: 0 };
+      armed: 0, thrMin: Infinity, thrMax: -Infinity, drift: 0,
+      // The pace: this frame's speed, frames shortened for a gate, the most
+      // sim time a frame ran, the furthest a frame end sat off the path
+      // (across it, m; not the kicks' frames, nor past the path's end). log:
+      // each frame that stepped [n, ms (its timestamp less the last that
+      // stepped), sim ms run, path m from, to, m/s, cm across the path, cm
+      // along it, cm up]; entries: [gate, frame n, pass or miss] as the
+      // frame ends went into the gates' spheres.
+      v: 0, dt: 0, from: d, kick: false, paced: 0, simMax: 0, across: 0, log: [], entries: [], gates };
     const hover = o.hover || 0.42;
     s.setTestStick({ r: 0, p: 0, y: 0, t: hover });
-    const along = (dd) => { const a = at(dd), n = at(Math.min(f.total, dd + 0.05)), L = Math.hypot(n.x - a.x, n.y - a.y, n.z - a.z) || 1; return { x: (n.x - a.x) / L * v, y: (n.y - a.y) / L * v, z: (n.z - a.z) / L * v }; };
-    let sim0 = null;
-    const dAt = (sim) => d0 + v * (sim - sim0) / 1000;
-    window.__preFrame = () => {
+    const unit = (dd) => { const a = at(dd), n = at(Math.min(f.total, dd + 0.05)), L = Math.hypot(n.x - a.x, n.y - a.y, n.z - a.z) || 1; return { x: (n.x - a.x) / L, y: (n.y - a.y) / L, z: (n.z - a.z) / L }; };
+    const along = (dd, vv) => { const u = unit(dd); return { x: u.x * vv, y: u.y * vv, z: u.z * vv }; };
+    const gateNext = () => { const m = /GATE (\d+)\//.exec($('osdGate').textContent); return m ? +m[1] : -1; };
+    // tsAt: the last frame's timestamp; stepTs: the last that stepped the sim
+    // (the page's lastFrameAt).
+    let simAt = null, tsAt = null, stepTs = null, inGate = -1, next = gateNext();
+    window.__preFrame = (ts) => {
       if (f.over) { window.__preFrame = null; return; }
       const now = s.simClockMs();
-      if (sim0 == null) sim0 = now;
-      if (!s.resultCard().paused) f.d = dAt(now);
+      if (simAt != null) {
+        // The last frame: f.v along the path for the sim time it ran. Where
+        // a frame that stepped ended is where the page checked the gates.
+        const ran = now - simAt;
+        f.d += f.v * ran / 1000;
+        f.simMax = Math.max(f.simMax, ran);
+        const cs = ran > 0 ? s.coreState() : {};
+        if (ran > 0) { stepTs = tsAt; if (f.v < v) f.paced++; }
+        if (cs.position) {
+          const p = scene(cs.position), w = at(Math.min(f.d, f.total)), u = unit(Math.min(f.d, f.total));
+          const dx = p.x - w.x, dy = p.y - w.y, dz = p.z - w.z, al = dx * u.x + dy * u.y + dz * u.z;
+          const ac = Math.hypot(dx - al * u.x, dy - al * u.y, dz - al * u.z);
+          if (!f.kick && f.d <= f.total) f.across = Math.max(f.across, ac);
+          let k = -1;
+          gates.forEach((g, i) => { const e = Math.hypot(p.x * 3.5 - g.x, p.y * 3.5 - g.y, p.z * 3.5 - g.z) / g.r; g.near = Math.min(g.near, e); if (e < 1) { g.ends++; k = i; } });
+          if (k >= 0 && k !== inGate) f.entries.push([k, f.log.length, k === next ? 'pass' : 'miss']);
+          inGate = k;
+          f.log.push([f.log.length, Math.round(f.dt), Math.round(ran), +f.from.toFixed(2), +f.d.toFixed(2), +f.v.toFixed(2), Math.round(ac * 100), Math.round(al * 100), Math.round(dy * 100)]);
+        }
+      }
+      next = gateNext();
+      // This frame: its speed (the sim time it can step: from the last frame
+      // that stepped, as the page's lastFrameAt), and the quad put on the path.
+      simAt = now; tsAt = ts;
+      f.dt = stepTs != null ? ts - stepTs : 250;
+      f.v = pace(Math.min(f.d, f.total), marks, f.dt, v);
+      f.from = f.d;
       const p = at(Math.min(f.d, f.total));
-      const q = kicks.some((k) => Math.abs(f.d - k) < 0.3) ? { x: p.x, y: p.y + 0.5, z: p.z } : p;
-      b.teleport(core(q), { x: 0, y: 0, z: 0, w: 1 }, core(along(f.d)));
+      f.kick = kicks.some((k) => Math.abs(f.d - k) < 0.3);
+      const q = f.kick ? { x: p.x, y: p.y + 0.5, z: p.z } : p;
+      b.teleport(core(q), { x: 0, y: 0, z: 0, w: 1 }, core(along(f.d, f.v)));
+    };
+    // A flight that ran out with no finish: the first gate the page still
+    // waits for (its OSD), gates no frame end went into, the gates entered
+    // out of turn (each a MISS), each gate's frame ends inside and closest
+    // end in radii, and the frames that crossed the gate waited for.
+    const report = () => {
+      const n = gateNext(), g = gates[n];
+      return { osd: $('osdGate').textContent, next: n, at: g ? +g.at.toFixed(2) : null, r: g ? +(g.r / 3.5).toFixed(3) : null,
+        never: gates.map((x, i) => (x.ends ? -1 : i)).filter((i) => i >= 0),
+        missed: f.entries.filter((e) => e[2] === 'miss').map((e) => ({ gate: e[0], frame: e[1], ms: f.log[e[1]] ? f.log[e[1]][1] : null })),
+        gates: gates.map((x, i) => [i, x.ends, +x.near.toFixed(2)]),
+        around: g ? f.log.filter((l) => l[4] >= g.at - 1 && l[3] <= g.at + 1) : [],
+        simMax: f.simMax, paced: f.paced, frames: f.log.length };
     };
     // Done: still where it is, hovering.
     const stop = () => { const c = s.coreState(); if (c.position) b.teleport({ x: c.position.x, y: c.position.y, z: c.position.z }, { x: 0, y: 0, z: 0, w: 1 }, { x: 0, y: 0, z: 0 }); };
@@ -390,11 +521,11 @@ const FLY = String.raw`import('/tools/coach_rig_autopilot.mjs').then((A) => {
         f.toastButtons = [...document.querySelectorAll('#toast button')].filter(shown).map((e) => Math.round(e.getBoundingClientRect().height));
         return;
       }
-      if (f.d >= f.total) { f.over = true; f.ms = Math.round(performance.now() - f.t0); f.ran = true; stop(); return; }
+      if (f.d >= f.total) { f.over = true; f.ms = Math.round(performance.now() - f.t0); f.ran = true; f.report = report(); stop(); return; }
       const cs = s.coreState(), thr = s.stickOverlay().stick.t;
       if (cs.armed) f.armed++;
       f.thrMin = Math.min(f.thrMin, thr); f.thrMax = Math.max(f.thrMax, thr);
-      if (sim0 != null && cs.position) { const w = core(at(Math.min(dAt(s.simClockMs()), f.total))); f.drift = Math.max(f.drift, Math.hypot(cs.position.x - w.x, cs.position.y - w.y, cs.position.z - w.z)); }
+      if (simAt != null && cs.position) { const w = core(at(Math.min(f.d + f.v * (s.simClockMs() - simAt) / 1000, f.total))); f.drift = Math.max(f.drift, Math.hypot(cs.position.x - w.x, cs.position.y - w.y, cs.position.z - w.z)); }
       const now = performance.now(), ms = now - last;
       last = now; f.frames++; f.longestMs = Math.max(f.longestMs, ms);
       requestAnimationFrame(step);
@@ -489,6 +620,7 @@ const FLY = String.raw`import('/tools/coach_rig_autopilot.mjs').then((A) => {
       toast: $('toast').textContent, lap: $('osdLap').innerText, touchLayer: getComputedStyle($('touchLayer') || document.body).visibility,
       flight: W.flight ? { over: W.flight.over, frames: W.flight.frames, longestMs: Math.round(W.flight.longestMs), d: +W.flight.d.toFixed(1), total: +W.flight.total.toFixed(1), ran: !!W.flight.ran, ms: W.flight.ms,
         armed: W.flight.armed, thr: [+W.flight.thrMin.toFixed(2), +W.flight.thrMax.toFixed(2)], drift: +W.flight.drift.toFixed(3),
+        paced: W.flight.paced, simMax: W.flight.simMax, across: W.flight.across != null ? +W.flight.across.toFixed(3) : undefined, report: W.flight.report,
         toast: W.flight.toast, toastSplits: W.flight.toastSplits, toastButtons: W.flight.toastButtons } : null,
       name: localStorage.getItem('quadmath_pilotName'), later: sessionStorage.getItem('quadmathSimNameLater') };
   };
@@ -610,7 +742,7 @@ async function openPage({ mobile, w, h, gpu, vsync }) {
   // window.__preFrame(ts): called once a frame, before any of the frame's
   // callbacks (the page's loop included), with the frame's timestamp, the one
   // the page steps its sim by (loop: stepCore(now - lastFrameAt)). FLY puts
-  // the quad there for the sim time the frame will end at.
+  // the quad on its path there and sets its speed for the frame.
   await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `(() => { const raf = window.requestAnimationFrame.bind(window); let last = -1;
     window.requestAnimationFrame = (cb) => raf((ts) => { if (ts !== last) { last = ts; const h = window.__preFrame; if (h) { try { h(ts); } catch (e) { window.__preFrameError = String(e && e.stack || e); } } } cb(ts); }); })();` });
   if (process.env.SIM_CPU_THROTTLE) await cdp('Emulation.setCPUThrottlingRate', { rate: +process.env.SIM_CPU_THROTTLE });
@@ -715,7 +847,7 @@ async function openPage({ mobile, w, h, gpu, vsync }) {
       if (s.flight && s.flight.over) break;
       await sleep(250);
     }
-    assert.ok(s.flight && s.flight.over && !s.flight.ran, 'the finish, before the path ran out: ' + JSON.stringify(s));
+    assert.ok(s.flight && s.flight.over && !s.flight.ran, 'the finish, before the path ran out: ' + JSON.stringify(s.flight && s.flight.report) + ' ' + JSON.stringify(s));
     return s;
   };
   // The Rig Loop flown armed by the autopilot (W.auto), from its pad: the
@@ -889,7 +1021,7 @@ async function nameAndPost(P, { mobile, input, press, name, taken, firstVisit })
   const rows2 = await P.board();
   assert.deepEqual(rows2.map((r) => r.name), [name], 'one row, theirs');
   assert.equal(rows2[0].timeMs, Math.min(first, rows2[0].timeMs), 'the board keeps their best');
-  return { first, second: rows2[0].timeMs, flights: [fin.flight, f2].map((f) => ({ frames: f.frames, ms: f.ms, longestMs: f.longestMs, armed: f.armed, thr: f.thr, drift: f.drift })) };
+  return { first, second: rows2[0].timeMs, flights: [fin.flight, f2].map((f) => ({ frames: f.frames, ms: f.ms, longestMs: f.longestMs, armed: f.armed, thr: f.thr, drift: f.drift, across: f.across, paced: f.paced, simMax: f.simMax })) };
 }
 
 test('desktop, keyboard: a fresh visitor finishes the Rig Loop, names, posts (Enter), sees their row; the next finish posts with no card; another visitor\'s Not now holds', { timeout: 10 * 60 * 1000 }, async (t) => {
