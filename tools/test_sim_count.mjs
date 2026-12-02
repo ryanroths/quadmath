@@ -25,6 +25,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   COUNT_EVENTS, COUNT_CLASSES, COUNT_CORES, COUNT_INPUTS, COUNT_FLEW_MS, COUNT_BODY_MAX, RATE_COUNT_MAX,
+  COUNT_FS_EVENTS, COUNT_MAPS,
   normalizeCountPing, countPingsOff, countOwnerOff, COUNT_OWNER_KEY, createCountPings, utcDateId, LEADERBOARD_URL,
 } from '../sim-retention.js';
 import { handleLeaderboard } from '../workers/sim-leaderboard/src/index.js';
@@ -35,18 +36,30 @@ const read = (p) => readFileSync(join(root, p), 'utf8');
 const ORIGIN = 'https://quadmath.com';
 const PING = { event: 'ready', class: 65, core: 'bf', input: 'keyboard' };
 
-test('a ping is exactly { event, class, core, input }, each an allowed value', () => {
-  assert.deepEqual([...COUNT_EVENTS], ['ready', 'kbd', 'arm', 'flew30', 'pack2', 'race', 'lap', 'name']);
+test('a ping is exactly { event, class, core, input } (and map with a freestyle event), each an allowed value', () => {
+  assert.deepEqual([...COUNT_EVENTS], [
+    'ready', 'kbd', 'arm', 'flew30', 'pack2', 'race', 'lap', 'name', 'fsrun', 'fsbronze', 'fssilver', 'fsgold', 'fsname',
+  ]);
+  assert.deepEqual([...COUNT_FS_EVENTS], ['fsrun', 'fsbronze', 'fssilver', 'fsgold', 'fsname']);
+  assert.deepEqual([...COUNT_MAPS], ['rig', 'house', 'depot', 'bando', 'playground']);
   assert.deepEqual([...COUNT_CLASSES], [65, 75, 85]);
   assert.deepEqual([...COUNT_CORES], ['bf', 'js']);
   assert.deepEqual([...COUNT_INPUTS], ['radio', 'gamepad', 'keyboard', 'touch']);
   assert.equal(COUNT_FLEW_MS, 30000);
   let n = 0;
   for (const event of COUNT_EVENTS) for (const c of COUNT_CLASSES) for (const core of COUNT_CORES) for (const input of COUNT_INPUTS) {
-    assert.deepEqual(normalizeCountPing({ event, class: c, core, input }), { ok: true, event, class: c, core, input });
-    n++;
+    if (!COUNT_FS_EVENTS.includes(event)) {
+      assert.deepEqual(normalizeCountPing({ event, class: c, core, input }), { ok: true, event, class: c, core, input, key: event });
+      n++;
+      continue;
+    }
+    for (const map of COUNT_MAPS) {
+      assert.deepEqual(normalizeCountPing({ event, class: c, core, input, map }), { ok: true, event, class: c, core, input, map, key: event + '.' + map });
+      n++;
+    }
   }
-  assert.equal(n, 192, 'at most 192 rows a day');
+  assert.equal(n, 192 + 5 * 5 * 24, 'at most 792 rows a day');
+  const FS = { ...PING, event: 'fsrun', map: 'depot' };
   const bad = [
     [null, 'BAD PING'], ['ready', 'BAD PING'], [[], 'BAD PING'], [{}, 'BAD PING'],
     [{ ...PING, extra: 1 }, 'BAD PING'], [{ event: 'ready', class: 65, core: 'bf' }, 'BAD PING'],
@@ -56,6 +69,9 @@ test('a ping is exactly { event, class, core, input }, each an allowed value', (
     [{ ...PING, class: '65' }, 'BAD CLASS'], [{ ...PING, class: 66 }, 'BAD CLASS'], [{ ...PING, class: 65.5 }, 'BAD CLASS'], [{ ...PING, class: null }, 'BAD CLASS'],
     [{ ...PING, core: 'BF' }, 'BAD CORE'], [{ ...PING, core: 'sim' }, 'BAD CORE'],
     [{ ...PING, input: 'mouse' }, 'BAD INPUT'], [{ ...PING, input: ['keyboard'] }, 'BAD INPUT'],
+    [{ ...PING, map: 'depot' }, 'BAD PING'], [{ ...FS, map: undefined }, 'BAD MAP'], [{ event: 'fsgold', class: 65, core: 'bf', input: 'touch' }, 'BAD PING'],
+    [{ ...FS, extra: 1 }, 'BAD PING'], [{ ...FS, map: 'city' }, 'BAD MAP'], [{ ...FS, map: 'Depot' }, 'BAD MAP'], [{ ...FS, map: 3 }, 'BAD MAP'],
+    [{ ...FS, map: 'toString' }, 'BAD MAP'], [{ ...FS, class: 70 }, 'BAD CLASS'],
   ];
   for (const [body, reason] of bad) assert.deepEqual(normalizeCountPing(body), { ok: false, reason }, JSON.stringify(body));
 });
@@ -104,19 +120,23 @@ test('the owner\'s opt-out: ?nocount=1 keeps one key, every load after is off; ?
 });
 
 test('each event counts once per page load; ready first, pack2 after an arm; off sends nothing', () => {
-  const ctx = { class: 75, core: 'bf', input: 'gamepad' };
+  const ctx = { class: 75, core: 'bf', input: 'gamepad', map: 'bando' };
   const sent = [];
   const pings = createCountPings({ send: (b) => sent.push(b), off: () => '' });
   assert.equal(pings.note('arm', ctx), false, 'nothing before ready');
   assert.equal(pings.note('pack2', ctx), false);
   assert.equal(pings.note('ready', ctx), true);
   assert.equal(pings.note('pack2', ctx), false, 'pack2 waits for an arm');
-  for (const e of ['kbd', 'arm', 'flew30', 'pack2', 'race', 'lap', 'name']) assert.equal(pings.note(e, ctx), true, e);
+  for (const e of ['kbd', 'arm', 'flew30', 'pack2', 'race', 'lap', 'name', ...COUNT_FS_EVENTS]) assert.equal(pings.note(e, ctx), true, e);
   for (let i = 0; i < 3; i++) for (const e of COUNT_EVENTS) assert.equal(pings.note(e, ctx), false, e + ' again');
   assert.equal(pings.note('hello', ctx), false);
   assert.deepEqual(sent.map((b) => b.event), [...COUNT_EVENTS], 'each once, in order');
-  for (const b of sent) assert.deepEqual(Object.keys(b), ['event', 'class', 'core', 'input'], 'nothing else in a ping');
-  assert.deepEqual(sent[0], { event: 'ready', ...ctx });
+  for (const b of sent) {
+    const fs = COUNT_FS_EVENTS.includes(b.event);
+    assert.deepEqual(Object.keys(b), fs ? ['event', 'class', 'core', 'input', 'map'] : ['event', 'class', 'core', 'input'], 'nothing else in a ping');
+  }
+  assert.deepEqual(sent[0], { event: 'ready', class: 75, core: 'bf', input: 'gamepad' }, 'the map only with a freestyle event');
+  assert.deepEqual(sent.find((b) => b.event === 'fsgold'), { event: 'fsgold', ...ctx });
   assert.deepEqual(pings.sent(), [...COUNT_EVENTS]);
 
   // A new page load: a new counter, so ready again (nothing outlives the page).
@@ -230,6 +250,14 @@ test('POST /api/count: a ping adds one to its day\'s row in one write; anything 
   assert.deepEqual(w.counts().filter((r) => r.event === 'race').map((r) => r.n), [1]);
   assert.equal((await w.post({ ...PING, event: 'kbd' })).status, 204, 'kbd');
   assert.deepEqual(w.counts().filter((r) => r.event === 'kbd').map((r) => r.n), [1]);
+  // A freestyle event is kept with its map in the event column (event.map),
+  // so the table needs no new column; without a map it is refused.
+  assert.equal((await w.post({ ...PING, event: 'fsrun', map: 'depot' })).status, 204, 'fsrun');
+  assert.equal((await w.post({ ...PING, event: 'fsrun', map: 'depot' })).status, 204);
+  assert.equal((await w.post({ ...PING, event: 'fsgold', map: 'bando' })).status, 204, 'fsgold');
+  assert.deepEqual(w.counts().filter((r) => r.event.startsWith('fs')).map((r) => [r.event, r.n]), [['fsgold.bando', 1], ['fsrun.depot', 2]]);
+  assert.deepEqual(await w.post({ ...PING, event: 'fsrun' }), { status: 400, json: { ok: false, reason: 'BAD PING' } });
+  assert.deepEqual(await w.post({ ...PING, event: 'fsrun', map: 'moon' }), { status: 400, json: { ok: false, reason: 'BAD MAP' } });
   // GET is no route.
   const g = await handleLeaderboard(new Request('https://w.test/api/count'), w.env);
   assert.equal(g.status, 404);
@@ -250,13 +278,13 @@ test('the safety valve: a count write that fails is dropped, still a 204, and th
   assert.equal((await r.json()).online, true);
   // And the counts' failures never reach the top-level catch (500).
   c.fail(true);
-  const all = await Promise.all(COUNT_EVENTS.map((event) => w.post({ ...PING, event })));
+  const all = await Promise.all(COUNT_EVENTS.map((event) => w.post(COUNT_FS_EVENTS.includes(event) ? { ...PING, event, map: 'rig' } : { ...PING, event })));
   c.fail(false);
   assert.ok(all.every((x) => x.status === 204), JSON.stringify(all));
 });
 
 test('the rate limit: RATE_COUNT_MAX an hour per client, in memory, never D1; a new hour starts over', async (t) => {
-  assert.equal(RATE_COUNT_MAX, 30);
+  assert.equal(RATE_COUNT_MAX, 39);
   const w = worker();
   for (let i = 0; i < RATE_COUNT_MAX; i++) assert.equal((await w.post(PING)).status, 204, 'ping ' + (i + 1));
   assert.deepEqual(await w.post(PING), { status: 429, json: { ok: false, reason: 'RATE LIMIT' } });
@@ -308,6 +336,24 @@ test('DEPLOY.md: the last 14 days as a funnel per day, and split by input, on re
   assert.equal(s.length, 4);
 });
 
+test('DEPLOY.md: the freestyle runs per map, on real rows (event.map)', async () => {
+  const md = read('workers/sim-leaderboard/DEPLOY.md');
+  const q = [...md.matchAll(/^npx wrangler d1 execute quadmath-sim-leaderboard --remote --command "(SELECT substr\(event[^"]+ FROM counts [^"]+)"$/gm)].map((m) => m[1]);
+  assert.equal(q.length, 1, 'the freestyle command');
+  const w = worker();
+  const day = (d) => new Date(Date.now() - d * 86400_000).toISOString().slice(0, 10);
+  const add = (d, event, input, n) => w.DB.exec(`INSERT INTO counts (day, event, class, core, input, n) VALUES ('${day(d)}', '${event}', 65, 'bf', '${input}', ${n})`);
+  for (const [event, n] of [['fsrun.depot', 40], ['fsbronze.depot', 30], ['fssilver.depot', 9], ['fsgold.depot', 2], ['fsrun.bando', 7], ['fsname.bando', 1]]) add(0, event, 'keyboard', n);
+  add(3, 'fsrun.depot', 'touch', 5);
+  add(14, 'fsrun.depot', 'touch', 999);
+  add(0, 'ready', 'keyboard', 100);
+  add(0, 'flew30', 'keyboard', 50);
+  assert.deepEqual(w.DB.rows(q[0]), [
+    { map: 'depot', fsrun: 45, fsbronze: 30, fssilver: 9, fsgold: 2, fsname: 0 },
+    { map: 'bando', fsrun: 7, fsbronze: 0, fssilver: 0, fsgold: 0, fsname: 1 },
+  ], 'per map, 14 days, the race funnel left out');
+});
+
 // sim.html is one inline module; its counting is checked in its source.
 function extract(src, name) {
   const start = src.indexOf(`function ${name}(`);
@@ -333,7 +379,7 @@ test('sim.html: one beacon per event, the events where they happen, nothing stor
   assert.ok(block.includes("off:()=>countOffAtLoad||(testPilotUsed?'test':''),"));
   assert.ok(block.includes("navigator.sendBeacon(url+'/api/count',data)") && block.includes("keepalive:true,credentials:'omit'"));
   assert.ok(!/toast\(/.test(block), 'never says anything');
-  assert.ok(extract(html, 'countNote').includes("countPings.note(event,()=>({class:classId(currentBuild&&currentBuild.frameMm),core:core.kind,input:bfInputKind()}))"));
+  assert.ok(extract(html, 'countNote').includes("countPings.note(event,()=>({class:classId(currentBuild&&currentBuild.frameMm),core:core.kind,input:bfInputKind(),map}))"));
   // Where each event comes from.
   assert.ok(extract(html, 'loop').includes('countReadyWatch();'));
   assert.ok(extract(html, 'countReadyWatch').includes("if(core.kind!=='bf'&&bfWanted()&&!bfOf().failed)return;"));
@@ -358,7 +404,12 @@ test('sim.html: one beacon per event, the events where they happen, nothing stor
   assert.ok(extract(html, 'maybeSubmitTrackBoard').includes("countNote('name');"));
   // A built-in race's board: on the post the Worker took (the finish, or the result card's Post).
   assert.ok(extract(html, 'maybeSubmitBuiltin').includes("if(j&&j.ok)countNote('name');"));
-  assert.equal(html.split("countNote('").length - 1, 13, 'ready, kbd twice (the choice, after ready), arm, flew30, pack2, race, two laps, four names');
+  // The freestyle run's: fsrun at its time, a medal's at its line, each with the run's map.
+  const fs = extract(html, 'fsRunResult');
+  assert.ok(fs.includes("if(r.end==='time')countNote('fsrun',map);"));
+  assert.ok(fs.includes("for(let i=1;i<=rank;i++)countNote(['','fsbronze','fssilver','fsgold'][i],map);"));
+  assert.ok(extract(html, 'stepCore').includes('fsRunTick(simClockMs-simAtMs);'));
+  assert.equal(html.split("countNote('").length - 1, 14, 'ready, kbd twice (the choice, after ready), arm, flew30, pack2, race, two laps, four names, fsrun');
   // The beacon's host is in connect-src.
   const csp = html.match(/<meta http-equiv="Content-Security-Policy" content="([^"]+)"/)[1];
   const connect = csp.split(';').map((s) => s.trim()).find((s) => s.startsWith('connect-src')).split(/\s+/);

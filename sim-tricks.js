@@ -184,6 +184,81 @@ export const RUN_CLOSE_S = 4;
 // by a crack under 10 cm).
 export const PROX_FACE_M = 0.1;
 export const PROX_TOUCH_M = 0.05;
+// A run's medal lines per mode and map: [bronze, silver, gold] run scores.
+// Angle cannot flip, roll or loop, so its lines come from what Angle flies
+// (Yaw Spin, Proximity, Orbit and Trippy round an object, the Cradle, the
+// Dive); Acro has its own. A map with none has no medals yet. Lines may move
+// (no line moves until a map has 200 runs); a medal earned is kept
+// (recordMedal never lowers one).
+export const MEDAL_LINES = Object.freeze({
+  angle: Object.freeze({
+    rig: Object.freeze([200, 500, 1300]),
+    house: Object.freeze([200, 500, 1100]),
+    depot: Object.freeze([200, 500, 1300]),
+    bando: Object.freeze([200, 500, 1300]),
+  }),
+  acro: Object.freeze({}),
+});
+export const MEDAL_NAMES = Object.freeze(['', 'BRONZE', 'SILVER', 'GOLD']);
+
+export function medalLines(map, mode) {
+  const m = MEDAL_LINES[mode === 'angle' ? 'angle' : 'acro'];
+  return (m && Object.prototype.hasOwnProperty.call(m, map) && m[map]) || null;
+}
+
+// The medal a score earns (0 none, 1 bronze, 2 silver, 3 gold).
+export function medalRank(map, mode, score) {
+  const l = medalLines(map, mode);
+  if (!l) return 0;
+  let r = 0;
+  for (let i = 0; i < 3; i++) if (score >= l[i]) r = i + 1;
+  return r;
+}
+
+// The next medal past the one held (held: a medal earned before, kept), as
+// { rank, at }, or null at gold or on a map with no lines.
+export function nextMedal(map, mode, score, held) {
+  const l = medalLines(map, mode);
+  if (!l) return null;
+  const have = Math.max(Math.floor(+held || 0), medalRank(map, mode, score));
+  return have >= 3 ? null : { rank: have + 1, at: l[have] };
+}
+
+// A map's geometry, for its run board: FNV-1a over every box a trick reads
+// (the gates left out), corners in hundredths of a scene unit, the boxes
+// sorted, as 8 hex digits. A map edit gives its board a new key, and only
+// that map's.
+export function geoHash(colliders) {
+  const rows = [];
+  for (const c of colliders || []) {
+    if (!c || !c.min || !c.max || c._tag === 'gate') continue;
+    rows.push([c.min.x, c.min.y, c.min.z, c.max.x, c.max.y, c.max.z].map((v) => Math.round(v * 100)).join(','));
+  }
+  rows.sort();
+  const s = rows.join(';');
+  let h = 0x811c9dc5;
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 0x01000193);
+  }
+  return (h >>> 0).toString(16).padStart(8, '0');
+}
+
+// A run board's key (the run's best): map, geometry, class, mode, physics.
+// A medal's key: map and mode only, so neither a map edit nor a physics
+// release takes one away.
+export function runBoardKey(map, geo, cls, mode, physVer) {
+  return 'f.' + map + '.' + geo + '.' + cls + '.' + (mode === 'angle' ? 'angle' : 'acro') + '.p' + physVer;
+}
+export function medalKey(map, mode) {
+  return 'm.' + map + '.' + (mode === 'angle' ? 'angle' : 'acro');
+}
+
+// The run's clock on the HUD: m:ss left, rounded up.
+export function runClock(left) {
+  const s = Math.max(0, Math.ceil(left - 1e-6));
+  return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
+}
 
 const INDOOR_IDS = Object.freeze({
   living: 1, garage: 1, warehouse: 1, office: 1, gym: 1, trainer: 1, room: 1, rig: 1, house: 1, depot: 1, bando: 1,
@@ -4012,6 +4087,12 @@ export function createTricks(opts) {
   // Tests only (_pend): a call waiting, as pendingCalls would see one.
   let testPend = false;
   function waiting() { return testPend || pendingCalls(det); }
+  // The page that runs them (o.runs) shows the run on the HUD's score line in
+  // place of the session's: the clock and its score, then LAND TO GO AGAIN,
+  // then between runs the board's best and the next medal (runInfo, from the
+  // page: the board key, the medal key, the map and the mode).
+  const runHud = o.runs === true;
+  const runInfo = { key: '', medal: '', map: '', mode: 'angle' };
   let popName = '';
   let popUntil = 0;
   let scoreShown = '';
@@ -4112,6 +4193,24 @@ export function createTricks(opts) {
     }
   }
 
+  // The HUD's line while the page runs them (runHud): '0:42 · 640' in a run;
+  // 'RUN 820 · LAND TO GO AGAIN' after it; between runs 'BEST 1,020 ·
+  // SILVER · GOLD AT 1,300' (or 'BRONZE AT 200' before a first).
+  function runLine() {
+    if (run.state === 'running') {
+      return runClock(RUN_S - run.t) + ' · ' + formatScoreFull(run.score + (combo.live ? combo.points : 0));
+    }
+    if (run.state === 'done') return 'RUN ' + formatScoreFull(run.score) + ' · LAND TO GO AGAIN';
+    const best = runBest(store, runInfo.key);
+    const held = medalFor(store, runInfo.medal);
+    const nx = nextMedal(runInfo.map, runInfo.mode, best, held);
+    const parts = [];
+    if (best > 0) parts.push('BEST ' + formatScoreFull(best));
+    if (held > 0) parts.push(MEDAL_NAMES[held]);
+    if (nx) parts.push(MEDAL_NAMES[nx.rank] + ' AT ' + formatScoreFull(nx.at));
+    return parts.join(' · ');
+  }
+
   function paintHud(t) {
     if (!doc) return;
     if (!hudEls) hudEls = ensureHud(doc);
@@ -4133,7 +4232,8 @@ export function createTricks(opts) {
       hudEls.bar.className = combo.live ? 'show' : '';
       const frac = combo.live ? Math.min(1, remain / COMBO_WINDOW_S) : 0;
       if (hudEls.fill) hudEls.fill.style.transform = 'scaleX(' + (frac < 0 ? 0 : frac).toFixed(3) + ')';
-      const line = formatScoreFull(session) + (combo.live ? ('  +' + formatScoreFull(combo.points)) : '');
+      const line = runHud ? runLine()
+        : formatScoreFull(session) + (combo.live ? ('  +' + formatScoreFull(combo.points)) : '');
       if (line !== scoreShown) {
         scoreShown = line;
         hudEls.score.textContent = line;
@@ -4509,6 +4609,24 @@ export function createTricks(opts) {
     // The run's score so far, a live combo's points included.
     runScore: function () { return run.score + (run.state === 'running' && combo.live ? combo.points : 0); },
     runResult: function () { return run.result; },
+    // While a run flies: its board changes (an Angle run flown on in Acro
+    // goes on the Acro board).
+    setRunKey: function (key) {
+      if (run.state !== 'running' || !key) return false;
+      run.key = String(key);
+      return true;
+    },
+    runKey: function () { return run.key; },
+    // The HUD's run line as it reads now (runHud), for tests.
+    runHudLine: function () { return runLine(); },
+    // The board the HUD's line between runs reads (runHud).
+    setRunInfo: function (i) {
+      const v = i || {};
+      runInfo.key = v.key ? String(v.key) : '';
+      runInfo.medal = v.medal ? String(v.medal) : '';
+      runInfo.map = v.map ? String(v.map) : '';
+      runInfo.mode = v.mode === 'angle' ? 'angle' : 'acro';
+    },
     runBest: function (key) { return runBest(store, key || run.key || mapId); },
     medalFor: function (key) { return medalFor(store, key); },
     recordMedal: function (key, rank) {

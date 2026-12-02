@@ -81,7 +81,18 @@ export const RATE_SHARE_MAX = 12;
 //   race    a race started: gate 0 of any race passed (sim.html startRun)
 //   lap     the first timed lap finished (a loop's lap, a line's finish)
 //   name    a board took a run under the pilot's name (claiming it)
-export const COUNT_EVENTS = Object.freeze(['ready', 'kbd', 'arm', 'flew30', 'pack2', 'race', 'lap', 'name']);
+// The freestyle run's (sim-tricks.js RUN_S), each with the run's map (map:
+// one of COUNT_MAPS), kept in the Worker as event.map ('fsrun.depot'), so the
+// counts table needs no new column:
+//   fsrun   a run flown to its time (60 s)
+//   fsbronze, fssilver, fsgold  a run that scored that medal's line or more
+//   fsname  a freestyle board took a run under the pilot's name
+export const COUNT_EVENTS = Object.freeze([
+  'ready', 'kbd', 'arm', 'flew30', 'pack2', 'race', 'lap', 'name',
+  'fsrun', 'fsbronze', 'fssilver', 'fsgold', 'fsname',
+]);
+export const COUNT_FS_EVENTS = Object.freeze(['fsrun', 'fsbronze', 'fssilver', 'fsgold', 'fsname']);
+export const COUNT_MAPS = Object.freeze(['rig', 'house', 'depot', 'bando', 'playground']);
 export const COUNT_CLASSES = Object.freeze([65, 75, 85]);
 export const COUNT_CORES = Object.freeze(['bf', 'js']);
 export const COUNT_INPUTS = Object.freeze(['radio', 'gamepad', 'keyboard', 'touch']);
@@ -89,21 +100,30 @@ export const COUNT_FLEW_MS = 30000;
 // A ping is about 60 bytes; anything past this is not one.
 export const COUNT_BODY_MAX = 256;
 // Pings per client per UTC hour, counted in the Worker's memory
-// (countAllowed), never in D1: three full funnels of eight.
-export const RATE_COUNT_MAX = 30;
+// (countAllowed), never in D1: three full funnels of thirteen.
+export const RATE_COUNT_MAX = 39;
 const COUNT_KEYS = Object.freeze(['event', 'class', 'core', 'input']);
+const COUNT_FS_KEYS = Object.freeze(['event', 'class', 'core', 'input', 'map']);
 
-// A ping as the Worker takes it: exactly { event, class, core, input }, each
-// one of its allowed values (class a number); anything else is refused.
+// A ping as the Worker takes it: exactly { event, class, core, input }, and
+// map with a freestyle event (COUNT_FS_EVENTS) and only then, each one of its
+// allowed values (class a number); anything else is refused. key: the event
+// as the counts table keeps it (event.map for a freestyle one).
 export function normalizeCountPing(body) {
   if (!body || typeof body !== 'object' || Array.isArray(body)) return { ok: false, reason: 'BAD PING' };
   const keys = Object.keys(body);
-  if (keys.length !== COUNT_KEYS.length || !COUNT_KEYS.every((k) => keys.includes(k))) return { ok: false, reason: 'BAD PING' };
+  const fs = typeof body.event === 'string' && COUNT_FS_EVENTS.includes(body.event);
+  const want = fs ? COUNT_FS_KEYS : COUNT_KEYS;
+  if (keys.length !== want.length || !want.every((k) => keys.includes(k))) return { ok: false, reason: 'BAD PING' };
   if (typeof body.event !== 'string' || !COUNT_EVENTS.includes(body.event)) return { ok: false, reason: 'BAD EVENT' };
   if (!Number.isInteger(body.class) || !COUNT_CLASSES.includes(body.class)) return { ok: false, reason: 'BAD CLASS' };
   if (typeof body.core !== 'string' || !COUNT_CORES.includes(body.core)) return { ok: false, reason: 'BAD CORE' };
   if (typeof body.input !== 'string' || !COUNT_INPUTS.includes(body.input)) return { ok: false, reason: 'BAD INPUT' };
-  return { ok: true, event: body.event, class: body.class, core: body.core, input: body.input };
+  if (fs && (typeof body.map !== 'string' || !COUNT_MAPS.includes(body.map))) return { ok: false, reason: 'BAD MAP' };
+  const ping = { ok: true, event: body.event, class: body.class, core: body.core, input: body.input };
+  if (fs) ping.map = body.map;
+  ping.key = fs ? body.event + '.' + body.map : body.event;
+  return ping;
 }
 
 // Why this page load sends no counts, or '' to send: Global Privacy Control
@@ -160,10 +180,15 @@ export function createCountPings({ send, off } = {}) {
       if (event === 'pack2' && !sent.has('arm')) return false;
       if (off && off()) return false;
       const c = (typeof ctx === 'function' ? ctx() : ctx) || {};
-      const ping = normalizeCountPing({ event, class: c.class, core: c.core, input: c.input });
+      const fs = COUNT_FS_EVENTS.includes(event);
+      const body = { event, class: c.class, core: c.core, input: c.input };
+      if (fs) body.map = c.map;
+      const ping = normalizeCountPing(body);
       if (!ping.ok) return false;
       sent.add(event);
-      try { if (send) send({ event: ping.event, class: ping.class, core: ping.core, input: ping.input }); } catch (e) { /* never in the pilot's way */ }
+      const out = { event: ping.event, class: ping.class, core: ping.core, input: ping.input };
+      if (fs) out.map = ping.map;
+      try { if (send) send(out); } catch (e) { /* never in the pilot's way */ }
       return true;
     },
   };

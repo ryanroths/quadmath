@@ -1539,7 +1539,8 @@ import {
 } from "./sim-coach.js?v=515d32fb42ad";
 import {
   TRICKS_KEY, createTricks, trickLineupText,
-} from "./sim-tricks.js?v=6557b75ed3fb";
+  MEDAL_NAMES, medalRank, nextMedal, geoHash, runBoardKey, medalKey, formatScoreFull,
+} from "./sim-tricks.js?v=21deea7693c7";
 import {
   DAILY_KEY, DAILY_LINE_KEY, BOARD_KEY, SKIN_KEY, SHARE_PREFIX as QM2_PREFIX, DUEL_KIND,
   utcDateId, utcWeekId, dailyTrackFor, weeklyTrackFor, trackFromRetentionId,
@@ -1562,14 +1563,14 @@ import {
   customBoardKey, customTrackCode, normalizeTrackSubmit, isCustomBoardTrackId, customTrackProblem,
   CUSTOM_TRACK_MIN_GATES, CUSTOM_TRACK_CODE_MAX, builtinFloorMs,
   builtinTrackHash, normalizeBuiltinSubmit, BUILTIN_GHOST_MAX_SAMPLES,
-  createCountPings, countPingsOff, countOwnerOff, COUNT_FLEW_MS,
-} from "./sim-retention.js?v=1a623289ad54";
+  createCountPings, countPingsOff, countOwnerOff, COUNT_FLEW_MS, PHYS_VER,
+} from "./sim-retention.js?v=5a8c6a6db49b";
 import {
   SECRETS_KEY, SECRET_SKINS, createSecrets, loadSecrets, saveSecrets,
   sparksLabel, menuSparksText, allSkins, catalogSkinById, catalogSkinUnlocked,
   catalogSkinLabel, loadCatalogSkinId, saveCatalogSkinId, resolveCatalogSkin,
   freestyleSecretsActive, placementsFor, isSecretsMap,
-} from "./sim-secrets.js?v=a51727312d96";
+} from "./sim-secrets.js?v=d18795b799e7";
 import {hasHunt,huntTitle,makeHunt,huntStep,huntTick,huntReset,huntSave,huntCounts,huntComplete,huntList,
   fmtHuntTime,huntShareText,GAP_HUNT_KEY} from "./sim-gap-hunt.js?v=4a5ecaff628d";
 window._simBooted=true; // tells the watchdog above the module actually executed
@@ -1630,9 +1631,10 @@ const countPings=createCountPings({
   },
 });
 // What a ping says of the pilot: the class flown, the core flying it, the
-// input (bfInputKind: a radio, another pad, touch or the keyboard).
-function countNote(event){
-  return countPings.note(event,()=>({class:classId(currentBuild&&currentBuild.frameMm),core:core.kind,input:bfInputKind()}));
+// input (bfInputKind: a radio, another pad, touch or the keyboard); and a
+// freestyle run's event its map (sim-retention.js COUNT_FS_EVENTS).
+function countNote(event,map){
+  return countPings.note(event,()=>({class:classId(currentBuild&&currentBuild.frameMm),core:core.kind,input:bfInputKind(),map}));
 }
 // ready: the page booted and the class's core flies (a bf class once
 // Betaflight has taken over or failed to load). Asked each frame until sent.
@@ -1733,7 +1735,12 @@ function tickRaceOffer(ms){
     if(raceOffer.airMs>=RACE_OFFER_AIR_MS)raceOffer.due=true;
   }else if(raceOffer.shows===1&&was&&!armed)raceOffer.due=true;
   const tune=panel.classList.contains('open');
-  if(raceOffer.due&&!tune){raceOffer.due=false;showRaceOffer(t);}
+  // Held while a freestyle run flies (fsRunTick): RACE sits by the throttle
+  // on touch. A run begun takes a showing down; one due waits for the run's
+  // end, so the first comes at its TIME, beside the result.
+  const held=!!(tricks&&tricks.runState()==='running');
+  if(held&&raceOffer.until)showRaceOffer(null);
+  if(raceOffer.due&&!tune&&!held){raceOffer.due=false;showRaceOffer(t);}
   if(!raceOffer.until)return;
   if(tune){raceOffer.until+=ms;return;}
   if(simClockMs>=raceOffer.until)showRaceOffer(null);
@@ -4528,9 +4535,75 @@ function newPack(){
   if(replayOn)return;
   if((coach&&coach.isActive())||attemptTrack()){resetQuad();toast('NEW PACK');return;}
   if(cs.airborne){toast('LAND FOR A NEW PACK');return;}
+  // A freestyle run ends here, its score kept (fsRunTick shows it).
+  try{if(tricks&&tricks.runState()==='running')tricks.endRun('pack');}catch(e){}
   if(core.kind==='bf')placeQuadAt(state.pos.x,state.pos.y,state.pos.z,curHeading(),FRESH);
   else{battCharge=1;battV=BATT_FULL;}
   toast('NEW PACK');
+}
+// ---------- The freestyle run (sim-tricks.js RUN_S, beginRun) ----------
+// 60 s of sim time from takeoff, in free flight. A run begins the first time
+// the quad is in the air (inTheAir) with none flying; once its time is up it
+// is ready again 0.5 s after the quad lands, or at a disarm, so a bounce
+// starts nothing (the HUD says LAND TO GO AGAIN). Its board: the map, the
+// map's geometry (geoHash), the class, the mode and PHYS_VER (runBoardKey);
+// the mode is Angle unless anything else flew in the run, which puts it on
+// the Acro board. Medals per map and mode (medalKey), never taken away. R or
+// a new pack ends a run early, its score kept; a change of class, build or
+// core, 3D or Coach voids it (a map change and leaving free flight void it
+// in tricks). The result is a toast: nothing waits on the pilot, and the
+// race offer waits for the run (tickRaceOffer).
+const FS_READY_LAND_MS=500;
+const fsRun={landMs:0,acro:false,map:'',build:null,core:'',shown:null,geoMap:'',geo:'',info:''};
+function fsGeo(){
+  if(fsRun.geoMap!==currentMap){fsRun.geoMap=currentMap;fsRun.geo=geoHash(colliders);}
+  return fsRun.geo;
+}
+function fsMode(){return (qp.flightMode||flightMode)==='angle'?'angle':'acro';}
+function fsKey(mode){return runBoardKey(currentMap,fsGeo(),classId(currentBuild&&currentBuild.frameMm),mode,PHYS_VER);}
+// Each step of the core (stepCore), with the sim time it ran.
+function fsRunTick(ms){
+  if(!tricks||!tricks.isActive())return;
+  const st=tricks.runState();
+  if(coach&&coach.isActive()){if(st==='running')tricks.voidRun('coach');return;}
+  if(st==='running'){
+    if(currentBuild!==fsRun.build||core.kind!==fsRun.core||threeD)tricks.voidRun('build');
+    else if(!fsRun.acro&&fsMode()!=='angle'){fsRun.acro=true;tricks.setRunKey(fsKey('acro'));}
+  }else if(st==='done'){
+    if(!cs.armed)fsRun.landMs=FS_READY_LAND_MS;
+    else if(inTheAir())fsRun.landMs=0;
+    else fsRun.landMs+=ms;
+    if(fsRun.landMs>=FS_READY_LAND_MS)tricks.runReady();
+  }else if(cs.armed&&inTheAir()&&!threeD&&!replayOn&&!builderOn){
+    const mode=fsMode();
+    fsRun.acro=mode!=='angle';fsRun.map=currentMap;fsRun.build=currentBuild;fsRun.core=core.kind;fsRun.landMs=0;
+    tricks.beginRun(fsKey(mode));
+  }
+  const r=tricks.runResult();
+  if(r&&r!==fsRun.shown){fsRun.shown=r;fsRunResult(r);}
+  if(tricks.runState()==='idle'){
+    const mode=fsMode(),key=fsKey(mode);
+    if(key!==fsRun.info){fsRun.info=key;tricks.setRunInfo({key,medal:medalKey(currentMap,mode),map:currentMap,mode});}
+  }
+}
+// A run's end: its medal kept, its counts, and one toast (RUN 820 · BEST
+// 1,040 · SILVER · GOLD AT 1,300), none for an early end that scored nothing.
+function fsRunResult(r){
+  const mode=fsRun.acro?'acro':'angle',map=fsRun.map;
+  const mk=medalKey(map,mode);
+  const had=tricks.medalFor(mk);
+  const rank=medalRank(map,mode,r.score);
+  if(rank>had)tricks.recordMedal(mk,rank);
+  if(r.end==='time')countNote('fsrun',map);
+  for(let i=1;i<=rank;i++)countNote(['','fsbronze','fssilver','fsgold'][i],map);
+  if(!(r.score>0)&&r.end!=='time')return;
+  const parts=['RUN '+formatScoreFull(r.score)];
+  if(r.isBest&&r.prevBest>0)parts.push('NEW BEST');
+  else if(r.best>r.score)parts.push('BEST '+formatScoreFull(r.best));
+  if(rank>0)parts.push(MEDAL_NAMES[rank]+(rank>had?'!':''));
+  const nx=nextMedal(map,mode,r.score,Math.max(had,rank));
+  if(nx)parts.push(MEDAL_NAMES[nx.rank]+' AT '+formatScoreFull(nx.at));
+  toast(parts.join(' · '),{ms:4000});
 }
 // ---------- The House's backyard at boot ----------
 // Drawn in the boot's frames, the yard (its ground, wall, pool and kit: more
@@ -11056,6 +11129,7 @@ function stepCore(frameMs,now){
   syncStateFromCore();
   countFlight(simClockMs-simAtMs);
   tickRaceOffer(simClockMs-simAtMs);
+  fsRunTick(simClockMs-simAtMs);
   if(runActive&&core.kind==='js')runSawJs=true;
   armFxWatch();
   bfArmWatch();
@@ -11966,6 +12040,7 @@ tricks=createTricks({
   muted:()=>simAudio.muted||!musicOn, // its blips are off the master bus too: M silences them
   now:()=>performance.now()*0.001,
   debug:(()=>{try{return new URLSearchParams(location.search).get('trickdebug')==='1';}catch(e){return false;}})(),
+  runs:true, // the HUD's line is the freestyle run's (fsRunTick)
 });
 try{tricks.setActive(isFreeFlight(currentTrackObj,activeTrackId),currentMap);}catch(e){}
 window._tricks=tricks;
@@ -11976,7 +12051,7 @@ window._tricks=tricks;
 // the file is never fetched.
 try{
   if(new URLSearchParams(location.search).get('tricks')==='debug'){
-    import('./sim-tricks-debug.js?v=1f04ff3cbc47').then((m)=>{
+    import('./sim-tricks-debug.js?v=ac1531706545').then((m)=>{
       trickDebug=m.createTrickDebug({document,tricks,now:()=>performance.now()*0.001,info:()=>({core:cs.kind,map:currentMap,camDeg:CFG.camDeg})});
       window._trickDebug=trickDebug;
       trickDebug.paint();

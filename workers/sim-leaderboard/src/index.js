@@ -689,7 +689,8 @@ export async function handleLeaderboard(request, env) {
   }
 
   // Anonymous daily flight counts (sim-retention.js COUNT_EVENTS): one ping
-  // adds one to the UTC day's total for its event, class, core and input, in
+  // adds one to the UTC day's total for its event (a freestyle one with its
+  // map: event.map, normalizeCountPing's key), class, core and input, in
   // one D1 write (counts is WITHOUT ROWID: no index row beside it). Checked
   // before anything; refused from a page another site serves; rate-limited
   // in memory (countAllowed). A write that fails is dropped: the ping still
@@ -710,7 +711,7 @@ export async function handleLeaderboard(request, env) {
     try {
       await env.DB.prepare(
         'INSERT INTO counts (day, event, class, core, input, n) VALUES (?, ?, ?, ?, ?, 1) ON CONFLICT(day, event, class, core, input) DO UPDATE SET n = n + 1',
-      ).bind(utcDateId(), ping.event, ping.class, ping.core, ping.input).run();
+      ).bind(utcDateId(), ping.key, ping.class, ping.core, ping.input).run();
     } catch (e) { /* dropped: a count never fails a request, or reaches the boards */ }
     return new Response(null, { status: 204, headers: corsHeaders(env, request) });
   }

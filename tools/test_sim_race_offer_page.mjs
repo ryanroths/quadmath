@@ -549,12 +549,16 @@ async function openPage({ mobile, w, h, before, worker: withWorker }) {
   };
   const startRace = (wps, arm, v = SPRINT_SPEED) => begin(`window.__run.start(${JSON.stringify(wps)}, ${v})`, arm);
   // Free flight held 1 m up until the offer shows: never before 30 s of sim
-  // time in the air. Let go (RUN's stop) once it has.
+  // time in the air. Let go (RUN's stop) once it has. A freestyle run holds
+  // the offer to its end (tools/test_sim_fs_run_page.mjs): each one the
+  // takeoff starts is run out at once (END_RUN), so the offer's 30 s fall
+  // outside runs, as after a first run.
   const hoverUntilOffer = async (arm, race = 'rig-sprint') => {
     await begin(`window.__run.hover(1.0)`, arm);
     const t0 = Date.now();
     let s;
     while (Date.now() - t0 < 400000) {
+      await evaluate(END_RUN);
       s = await run();
       assert.equal(s.offer.shown && s.offer.airMs < 30000, false, 'not before 30 s in the air: ' + JSON.stringify(s.offer));
       if (s.offer.shown) break;
@@ -582,10 +586,15 @@ async function openPage({ mobile, w, h, before, worker: withWorker }) {
   return { cdp, evaluate, key, tap, click, size, open, until, race, offer, sim, frames, type, run, top, startRace, hoverUntilOffer, flyRace, board, pings, calls, close };
 }
 
+// A freestyle run flying (sim.html fsRunTick) run out to its time at once:
+// the offer is held while one flies (tools/test_sim_fs_run_page.mjs).
+const END_RUN = "(window._tricks && window._tricks.runState() === 'running' && window._tricks.step(null, 60), true)";
+
 // Free flight, armed and holding 1 m, until the prompt shows: never before
 // 30 s of sim time in the air. o.race: the map's race; o.up: the pilot's way
 // up ('hover', the Coach autopilot, or 'hold'); o.early: run once, 3 s into
-// the air. Returns the sim clock when it showed.
+// the air. Each freestyle run the takeoff starts is run out at once
+// (END_RUN). Returns the sim clock when it showed.
 async function flyUntilOffer(P, arm, o = {}) {
   const up = `window.__pilot.${o.up || 'hover'}(1.0), true`;
   await P.evaluate(PILOT);
@@ -602,6 +611,7 @@ async function flyUntilOffer(P, arm, o = {}) {
   const t0 = Date.now();
   let s = null, aloft = Date.now(), early = !o.early;
   while (Date.now() - t0 < 120000) {
+    await P.evaluate(END_RUN);
     s = await P.sim();
     assert.equal(s.offer.shown && s.offer.airMs < 30000, false, 'not before 30 s in the air: ' + JSON.stringify(s));
     if (s.offer.shown) break;

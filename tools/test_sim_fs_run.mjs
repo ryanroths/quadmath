@@ -1,0 +1,153 @@
+// SPDX-License-Identifier: GPL-3.0-or-later. Part of the QuadMath simulator; see SIM-NOTICE.txt.
+// The freestyle run as the page shows it (sim-tricks.js MEDAL_LINES,
+// geoHash, runBoardKey, the HUD's run line), in Node. The run's rules are
+// in tools/test_sim_tricks_run.mjs; the page's wiring (sim.html fsRunTick)
+// in tools/test_sim_fs_run_page.mjs.
+//   - Medal lines per mode and map: Angle's from what Angle flies; a map
+//     with none has no medal and no next-medal line.
+//   - The next medal counts from the one held: a medal earned is never
+//     taken away, so a lower run still points past it.
+//   - geoHash: the boxes a trick reads, gates left out, in any order; a
+//     box moved 1 cm is a new map.
+//   - A run board's key and a medal's key are store keys (okKey); the board
+//     key moves with the map, the class, the mode and PHYS_VER, the medal's
+//     only with the map and the mode.
+//   - The HUD's line: BRONZE AT 200 before a first run; the clock and the
+//     score in a run (the live combo in it); RUN n · LAND TO GO AGAIN after
+//     its time; then BEST, the medal and the next one.
+//   - setRunKey: an Angle run flown on in Acro keeps its best on the Acro
+//     board.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  createTricks, MEDAL_LINES, MEDAL_NAMES, medalLines, medalRank, nextMedal, geoHash, runBoardKey, medalKey, runClock,
+  RUN_S, runBest, recordRun, medalFor, recordMedal, emptyStore,
+} from '../sim-tricks.js';
+
+function memStore() {
+  const m = new Map();
+  return { getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => { m.set(k, String(v)); }, removeItem: (k) => { m.delete(k); } };
+}
+const box = (x0, y0, z0, x1, y1, z1, tag) => {
+  const b = { min: { x: x0, y: y0, z: z0 }, max: { x: x1, y: y1, z: z1 } };
+  if (tag) b._tag = tag;
+  return b;
+};
+
+test('medal lines per mode and map: Angle 200 / 500 / 1,300 (House 1,100); no lines, no medal', () => {
+  assert.deepEqual(MEDAL_NAMES, ['', 'BRONZE', 'SILVER', 'GOLD']);
+  for (const map of ['rig', 'depot', 'bando']) assert.deepEqual([...medalLines(map, 'angle')], [200, 500, 1300], map);
+  assert.deepEqual([...medalLines('house', 'angle')], [200, 500, 1100]);
+  assert.equal(medalLines('city', 'angle'), null);
+  assert.equal(medalLines('toString', 'angle'), null, 'no prototype keys');
+  for (const mode of Object.keys(MEDAL_LINES)) {
+    for (const [map, l] of Object.entries(MEDAL_LINES[mode])) {
+      assert.equal(l.length, 3, mode + ' ' + map);
+      assert.ok(l[0] > 0 && l[0] < l[1] && l[1] < l[2], mode + ' ' + map + ' rises');
+    }
+  }
+  assert.deepEqual([0, 199, 200, 499, 500, 1299, 1300, 9000].map((s) => medalRank('rig', 'angle', s)), [0, 0, 1, 1, 2, 2, 3, 3]);
+  assert.equal(medalRank('house', 'angle', 1100), 3);
+  assert.equal(medalRank('city', 'angle', 9000), 0);
+  // Acro has its own lines; an Acro map without them has no medal.
+  for (const map of ['rig', 'house', 'depot', 'bando']) {
+    if (!medalLines(map, 'acro')) assert.equal(medalRank(map, 'acro', 9000), 0, map);
+  }
+});
+
+test('the next medal counts from the one held, never below it', () => {
+  assert.deepEqual(nextMedal('rig', 'angle', 0, 0), { rank: 1, at: 200 });
+  assert.deepEqual(nextMedal('rig', 'angle', 350, 0), { rank: 2, at: 500 });
+  assert.deepEqual(nextMedal('rig', 'angle', 120, 2), { rank: 3, at: 1300 }, 'silver held: gold next, whatever this run scored');
+  assert.equal(nextMedal('rig', 'angle', 120, 3), null, 'gold held');
+  assert.equal(nextMedal('rig', 'angle', 1400, 0), null);
+  assert.deepEqual(nextMedal('house', 'angle', 600, 1), { rank: 3, at: 1100 });
+  assert.equal(nextMedal('city', 'angle', 0, 0), null, 'no lines');
+});
+
+test('geoHash: the boxes a trick reads, gates left out, in any order; a box moved 1 cm is another map', () => {
+  const a = [box(0, 0, 0, 3.5, 2, 1), box(-7, 0, 4, -6.9, 8.4, 9), box(10, 0, 10, 10.35, 3.5, 10.35)];
+  const h = geoHash(a);
+  assert.match(h, /^[0-9a-f]{8}$/);
+  assert.equal(geoHash(a), h, 'the same each time');
+  assert.equal(geoHash([a[2], a[0], a[1]]), h, 'in any order');
+  assert.equal(geoHash([...a, box(2, 1, 2, 3, 3, 2.2, 'gate')]), h, 'a race gate is not the map');
+  assert.equal(geoHash([...a, null, {}, { min: { x: 0 } }]), h, 'junk left out');
+  const moved = a.map((b, i) => (i === 1 ? box(-7, 0, 4, -6.9, 8.4, 9.01) : b));
+  assert.notEqual(geoHash(moved), h, 'one face 1 cm over');
+  assert.equal(geoHash(a.map((b) => box(b.min.x + 0.001, b.min.y, b.min.z, b.max.x, b.max.y, b.max.z))), h, 'under half a centimetre: the same');
+  assert.notEqual(geoHash(a.slice(0, 2)), h, 'a box gone');
+  assert.equal(geoHash([]), geoHash(null));
+});
+
+test('board and medal keys: store keys; the board moves with map, geometry, class, mode and physics, the medal with map and mode', () => {
+  const k = runBoardKey('playground', 'deadbeef', 85, 'angle', 8);
+  assert.equal(k, 'f.playground.deadbeef.85.angle.p8');
+  assert.equal(runBoardKey('rig', '0a0b0c0d', 65, 'horizon', 9), 'f.rig.0a0b0c0d.65.acro.p9', 'anything but Angle is Acro');
+  assert.equal(medalKey('depot', 'angle'), 'm.depot.angle');
+  assert.equal(medalKey('depot', 'acro'), 'm.depot.acro');
+  const s = emptyStore();
+  assert.equal(recordRun(s, k, 640), true, 'a store key');
+  assert.equal(runBest(s, k), 640);
+  assert.equal(recordMedal(s, medalKey('playground', 'angle'), 2), true);
+  assert.equal(medalFor(s, 'm.playground.angle'), 2);
+});
+
+test('runClock: m:ss left, rounded up', () => {
+  assert.deepEqual([60, 59.99, 42.2, 9.5, 1.0001, 0.2, 0, -3].map(runClock), ['1:00', '1:00', '0:43', '0:10', '0:02', '0:01', '0:00', '0:00']);
+});
+
+test('the HUD line: before, in, after a run; the live combo in the score; the medal and the next one between runs', () => {
+  const storage = memStore();
+  const tr = createTricks({ document: null, storage, muted: () => true, now: () => 1, runs: true });
+  tr.setActive(true, 'depot');
+  const key = runBoardKey('depot', 'abcdef01', 65, 'angle', 8);
+  const medal = medalKey('depot', 'angle');
+  tr.setRunInfo({ key, medal, map: 'depot', mode: 'angle' });
+  assert.equal(tr.runHudLine(), 'BRONZE AT 200');
+  assert.equal(tr.beginRun(key), true);
+  assert.equal(tr.runHudLine(), '1:00 · 0');
+  tr._award('yawspin', { dt: 2 });
+  tr._award('prox', { dt: 0.6, face: 'x+1' });
+  const live = tr.runScore();
+  assert.ok(live > 0);
+  assert.equal(tr.runHudLine(), '0:58 · ' + live.toLocaleString('en-US'), 'the live combo counts in the line');
+  tr.step(null, RUN_S);
+  assert.equal(tr.runState(), 'done');
+  const r = tr.runResult();
+  assert.equal(r.score, live, 'the combo banked at the time');
+  assert.equal(tr.runHudLine(), 'RUN ' + live.toLocaleString('en-US') + ' · LAND TO GO AGAIN');
+  tr.recordMedal(medal, medalRank('depot', 'angle', r.score));
+  tr.runReady();
+  const held = tr.medalFor(medal);
+  const nx = nextMedal('depot', 'angle', r.score, held);
+  const want = ['BEST ' + live.toLocaleString('en-US')];
+  if (held) want.push(MEDAL_NAMES[held]);
+  if (nx) want.push(MEDAL_NAMES[nx.rank] + ' AT ' + nx.at.toLocaleString('en-US'));
+  assert.equal(tr.runHudLine(), want.join(' · '));
+  // A medal earned stays on the line, the next past it, after a worse run.
+  tr.recordMedal(medal, 2);
+  assert.equal(tr.runHudLine(), 'BEST ' + live.toLocaleString('en-US') + ' · SILVER · GOLD AT 1,300');
+  // A map with no lines: the best alone.
+  tr.setRunInfo({ key: 'f.city.00000000.65.angle.p8', medal: 'm.city.angle', map: 'city', mode: 'angle' });
+  assert.equal(tr.runHudLine(), '');
+});
+
+test('setRunKey: an Angle run flown on in Acro keeps its best on the Acro board; only while a run flies', () => {
+  const tr = createTricks({ document: null, storage: memStore(), muted: () => true, now: () => 1, runs: true });
+  tr.setActive(true, 'rig');
+  const angle = runBoardKey('rig', '12345678', 75, 'angle', 8);
+  const acro = runBoardKey('rig', '12345678', 75, 'acro', 8);
+  assert.equal(tr.setRunKey(acro), false, 'no run');
+  tr.beginRun(angle);
+  tr._award('yawspin', { dt: 2 });
+  assert.equal(tr.setRunKey(acro), true);
+  assert.equal(tr.runKey(), acro);
+  tr._award('flip', { dt: 1 });
+  tr.step(null, RUN_S);
+  const r = tr.runResult();
+  assert.equal(r.key, acro);
+  assert.equal(tr.runBest(acro), r.score);
+  assert.equal(tr.runBest(angle), 0, 'nothing on the Angle board');
+  assert.equal(tr.setRunKey(angle), false, 'done: the key stays');
+});
