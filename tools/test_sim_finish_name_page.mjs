@@ -657,7 +657,15 @@ const FLY = String.raw`import('/tools/coach_rig_autopilot.mjs').then((A) => {
     const path = []; for (let e = top; e && path.length < 4; e = e.parentElement) path.push(name(e));
     return { found: true, hit: top === el, x: Math.round(x), y: Math.round(y), view: [innerWidth, innerHeight], top: path.join(' < ') };
   };
-  W.line = (e) => { if (!e || !e.textContent) return null; const r = e.getBoundingClientRect(); return { h: Math.round(r.height), lh: parseFloat(getComputedStyle(e).lineHeight) || parseFloat(getComputedStyle(e).fontSize) * 1.3, right: Math.round(r.right), text: e.textContent }; };
+  // The line's content box: the toast's splits pad their clip so the
+  // outline and shadow are not cut (sim.html #toast .toast-splits).
+  W.line = (e) => {
+    if (!e || !e.textContent) return null;
+    const r = e.getBoundingClientRect(), cs = getComputedStyle(e);
+    const pad = (k) => parseFloat(cs['padding' + k]) || 0;
+    return { h: Math.round(r.height - pad('Top') - pad('Bottom')), lh: parseFloat(cs.lineHeight) || parseFloat(cs.fontSize) * 1.3,
+      right: Math.round(r.right - pad('Right')), text: e.textContent };
+  };
   W.state = () => {
     const card = s.resultCard(), el = $('resultCard');
     const box = (id) => { const e = $(id); if (!shown(e)) return null; const r = e.getBoundingClientRect(); return { w: Math.round(r.width), h: Math.round(r.height), left: Math.round(r.left), right: Math.round(r.right) }; };
