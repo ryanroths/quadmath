@@ -18,7 +18,11 @@
 //      propped (tipped on a shelf). Hovering beside a wall still counts.
 // The novice: 400 ms reactions (on sim time), held keys, looks about every
 // 3-5 s (A or D for 0.3-0.8 s, or a 0.25 s tap forward and one back); 30 s in
-// the air with no crash, then up, down, a landing on S that disarms, W again.
+// the air with no crash, a subtest of its own. Then, from the pad (R) and not
+// from wherever the novice ended (where that is follows the frame rate, and
+// beside the Rig's boxes, beams or roof the landing checks failed, #399), with
+// a guard that the pad is flat and clear 5 m up: W to a hover, then up, down,
+// a landing on S that disarms, W again.
 // (With 0.8-2 s arrow holds it reached 30 s too, but ran into the Rig's
 // shelves, propped at 70 degrees or ended on its side, which Easy mode counts
 // as a crash: the walls, not the throttle.) Propped and still 1.5 s, it
@@ -487,7 +491,7 @@ test('keyboard first flights in Chrome: the hover spring flown by a novice, the 
       await pass({ view: [1920, 1080], watch: true }, async (api) => { await firstScreen(api, '1920x1080'); });
     });
 
-    await t.test('a first visit at 1366x768, a novice on the keys: the card clear, the Rig at once; 30 s in the air with no crash; up, down, a landing on S that disarms, W again', async () => {
+    await t.test('a first visit at 1366x768, a novice on the keys: the card clear, the Rig at once; 30 s in the air with no crash; then from the pad: up, down, a landing on S that disarms, W again', async (st) => {
       await pass({ view: [1366, 768], watch: true }, async (api) => {
         await firstScreen(api, '1366x768');
         // Flown at 640x360: a software GPU's frame rate at 1366x768 (5 to 10
@@ -501,123 +505,176 @@ test('keyboard first flights in Chrome: the hover spring flown by a novice, the 
         const press = async (k) => { if (!held.has(k)) { held.add(k); await api.down(k); } };
         const release = async (k) => { if (held.has(k)) { held.delete(k); await api.up(k); } };
         const releaseAll = async () => { for (const k of [...held]) await release(k); };
-        const hist = [];
-        let s = await api.js('return JSON.stringify(K.state());');
-        const sim0 = s.sim;
-        let nextWander = 3000 + rnd() * 2000, wanderKey = null, wanderUntil = 0, armedSeen = false, rearms = 0, stuckSince = null, respawns = 0;
-        while (s.air < 30000 && s.sim - sim0 < 150000) {
-          s = await api.js('return JSON.stringify(K.state());');
-          const now = s.sim - sim0;
-          hist.push({ now, ...s });
-          while (hist.length > 2 && hist[1].now <= now - 400) hist.shift();
-          const d = hist[0];
-          if (s.armed) armedSeen = true;
-          if (!s.armed && armedSeen) {
-            await releaseAll(); wanderKey = null;
-            const t0 = s.sim;
-            await api.js(`await K.until(() => K.sim() - ${t0} >= 1000, 8000); return 1;`);
-            // Upside down or on its side: the hint's full stick (Easy mode's turtle).
-            const lying = await api.js('return JSON.stringify(K.state());');
-            if (lying.up < 0.5) { await press('right'); await api.js(`const t1 = K.sim(); await K.until(() => K.sim() - t1 >= 1500, 9000); return 1;`); await release('right'); }
-            rearms++;
-            hist.length = 0;
-            armedSeen = false;
-            await press('w');
-            continue;
+        await st.test('the novice: 30 s in the air as flew30 counts it, no crash, no crash disarm', async () => {
+          const hist = [];
+          let s = await api.js('return JSON.stringify(K.state());');
+          const sim0 = s.sim;
+          let nextWander = 3000 + rnd() * 2000, wanderKey = null, wanderUntil = 0, armedSeen = false, rearms = 0, stuckSince = null, respawns = 0;
+          while (s.air < 30000 && s.sim - sim0 < 150000) {
+            s = await api.js('return JSON.stringify(K.state());');
+            const now = s.sim - sim0;
+            hist.push({ now, ...s });
+            while (hist.length > 2 && hist[1].now <= now - 400) hist.shift();
+            const d = hist[0];
+            if (s.armed) armedSeen = true;
+            if (!s.armed && armedSeen) {
+              await releaseAll(); wanderKey = null;
+              const t0 = s.sim;
+              await api.js(`await K.until(() => K.sim() - ${t0} >= 1000, 8000); return 1;`);
+              // Upside down or on its side: the hint's full stick (Easy mode's turtle).
+              const lying = await api.js('return JSON.stringify(K.state());');
+              if (lying.up < 0.5) { await press('right'); await api.js(`const t1 = K.sim(); await K.until(() => K.sim() - t1 >= 1500, 9000); return 1;`); await release('right'); }
+              rearms++;
+              hist.length = 0;
+              armedSeen = false;
+              await press('w');
+              continue;
+            }
+            // Propped on a wall or a shelf, tipped and not moving (the plant's
+            // propped case): R, as the legend says, then on as before.
+            const propped = s.armed && ((s.flags | 0) & 2) && s.up < 0.5 && Math.abs(s.vz) < 0.3;
+            stuckSince = propped ? (stuckSince == null ? now : stuckSince) : null;
+            if (stuckSince != null && now - stuckSince >= 1500) {
+              await releaseAll(); wanderKey = null; stuckSince = null; respawns++;
+              await api.key('r');
+              hist.length = 0;
+              await api.js(`const t1 = K.sim(); await K.until(() => K.sim() - t1 >= 800, 8000); return 1;`);
+              continue;
+            }
+            if (d.clr < 0.6 && d.vz <= 0.2) await press('w');
+            else if (held.has('w') && (d.vz > 0.8 || d.clr > 2.5)) await release('w');
+            if (d.clr > 3.0 && d.vz >= -0.3) await press('s');
+            else if (held.has('s') && (d.vz < -1.0 || d.clr < 1.5)) await release('s');
+            if (wanderKey && now >= wanderUntil) {
+              await release(wanderKey);
+              // A look forward is a tap up and as long a tap back (it stays about where it was).
+              if (wanderKey === 'up') { wanderKey = 'down'; wanderUntil = now + 250; await press('down'); }
+              else { wanderKey = null; nextWander = now + 3000 + rnd() * 2000; }
+            }
+            if (!wanderKey && now >= nextWander && s.clr > 0.8) {
+              const r = rnd();
+              wanderKey = r < 0.4 ? 'up' : r < 0.7 ? 'a' : 'd';
+              wanderUntil = now + (wanderKey === 'up' ? 250 : 300 + rnd() * 500);
+              await press(wanderKey);
+            }
+            await sleep(40);
           }
-          // Propped on a wall or a shelf, tipped and not moving (the plant's
-          // propped case): R, as the legend says, then on as before.
-          const propped = s.armed && ((s.flags | 0) & 2) && s.up < 0.5 && Math.abs(s.vz) < 0.3;
-          stuckSince = propped ? (stuckSince == null ? now : stuckSince) : null;
-          if (stuckSince != null && now - stuckSince >= 1500) {
-            await releaseAll(); wanderKey = null; stuckSince = null; respawns++;
-            await api.key('r');
-            hist.length = 0;
-            await api.js(`const t1 = K.sim(); await K.until(() => K.sim() - t1 >= 800, 8000); return 1;`);
-            continue;
-          }
-          if (d.clr < 0.6 && d.vz <= 0.2) await press('w');
-          else if (held.has('w') && (d.vz > 0.8 || d.clr > 2.5)) await release('w');
-          if (d.clr > 3.0 && d.vz >= -0.3) await press('s');
-          else if (held.has('s') && (d.vz < -1.0 || d.clr < 1.5)) await release('s');
-          if (wanderKey && now >= wanderUntil) {
-            await release(wanderKey);
-            // A look forward is a tap up and as long a tap back (it stays about where it was).
-            if (wanderKey === 'up') { wanderKey = 'down'; wanderUntil = now + 250; await press('down'); }
-            else { wanderKey = null; nextWander = now + 3000 + rnd() * 2000; }
-          }
-          if (!wanderKey && now >= nextWander && s.clr > 0.8) {
-            const r = rnd();
-            wanderKey = r < 0.4 ? 'up' : r < 0.7 ? 'a' : 'd';
-            wanderUntil = now + (wanderKey === 'up' ? 250 : 300 + rnd() * 500);
-            await press(wanderKey);
-          }
-          await sleep(40);
-        }
-        await releaseAll();
-        const fps = await api.raw('Math.round(window._sim.looks.fps.avg || 0)');
-        console.log('novice: ' + JSON.stringify({ simS: +((s.sim - sim0) / 1000).toFixed(1), airS: +(s.air / 1000).toFixed(1), crashes: s.crashes, rearms, respawns, disarms: s.disarms, mode: s.mode, fps }));
-        assert.ok(s.air >= 30000, `30 s in the air as flew30 counts it (${(s.air / 1000).toFixed(1)} s in ${((s.sim - sim0) / 1000).toFixed(1)} s)`);
-        assert.equal(s.crashes, 0, 'no crash');
-        assert.ok(!s.disarms.some((x) => x.why === 'crash'), 'no crash disarm ' + JSON.stringify(s.disarms));
+          await releaseAll();
+          const fps = await api.raw('Math.round(window._sim.looks.fps.avg || 0)');
+          console.log('novice: ' + JSON.stringify({ simS: +((s.sim - sim0) / 1000).toFixed(1), airS: +(s.air / 1000).toFixed(1), crashes: s.crashes, rearms, respawns, disarms: s.disarms, mode: s.mode, fps }));
+          assert.ok(s.air >= 30000, `30 s in the air as flew30 counts it (${(s.air / 1000).toFixed(1)} s in ${((s.sim - sim0) / 1000).toFixed(1)} s)`);
+          assert.equal(s.crashes, 0, 'no crash');
+          assert.ok(!s.disarms.some((x) => x.why === 'crash'), 'no crash disarm ' + JSON.stringify(s.disarms));
+        });
 
-        // No key: it holds a hover, clear of the floor and the ceiling.
-        const after = (ms) => api.js(`const t0 = K.sim(); await K.until(() => K.sim() - t0 >= ${ms}, ${ms * 6 + 4000}); return JSON.stringify(K.state());`);
-        s = await after(200);
-        if (!s.armed) { await press('w'); s = await after(1500); await release('w'); }
-        if (s.clr > 2.5) { await press('s'); await api.js(`await K.until(() => K.state().clr < 1.8 || !K.state().armed, 8000); return 1;`); await release('s'); }
-        // Let go mid-sink, it brakes (late at a software GPU's 8 frames a
-        // second): measured once it has stopped.
-        await api.js(`await K.until(() => Math.abs(K.state().vz) < 0.3, 8000); return 1;`);
-        const before = await api.js('return JSON.stringify(K.state());');
-        // The 2.5 s with no key, traced every 250 ms of sim time.
-        const hold = await api.js(`const t0 = K.sim(), tr = []; let next = 0;
-          await K.until(() => { const st = K.state(), el = K.sim() - t0; if (el >= next) { tr.push([Math.round(el), +st.clr.toFixed(2), +st.vz.toFixed(2), +st.t.toFixed(3)]); next += 250; } return el >= 2500; }, 20000);
-          return JSON.stringify({ tr, st: K.state(), fps: Math.round(K.s.looks.fps.avg || 0) });`);
-        s = hold.st;
-        console.log('no key 2.5 s: ' + JSON.stringify({ from: { clr: +before.clr.toFixed(2), vz: +before.vz.toFixed(2) }, fps: hold.fps, 'ms,clr,vz,t': hold.tr }));
-        assert.equal(s.armed, true, 'still flying ' + JSON.stringify(s));
-        assert.ok(s.clr > 0.05 && s.clr < 5.5, 'no key: a hover, off the floor and under the ceiling ' + s.clr);
-        assert.ok(Math.abs(s.clr - before.clr) < 0.6, `no key: it holds its height (${before.clr.toFixed(2)} to ${s.clr.toFixed(2)} m)`);
-        assert.ok(Math.abs(s.vz) < 0.5, 'not going anywhere: vz ' + s.vz);
-        assert.equal(s.hint, KEYS_HINT, 'the hint stays up in flight');
-        // W: up.
-        const z0 = s.clr;
-        await press('w');
-        const up = await api.js(`const t0 = K.sim(); let top = -9; await K.until(() => { top = Math.max(top, K.state().vz); return K.sim() - t0 >= 700; }, 8000);
-          return JSON.stringify({ top, st: K.state() });`);
-        await release('w');
-        console.log('W: ' + JSON.stringify({ z0, z: up.st.clr, top: up.top }));
-        assert.ok(up.st.clr - z0 >= 0.3 && up.top >= 0.8, `W climbs (${z0.toFixed(2)} to ${up.st.clr.toFixed(2)} m, up to ${up.top.toFixed(2)} m/s)`);
-        // S: down, and held to the floor: landed, disarmed.
-        await press('s');
-        const down = await api.js(`const t0 = K.sim(); let low = 9; const off = await K.until(() => { low = Math.min(low, K.state().vz); return !K.state().armed; }, 30000);
-          const t1 = K.sim(); await K.until(() => K.sim() - t1 >= 200, 4000);
-          return JSON.stringify({ off, low, simMs: K.sim() - t0, st: K.state(), flags: K.s.coreState().armingDisableFlags, bf: K.s.core() === 'bf' ? K.s.bfReport && K.s.bfReport() : null });`);
-        await release('s');
-        console.log('S: ' + JSON.stringify({ off: down.off, low: down.low, simMs: down.simMs, dis: down.st.dis, disarms: down.st.disarms, crashes: down.st.crashes, up: down.st.up, flags: down.flags }));
-        assert.ok(down.low <= -0.5, `S sinks (${down.low.toFixed(2)} m/s)`);
-        assert.equal(down.off, true, 'S held to the floor disarms');
-        assert.equal(down.st.dis, 'landed', 'a landing, not a crash ' + JSON.stringify({ dis: down.st.dis, disarms: down.st.disarms, up: down.st.up, flags: down.flags }));
-        assert.equal(down.st.crashes, 0);
-        assert.ok(down.st.clr <= 0.05, 'on the floor');
-        // W again: arms and lifts to a hover, a tap included.
-        await api.js(`const t0 = K.sim(); await K.until(() => K.sim() - t0 >= 600, 6000); return 1;`);
-        // W again, held until the page has armed (polls far apart at a low
-        // frame rate miss a shorter tap), at most 1.5 s of sim time.
-        await press('w');
-        await api.js(`const t0 = K.sim(); await K.until(() => K.state().armed || K.sim() - t0 >= 1500, 12000); return 1;`);
-        await release('w');
-        const again = await api.js(`const t0 = K.sim(); const armed = await K.until(() => K.state().armed, 6000);
-          const lifted = await K.until(() => K.state().clr > 0.3, 12000);
-          const t1 = K.sim(); await K.until(() => K.sim() - t1 >= 2000, 14000);
-          return JSON.stringify({ armed, lifted, st: K.state() });`);
-        console.log('W again: ' + JSON.stringify({ armed: again.armed, lifted: again.lifted, clr: again.st.clr, vz: again.st.vz }));
-        assert.equal(again.armed, true, 'W arms again');
-        assert.equal(again.lifted, true, 'and lifts');
-        assert.equal(again.st.armed, true, 'and stays up, no key held');
-        assert.ok(again.st.clr > 0.3 && again.st.clr < 5.5, 'hovering ' + again.st.clr);
-        assert.equal(again.st.crashes, 0);
+        await st.test('from the pad (R), clear 5 m up and flat under it: no key holds a hover, W climbs, S lands and disarms, W again', async () => {
+          // Apart from where the novice ended: its path, and so where it stops,
+          // follows the frame rate, and beside the Rig's boxes, beams or roof
+          // these checks failed though the spring was right (#399). R puts it
+          // on the pad, as the legend says.
+          await releaseAll();
+          await api.key('r');
+          let s = await api.js(`const t0 = K.sim(); await K.until(() => K.sim() - t0 >= 800 && K.state().clr <= 0.05 && Math.abs(K.state().vz) < 0.05, 12000); return JSON.stringify(K.state());`);
+          // The guard, so a bad spot fails as the setup and not as the spring:
+          // what holds the quad up over its footprint (5x5 points, 0.5 m
+          // around it) is one flat surface, and no box is over that footprint
+          // from there to 5 m up (the hover, W's climb and room to spare).
+          const spot = await api.js(`const s = K.s, p = s.osdState().pos, U = 3.5; // scene units a metre (sim-core-adapter.js CORE_WS)
+            const r = 0.5 * U, room = 5 * U, boxes = s.colliders(), sup = [];
+            for (let i = -2; i <= 2; i++) for (let j = -2; j <= 2; j++) {
+              const x = p.x + i * r / 2, z = p.z + j * r / 2; let h = 0;
+              for (const b of boxes) if (x >= b.min.x && x <= b.max.x && z >= b.min.z && z <= b.max.z && b.max.y <= p.y + 0.05 * U) h = Math.max(h, b.max.y);
+              sup.push(h);
+            }
+            const base = Math.max(...sup), m = (v) => +(v / U).toFixed(2);
+            const over = boxes.filter((b) => b.max.x >= p.x - r && b.min.x <= p.x + r && b.max.z >= p.z - r && b.min.z <= p.z + r && b.max.y > base + 0.05 * U && b.min.y < base + room)
+              .map((b) => ({ tag: b._tag, min: [m(b.min.x), m(b.min.y), m(b.min.z)], max: [m(b.max.x), m(b.max.y), m(b.max.z)] }));
+            return JSON.stringify({ at: [m(p.x), m(p.y), m(p.z)], base: m(base), step: m(base - Math.min(...sup)), over, st: K.state() });`);
+          console.log('pad: ' + JSON.stringify({ at: spot.at, base: spot.base, step: spot.step, over: spot.over, clr: +spot.st.clr.toFixed(3), armed: spot.st.armed }));
+          assert.ok(spot.st.clr <= 0.05, 'setup: R set it down on the pad ' + JSON.stringify(spot.st));
+          assert.ok(spot.step <= 0.02, 'setup: one flat surface under the quad ' + JSON.stringify(spot));
+          assert.deepEqual(spot.over, [], 'setup: nothing over the pad within 5 m');
+          // W from the pad (W from rest arms on the keys), let go at 0.5 m; the
+          // spring's lift carries it to about 3 m.
+          await press('w');
+          const lift = await api.js(`const ok = await K.until(() => K.state().armed && K.state().clr >= 0.5, 15000); return JSON.stringify({ ok, st: K.state() });`);
+          await release('w');
+          const settled = await api.js(`const t0 = K.sim(); let peak = 0; await K.until(() => { peak = Math.max(peak, K.state().clr); return K.sim() - t0 >= 400 && Math.abs(K.state().vz) < 0.3; }, 12000);
+            return JSON.stringify({ peak, st: K.state() });`);
+          console.log('lift: ' + JSON.stringify({ ok: lift.ok, peak: +settled.peak.toFixed(2), clr: +settled.st.clr.toFixed(2), vz: +settled.st.vz.toFixed(2) }));
+          assert.ok(lift.ok, 'setup: W lifts it off the pad ' + JSON.stringify(lift.st));
+          // Down to 2.2 m under control, letting go of S past 0.8 m/s (as the
+          // novice flies S): over 2.5 m the checks below would hold S to 1.8 m,
+          // a 6 m/s sink that a late brake at CI's frame rate once took to the
+          // floor. From about 2 m, W's climb stays well under the Rig's 6 m roof.
+          let d = settled.st;
+          for (let i = 0; i < 500 && d.clr > 2.2; i++) {
+            if (d.vz > -0.3) await press('s'); else if (d.vz < -0.8) await release('s');
+            await sleep(40);
+            d = await api.js('return JSON.stringify(K.state());');
+          }
+          await release('s');
+          console.log('down to: ' + JSON.stringify({ clr: +d.clr.toFixed(2), vz: +d.vz.toFixed(2), armed: d.armed }));
+          assert.ok(d.armed && d.clr <= 2.2 && d.clr > 0.5, 'setup: down to 2.2 m, flying ' + JSON.stringify(d));
+
+          // No key: it holds a hover, clear of the floor and the ceiling.
+          const after = (ms) => api.js(`const t0 = K.sim(); await K.until(() => K.sim() - t0 >= ${ms}, ${ms * 6 + 4000}); return JSON.stringify(K.state());`);
+          s = await after(200);
+          if (!s.armed) { await press('w'); s = await after(1500); await release('w'); }
+          if (s.clr > 2.5) { await press('s'); await api.js(`await K.until(() => K.state().clr < 1.8 || !K.state().armed, 8000); return 1;`); await release('s'); }
+          // Let go mid-sink, it brakes (late at a software GPU's 8 frames a
+          // second): measured once it has stopped.
+          await api.js(`await K.until(() => Math.abs(K.state().vz) < 0.3, 8000); return 1;`);
+          const before = await api.js('return JSON.stringify(K.state());');
+          // The 2.5 s with no key, traced every 250 ms of sim time.
+          const hold = await api.js(`const t0 = K.sim(), tr = []; let next = 0;
+            await K.until(() => { const st = K.state(), el = K.sim() - t0; if (el >= next) { tr.push([Math.round(el), +st.clr.toFixed(2), +st.vz.toFixed(2), +st.t.toFixed(3)]); next += 250; } return el >= 2500; }, 20000);
+            return JSON.stringify({ tr, st: K.state(), fps: Math.round(K.s.looks.fps.avg || 0) });`);
+          s = hold.st;
+          console.log('no key 2.5 s: ' + JSON.stringify({ from: { clr: +before.clr.toFixed(2), vz: +before.vz.toFixed(2) }, fps: hold.fps, 'ms,clr,vz,t': hold.tr }));
+          assert.equal(s.armed, true, 'still flying ' + JSON.stringify(s));
+          assert.ok(s.clr > 0.05 && s.clr < 5.5, 'no key: a hover, off the floor and under the ceiling ' + s.clr);
+          assert.ok(Math.abs(s.clr - before.clr) < 0.6, `no key: it holds its height (${before.clr.toFixed(2)} to ${s.clr.toFixed(2)} m)`);
+          assert.ok(Math.abs(s.vz) < 0.5, 'not going anywhere: vz ' + s.vz);
+          assert.equal(s.hint, KEYS_HINT, 'the hint stays up in flight');
+          // W: up.
+          const z0 = s.clr;
+          await press('w');
+          const up = await api.js(`const t0 = K.sim(); let top = -9; await K.until(() => { top = Math.max(top, K.state().vz); return K.sim() - t0 >= 700; }, 8000);
+            return JSON.stringify({ top, st: K.state() });`);
+          await release('w');
+          console.log('W: ' + JSON.stringify({ z0, z: up.st.clr, top: up.top }));
+          assert.ok(up.st.clr - z0 >= 0.3 && up.top >= 0.8, `W climbs (${z0.toFixed(2)} to ${up.st.clr.toFixed(2)} m, up to ${up.top.toFixed(2)} m/s)`);
+          // S: down, and held to the floor: landed, disarmed.
+          await press('s');
+          const down = await api.js(`const t0 = K.sim(); let low = 9; const off = await K.until(() => { low = Math.min(low, K.state().vz); return !K.state().armed; }, 30000);
+            const t1 = K.sim(); await K.until(() => K.sim() - t1 >= 200, 4000);
+            return JSON.stringify({ off, low, simMs: K.sim() - t0, st: K.state(), flags: K.s.coreState().armingDisableFlags, bf: K.s.core() === 'bf' ? K.s.bfReport && K.s.bfReport() : null });`);
+          await release('s');
+          console.log('S: ' + JSON.stringify({ off: down.off, low: down.low, simMs: down.simMs, dis: down.st.dis, disarms: down.st.disarms, crashes: down.st.crashes, up: down.st.up, flags: down.flags }));
+          assert.ok(down.low <= -0.5, `S sinks (${down.low.toFixed(2)} m/s)`);
+          assert.equal(down.off, true, 'S held to the floor disarms');
+          assert.equal(down.st.dis, 'landed', 'a landing, not a crash ' + JSON.stringify({ dis: down.st.dis, disarms: down.st.disarms, up: down.st.up, flags: down.flags }));
+          assert.equal(down.st.crashes, 0);
+          assert.ok(down.st.clr <= 0.05, 'on the floor');
+          // W again: arms and lifts to a hover, a tap included.
+          await api.js(`const t0 = K.sim(); await K.until(() => K.sim() - t0 >= 600, 6000); return 1;`);
+          // W again, held until the page has armed (polls far apart at a low
+          // frame rate miss a shorter tap), at most 1.5 s of sim time.
+          await press('w');
+          await api.js(`const t0 = K.sim(); await K.until(() => K.state().armed || K.sim() - t0 >= 1500, 12000); return 1;`);
+          await release('w');
+          const again = await api.js(`const t0 = K.sim(); const armed = await K.until(() => K.state().armed, 6000);
+            const lifted = await K.until(() => K.state().clr > 0.3, 12000);
+            const t1 = K.sim(); await K.until(() => K.sim() - t1 >= 2000, 14000);
+            return JSON.stringify({ armed, lifted, st: K.state() });`);
+          console.log('W again: ' + JSON.stringify({ armed: again.armed, lifted: again.lifted, clr: again.st.clr, vz: again.st.vz }));
+          assert.equal(again.armed, true, 'W arms again');
+          assert.equal(again.lifted, true, 'and lifts');
+          assert.equal(again.st.armed, true, 'and stays up, no key held');
+          assert.ok(again.st.clr > 0.3 && again.st.clr < 5.5, 'hovering ' + again.st.clr);
+          assert.equal(again.st.crashes, 0);
+        });
       });
     });
 
