@@ -322,8 +322,13 @@
      never wrapped across the screen (finishRun). */
   #toast .toast-splits,#resultCard .rc-splits{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
     max-width:100%;font-size:13px;font-weight:500;letter-spacing:0;color:var(--txt);text-shadow:none;margin-top:4px}
-  /* Over the scene, the splits line too (the result card's sit on its glass). */
-  #toast .toast-splits{text-shadow:var(--msg-outline),0 1px 8px rgba(0,0,0,.8)}
+  /* Over the scene, the splits line too (the result card's sit on its glass).
+     Its overflow:hidden would cut the outline off the first and last digit
+     and the shadow's top and bottom: padding gives them room inside the clip,
+     and the margins take it back, so the text, the toast's width and the
+     ellipsis point stay where they were. */
+  #toast .toast-splits{text-shadow:var(--msg-outline),0 1px 8px rgba(0,0,0,.8);
+    padding:6px 8px;margin:-2px -8px -6px;max-width:calc(100% + 16px)}
   @media (pointer:coarse){#toast a,#toast button{min-height:44px}}
   /* The result card (openResultAsk): a board race's finish with no pilot
      name. The sim waits behind it. Its buttons and its field are a thumb's
