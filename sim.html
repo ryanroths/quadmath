@@ -134,12 +134,18 @@
   #osdBR{bottom:18px;right:16px;text-align:right}
   #osdGate{top:14px;left:50%;transform:translateX(-50%);color:var(--txt);font-weight:600}
   #osdLap{top:84px;left:16px;font-weight:600;z-index:6} /* over the key legend (5): in a short window it reaches up to here, and would hide the result's buttons */
+  /* Page messages (LAND NOW, #toast and its splits line): a 2 px black
+     outline (eight unblurred offsets) under each one's own glow and the
+     trick call-outs' dark shadow (#trickPop), so they read at 4.5:1 or
+     better over a bright sky or wall as over a dark floor. */
+  :root{--msg-outline:2px 0 0 #000,-2px 0 0 #000,0 2px 0 #000,0 -2px 0 #000,
+    1.5px 1.5px 0 #000,-1.5px 1.5px 0 #000,1.5px -1.5px 0 #000,-1.5px -1.5px 0 #000}
   /* One line (it wrapped to two on a 390 px portrait phone: a fixed box from
      the middle has half the screen to shrink into), so the pack hint below
      sits under it on every screen. */
   #osdLand{position:fixed;top:38%;left:50%;transform:translate(-50%,-50%);z-index:6;white-space:nowrap;
     font-size:34px;font-weight:700;letter-spacing:3px;color:#ff3b2f;
-    text-shadow:0 0 16px rgba(255,59,47,.7);pointer-events:none;display:none}
+    text-shadow:var(--msg-outline),0 0 16px rgba(255,59,47,.7),0 1px 8px rgba(0,0,0,.8);pointer-events:none;display:none}
   /* P = new pack, under LAND NOW and under the toast line (#toast, 44%:
      no toast is ever drawn over it), from the low-battery warning on
      (syncPackHint). Words for the keys; on touch a 44 px button where a tap
@@ -291,18 +297,18 @@
   .kbd{color:var(--dim);font-size:11px;line-height:1.7}
   .kbd b{color:var(--txt);font-weight:600}
   #toast{position:fixed;z-index:30;top:44%;left:50%;transform:translate(-50%,-50%);font-size:26px;font-weight:700;
-    color:var(--orange);text-shadow:0 0 12px rgba(255,77,26,.6);pointer-events:none;opacity:0;
+    color:var(--orange);text-shadow:var(--msg-outline),0 0 12px rgba(255,77,26,.6),0 1px 8px rgba(0,0,0,.8);pointer-events:none;opacity:0;
     transition:opacity .3s;text-align:center;max-width:90vw}
   /* A toast with buttons takes taps on them only: its text lets them through
      to what is under it (the lap panel's Replay and SHARE). */
   #toast.has-action a,#toast.has-action button{pointer-events:auto}
   /* ARMED (flashArmed): full strength on the arm frame, no fade in; held, then gone in 1.1 s. */
   #toast.arm-flash{transition:none;animation:armFlash 1.1s linear forwards;color:var(--green);
-    text-shadow:0 0 14px rgba(61,220,151,.55);font-size:34px;letter-spacing:.06em}
+    text-shadow:var(--msg-outline),0 0 14px rgba(61,220,151,.55),0 1px 8px rgba(0,0,0,.8);font-size:34px;letter-spacing:.06em}
   @keyframes armFlash{0%,55%{opacity:1}100%{opacity:0}}
   /* Gap Hunt (sim-gap-hunt.js): a found gap's small toast; a hidden gap's, gold. */
   #toast.gap-toast{font-size:16px;letter-spacing:.04em}
-  #toast.gap-secret{font-size:20px;color:#ffd400;text-shadow:0 0 14px rgba(255,212,0,.7)}
+  #toast.gap-secret{font-size:20px;color:#ffd400;text-shadow:var(--msg-outline),0 0 14px rgba(255,212,0,.7),0 1px 8px rgba(0,0,0,.8)}
   /* A radio message to read, not a callout: the Classic-mode one, "looks like a radio". */
   #toast.radio-msg{font-size:16px;line-height:1.4;max-width:min(560px,90vw)}
   /* Music: the line (MUSIC ON, TRACK 2/5), then the track's title and artist on its own line. */
@@ -316,6 +322,13 @@
      never wrapped across the screen (finishRun). */
   #toast .toast-splits,#resultCard .rc-splits{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
     max-width:100%;font-size:13px;font-weight:500;letter-spacing:0;color:var(--txt);text-shadow:none;margin-top:4px}
+  /* Over the scene, the splits line too (the result card's sit on its glass).
+     Its overflow:hidden would cut the outline off the first and last digit
+     and the shadow's top and bottom: padding gives them room inside the clip,
+     and the margins take it back, so the text, the toast's width and the
+     ellipsis point stay where they were. */
+  #toast .toast-splits{text-shadow:var(--msg-outline),0 1px 8px rgba(0,0,0,.8);
+    padding:6px 8px;margin:-2px -8px -6px;max-width:calc(100% + 16px)}
   @media (pointer:coarse){#toast a,#toast button{min-height:44px}}
   /* The result card (openResultAsk): a board race's finish with no pilot
      name. The sim waits behind it. Its buttons and its field are a thumb's
