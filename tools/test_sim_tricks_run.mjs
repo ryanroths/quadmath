@@ -1,0 +1,290 @@
+// SPDX-License-Identifier: GPL-3.0-or-later. Part of the QuadMath simulator; see SIM-NOTICE.txt.
+// The freestyle run (sim-tricks.js RUN_S, beginRun): 60 s of sim time from
+// takeoff, its counts started over; each trick pays three times a run
+// (100, 75, 50 %), a Powerloop chain's loops count as repeats, Proximity
+// pays once a surface, back to back halves a trick only inside one combo,
+// an Orbit or Trippy round no object scores nothing. The run's best and its
+// medal are kept per board key; a medal is never taken away.
+// Tricks here are awarded through the test hook (_award), as the detector
+// would call them; the flights that call them are in test_sim_tricks.mjs.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  createTricks, RUN_S, COMBO_WINDOW_S, STORE_VER, TRICKS_KEY, scoreTrick, varietyMul, proxFace,
+  loadStore, normalizeStore, runBest, recordRun, medalFor, recordMedal,
+} from '../sim-tricks.js';
+
+function memStore() {
+  const m = new Map();
+  return {
+    getItem: (k) => (m.has(k) ? m.get(k) : null),
+    setItem: (k, v) => { m.set(k, String(v)); },
+    removeItem: (k) => { m.delete(k); },
+    keys: () => [...m.keys()],
+  };
+}
+
+function mk(map, storage) {
+  const tr = createTricks({ document: null, storage: storage || memStore(), muted: () => true, now: () => 1 });
+  tr.setActive(true, map || 'rig');
+  return tr;
+}
+
+// Plays a list of tricks [{ t, e, ...flags }] (t: seconds from takeoff) as
+// one run from takeoff, then runs the clock to RUN_S; returns the result.
+function playRun(events, opts) {
+  const o = opts || {};
+  const tr = o.tricks || mk(o.map || 'rig');
+  tr.beginRun(o.key || 'rig.test');
+  let t = 0;
+  for (const ev of events) {
+    const { t: at, e, ...flags } = ev;
+    tr._award(e, { ...flags, dt: at - t });
+    t = at;
+  }
+  if (tr.runState() === 'running') tr._award('flip', { dt: RUN_S - t + 0.01, skip: 1 });
+  return { tr, result: tr.runResult() };
+}
+
+// The medal routes of the design report (notes/freestyle-board, section 6),
+// as 60 s run totals on the indoor points column. The chains' gaps are the
+// flown ones (Orbit then Yaw Spin 1.62 s, Yaw Spin then Proximity 1.94 s).
+const chain = (k0, kind, period, n, faceBase = 0) => Array.from({ length: n }, (_, k) => {
+  const b = k0 + k * period;
+  const f = (i) => 'x+' + (faceBase + i);
+  if (kind === 'yp') return [{ e: 'yawspin', t: b }, { e: 'prox', t: b + 1.94, face: f(k) }];
+  if (kind === 'oyp') return [{ e: 'orbit', t: b + 4.52, pole: 1 }, { e: 'yawspin', t: b + 6.14 }, { e: 'prox', t: b + 8.08, face: f(k) }];
+  if (kind === 'cyp') return [{ e: 'cradle', t: b + 5 }, { e: 'yawspin', t: b + 6.62 }, { e: 'prox', t: b + 8.56, face: f(k) }];
+  if (kind === 'pyp') {
+    return [{ e: 'prox', t: b, face: f(2 * k) }, { e: 'yawspin', t: b + 1.62 }, { e: 'prox', t: b + 3.56, face: f(2 * k + 1) }];
+  }
+  return [];
+}).flat();
+const byT = (a) => a.sort((x, y) => x.t - y.t);
+
+test('the medal routes score their designed 60 s totals (bronze 200, silver 500, gold 1,300 / House 1,100)', () => {
+  const routes = [
+    ['a Yaw Spin and a Proximity, not chained', [{ e: 'yawspin', t: 10 }, { e: 'prox', t: 25, face: 'x+1' }], 226],
+    ['Yaw, Prox, Yaw, Prox, 15 s apart', [{ e: 'yawspin', t: 8 }, { e: 'prox', t: 23, face: 'x+1' }, { e: 'yawspin', t: 38 }, { e: 'prox', t: 53, face: 'x+2' }], 400],
+    ['three lone Yaw Spins (back to back only inside a combo)', [{ e: 'yawspin', t: 10 }, { e: 'yawspin', t: 25 }, { e: 'yawspin', t: 40 }], 170],
+    ['one Yaw Spin then Proximity chain', chain(10, 'yp', 15, 1), 302],
+    ['Yaw Spin then Proximity, twice', chain(10, 'yp', 15, 2), 534],
+    ['Yaw Spin then Proximity, three times', chain(8, 'yp', 15, 3), 691],
+    ['Proximity, Yaw Spin, Proximity, twice', chain(8, 'pyp', 20, 2), 661],
+    ['one Orbit (round a post) chain', chain(0, 'oyp', 20, 1), 575],
+    ['one Cradle chain', chain(0, 'cyp', 20, 1), 601],
+    ['two Orbit chains', chain(0, 'oyp', 20, 2), 1020],
+    ['three Orbit chains', chain(0, 'oyp', 20, 3), 1326],
+    ['three Cradle chains', chain(0, 'cyp', 20, 3), 1392],
+    ['Cradle, Orbit, Cradle chains', [...chain(0, 'cyp', 20, 1), ...chain(20, 'oyp', 20, 1, 1), ...chain(40, 'cyp', 20, 1, 2)], 1441],
+    ['two Orbit chains and a Cradle chain (the Rig: three walls)', [...chain(0, 'oyp', 20, 2), ...chain(40, 'cyp', 20, 1, 2)], 1420],
+    ['four alternating Orbit and Cradle chains', byT([...chain(0, 'oyp', 30, 2), ...chain(15, 'cyp', 30, 2, 2)]), 1543],
+    ['six alternating Proximity and Yaw Spins in one combo (House, no post)',
+      [0, 1, 2, 3, 4, 5].map((k) => (k % 2 ? { e: 'yawspin', t: 10 + k * 1.9 } : { e: 'prox', t: 10 + k * 1.9, face: 'x+' + k })), 1014],
+    ['two Dive chains + Yaw Spin then Proximity (House yard)', [
+      { e: 'dive', t: 5 }, { e: 'yawspin', t: 6.9 }, { e: 'prox', t: 8.84, face: 'x+1' },
+      { e: 'dive', t: 25 }, { e: 'yawspin', t: 26.9 }, { e: 'prox', t: 28.84, face: 'x+2' },
+      { e: 'yawspin', t: 45 }, { e: 'prox', t: 46.94, face: 'x+3' }], 1136],
+    ['two Cradle chains + Yaw Spin then Proximity (House, one post)', [...chain(0, 'cyp', 20, 2), ...chain(45, 'yp', 15, 1, 5)], 1231],
+  ];
+  for (const [name, ev, want] of routes) {
+    const { result } = playRun(ev);
+    assert.equal(result.score, want, name);
+    assert.equal(result.end, 'time', name);
+  }
+});
+
+test('an Orbit with no object scores nothing and counts as nothing; round an object (a post or any box it circles) it scores', () => {
+  const none = playRun([{ e: 'orbit', t: 4.5 }, { e: 'yawspin', t: 6.1 }, { e: 'prox', t: 8.1, face: 'x+1' }]).result.score;
+  assert.equal(none, 302, 'the open-air Orbit is called, not scored: the Yaw Spin and Proximity chain alone');
+  const round = playRun([{ e: 'orbit', t: 4.5, obj: 1 }, { e: 'yawspin', t: 6.1 }, { e: 'prox', t: 8.1, face: 'x+1' }]).result.score;
+  assert.equal(round, 550);
+  const post = playRun([{ e: 'orbit', t: 4.5, pole: 1 }, { e: 'yawspin', t: 6.1 }, { e: 'prox', t: 8.1, face: 'x+1' }]).result.score;
+  assert.equal(post, 575, 'a post at the centre still earns the bonus');
+  // Not a repeat: three open-air Orbits, then one round a post pays in full.
+  const tr = mk('depot');
+  tr.beginRun('depot.k');
+  for (let i = 0; i < 3; i++) assert.equal(tr._award('orbit', { dt: 5 }), 0);
+  const got = tr._award('orbit', { dt: 5, obj: 1 });
+  assert.equal(got, scoreTrick('orbit', 0, 1, 1, { indoor: true, streak: 1 }));
+  // The Trippy the same.
+  assert.equal(tr._award('trippy', { dt: 5 }), 0);
+  assert.ok(tr._award('trippy', { dt: 5, obj: 1 }) > 0);
+});
+
+test('each trick pays three times a run (100, 75, 50 %), then nothing; the counts start over with each run', () => {
+  const tr = mk('rig');
+  tr.beginRun('rig.k');
+  const pays = [0, 1, 2, 3].map(() => tr._award('flip', { dt: 4 }));
+  const base = scoreTrick('flip', 0, 1, 1, { indoor: true, streak: 1 });
+  assert.equal(pays[0], base);
+  assert.ok(pays[1] > 0 && pays[2] > 0 && pays[1] < pays[0] && pays[2] < pays[1], pays.join(','));
+  assert.equal(pays[3], 0, 'a fourth pays nothing');
+  tr.endRun('respawn');
+  tr.runReady();
+  tr.beginRun('rig.k');
+  assert.ok(tr._award('flip', { dt: 4 }) >= base, 'a new run: the first Flip pays in full');
+});
+
+test('a Powerloop chain: each loop counts as one more Powerloop, so a chain pays at most what three would (2.25x)', () => {
+  const tr = mk('depot');
+  tr.beginRun('depot.k');
+  const p22 = tr._award('powerloop', { loops: 22, dt: 2 });
+  const max = scoreTrick('powerloop', 0, 1, 1, { indoor: true, streak: 1, bonus: varietyMul(0) + varietyMul(1) + varietyMul(2) });
+  assert.equal(p22, max, '22 loops pay 100 + 75 + 50 %');
+  assert.ok(p22 < 500, 'not 22 x 200: ' + p22);
+  assert.equal(tr._award('powerloop', { loops: 2, dt: 4 }), 0, 'the run has had its three');
+  // Two loops, then one more: 100 + 75, then 50.
+  const t2 = mk('depot');
+  t2.beginRun('depot.k');
+  const two = t2._award('powerloop', { loops: 2, dt: 2 });
+  assert.equal(two, scoreTrick('powerloop', 0, 1, 1, { indoor: true, streak: 1, bonus: 1.75 }));
+  const one = t2._award('powerloop', { loops: 1, dt: 4 });
+  assert.ok(one > 0 && one < two, 'the third loop of the run at 50 %: ' + one);
+});
+
+test('Proximity pays once a surface (stacked boxes in one wall are one surface); the same wall again is called, scores nothing', () => {
+  const WS = 3.5;
+  // Two boxes stacked in one wall (face at x = 2 m), a third wall at z = 4 m.
+  const low = { min: { x: 2 * WS, y: 0, z: -3 * WS }, max: { x: 3 * WS, y: 1.5 * WS, z: 3 * WS } };
+  const high = { min: { x: 2 * WS, y: 1.5 * WS, z: -3 * WS }, max: { x: 2.6 * WS, y: 3 * WS, z: 3 * WS } };
+  const side = { min: { x: -3 * WS, y: 0, z: 4 * WS }, max: { x: 3 * WS, y: 3 * WS, z: 5 * WS } };
+  const cols = [low, high, side];
+  const a = proxFace(cols, 0, 1.7 * WS, 1.0 * WS, 0, WS);
+  const b = proxFace(cols, 1, 1.7 * WS, 2.2 * WS, 1 * WS, WS);
+  const c = proxFace(cols, 2, 0, 1.0 * WS, 3.7 * WS, WS);
+  assert.equal(a, b, 'one wall: ' + a + ' / ' + b);
+  assert.notEqual(a, c);
+  assert.equal(proxFace(cols, -1, 0, 0, 0, WS), '');
+  const tr = mk('house');
+  tr.beginRun('house.k');
+  assert.ok(tr._award('prox', { face: a, dt: 3 }) > 0);
+  assert.equal(tr._award('prox', { face: b, dt: 3 }), 0, 'the same wall');
+  assert.ok(tr._award('prox', { face: c, dt: 3 }) > 0, 'another wall');
+  // The same wall counted as nothing: a third new wall still pays (50 %),
+  // a fourth is the run's fourth Proximity and pays nothing.
+  assert.ok(tr._award('prox', { face: 'z+99', dt: 3 }) > 0, 'the third paid Proximity');
+  assert.equal(tr._award('prox', { face: 'z-98', dt: 3 }), 0, 'the fourth');
+});
+
+test('back to back halves a trick only inside one combo: lone repeats pay 100 / 75 / 50 %, chained repeats are halved and bank', () => {
+  const tr = mk('rig');
+  tr.beginRun('rig.k');
+  const a = tr._award('yawspin', { dt: 5 });
+  const b = tr._award('yawspin', { dt: 10 });
+  assert.ok(b > a * 0.7 && b < a, 'a lone repeat pays 75 %, not halved: ' + a + ' / ' + b);
+  const c = tr._award('yawspin', { dt: 1 });
+  assert.ok(c > 0 && c < b, 'chained straight after: halved');
+  assert.equal(tr.comboN(), 0, 'and banked');
+});
+
+test('the run: 60 s of sim time from beginRun; a live combo banks at its value at the time; a trick after is called, scores nothing', () => {
+  const tr = mk('depot');
+  assert.equal(tr.runState(), 'idle');
+  assert.equal(tr.beginRun('depot.abc.65.angle'), true);
+  assert.equal(tr.beginRun('depot.abc.65.angle'), false, 'one at a time');
+  tr._award('yawspin', { dt: 58 });
+  tr._award('flip', { dt: 1.5 });
+  const live = tr.comboPoints();
+  assert.ok(live > 0);
+  assert.equal(tr.runScore(), live, 'the live combo counts in the run score');
+  assert.ok(Math.abs(tr.runLeft() - (RUN_S - 59.5)) < 1e-9);
+  // Time, inside the combo window: it banks at its value.
+  tr._award('roll', { dt: 0.6 });
+  assert.equal(tr.runState(), 'done');
+  const r = tr.runResult();
+  assert.equal(r.end, 'time');
+  assert.equal(r.score, live);
+  assert.equal(tr._award('roll', { dt: 0.1 }), 0, 'after the time: called only');
+  assert.equal(tr.runScore(), live);
+  assert.equal(r.isBest, true);
+  assert.equal(r.best, live);
+  assert.equal(tr.runBest('depot.abc.65.angle'), live);
+  // Not again until the page says it is ready (landed or disarmed).
+  assert.equal(tr.beginRun('depot.abc.65.angle'), false);
+  assert.equal(tr.runReady(), 'idle');
+  assert.equal(tr.beginRun('depot.abc.65.angle'), true);
+});
+
+test('the run on the sim clock: the wall clock moving on (a pause, the menu) neither ends the run nor a combo', () => {
+  const clock = { t: 1 };
+  const tr = createTricks({ document: null, storage: memStore(), muted: () => true, now: () => clock.t });
+  tr.setActive(true, 'rig');
+  tr.beginRun('rig.k');
+  tr._award('flip', { dt: 10 });
+  clock.t += 600;
+  tr.frame();
+  assert.equal(tr.runState(), 'running');
+  assert.equal(tr.comboN(), 1);
+  tr._award('roll', { dt: 1 });
+  assert.equal(tr.comboN(), 2, 'still one combo');
+  tr._award('flip', { dt: COMBO_WINDOW_S + 0.1, skip: 1 });
+  assert.equal(tr.runState(), 'running');
+});
+
+test('early ends: a respawn (noteReset) ends the run with its score; a crash banks the combo and the run goes on; a map change or leaving freestyle voids it', () => {
+  const tr = mk('rig');
+  tr.beginRun('rig.k');
+  tr._award('flip', { dt: 3 });
+  const pts = tr.comboPoints();
+  assert.equal(tr.noteCrash(), pts, 'the crash banks the combo');
+  assert.equal(tr.runState(), 'running', 'the run goes on');
+  tr._award('roll', { dt: 3 });
+  tr.noteReset();
+  assert.equal(tr.runState(), 'done');
+  assert.equal(tr.runResult().end, 'respawn');
+  assert.ok(tr.runResult().score > pts);
+  tr.runReady();
+  tr.beginRun('rig.k');
+  tr._award('flip', { dt: 3 });
+  tr._award('roll', { dt: 0.5 });
+  const live = tr.comboPoints() + tr.session();
+  tr.setMap('depot');
+  assert.equal(tr.runState(), 'idle', 'a map change voids it');
+  assert.equal(tr.runResult(), null);
+  assert.equal(tr.bestFor('rig').bestSession, live, 'the live combo still banks to the session');
+  tr.beginRun('depot.k');
+  tr._award('flip', { dt: 3 });
+  tr.voidRun('class');
+  assert.equal(tr.runState(), 'idle');
+  assert.equal(tr.runBest('depot.k'), 0, 'a void run keeps no best');
+  tr.beginRun('depot.k');
+  tr._award('flip', { dt: 3 });
+  tr.setActive(false);
+  assert.equal(tr.runState(), 'idle', 'leaving freestyle voids it');
+});
+
+test('run bests and medals per board key: a best is written at the run\'s end only; a medal is never lowered and survives a store version bump', () => {
+  const storage = memStore();
+  const tr = mk('house', storage);
+  tr.beginRun('house.g1.75.angle');
+  tr._award('yawspin', { dt: 3 });
+  const mid = JSON.parse(storage.getItem(TRICKS_KEY) || '{}');
+  assert.equal((mid.runs || {})['house.g1.75.angle'] || 0, 0, 'nothing written mid-run');
+  tr.endRun('respawn');
+  const saved = JSON.parse(storage.getItem(TRICKS_KEY));
+  assert.equal(saved.v, STORE_VER);
+  assert.ok(saved.runs['house.g1.75.angle'] > 0);
+  assert.equal(tr.recordMedal('house.g1.75.angle', 2), true);
+  assert.equal(tr.recordMedal('house.g1.75.angle', 1), false, 'never lowered');
+  assert.equal(tr.medalFor('house.g1.75.angle'), 2);
+  assert.equal(loadStore(storage).medals['house.g1.75.angle'], 2);
+  // An older store version: bests and run bests go, medals stay.
+  const old = normalizeStore({ ...JSON.parse(storage.getItem(TRICKS_KEY)), v: STORE_VER - 1 });
+  assert.equal(runBest(old, 'house.g1.75.angle'), 0);
+  assert.equal(medalFor(old, 'house.g1.75.angle'), 2);
+  // Keys: letters, digits, dot, dash, underscore; junk refused.
+  const st = normalizeStore(null);
+  assert.equal(recordRun(st, 'a b', 5), false);
+  assert.equal(recordMedal(st, 'ok.key', 4), false);
+  assert.equal(recordMedal(st, 'ok.key', 3), true);
+});
+
+test('outside a run nothing changes: without beginRun the session scores as before (the page before the run lands)', () => {
+  const tr = mk('rig');
+  assert.ok(tr._award('flip', { dt: 3 }) > 0);
+  assert.equal(tr.runState(), 'idle');
+  assert.equal(tr.runScore(), 0);
+  tr.noteCrash();
+  assert.ok(tr.session() > 0);
+});

@@ -28,7 +28,7 @@ import {
   GAP_SIDE_K, GAP_MIN_DEPTH_M, GAP_NEAR_M, FRAME_W_M, TRIPPY_POLE_MUL, MAV_GAP_MUL, PHASE_SPECS,
   HIST_W, BH_W, PH_ROWS,
   CRADLE, groupBoxes, simBoxes, cradlePostList, LOOP,
-} from './sim-tricks.js?v=bb7876acedc2';
+} from './sim-tricks.js?v=ef43404daca5';
 
 // classifyFeat's candidate order and specificity bonus (sim-tricks.js
 // CLASS_IDS, SPEC), and the score a pick needs. Barani, Powerloop and
@@ -183,7 +183,7 @@ export const GATES = Object.freeze({
     ge('v.rollSpan', 5.236, 0), ge('v.rollRate', 4.363, 0), le('absP', 1.85, 0.6), le('absY', 2.05, 0.6),
   ],
   yawspin: [
-    ge('absY', 4.55, 0.55), le('absP', 1.05, 0.40), le('absR', 1.05, 0.40), le('v.pathR', 1.25, 0.40),
+    ge('absY', 6.196, 0), le('absP', 1.05, 0.40), le('absR', 1.05, 0.40), le('v.pathR', 1.25, 0.40),
     le('v.pathP', 1.25, 0.40), ge('f.upMin', 0.25, 0.15),
   ],
 });
