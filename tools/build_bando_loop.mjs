@@ -68,13 +68,14 @@ const qMul = (a, b) => [
 const qAxis = (axis, ang) => [axis[0] * Math.sin(ang / 2), axis[1] * Math.sin(ang / 2), axis[2] * Math.sin(ang / 2), Math.cos(ang / 2)];
 
 // The pace ghost the page loads for the loop: the line itself from the first
-// gate, at the indoor pace of tools/gen_whoop_ghosts.mjs (6 world units a
-// second, 8 Hz, three laps), banked and pitched as sim-tracks.js
-// makePaceGhost does, as the Warehouse's (tools/build_depot_loop.mjs). Up
-// the shaft, where the line has no heading of its own, it keeps the last.
+// gate to the last, one pass as the page races it, at the indoor pace of
+// tools/gen_whoop_ghosts.mjs (6 world units a second, 8 Hz), banked and
+// pitched as sim-tracks.js makePaceGhost does, as the Warehouse's
+// (tools/build_depot_loop.mjs). Up the shaft, where the line has no heading
+// of its own, it keeps the last.
 export function bandoLoopGhost() {
   const line = bandoLine(0.01), P = line.points, S = line.s, L = line.length;
-  const speed = 6, hz = 8, laps = 3, v = speed / BANDO_WS;
+  const speed = 6, hz = 8, v = speed / BANDO_WS;
   const s0 = line.gates[0].s;
   const at = (s) => {
     const u = ((s % L) + L) % L;
@@ -89,8 +90,9 @@ export function bandoLoopGhost() {
     if (Math.hypot(b[0] - a[0], b[2] - a[2]) > 0.02) held = Math.atan2(-(b[0] - a[0]), -(b[2] - a[2]));
     return held;
   };
-  const T = laps * L / v, samples = [];
-  for (let t = 0; t <= T + 1e-9; t += 1 / hz) {
+  const sEnd = line.gates[line.gates.length - 1].s; // one pass: gate 0 to the last gate
+  const T = ((((sEnd - s0) % L) + L) % L) / v, samples = [];
+  for (let t = 0; t < T + 1 / hz - 1e-9; t += 1 / hz) { // through the first sample at or past the last gate
     const s = s0 + t * v, p = at(s);
     const yaw = heading(s);
     let dyaw = heading(s + 0.3) - heading(s - 0.3);

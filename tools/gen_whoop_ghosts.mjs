@@ -10,7 +10,7 @@ for (const meta of BUILTIN_TRACK_FILES) {
     name: 'PACE BOT',
     speed: indoor ? 6 : 12,
     hz: 8,
-    laps: 3,
+    laps: 1,
   });
   writeFileSync('ghosts/' + track.id + '.json', JSON.stringify(ghost));
   console.log(track.id, ghost.samples.length, 'samples', ghost.lapTime, 'ms');

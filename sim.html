@@ -2371,14 +2371,16 @@ const gates=[];
 let activeTrackId=0;                 // which track's sequence is currently live (0/1 city, or string id)
 let nextGateIndex=0;                 // index WITHIN the active track (not the global array)
 let lastPassedGate=null;             // world xyz of last racing gate flown (R respawn)
-// 3-lap RUN timing. A run begins on gate 0 (no run active), times RUN_LAPS
-// laps back-to-back, then ends — clock stops (no auto lap 4), splits + total
-// shown, best total stored per track. Passing gate 0 again starts a fresh run.
+// RUN timing. A named track is one pass, gate 0 to the last gate
+// (sim-tracks.js isLineTrackId, afterLinePass). Legacy City 0/1 only: a run
+// begins on gate 0 (no run active), times RUN_LAPS laps back-to-back, then
+// ends — clock stops (no auto lap 4), splits + total shown, best total stored
+// per track. Passing gate 0 again starts a fresh run.
 const RUN_LAPS=3;
 let dailyLineLive=false;             // today's named-line challenge session
 let dailyLineMod='none';
 function missPenaltyMs(){return (dailyLineLive&&dailyLineMod==='strict')?DAILY_LINE_STRICT_MISS_MS:MISS_PENALTY_MS;}
-let runActive=false;                 // a run (laps 1..RUN_LAPS) is in progress
+let runActive=false;                 // a run (one pass, or City laps 1..RUN_LAPS) is in progress
 let runStartTime=0;                  // sim time (ms, simNowMs) at run start (gate 0)
 let lapStartTime=0;                  // current lap's start — for the live clock + split
 let runLap=0;                        // 1-based lap number within the current run
@@ -2590,8 +2592,9 @@ function updateGateHighlight(){
 // lap, and the ghost and the run total share one clock.
 let simClockMs=0;                    // ticks run by whichever core flew, since load (stepCore)
 function simNowMs(){return simClockMs;}
-// begin a 3-lap run on the active track: reset splits, start both the run and
-// lap-1 clocks, and start the ghost recording (which spans the whole run)
+// begin a run on the active track (one pass; 3 laps on legacy City): reset
+// splits, start both the run and lap-1 clocks, and start the ghost recording
+// (which spans the whole run)
 // Whether the js core flew any part of this run: set at the start and on any
 // tick (stepCore); runOffBoards judges it against the board the run lands on.
 let runSawJs=false;
@@ -7751,7 +7754,7 @@ function openTrackPicker(startMap){
       return '<button type="button" class="'+on+'" data-tid="'+escapeHtml(id)+'"><span>'+escapeHtml(t.name)+'</span><span class="best">'+escapeHtml(bestText(id))+'</span></button>';
     }).join('')||'<p>No tracks on this map.</p>';
     const roomBlock=pickerMap==='room'?roomFormHtml():'';
-    showMenuLayer('<h2>Tracks</h2><p>Tap a race to fly it. Freestyle is no gates and no timer. Combo / session are local. Best lap is local.</p>'+
+    showMenuLayer('<h2>Tracks</h2><p>Tap a race to fly it. Freestyle is no gates and no timer. Combo / session are local. Best run is local.</p>'+
       '<div class="track-maps">'+maps+'</div>'+
       roomBlock+
       '<div class="track-list">'+rows+'</div>'+
@@ -8086,7 +8089,7 @@ function wireLooksUI(){
       '<li>Throttle down for a second, then up, arms and flies. Space arms too. Upside down or on its side, a full roll or pitch stick flips it back and re-arms. Angle on keyboard and touch, acro on a radio or gamepad; angle is a toggle in Controls (1 / 2 / 3 = Angle / Horizon / Acro). 3D (Tune panel) is reversible-motor acro — center throttle is zero, below center inverts thrust. 3D runs are not counted on boards.</li>'+
       '<li>How to → Start tutorial: hover, three gates, land (about two minutes, skippable).</li>'+
       '<li>R respawns at the last gate you passed. H toggles the stick HUD.</li>'+
-      '<li>Fly the lit gate. A 3-lap run starts at gate 1. Splits per gate; missed gates add +2.0s.</li>'+
+      '<li>Fly the lit gate. A run is one pass of the course, from gate 1 to the last gate. Splits per gate; missed gates add +2.0s.</li>'+
       '<li>Coach: six drills on the Rig (tower, pipe slit, crates, tunnel, loft dive, the straight), timed against a flown line. Bronze unlocks the next.</li>'+
       '<li>Daily: a seeded indoor whoop each UTC day. Streak + best time stay in this browser. Boards: local 65/75/85 week, optional online.</li>'+
       '<li>Daily Line: one named start-to-finish line each UTC day, same for everyone. Local PB plus optional online top 20. Freestyle combo still scores the named trick list, including Ham Spin (inverted yaw).</li>'+
@@ -9245,7 +9248,7 @@ function syncBfRatesUI(){
 // time, so it flies in real sync. Per-track, persisted at 2-decimal precision.
 const GHOST_MAX=1500; // sample cap (a full 3-lap run at 30 Hz); downsample rather than fail to store
 const CITY_GHOST_HZ=30; // non-line tracks sample at 30 Hz of sim time (was every 2nd frame)
-let ghosts={0:null,1:null};               // per-track best-RUN recordings (all 3 laps)
+let ghosts={0:null,1:null};               // per-track best-RUN recordings (the whole run)
 let ghostRec=null,ghostFrame=0;       // in-progress recording + its frame counter
 let ghostLastSampleMs=null;           // line tracks sample at LINE_GHOST_HZ
 // A run's ghost is sampled on the core's own samples (onGhostSample, every
