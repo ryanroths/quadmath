@@ -3,7 +3,8 @@
 // chained by the day's seed, the House Loop on the days between, and every
 // loop the generator can draw flown by the Coach autopilot on the bf core
 // (tools/rig_daily.mjs). Every Daily of 14 days and Boards for their weeks
-// flown as the page runs them, three laps.
+// flown as the page runs them: one pass, gate 0 to the last gate (the
+// autopilot flies three laps to time each).
 // node --test tools/test_sim_rig_daily.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -16,7 +17,7 @@ import {
   RIG_DAILY_LAP_MS, RIG_DAILY_FRESH, RIG_WEEKLY_SEGMENTS, RIG_WEEKLY_LAP_MS, HOUSE_LINE_GATES, DAILY_LINE_TRACKS,
   PHYS_VER, DAILY_GEN, dailyMapFor, rigCourseFor, rigWeeklyCourse, rigLapMs, rigLoopKey, rigCourseTrack,
   dailyTrackFor, weeklyTrackFor, dailyLineFor, dailyLinePool, dailyTrackValid, addUtcDays, utcWeekId, weekMonday,
-  countGhostLaps, normalizeSubmit,
+  validateSubmittedRun, normalizeSubmit,
 } from '../sim-retention.js';
 import { RIG_COURSES } from '../sim-coach.js';
 import {
@@ -169,19 +170,6 @@ async function flown(courses, laps) {
     return f;
   });
 }
-// The flight as a ghost the page would record (20 Hz, ms from the run's start
-// on gate 0 to the end of its third lap), and its time.
-function ghostOf(f) {
-  const zero = f.passes.filter((p) => p.i === 0).map((p) => p.t);
-  const t0 = zero[0], t1 = zero[3];
-  const samples = [];
-  let next = t0;
-  for (const s of f.samples) {
-    if (s.t < t0 - 1e-9 || s.t > t1 + 1e-9) continue;
-    if (s.t + 1e-9 >= next || s === f.samples[f.samples.length - 1]) { samples.push([Math.round((s.t - t0) * 1000), s.x, s.y, s.z, 0, 0, 0, 0]); next += 0.05; }
-  }
-  return { samples, timeMs: Math.round((t1 - t0) * 1000) };
-}
 // A weekly run as the page records it (sim-tracks.js isLineTrackId: one pass):
 // 15 Hz on sim time from the gate-0 pass to the last gate's, the finish
 // frame's pose last.
@@ -209,8 +197,9 @@ test('the autopilot flies every Daily of the 14 days, three laps each, every lap
     // Flown on the track's own gates.
     assert.deepEqual(f.gates.map(({ x, y, z, ry, size }) => ({ x, y, z, ry, size, solid: false })), t.gates);
     for (const lap of f.laps) assert.ok(lap * 1000 >= RIG_DAILY_LAP_MS[0] && lap * 1000 <= RIG_DAILY_LAP_MS[1], d + ' lap ' + lap.toFixed(2));
-    const g = ghostOf(f);
-    assert.ok(countGhostLaps(g.samples, t) >= 3, d + ': the page counts three laps');
+    const g = lineGhostOf(f, t.gates.length);
+    const r = validateSubmittedRun({ ghost: { v: 1, track: t.id, phys: PHYS_VER, name: 'AUTOPILOT', samples: g.samples }, track: t, frameMm: 65, timeMs: g.timeMs });
+    assert.ok(r.ok && r.laps === 1, d + ': the page runs it as one pass, gate 0 to the last gate (' + r.reason + ')');
   });
 });
 

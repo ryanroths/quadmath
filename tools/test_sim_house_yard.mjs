@@ -885,16 +885,17 @@ test('Backyard Lap: threads at least 7 named yard gaps, in one face and out the 
 });
 
 // ---------------------------------------------------------------------------
-// The House's own tracks and ghosts, as on origin/main 8b5119e (LF bytes).
-// A ghost's phys tag is the physics version (sim-whoop.js PHYSICS_VER), bumped
-// with each sim-core release that moves the physics (8 since v0.9.0), so the
-// ghost is pinned with its tag read as 8b5119e's (6), and the tag is checked
-// against PHYSICS_VER on its own. Every other byte is 8b5119e's.
+// The House's own tracks, as on origin/main 8b5119e (LF bytes). The House
+// Loop's ghost was pinned here too until it became one pass (gate 0 to the
+// last gate, as the page races it); its builder pins it now
+// (test_sim_house.mjs), and test_sim_pace_ghosts.mjs races it. A pinned
+// ghost's phys tag (sim-whoop.js PHYSICS_VER, bumped with each sim-core
+// release that moves the physics) would be read as 8b5119e's
+// (HOUSE_LOOP_PHYS) and checked against PHYSICS_VER on its own.
 const PHYS_TAG = /"phys":\d+,/;
-const HOUSE_LOOP_PHYS = { 'ghosts/house-loop.json': 6 };
+const HOUSE_LOOP_PHYS = {};
 const HOUSE_LOOP_SHA = {
   'tracks/house-loop.json': 'f05e61954666e78c075b01b7669bfc80072d5456b5bc2d638389ea09e01688aa',
-  'ghosts/house-loop.json': '951478566541e9249a133dec5dac5fb0d6ae7a7464ebe830c3460fde8f9d3fc3',
 };
 
 test('existing House tracks and ghosts: house-loop byte-identical to origin/main, every house track loads', (t) => {

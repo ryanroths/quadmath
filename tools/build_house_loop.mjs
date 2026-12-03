@@ -62,13 +62,15 @@ const qMul = (a, b) => [
 const qAxis = (axis, ang) => [axis[0] * Math.sin(ang / 2), axis[1] * Math.sin(ang / 2), axis[2] * Math.sin(ang / 2), Math.cos(ang / 2)];
 
 // The pace ghost the page loads for the loop: the line itself from the first
-// gate, at the indoor pace of tools/gen_whoop_ghosts.mjs (6 world units a
-// second, 8 Hz, three laps), banked and pitched as sim-tracks.js
-// makePaceGhost does. A ghost on the gates' own spline would cut through the
-// House's walls.
+// gate to the last, one pass as the page races it (sim-tracks.js
+// afterLinePass), at the indoor pace of tools/gen_whoop_ghosts.mjs (6 world
+// units a second, 8 Hz), banked and pitched as sim-tracks.js makePaceGhost
+// does. Its lapTime, the HUD's VS PACE BOT, is its time to the last gate's
+// centre. A ghost on the gates' own spline would cut through the House's
+// walls.
 export function houseLoopGhost() {
   const line = houseLine(0.01), P = line.points, S = line.s, L = line.length;
-  const speed = 6, hz = 8, laps = 3, v = speed / HOUSE_WS;
+  const speed = 6, hz = 8, v = speed / HOUSE_WS;
   const s0 = line.gates[0].s;
   const at = (s) => {
     const u = ((s % L) + L) % L;
@@ -78,8 +80,9 @@ export function houseLoopGhost() {
     return P[lo].map((c, k) => c + (P[hi][k] - c) * f);
   };
   const heading = (s) => { const a = at(s - 0.05), b = at(s + 0.05); return Math.atan2(-(b[0] - a[0]), -(b[2] - a[2])); };
-  const T = laps * L / v, samples = [];
-  for (let t = 0; t <= T + 1e-9; t += 1 / hz) {
+  const sEnd = line.gates[line.gates.length - 1].s; // one pass: gate 0 to the last gate
+  const T = ((((sEnd - s0) % L) + L) % L) / v, samples = [];
+  for (let t = 0; t < T + 1 / hz - 1e-9; t += 1 / hz) { // through the first sample at or past the last gate
     const s = s0 + t * v, p = at(s);
     const yaw = heading(s);
     let dyaw = heading(s + 0.3) - heading(s - 0.3);
