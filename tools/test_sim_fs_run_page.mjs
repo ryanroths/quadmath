@@ -173,9 +173,9 @@ test('the freestyle run on the page: the line before, in and after a run; the ra
         if (o.method === 'Runtime.exceptionThrown') { const ex = o.params.exceptionDetails || {}; thrown.push((ex.exception && (ex.exception.description || ex.exception.value)) || ex.text); }
       } catch (e) { /* ignore */ }
     });
+    // One keydown (rawKeyDown only: rawKeyDown + keyDown toggles Space twice).
     const key = async (k, code, vk) => {
       await cdp(ws, 'Input.dispatchKeyEvent', { type: 'rawKeyDown', key: k, code, windowsVirtualKeyCode: vk });
-      await cdp(ws, 'Input.dispatchKeyEvent', { type: 'keyDown', key: k, code, windowsVirtualKeyCode: vk });
       await sleep(60);
       await cdp(ws, 'Input.dispatchKeyEvent', { type: 'keyUp', key: k, code, windowsVirtualKeyCode: vk });
     };
@@ -296,9 +296,12 @@ test('the freestyle run on the page: the line before, in and after a run; the ra
     await key('r', 'KeyR', 82);
     s = await until(async () => { const v = await snap(); return v.result && v.result.end === 'respawn' ? v : null; }, 5000, 'R ends it');
     assert.equal(s.result.key, angleKey.replace('.angle.', '.acro.'));
+    // R on the bf core toasts RESET, then the respawn's DISARMED; the only
+    // run toast in the whole list is still the first run's.
     await sleep(800);
-    s = await snap();
-    assert.equal(s.toasts[s.toasts.length - 1], 'RESET', 'no run toast for nothing scored: ' + JSON.stringify(s.toasts));
+    const toastsAll = JSON.parse(await evaluate(ws, 'JSON.stringify(window.__fs.toasts)'));
+    assert.ok(toastsAll.includes('RESET'), 'R toasts RESET: ' + JSON.stringify(toastsAll));
+    assert.deepEqual(toastsAll.filter((x) => x.startsWith('RUN ')), [want], 'no run toast for nothing scored: ' + JSON.stringify(toastsAll));
 
     // A third run, landed: P ends it, the score kept.
     await until(async () => { const v = await snap(); return v.state === 'idle' ? v : null; }, 10000, 'ready after R');
