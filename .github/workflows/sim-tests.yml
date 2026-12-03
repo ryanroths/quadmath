@@ -160,6 +160,13 @@ jobs:
           # autopilot (and at held frame rates) skip here: they need even
           # frames and a GPU, local only. About 8 minutes on a Windows desktop.
           - { suite: page, label: 'finish and name', tests: 'tools/test_sim_finish_name_page.mjs' }
+          # The freestyle run on the page: the HUD's run line before, in and
+          # after a run on the Rig (bf core, Angle), the race offer held to
+          # the run's time, one toast with the best and the medal at its
+          # end, ready again once landed, a run flown on in Acro kept on the
+          # Acro board, R and P ending a run early. Under a minute on a
+          # Windows desktop.
+          - { suite: page, label: 'freestyle run', tests: 'tools/test_sim_fs_run_page.mjs' }
 
     steps:
       - name: Check out
