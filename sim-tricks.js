@@ -187,9 +187,11 @@ export const PROX_TOUCH_M = 0.05;
 // A run's medal lines per mode and map: [bronze, silver, gold] run scores.
 // Angle cannot flip, roll or loop, so its lines come from what Angle flies
 // (Yaw Spin, Proximity, Orbit and Trippy round an object, the Cradle, the
-// Dive); Acro has its own. A map with none has no medals yet. Lines may move
-// (no line moves until a map has 200 runs); a medal earned is kept
-// (recordMedal never lowers one).
+// Dive). Acro's from its tiers (notes/freestyle-board): bronze the basic
+// tricks with variety, silver chains of 3 to 5 of them, gold an object or a
+// hard trick in each combo; the House, with one tight post, lower. A map with
+// none has no medals yet. Lines may move (no line moves until a map has 200
+// runs); a medal earned is kept (recordMedal never lowers one).
 export const MEDAL_LINES = Object.freeze({
   angle: Object.freeze({
     rig: Object.freeze([200, 500, 1300]),
@@ -197,7 +199,12 @@ export const MEDAL_LINES = Object.freeze({
     depot: Object.freeze([200, 500, 1300]),
     bando: Object.freeze([200, 500, 1300]),
   }),
-  acro: Object.freeze({}),
+  acro: Object.freeze({
+    rig: Object.freeze([600, 2000, 5000]),
+    house: Object.freeze([600, 2000, 4000]),
+    depot: Object.freeze([600, 2000, 5000]),
+    bando: Object.freeze([600, 2000, 5000]),
+  }),
 });
 export const MEDAL_NAMES = Object.freeze(['', 'BRONZE', 'SILVER', 'GOLD']);
 

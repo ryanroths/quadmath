@@ -50,10 +50,18 @@ test('medal lines per mode and map: Angle 200 / 500 / 1,300 (House 1,100); no li
   assert.deepEqual([0, 199, 200, 499, 500, 1299, 1300, 9000].map((s) => medalRank('rig', 'angle', s)), [0, 0, 1, 1, 2, 2, 3, 3]);
   assert.equal(medalRank('house', 'angle', 1100), 3);
   assert.equal(medalRank('city', 'angle', 9000), 0);
-  // Acro has its own lines; an Acro map without them has no medal.
+  // Acro has its own lines (600 / 2,000 / 5,000; House 4,000), above
+  // Angle's on every map; a map without them has no medal.
+  for (const map of ['rig', 'depot', 'bando']) assert.deepEqual([...medalLines(map, 'acro')], [600, 2000, 5000], map);
+  assert.deepEqual([...medalLines('house', 'acro')], [600, 2000, 4000]);
   for (const map of ['rig', 'house', 'depot', 'bando']) {
-    if (!medalLines(map, 'acro')) assert.equal(medalRank(map, 'acro', 9000), 0, map);
+    const a = medalLines(map, 'angle'), c = medalLines(map, 'acro');
+    for (let i = 0; i < 3; i++) assert.ok(c[i] > a[i], map + ' Acro above Angle');
   }
+  assert.equal(medalRank('playground', 'acro', 9000), 0, 'no lines yet');
+  assert.deepEqual([599, 600, 1999, 2000, 4999, 5000].map((v) => medalRank('depot', 'acro', v)), [0, 1, 1, 2, 2, 3]);
+  assert.equal(medalRank('house', 'acro', 4000), 3);
+  assert.deepEqual(nextMedal('bando', 'acro', 700, 1), { rank: 2, at: 2000 });
 });
 
 test('the next medal counts from the one held, never below it', () => {
