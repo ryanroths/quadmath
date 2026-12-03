@@ -161,6 +161,38 @@ test('setRunKey: an Angle run flown on in Acro keeps its best on the Acro board;
   assert.equal(tr.setRunKey(angle), false, 'done: the key stays');
 });
 
+test('setRunKey past the time (a call waiting): refused, the run ends on the board it flew its 60 s on', () => {
+  const tr = createTricks({ document: null, storage: memStore(), muted: () => true, now: () => 1, runs: true });
+  tr.setActive(true, 'rig');
+  const angle = runBoardKey('rig', '12345678', 75, 'angle', 8);
+  const acro = runBoardKey('rig', '12345678', 75, 'acro', 8);
+  tr.beginRun(angle);
+  tr._award('yawspin', { dt: 50 });
+  tr._pend(true);
+  tr.step(null, 10);
+  assert.equal(tr.runState(), 'running', 'in the close');
+  assert.equal(tr.setRunKey(acro), false, 'refused');
+  assert.equal(tr.runKey(), angle);
+  tr._pend(false);
+  tr.step(null, 0.004);
+  const r = tr.runResult();
+  assert.equal(r.end, 'time');
+  assert.equal(r.key, angle);
+  assert.equal(tr.runBest(acro), 0, 'nothing on the Acro board');
+});
+
+test('sim.html: the Acro board (fsRun.acro, the medal mode) only once setRunKey takes it; a result shown even out of free flight', () => {
+  const src = readFileSync(new URL('../sim.html', import.meta.url), 'utf8');
+  const i = src.indexOf('function fsRunTick(ms){');
+  assert.ok(i > 0);
+  const body = src.slice(i, src.indexOf('function fsRunResult(r){', i));
+  assert.ok(body.includes("else if(!fsRun.acro&&fsMode()!=='angle'&&tricks.setRunKey(fsKey('acro')))fsRun.acro=true;"), 'acro only when taken');
+  assert.ok(!/fsRun\.acro=true;tricks\.setRunKey/.test(body), 'never set before it is taken');
+  const show = body.indexOf('fsRunShow();');
+  assert.ok(show > 0 && show < body.indexOf('if(!tricks.isActive())return;'), 'the result before the free-flight return');
+  assert.ok(src.includes('function fsRunShow(){const r=tricks.runResult();if(r&&r!==fsRun.shown){fsRun.shown=r;fsRunResult(r);}}'));
+});
+
 test('sim.html: another track on the same map (a duel, the tutorial lap) voids a run flying and sets tricks by free flight, before its respawn', () => {
   const src = readFileSync(new URL('../sim.html', import.meta.url), 'utf8');
   const i = src.indexOf('function setActiveTrack(id){');

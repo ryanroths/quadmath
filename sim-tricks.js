@@ -4617,9 +4617,10 @@ export function createTricks(opts) {
     runScore: function () { return run.score + (run.state === 'running' && combo.live ? combo.points : 0); },
     runResult: function () { return run.result; },
     // While a run flies: its board changes (an Angle run flown on in Acro
-    // goes on the Acro board).
+    // goes on the Acro board). Not past its time (the close): its board is
+    // the one it flew its 60 s on.
     setRunKey: function (key) {
-      if (run.state !== 'running' || !key) return false;
+      if (run.state !== 'running' || run.cut >= 0 || !key) return false;
       run.key = String(key);
       return true;
     },

@@ -1540,7 +1540,7 @@ import {
 import {
   TRICKS_KEY, createTricks, trickLineupText,
   MEDAL_NAMES, medalRank, nextMedal, geoHash, runBoardKey, medalKey, formatScoreFull,
-} from "./sim-tricks.js?v=1f87b26ed076";
+} from "./sim-tricks.js?v=8813819fad11";
 import {
   DAILY_KEY, DAILY_LINE_KEY, BOARD_KEY, SKIN_KEY, SHARE_PREFIX as QM2_PREFIX, DUEL_KIND,
   utcDateId, utcWeekId, dailyTrackFor, weeklyTrackFor, trackFromRetentionId,
@@ -4551,8 +4551,9 @@ function newPack(){
 // the Acro board. Medals per map and mode (medalKey), never taken away. R or
 // a new pack ends a run early, its score kept; a change of class, build or
 // core, 3D or Coach voids it (a map change and leaving free flight void it
-// in tricks). The result is a toast: nothing waits on the pilot, and the
-// race offer waits for the run (tickRaceOffer).
+// in tricks); past its time (a call still waiting) each ends it by the time
+// instead, on the board it flew its 60 s on. The result is a toast: nothing
+// waits on the pilot, and the race offer waits for the run (tickRaceOffer).
 const FS_READY_LAND_MS=500;
 const fsRun={landMs:0,acro:false,map:'',build:null,core:'',shown:null,geoMap:'',geo:'',info:''};
 function fsGeo(){
@@ -4562,13 +4563,18 @@ function fsGeo(){
 function fsMode(){return (qp.flightMode||flightMode)==='angle'?'angle':'acro';}
 function fsKey(mode){return runBoardKey(currentMap,fsGeo(),classId(currentBuild&&currentBuild.frameMm),mode,PHYS_VER);}
 // Each step of the core (stepCore), with the sim time it ran.
+// The result once: a run ended as free flight was left (a race picked in its
+// close) too.
+function fsRunShow(){const r=tricks.runResult();if(r&&r!==fsRun.shown){fsRun.shown=r;fsRunResult(r);}}
 function fsRunTick(ms){
-  if(!tricks||!tricks.isActive())return;
+  if(!tricks)return;
+  fsRunShow();
+  if(!tricks.isActive())return;
   const st=tricks.runState();
   if(coach&&coach.isActive()){if(st==='running')tricks.voidRun('coach');return;}
   if(st==='running'){
     if(currentBuild!==fsRun.build||core.kind!==fsRun.core||threeD)tricks.voidRun('build');
-    else if(!fsRun.acro&&fsMode()!=='angle'){fsRun.acro=true;tricks.setRunKey(fsKey('acro'));}
+    else if(!fsRun.acro&&fsMode()!=='angle'&&tricks.setRunKey(fsKey('acro')))fsRun.acro=true;
   }else if(st==='done'){
     if(!cs.armed)fsRun.landMs=FS_READY_LAND_MS;
     else if(inTheAir())fsRun.landMs=0;
@@ -4579,8 +4585,7 @@ function fsRunTick(ms){
     fsRun.acro=mode!=='angle';fsRun.map=currentMap;fsRun.build=currentBuild;fsRun.core=core.kind;fsRun.landMs=0;
     tricks.beginRun(fsKey(mode));
   }
-  const r=tricks.runResult();
-  if(r&&r!==fsRun.shown){fsRun.shown=r;fsRunResult(r);}
+  fsRunShow();
   if(tricks.runState()==='idle'){
     const mode=fsMode(),key=fsKey(mode);
     if(key!==fsRun.info){fsRun.info=key;tricks.setRunInfo({key,medal:medalKey(currentMap,mode),map:currentMap,mode});}
@@ -12055,7 +12060,7 @@ window._tricks=tricks;
 // the file is never fetched.
 try{
   if(new URLSearchParams(location.search).get('tricks')==='debug'){
-    import('./sim-tricks-debug.js?v=d847f0a39e2d').then((m)=>{
+    import('./sim-tricks-debug.js?v=799f3a8ff929').then((m)=>{
       trickDebug=m.createTrickDebug({document,tricks,now:()=>performance.now()*0.001,info:()=>({core:cs.kind,map:currentMap,camDeg:CFG.camDeg})});
       window._trickDebug=trickDebug;
       trickDebug.paint();
