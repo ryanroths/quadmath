@@ -296,10 +296,10 @@ test('the same object on the Warehouse: the stairs\' steps and the mezzanine edg
   assert.ok(sameObject(box(689), box(693)));
 });
 
-test('Barani is the Tricktionary\'s Master trick, 750 outdoors and 800 under-over; the bests are version 5', () => {
+test('Barani is the Tricktionary\'s Master trick, 750 outdoors and 800 under-over; the bests are version 6 (the freestyle run\'s rules)', () => {
   const b = TRICK_BY_ID.barani;
   assert.deepEqual([b.tier, b.points, b.pointsIn], ['Master', 750, 800]);
-  assert.equal(STORE_VER, 5);
+  assert.equal(STORE_VER, 6);
   assert.equal(LOOP.hdLo, 2.094);
 });
 

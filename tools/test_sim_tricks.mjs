@@ -18,6 +18,7 @@ import {
   createTricks, makeFeat, trickLineupText, TRIPPY_POLE_MUL, TRIPPY_TAIL, ORBIT_TAIL,
   trickName, MANEUVER_MAX_S, MANEUVER_SUSTAIN_S,
   PHASE_SPECS, matchSpec, MAV_GAP_MUL, PH_SLOP, MERGE_GAP_S, TWIST_SPD, CRADLE, makeCradleGate, cradlePosts,
+  runBest, medalFor, RUN_S, LOOP, pendingCalls,
 } from '../sim-tricks.js';
 import { QuadPhysics, PRESETS } from '../quadphysics.js';
 import { mapThrottle3d } from '../sim-3d.js';
@@ -84,6 +85,8 @@ function fly(phases, opts) {
   const dt = 1 / 60;
   resetDetector(d, qpSample(qp, { thr: 0.5, clearance: o.clearance, colliders: o.colliders, gaps: o.gaps }));
   d.lockout = 0;
+  // o.pre(d): the detector as the last trick left it.
+  if (o.pre) o.pre(d);
   let t = 0, phaseI = 0, phaseT = 0;
   const maxT = o.maxT || 3.2;
   while (t < maxT) {
@@ -101,7 +104,7 @@ function fly(phases, opts) {
     t += dt; phaseT += dt;
     if (ph.t != null && phaseT >= ph.t && phaseI < phases.length - 1) { phaseI++; phaseT = 0; }
   }
-  return { hits, last: d.lastId, why: d.lastWhy, feat: d.lastFeat, view: featView(d.lastFeat), pole: d.lastPole, gapSeq: d.gapSeq, gapNote: d.gapNote, loops: d.lastLoops, gapBack: d.lastGapBack, verdicts: d.lg.out.slice() };
+  return { hits, last: d.lastId, why: d.lastWhy, feat: d.lastFeat, view: featView(d.lastFeat), pole: d.lastPole, obj: d.lastObj, gapSeq: d.gapSeq, gapNote: d.gapNote, loops: d.lastLoops, gapBack: d.lastGapBack, verdicts: d.lg.out.slice(), sloppy: d.lastSloppy, bump: d.lastBump };
 }
 
 // A pilot's yaw about the world vertical at w rad/s, as body rates for the
@@ -410,7 +413,7 @@ const PILOT_LIBRARY = [
 
 test('new storage key only; never writes old ryfly* keys', () => {
   assert.equal(TRICKS_KEY, 'quadmathSimTricks');
-  assert.equal(STORE_VER, 5);
+  assert.equal(STORE_VER, 6);
   assert.ok(src.includes('setItem(TRICKS_KEY') || src.includes('store.setItem(TRICKS_KEY'));
   assert.equal(src.includes('ryflyDroneType'), false);
   assert.equal(src.includes('ryflyRates'), false);
@@ -651,7 +654,8 @@ function flyOrbit(opts) {
   const yawRate = o.yawRate || 0;
   const dt = 1 / 60;
   const settle = o.settle != null ? o.settle : 0.55;
-  const d = makeDetector();
+  // o.d: go on with this detector (from where its last flight left it).
+  const d = o.d || makeDetector();
   const hits = [];
   let theta = 0;
   const wx0 = cx + R, wz0 = cz;
@@ -663,13 +667,15 @@ function flyOrbit(opts) {
   const q0 = qOf(yawAt(0));
   const vx0 = 0;
   const vy0 = -speedM;
-  resetDetector(d, {
-    qx: q0.x, qy: q0.y, qz: q0.z, qw: q0.w,
-    ox: 0, oy: 0, oz: 0, wx: wx0, wy: 7, wz: wz0, alt: 2,
-    speed: speedM, vx: vx0, vy: vy0, vz: 0, clearance: 2, throttle: 0.5, armed: true,
-    colliders,
-  });
-  d.lockout = 0;
+  if (!o.d) {
+    resetDetector(d, {
+      qx: q0.x, qy: q0.y, qz: q0.z, qw: q0.w,
+      ox: 0, oy: 0, oz: 0, wx: wx0, wy: 7, wz: wz0, alt: 2,
+      speed: speedM, vx: vx0, vy: vy0, vz: 0, clearance: 2, throttle: 0.5, armed: true,
+      colliders,
+    });
+    d.lockout = 0;
+  }
   let t = 0;
   const spinT = yawRate ? o.spinT : period * frac;
   let yawNow = yawAt(0);
@@ -704,7 +710,7 @@ function flyOrbit(opts) {
   }
   return {
     hits, last: d.lastId, why: d.lastWhy, feat: d.lastFeat, view: featView(d.lastFeat),
-    period, speed: speedM, omega, pole: d.lastPole,
+    period, speed: speedM, omega, pole: d.lastPole, obj: d.lastObj, d,
   };
 }
 
@@ -2102,7 +2108,7 @@ test('Powerloop: a loop round the bar (a slow loop is not a Flip\'s 1.2 s); endi
   assert.deepEqual(open.hits, [], open.why);
 });
 
-test('Double Powerloop: two loops on round the same bar are one Powerloop of 2 loops, named so, scoring twice', () => {
+test('Double Powerloop: two loops on round the same bar are one Powerloop of 2 loops, named so, each loop scoring as one more Powerloop', () => {
   const two = loopRun({ v: 5, r: 1.8, n: 2, climb: 0.5 });
   assert.deepEqual(two.hits, ['powerloop'], two.why);
   assert.equal(two.loops, 2);
@@ -2113,17 +2119,57 @@ test('Double Powerloop: two loops on round the same bar are one Powerloop of 2 l
   assert.deepEqual(three.hits, ['powerloop'], three.why);
   assert.equal(three.loops, 3);
   assert.equal(trickName('powerloop', -1, three.loops), 'Triple Powerloop');
-  // Scored: the Powerloop's points once a loop.
-  const single = scoreTrick('powerloop', 0, 1, 1, { streak: 1 });
-  for (const [n, loops] of [[1, 1], [2, 2]]) {
+  // Scored: the Powerloop's points once a loop, each loop one more
+  // Powerloop for the repeat rule (varietyMul: 100 %, then 75 %).
+  for (const [n, loops, mul] of [[1, 1, 1], [2, 2, 1.75]]) {
     const clock = { t: 5 };
     const tricks = createTricks({ document: null, storage: memStore(), muted: () => true, now: () => clock.t });
     tricks.setActive(true, 'city');
     feedLoops({ v: 5, r: 1.8, n, climb: 0.5 }, (s, dt) => { clock.t += dt; tricks.step(s, dt); });
     assert.equal(tricks.lastId(), 'powerloop');
     assert.equal(tricks.lastLoops(), loops);
-    assert.equal(tricks.comboPoints(), single * loops, n + ' loop(s)');
+    assert.equal(tricks.comboPoints(), scoreTrick('powerloop', 0, 1, 1, { streak: 1, bonus: mul }), n + ' loop(s)');
   }
+});
+
+test('the run\'s time: a Powerloop flown before it, waiting for its next loop, is called at the time and scores in the run; one flown after it is called, scores nothing', () => {
+  // Where the call falls (the same flight, the detector alone): a Powerloop
+  // waits LOOP.chainS after its U2 for a next loop, then is called.
+  const probe = makeDetector();
+  resetDetector(probe, null);
+  let t = 0, tCall = -1, tPend = -1;
+  feedLoops({ v: 5, r: 1.8, n: 1, climb: 0.5 }, (s, dt) => {
+    t += dt;
+    const ev = stepDetector(probe, s, dt);
+    if (tPend < 0 && pendingCalls(probe)) tPend = t;
+    if (tCall < 0 && ev === 'powerloop') tCall = t;
+  });
+  assert.ok(tCall > 0, 'called');
+  assert.ok(tPend > 0 && tCall - tPend > LOOP.chainS - 0.05, 'waited ' + (tCall - tPend).toFixed(2) + ' s for a next loop');
+  const pts = scoreTrick('powerloop', 0, 1, 1, { streak: 1 });
+  // The run's time falls while the Powerloop waits (flown, not called).
+  const runAt = (end) => {
+    const tr = createTricks({ document: null, storage: memStore(), muted: () => true, now: () => 1 });
+    tr.setActive(true, 'city');
+    assert.equal(tr.beginRun('city.k'), true);
+    tr.step(null, RUN_S - end);
+    let ft = 0, doneAt = -1;
+    feedLoops({ v: 5, r: 1.8, n: 1, climb: 0.5 }, (s, dt) => {
+      ft += dt;
+      tr.step(s, dt);
+      if (doneAt < 0 && tr.runState() === 'done') doneAt = ft;
+    });
+    return { r: tr.runResult(), doneAt };
+  };
+  const mid = (tPend + tCall) / 2;
+  const a = runAt(mid);
+  assert.equal(a.r.end, 'time');
+  assert.equal(a.r.score, pts, 'the Powerloop in the run');
+  assert.ok(a.doneAt >= mid && a.doneAt < mid + 0.05, 'called at the time, not ' + LOOP.chainS + ' s on: ' + a.doneAt.toFixed(3));
+  // Before its U2: flown after the time, nothing.
+  const b = runAt(tPend - 0.3);
+  assert.equal(b.r.end, 'time');
+  assert.equal(b.r.score, 0, 'flown after the time');
 });
 
 test('sustained: a Trippy or a Yaw Spin past 4.5 s is one trick while it keeps turning, cut at 10 s; an Orbit scores once however long it goes on', () => {
@@ -2227,7 +2273,7 @@ test('createTricks swallows tick errors and ignores races', () => {
   assert.equal(tricks.debugOn(), false);
 });
 
-test('combo window expiry banks rather than wiping', () => {
+test('combo window expiry banks rather than wiping; the window runs on the sim clock (the steps), not the wall', () => {
   const clock = { t: 1 };
   const tricks = createTricks({
     document: null, storage: memStore(), muted: () => true, now: () => clock.t,
@@ -2247,8 +2293,12 @@ test('combo window expiry banks rather than wiping', () => {
   }
   assert.ok(tricks.comboN() >= 1, 'combo ' + tricks.comboN());
   const pts = tricks.comboPoints();
+  // The wall clock moving on (a pause, the menu) banks nothing.
   clock.t += COMBO_WINDOW_S + 0.05;
-  tricks.tick(qpSample(qp, { thr: 0.4, clearance: 2 }), dt);
+  tricks.frame();
+  assert.ok(tricks.comboN() >= 1, 'still live after a pause');
+  // The sim clock moving on does.
+  tricks.tick(qpSample(qp, { thr: 0.4, clearance: 2 }), COMBO_WINDOW_S + 0.05);
   assert.equal(tricks.comboN(), 0);
   assert.equal(tricks.session(), pts);
 });
@@ -2273,13 +2323,15 @@ test('normalizeStore rejects junk and keeps hud default on', () => {
 // Store versions: 2, a gap no longer scores (the bests saved before counted
 // the Gap trick); 3, an upright orbit scored as a Trippy; 4, the Cradle
 // scored with no post; 5, the Barani, Powerloop and Maverick round an object
-// (the Barani 750 / 800). Loading drops the bests of an older version (a
+// (the Barani 750 / 800); 6, the freestyle run's rules (a Powerloop chain's
+// loops are repeats, Proximity once a surface, a full Yaw Spin, an Orbit or
+// Trippy round an object). Loading drops the bests of an older version (a
 // store with no version is the first); the HUD and debug settings stay, and
-// so do version 5's bests.
-test('store version 5: bests saved under versions 1 (Gap scored), 2 (an upright orbit scored as a Trippy), 3 (the Cradle scored with no post) and 4 (loops scored round no object) are dropped on load; the HUD and debug settings stay', () => {
+// so do version 6's bests and every medal earned.
+test('store version 6: bests saved under versions 1 (Gap scored), 2 (an upright orbit scored as a Trippy), 3 (the Cradle scored with no post), 4 (loops scored round no object) and 5 (before the run rules) are dropped on load; the HUD and debug settings and the medals stay', () => {
   const old = { v: 1, hud: false, debug: true, maps: { rig: { bestCombo: 3000, bestSession: 9000 }, city: { bestCombo: 400, bestSession: 700 } } };
   const s1 = normalizeStore(old);
-  assert.equal(s1.v, 5);
+  assert.equal(s1.v, 6);
   assert.equal(s1.hud, false, 'HUD setting kept');
   assert.equal(s1.debug, true, 'debug setting kept');
   assert.deepEqual(Object.keys(s1.maps), [], 'version 1 bests dropped');
@@ -2301,9 +2353,19 @@ test('store version 5: bests saved under versions 1 (Gap scored), 2 (an upright 
   const s4 = normalizeStore({ v: 4, hud: true, debug: false, maps: { rig: { bestCombo: 120, bestSession: 340 } } });
   assert.deepEqual(bestForMap(s4, 'rig'), { bestCombo: 0, bestSession: 0 });
   assert.equal(s4.hud, true);
-  // Version 5's own bests stay.
-  const s5 = normalizeStore({ v: 5, hud: true, debug: false, maps: { rig: { bestCombo: 120, bestSession: 340 } } });
-  assert.deepEqual(bestForMap(s5, 'rig'), { bestCombo: 120, bestSession: 340 });
+  // Version 5's go too (scored before the run's rules), run bests with them;
+  // a medal earned stays, whatever the version.
+  const s5 = normalizeStore({
+    v: 5, hud: true, debug: false, maps: { rig: { bestCombo: 120, bestSession: 340 } }, runs: { 'rig.65': 900 }, medals: { 'rig.65': 2, bad: 9, 'x y': 1 },
+  });
+  assert.deepEqual(bestForMap(s5, 'rig'), { bestCombo: 0, bestSession: 0 });
+  assert.equal(runBest(s5, 'rig.65'), 0);
+  assert.equal(medalFor(s5, 'rig.65'), 2);
+  assert.deepEqual(Object.keys(s5.medals), ['rig.65'], 'junk medals dropped');
+  // Version 6's own bests stay.
+  const s6 = normalizeStore({ v: 6, hud: true, debug: false, maps: { rig: { bestCombo: 120, bestSession: 340 } }, runs: { 'rig.65': 900 } });
+  assert.deepEqual(bestForMap(s6, 'rig'), { bestCombo: 120, bestSession: 340 });
+  assert.equal(runBest(s6, 'rig.65'), 900);
   // Through the page's own path: a browser holding a version 1 store.
   const store = memStore();
   store.setItem(TRICKS_KEY, JSON.stringify(old));
@@ -2311,10 +2373,10 @@ test('store version 5: bests saved under versions 1 (Gap scored), 2 (an upright 
   assert.deepEqual(tricks.bestFor('rig'), { bestCombo: 0, bestSession: 0 }, 'no old best in the menu');
   assert.equal(tricks.hudOn(), false);
   assert.equal(tricks.debugOn(), true);
-  // The next save writes version 5, without the old bests.
+  // The next save writes version 6, without the old bests.
   tricks.setHudOn(true);
   const saved = JSON.parse(store.getItem(TRICKS_KEY));
-  assert.equal(saved.v, 5);
+  assert.equal(saved.v, 6);
   assert.equal(saved.hud, true);
   assert.equal(saved.debug, true);
   assert.deepEqual(saved.maps, {});
@@ -2401,4 +2463,110 @@ test('sim.html wires tricks without touching physics or old keys', () => {
   for (const k of ['ryflyRates', 'ryflyDroneType', 'quadmath_bestLap_', 'ghostStorageKey(']) {
     assert.ok(simSrc.includes(k), 'must keep reading old key ' + k);
   }
+});
+
+// The freestyle run's object rule (roundObject, issue 383 item 2; the
+// forgiving test): an Orbit or Trippy scores only if the path winds round an
+// object that reaches its height. The fitted centre is not used, so a circle
+// drifting off the post still counts.
+test('roundObject: an Orbit round a post counts, centred or off its fitted centre; open air, a post outside the circle or a crate below the path do not', () => {
+  const M = WS;
+  const P = { cx: CITY_POLE.x, cz: CITY_POLE.z, colliders: CITY_POLE_COL };
+  const open = flyOrbit({ R: 1 * M, speed: 2, frac: 1.2, cx: 0, cz: 0, colliders: [] });
+  assert.deepEqual(labels(open), ['orbit'], open.why);
+  assert.equal(open.obj, 0, 'open air');
+  const at = flyOrbit({ R: 1 * M, speed: 2, frac: 1.2, ...P });
+  assert.deepEqual(labels(at), ['orbit'], at.why);
+  assert.equal(at.obj, 1, 'round the post');
+  // The circle's centre 1.2 m off the post, 2 m round: no pole bonus, but round it.
+  const off = flyOrbit({ R: 2 * M, speed: 3.6, frac: 1.2, ...P, cx: CITY_POLE.x + 1.2 * M });
+  assert.deepEqual(labels(off), ['orbit'], off.why);
+  assert.equal(off.pole, 0, 'no bonus off centre');
+  assert.equal(off.obj, 1, 'still round it');
+  // A drifting circle (the radius swinging 0.4 m) round the post, 0.8 m off.
+  const drift = flyOrbit({ R: 1.5 * M, speed: 2.8, frac: 1.2, drift: 0.4 * M, ...P, cx: CITY_POLE.x + 0.8 * M });
+  assert.deepEqual(labels(drift), ['orbit'], drift.why);
+  assert.equal(drift.obj, 1, 'drifting, still round it');
+  const out = flyOrbit({ R: 1 * M, speed: 2, frac: 1.2, ...P, cx: CITY_POLE.x + 2.5 * M });
+  assert.deepEqual(labels(out), ['orbit'], out.why);
+  assert.equal(out.obj, 0, 'the post outside the circle');
+  // A crate 0.5 m tall at the centre, the orbit at 2 m: over it, not round it.
+  const crate = [{ min: { x: -0.3 * M, y: 0, z: -0.3 * M }, max: { x: 0.3 * M, y: 0.5 * M, z: 0.3 * M } }];
+  const low = flyOrbit({ R: 1 * M, speed: 2, frac: 1.2, cx: 0, cz: 0, colliders: crate });
+  assert.deepEqual(labels(low), ['orbit'], low.why);
+  assert.equal(low.obj, 0, 'a crate below the path');
+  // Flat boxes the path is over (inside the footprint, above the top) for
+  // the whole orbit, their tops within 0.5 m below it: flown over, not
+  // round. A 0.8 m slab 3 m across, a 6 cm plate on a 1.64 m shelf.
+  for (const [name, y0, y1] of [['slab', 0.8, 1.6], ['plate', 1.64, 1.7]]) {
+    const flat = [{ min: { x: -1.5 * M, y: y0 * M, z: -1.5 * M }, max: { x: 1.5 * M, y: y1 * M, z: 1.5 * M } }];
+    const over = flyOrbit({ R: 1 * M, speed: 2, frac: 1.2, cx: 0, cz: 0, colliders: flat });
+    assert.deepEqual(labels(over), ['orbit'], name + ': ' + over.why);
+    assert.equal(over.obj, 0, 'over the ' + name + ', not round it');
+  }
+  // A block 3 m across and 2.5 m tall, flown round 2.4 m out: round it.
+  const block = [{ min: { x: -1.5 * M, y: 0, z: -1.5 * M }, max: { x: 1.5 * M, y: 2.5 * M, z: 1.5 * M } }];
+  const roundBlock = flyOrbit({ R: 2.4 * M, speed: 4.8, frac: 1.2, cx: 0, cz: 0, colliders: block });
+  assert.deepEqual(labels(roundBlock), ['orbit'], roundBlock.why);
+  assert.equal(roundBlock.obj, 1, 'round the block');
+  // A table-height box reaching within 0.5 m of the path counts.
+  const tall = [{ min: { x: -0.3 * M, y: 0, z: -0.3 * M }, max: { x: 0.3 * M, y: 1.6 * M, z: 0.3 * M } }];
+  assert.equal(flyOrbit({ R: 1 * M, speed: 2, frac: 1.2, cx: 0, cz: 0, colliders: tall }).obj, 1, 'a box up to the path');
+  // The Trippy the same: inverted, open air none, round the post one.
+  const tOpen = flyOrbit({ R: 1 * M, speed: 2.5, yawRate: 6.5, spinT: 3.0, cx: 0, cz: 0, colliders: [], inverted: true });
+  assert.deepEqual(labels(tOpen), ['trippy'], tOpen.why);
+  assert.equal(tOpen.obj, 0);
+  const tPole = flyOrbit({ R: 1 * M, speed: 2.5, yawRate: 6.5, spinT: 3.0, ...P, inverted: true });
+  assert.deepEqual(labels(tPole), ['trippy'], tPole.why);
+  assert.equal(tPole.obj, 1);
+  // Off the post's centre, no pole bonus: the winding alone (roundObject).
+  const tOff = flyOrbit({ R: 2 * M, speed: 5, yawRate: 6.5, spinT: 3.0, ...P, cx: CITY_POLE.x + 1.2 * M, inverted: true });
+  assert.deepEqual(labels(tOff), ['trippy'], tOff.why);
+  assert.equal(tOff.pole, 0, 'no pole bonus off centre');
+  assert.equal(tOff.obj, 1, 'round the post all the same');
+});
+
+test('Proximity and Dive carry no sloppy or bump from the trick before them (a bumped flip, then Proximity: full points)', () => {
+  const stale = (d) => { d.lastSloppy = 1; d.lastBump = 1; };
+  for (const name of ['prox-std', 'dive-std']) {
+    const c = LIBRARY.find((x) => x.name === name);
+    const r = fly(c.phases, { ...c.opts, pre: stale });
+    assert.ok(r.hits.includes(c.id), name + ': ' + r.why);
+    assert.equal(r.sloppy, 0, name + ' sloppy');
+    assert.equal(r.bump, 0, name + ' bump');
+  }
+});
+
+test('an Orbit round no object, then straight on round a post the same way: the second is an Orbit of its own (the first scored nothing); round no object again, one orbit going on', () => {
+  const M = WS;
+  const post = [aabbCyl(0, 0, 0.1, 4)];
+  // An orbit round the spot with nothing there.
+  const open = flyOrbit({ R: 1 * M, speed: 2, frac: 1.2, cx: 0, cz: 0, colliders: [] });
+  assert.deepEqual(labels(open), ['orbit'], open.why);
+  assert.equal(open.obj, 0);
+  const openEnd = open.d.orbitEnd;
+  // At once (under MERGE_GAP_S on) the same way round a post there: an
+  // Orbit of its own, round it.
+  const at = flyOrbit({ R: 1 * M, speed: 2, frac: 1.2, cx: 0, cz: 0, colliders: post, d: open.d });
+  assert.ok(at.d.orbitEnd - at.feat.dur - openEnd < MERGE_GAP_S, 'begun straight after the first');
+  assert.deepEqual(labels(at), ['orbit'], at.why);
+  assert.equal(at.obj, 1, 'round the post');
+  // And straight on round it again: that one going on, nothing more.
+  const again = flyOrbit({ R: 1 * M, speed: 2, frac: 1.2, cx: 0, cz: 0, colliders: post, d: at.d });
+  assert.deepEqual(labels(again), [], 'the same orbit going on: ' + again.why);
+  // Round nothing after nothing: one orbit going on (no second call).
+  const o1 = flyOrbit({ R: 1 * M, speed: 2, frac: 1.2, cx: 0, cz: 0, colliders: [] });
+  const o2 = flyOrbit({ R: 1 * M, speed: 2, frac: 1.2, cx: 0, cz: 0, colliders: [], d: o1.d });
+  assert.deepEqual(labels(o1), ['orbit']);
+  assert.deepEqual(labels(o2), [], o2.why);
+});
+
+test('Yaw Spin is a full turn (issue 383 item 8): about 300 degrees is no Yaw Spin, 380 is', () => {
+  const spin = (t) => fly([{ t, yaw: 5, thr: 0.5 }, { t: 0.8, yaw: 0, thr: 0.5 }], { z0: 6, maxT: t + 1.2 });
+  const short = spin(1.05);
+  assert.ok(Math.abs(short.feat.yaw) > 4.9 && Math.abs(short.feat.yaw) < 6.1, 'turned ' + (Math.abs(short.feat.yaw) * 180 / Math.PI).toFixed(0));
+  assert.equal(labels(short).includes('yawspin'), false, short.why);
+  const full = spin(1.35);
+  assert.ok(Math.abs(full.feat.yaw) > 6.3, 'turned ' + (Math.abs(full.feat.yaw) * 180 / Math.PI).toFixed(0));
+  assert.deepEqual(labels(full), ['yawspin'], full.why);
 });
