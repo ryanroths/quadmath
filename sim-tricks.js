@@ -173,7 +173,13 @@ export const YAW_SPIN_MIN = 6.196;
 // as one; Proximity pays once a surface (a wall's face, whatever boxes make
 // it); back to back halves a trick only inside one combo.
 export const RUN_S = 60;
-// Proximity's surface: the face's plane, rounded to this (m).
+// At RUN_S a trick flown before it and still waiting for its call (a
+// Powerloop for its next loop, a Maverick's wait, a trick held for a loop or
+// a Cradle half flown) is called first: the run ends once none is waiting,
+// or RUN_CLOSE_S after its time at the most (LOOP.maxS: a loop half flown).
+export const RUN_CLOSE_S = 4;
+// Proximity's surface: faces this close to one plane (m) and touching are
+// one surface.
 export const PROX_FACE_M = 0.1;
 
 const INDOOR_IDS = Object.freeze({
@@ -332,21 +338,62 @@ export function scoreTrick(id, priorSame, chainCount, uniqueN, opts) {
   return Math.max(1, Math.round(raw));
 }
 
-// Proximity's surface: the face of the nearest box the quad was close to,
-// named by its axis, its side and its plane rounded to PROX_FACE_M, so the
-// boxes stacked in one wall are one surface. '' when there is none.
+// Proximity's surface: the face of the nearest box the quad was close to
+// (its axis and side), with every face that way within PROX_FACE_M of its
+// plane that touches it, and every face touching those, and so on: the boxes
+// stacked in one wall are one surface; posts in a row, apart, are one each.
+// Named by the axis, the side and the lowest box index in it. '' when there
+// is none. The surfaces of a side are found once per colliders array.
+const proxMemo = typeof WeakMap === 'function' ? new WeakMap() : null;
+function proxSurfaces(colliders, s, ax, lo) {
+  const n = colliders.length;
+  const u = ax === 'x' ? 'y' : 'x', v = ax === 'z' ? 'y' : 'z';
+  const eps = PROX_FACE_M * s, touch = 0.02 * s;
+  const pl = new Float64Array(n), par = new Int32Array(n), idx = [];
+  for (let k = 0; k < n; k++) {
+    par[k] = k;
+    const c = colliders[k];
+    if (!c || !c.min || !c.max || c._tag === 'gate') { par[k] = -1; continue; }
+    const p = lo ? c.min[ax] : c.max[ax];
+    if (!(p === p)) { par[k] = -1; continue; }
+    pl[k] = p;
+    idx.push(k);
+  }
+  idx.sort((a, b) => pl[a] - pl[b] || a - b);
+  const find = (k) => { while (par[k] !== k) { par[k] = par[par[k]]; k = par[k]; } return k; };
+  for (let i = 0; i < idx.length; i++) {
+    const a = idx[i], A = colliders[a];
+    for (let j = i + 1; j < idx.length && pl[idx[j]] - pl[a] <= eps; j++) {
+      const b = idx[j], B = colliders[b];
+      if (B.min[u] > A.max[u] + touch || B.max[u] < A.min[u] - touch) continue;
+      if (B.min[v] > A.max[v] + touch || B.max[v] < A.min[v] - touch) continue;
+      const ra = find(a), rb = find(b);
+      if (ra < rb) par[rb] = ra; else if (rb < ra) par[ra] = rb;
+    }
+  }
+  const out = new Int32Array(n);
+  for (let k = 0; k < n; k++) out[k] = par[k] < 0 ? -1 : find(k);
+  return out;
+}
 export function proxFace(colliders, i, wx, wy, wz, ws) {
   const b = colliders && i >= 0 ? colliders[i] : null;
-  if (!b || !b.min || !b.max) return '';
+  if (!b || !b.min || !b.max || b._tag === 'gate') return '';
   const s = ws || 3.5;
   const min = b.min, max = b.max;
   const dx = wx < min.x ? min.x - wx : (wx > max.x ? wx - max.x : 0);
   const dy = wy < min.y ? min.y - wy : (wy > max.y ? wy - max.y : 0);
   const dz = wz < min.z ? min.z - wz : (wz > max.z ? wz - max.z : 0);
-  let ax = 'x', lo = wx < min.x, plane = lo ? min.x : max.x, best = dx;
-  if (dz > best) { ax = 'z'; lo = wz < min.z; plane = lo ? min.z : max.z; best = dz; }
-  if (dy > best) { ax = 'y'; lo = wy < min.y; plane = lo ? min.y : max.y; }
-  return ax + (lo ? '-' : '+') + Math.round(plane / s / PROX_FACE_M);
+  let ax = 'x', lo = wx < min.x, best = dx;
+  if (dz > best) { ax = 'z'; lo = wz < min.z; best = dz; }
+  if (dy > best) { ax = 'y'; lo = wy < min.y; }
+  const side = ax + (lo ? '-' : '+');
+  let memo = proxMemo ? proxMemo.get(colliders) : null;
+  if (!memo || memo.n !== colliders.length || memo.ws !== s) {
+    memo = { n: colliders.length, ws: s, sides: Object.create(null) };
+    if (proxMemo) proxMemo.set(colliders, memo);
+  }
+  const surf = memo.sides[side] || (memo.sides[side] = proxSurfaces(colliders, s, ax, lo));
+  return surf[i] < 0 ? '' : side + surf[i];
 }
 
 export function upZParts(x, y) {
@@ -509,10 +556,22 @@ export function loadStore(storage) {
   }
 }
 
+// Another tab may have saved since this one loaded: its run bests, medals
+// and map bests are kept (the higher of the two), into state too.
 export function saveStore(state, storage) {
   const store = storage || (typeof localStorage !== 'undefined' ? localStorage : null);
   if (!store) return false;
   try {
+    let disk = null;
+    try { const raw = store.getItem(TRICKS_KEY); if (raw) disk = normalizeStore(JSON.parse(raw)); } catch (e) { disk = null; }
+    if (disk && state) {
+      if (!state.runs) state.runs = Object.create(null);
+      if (!state.medals) state.medals = Object.create(null);
+      if (!state.maps) state.maps = Object.create(null);
+      for (const k in disk.runs) if ((disk.runs[k] || 0) > (state.runs[k] || 0)) state.runs[k] = disk.runs[k];
+      for (const k in disk.medals) if ((disk.medals[k] || 0) > (state.medals[k] || 0)) state.medals[k] = disk.medals[k];
+      for (const k in disk.maps) recordBest(state, k, disk.maps[k].bestCombo, disk.maps[k].bestSession);
+    }
     store.setItem(TRICKS_KEY, JSON.stringify(state));
     return true;
   } catch (e) {
@@ -871,10 +930,13 @@ function widenSpin(H, n, a, b, sg, min, o) {
 // OBJ_WIND or more round the middle of a collider at most OBJ_MAX_M across
 // whose top reaches OBJ_DROP_M below the path's lowest point or higher and
 // whose foot is below its highest. The circle's fitted centre is not used: on
-// a drifting, held-stick circle it can sit over a metre off the post.
+// a drifting, held-stick circle it can sit over a metre off the post. A box
+// the path is over (inside its footprint, above its top) for more than
+// OBJ_OVER of the rows is flown over, not round: a floor plate, a low slab.
 export const OBJ_WIND = 5.236;
 export const OBJ_MAX_M = 5;
 export const OBJ_DROP_M = 0.5;
+export const OBJ_OVER = 0.2;
 const OBJ_ROWS = 240;
 export function roundObject(colliders, ws, H, a, b, w) {
   if (!colliders || !colliders.length || !H || !(b > a)) return 0;
@@ -896,12 +958,19 @@ export function roundObject(colliders, ws, H, a, b, w) {
     const cx = (c.min.x + c.max.x) * 0.5 / s, cz = (c.min.z + c.max.z) * 0.5 / s;
     // Wound round only if it stands inside the path's own box.
     if (cx < x0 || cx > x1 || cz < z0 || cz > z1) continue;
+    const bx0 = c.min.x / s, bx1 = c.max.x / s, bz0 = c.min.z / s, bz1 = c.max.z / s, top = c.max.y / s;
     let wind = 0, prev = Math.atan2(H[a * W + 5] - cz, H[a * W + 4] - cx);
-    for (let k = a + stride; k <= b; k += stride) {
-      const ang = Math.atan2(H[k * W + 5] - cz, H[k * W + 4] - cx);
+    let rows = 0, over = 0;
+    for (let k = a; k <= b; k += stride) {
+      const x = H[k * W + 4], z = H[k * W + 5];
+      rows++;
+      if (x >= bx0 && x <= bx1 && z >= bz0 && z <= bz1 && H[k * W + 6] >= top) over++;
+      if (k === a) continue;
+      const ang = Math.atan2(z - cz, x - cx);
       wind += unwrapDelta(prev, ang);
       prev = ang;
     }
+    if (over > OBJ_OVER * rows) continue;
     if (Math.abs(wind) >= OBJ_WIND) return 1;
   }
   return 0;
@@ -2762,11 +2831,14 @@ export function makeDetector() {
     bh: new Float64Array(HIST_CAP * BH_W),
     // An orbit scores once: when the last orbit segment ended (clock), and
     // whether the last segment was one going on (not scored again).
-    orbitEnd: -1e9, orbitSg: 0, lastCont: 0,
+    orbitEnd: -1e9, orbitSg: 0, orbitObj: 0, lastCont: 0,
     cols: null, ws: 3.5, lastPole: 0,
     // The orbit's rows (windowFeat), and whether it went round an object.
     orbA: 0, orbB: 0, orb2A: 0, orb2B: 0, lastObj: 0,
     proxT: 0, proxCd: 0, lastProxFace: '',
+    // When the last call's trick was flown (the clock): a held trick's or a
+    // loop's own time, not the step it was called on.
+    callAt: 0, hitAt: -1,
     lockout: 0,
     airT: 0, landT: 0, armedPrev: 0, wasAir: 0,
     dbgT: 0,
@@ -2848,7 +2920,8 @@ export function resetDetector(d, sample) {
   d.histN = 0;
   d.susCol = 0;
   d.recJson = '';
-  d.orbitEnd = -1e9; d.orbitSg = 0; d.lastCont = 0;
+  d.orbitEnd = -1e9; d.orbitSg = 0; d.orbitObj = 0; d.lastCont = 0;
+  d.lastSloppy = 0; d.lastBump = 0;
   if (d.cg) cradleReset(d.cg, 'reset');
   d.lastCradleSeg = 0;
   if (d.lg) loopReset(d.lg, 'reset');
@@ -3271,15 +3344,20 @@ function finishManeuver(d) {
   // slower piece of the same orbit, which alone is nothing or a Yaw Spin. It
   // carries the orbit on.
   d.lastCont = 0;
+  let orbObj = -1;
   {
     const lf = d.lastFeat, on = d.clock - lf.dur - d.orbitEnd < MERGE_GAP_S;
     if (id === 'orbit') {
       const sg = (lf.slowUp || 0) >= (lf.slowDn || 0) ? 1 : -1;
-      if (on && sg === d.orbitSg) {
+      orbObj = d.feat.orbit2Pole ? 1 : roundObject(d.cols, d.ws, d.hist, d.orb2A, d.orb2B);
+      // One round no object scores nothing (award): an orbit round a post
+      // straight after it is one of its own, not that one going on.
+      if (on && sg === d.orbitSg && (d.orbitObj || !orbObj)) {
         d.lastCont = 1; id = '';
         why = 'Orbit, going on: one orbit scores once';
+        orbObj = d.orbitObj || orbObj;
       }
-      d.orbitEnd = d.clock; d.orbitSg = sg;
+      d.orbitEnd = d.clock; d.orbitSg = sg; d.orbitObj = orbObj;
     } else if ((!id || id === 'yawspin') && on) {
       const sp = d.orbitSg > 0 ? lf.slowUp : lf.slowDn, st = d.orbitSg > 0 ? lf.slowUpT : lf.slowDnT;
       if (sp >= Math.PI && st > 0 && sp >= ORBIT_RATE * TRIPPY_HOLD * st && lf.orbit2Sweep >= Math.PI) {
@@ -3299,7 +3377,7 @@ function finishManeuver(d) {
   // Round an object (roundObject): an Orbit or Trippy with none scores nothing.
   d.lastObj = d.lastPole ? 1
     : id === 'trippy' ? roundObject(d.cols, d.ws, d.hist, d.orbA, d.orbB)
-    : id === 'orbit' ? roundObject(d.cols, d.ws, d.hist, d.orb2A, d.orb2B) : 0;
+    : id === 'orbit' ? (orbObj >= 0 ? orbObj : roundObject(d.cols, d.ws, d.hist, d.orb2A, d.orb2B)) : 0;
   d.lastGapBack = 0;
   d.lastSloppy = (d.feat.seg && LOOP_IDS[id]) ? 1 : 0;
   d.lastBump = d.feat.bump ? 1 : 0;
@@ -3385,7 +3463,9 @@ function finishLoop(d) {
   d.lastMerge = null;
   d.lastCont = 0;
   const h = d.held;
+  d.hitAt = v && v.t2 === v.t2 ? v.t2 : d.clock;
   if (h && h.id === 'halfmavvy' && v && v.result === 'maverick') {
+    d.hitAt = h.at;
     d.held = null;
     d.lastId = h.id; d.lastWhy = h.why + '\n  the Maverick inside it (the loop gate) not called';
     d.lastDir = h.dir; d.lastLoops = h.loops; d.lastPole = h.pole; d.lastObj = h.obj; d.lastGapBack = h.gapBack;
@@ -3456,6 +3536,7 @@ function sustained(d) {
 }
 
 export function stepDetector(d, sample, dt) {
+  d.hitAt = -1;
   if (!d || !sample) return null;
   const step = dt > 0 && dt < 0.12 ? dt : 0.016;
   if (d.lockout > 0) d.lockout -= step;
@@ -3618,6 +3699,7 @@ export function stepDetector(d, sample, dt) {
   } else if (!hit && d.held && !holding) {
     const h = d.held;
     d.held = null;
+    d.hitAt = h.at;
     d.lastId = h.id; d.lastWhy = h.why + '\n  held ' + (d.clock - h.at).toFixed(2) + ' s for a Cradle or a loop that came to nothing';
     d.lastDir = h.dir; d.lastLoops = h.loops; d.lastPole = h.pole; d.lastObj = h.obj; d.lastGapBack = h.gapBack;
     d.lastSloppy = h.sloppy; d.lastBump = h.bump; d.lastMerge = h.merge; d.lastCont = h.cont;
@@ -3636,6 +3718,7 @@ export function stepDetector(d, sample, dt) {
         d.diveOn = 0; d.diveCd = 3.2;
         hit = 'dive';
         d.lastId = 'dive';
+        d.lastSloppy = 0; d.lastBump = 0;
         d.lastWhy = (BY_ID.dive ? BY_ID.dive.name : 'Dive')
           + '  Beginner  ' + (BY_ID.dive ? BY_ID.dive.points : 100)
           + '  drop=' + d.diveDrop.toFixed(1) + 'm  v=' + speed.toFixed(1);
@@ -3710,6 +3793,7 @@ export function stepDetector(d, sample, dt) {
         d.proxCd = 2.4;
         d.proxT = 0;
         d.lastId = 'prox';
+        d.lastSloppy = 0; d.lastBump = 0;
         d.lastProxFace = proxFace(sample.colliders, d.clr.nearI, wx, wy, wz, ws);
         d.lastWhy = (BY_ID.prox ? BY_ID.prox.name : 'Proximity')
           + '  Beginner  ' + (BY_ID.prox ? BY_ID.prox.points : 150)
@@ -3726,8 +3810,29 @@ export function stepDetector(d, sample, dt) {
   if (d.armedPrev && !armed) end = end || 'disarm';
   d.armedPrev = armed ? 1 : 0;
 
-  if (hit) return hit;
+  if (hit) {
+    d.callAt = d.hitAt >= 0 ? d.hitAt : d.clock;
+    return hit;
+  }
   return end;
+}
+
+// A call waiting: a Powerloop for its next loop, a call not yet due (a
+// Maverick's wait), a trick held for a loop or a Cradle half flown.
+export function pendingCalls(d) {
+  return !!(d && (d.held || (d.lg && (d.lg.pend || d.lg.queue.length > 0))));
+}
+
+// The run's time is up: a Powerloop waiting for its next loop is called now
+// (its loops so far), and a call not yet due is due now. Returns the cut:
+// the clock now; a call whose trick was flown after it scores nothing.
+export function flushCalls(d) {
+  const g = d.lg;
+  if (g) {
+    if (g.pend) loopFlush(g, { t: d.clock });
+    for (const q of g.queue) if (q.due > d.clock) q.due = d.clock;
+  }
+  return d.clock;
 }
 
 const HUD_CSS = '#trickHud{position:fixed;left:50%;top:20%;transform:translateX(-50%);z-index:14;pointer-events:none;text-align:center;display:none;font-family:Inter,system-ui,sans-serif}'
@@ -3864,7 +3969,10 @@ export function createTricks(opts) {
   let simT = 0;
   // The run (RUN_S from takeoff; the page starts it): 'idle', 'running' or
   // 'done'. Its score is what it banked; the result is kept until the next.
-  const run = { state: 'idle', t: 0, score: 0, key: '', end: '', result: null };
+  const run = { state: 'idle', t: 0, score: 0, key: '', end: '', result: null, cut: -1 };
+  // Tests only (_pend): a call waiting, as pendingCalls would see one.
+  let testPend = false;
+  function waiting() { return testPend || pendingCalls(det); }
   let popName = '';
   let popUntil = 0;
   let scoreShown = '';
@@ -4034,6 +4142,8 @@ export function createTricks(opts) {
   function award(id) {
     const t = nowFn();
     if (run.state === 'done') return callOnly(id, t);
+    // After the time, only a trick flown before it scores.
+    if (run.state === 'running' && run.cut >= 0 && det.callAt > run.cut + 2e-3) return callOnly(id, t);
     const remain = comboRemain(combo, simT);
     if (combo.live && remain <= 0) bank('timeout');
     // Proximity pays once a surface: the same wall again is called, scores
@@ -4096,6 +4206,9 @@ export function createTricks(opts) {
   // 'done' back to 'idle', so the next takeoff can begin one.
   function beginRun(key) {
     if (run.state !== 'idle') return false;
+    // A board key the store would not keep: no run (its best could not be).
+    if (key != null && key !== '' && !okKey(String(key))) return false;
+    if ((key == null || key === '') && !okKey(mapId)) return false;
     if (combo.live) bank('run');
     resetCombo(combo);
     clearSessionHits();
@@ -4105,11 +4218,15 @@ export function createTricks(opts) {
     run.key = key ? String(key) : mapId;
     run.end = '';
     run.result = null;
+    run.cut = -1;
     return true;
   }
 
   function finishRun(why) {
     if (run.state !== 'running') return null;
+    // Past its time (calls still coming): ended by the time, whatever ends it.
+    if (run.cut >= 0) why = 'time';
+    run.cut = -1;
     bank(why || 'end');
     run.state = 'done';
     run.end = why || 'end';
@@ -4130,6 +4247,7 @@ export function createTricks(opts) {
     run.end = why || 'void';
     run.score = 0;
     run.result = null;
+    run.cut = -1;
     return true;
   }
 
@@ -4182,9 +4300,13 @@ export function createTricks(opts) {
         simT += dt;
         if (run.state === 'running') {
           run.t += dt;
-          // Time: the live combo banks at its value now; a trick finished
-          // after it is called, but scores nothing.
-          if (run.t >= RUN_S) finishRun('time');
+          // Time: a trick flown before it and waiting for its call is called
+          // first (flushCalls; RUN_CLOSE_S at the most); then the live combo
+          // banks. A trick flown after it is called, but scores nothing.
+          if (run.t >= RUN_S && run.cut < 0) {
+            if (active && waiting()) run.cut = flushCalls(det);
+            else finishRun('time');
+          }
         }
       }
       if (combo.live && comboRemain(combo, simT) <= 0) bank('timeout');
@@ -4194,6 +4316,7 @@ export function createTricks(opts) {
         if (ev === 'land' || ev === 'disarm') bank(ev);
         else if (ev && BY_ID[ev]) award(ev);
       }
+      if (run.state === 'running' && run.cut >= 0 && (!active || !waiting() || run.t >= RUN_S + RUN_CLOSE_S)) finishRun('time');
     } catch (err) {
       try { if (typeof console !== 'undefined') console.warn('tricks', err); } catch (e) { /* #198: never blank the FPV frame */ }
     }
@@ -4258,6 +4381,8 @@ export function createTricks(opts) {
 
   function debugPop(name, mul, pts) {
     const t = nowFn();
+    // Its made-up combo is never a run's: a run flying is voided.
+    voidRun('debug');
     popUntil = t + 8;
     combo.live = 1;
     combo.n = Math.max(2, combo.n || 2);
@@ -4360,7 +4485,11 @@ export function createTricks(opts) {
       det.lastSloppy = a.sloppy ? 1 : 0;
       det.lastBump = a.bump ? 1 : 0;
       det.lastGapBack = a.gapBack ? 1 : 0;
+      // late: flown after the run's time (its cut).
+      det.callAt = a.late ? (run.cut >= 0 ? run.cut : det.clock) + 1 : det.clock;
       return BY_ID[id] ? award(id) : 0;
     },
+    // Tests only: a call waiting (pendingCalls), or none.
+    _pend: function (on) { testPend = !!on; },
   };
 }

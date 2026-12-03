@@ -10,8 +10,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  createTricks, RUN_S, COMBO_WINDOW_S, STORE_VER, TRICKS_KEY, scoreTrick, varietyMul, proxFace,
-  loadStore, normalizeStore, runBest, recordRun, medalFor, recordMedal,
+  createTricks, RUN_S, RUN_CLOSE_S, COMBO_WINDOW_S, STORE_VER, TRICKS_KEY, scoreTrick, varietyMul, proxFace,
+  loadStore, saveStore, normalizeStore, runBest, recordRun, medalFor, recordMedal, makeDetector, resetDetector,
 } from '../sim-tricks.js';
 
 function memStore() {
@@ -42,7 +42,7 @@ function playRun(events, opts) {
     tr._award(e, { ...flags, dt: at - t });
     t = at;
   }
-  if (tr.runState() === 'running') tr._award('flip', { dt: RUN_S - t + 0.01, skip: 1 });
+  if (tr.runState() === 'running') tr.step(null, RUN_S - t + 0.01);
   return { tr, result: tr.runResult() };
 }
 
@@ -156,6 +156,25 @@ test('Proximity pays once a surface (stacked boxes in one wall are one surface);
   assert.equal(a, b, 'one wall: ' + a + ' / ' + b);
   assert.notEqual(a, c);
   assert.equal(proxFace(cols, -1, 0, 0, 0, WS), '');
+  // Posts in a row, 1 m apart, one plane: one surface each.
+  const post = (z) => ({ min: { x: 2 * WS, y: 0, z: z * WS }, max: { x: 2.3 * WS, y: 3 * WS, z: (z + 0.3) * WS } });
+  const row = [post(0), post(1.3), post(2.6)];
+  const keys = row.map((_, i) => proxFace(row, i, 1.7 * WS, 1 * WS, (i * 1.3 + 0.15) * WS, WS));
+  assert.equal(new Set(keys).size, 3, 'posts apart: ' + keys.join(' '));
+  // Boxes stacked in one wall, their faces a hair either side of a rounding
+  // edge (2.45 m): one surface.
+  const w1 = { min: { x: 2.449 * WS, y: 0, z: 0 }, max: { x: 3 * WS, y: 1 * WS, z: 2 * WS } };
+  const w2 = { min: { x: 2.4501 * WS, y: 1 * WS, z: 0 }, max: { x: 3 * WS, y: 2 * WS, z: 2 * WS } };
+  const w = [w1, w2];
+  assert.equal(proxFace(w, 0, 2 * WS, 0.5 * WS, 1 * WS, WS), proxFace(w, 1, 2 * WS, 1.5 * WS, 1 * WS, WS), 'one wall across the edge');
+  // A face 0.3 m back from the one below it: another surface.
+  const w3 = { min: { x: 2.75 * WS, y: 2 * WS, z: 0 }, max: { x: 3 * WS, y: 3 * WS, z: 2 * WS } };
+  const ws3 = [w1, w2, w3];
+  assert.notEqual(proxFace(ws3, 2, 2 * WS, 2.5 * WS, 1 * WS, WS), proxFace(ws3, 0, 2 * WS, 0.5 * WS, 1 * WS, WS));
+  // The same box, the same surface, whichever box was asked first.
+  const fresh = [w1, w2].slice();
+  const k1 = proxFace(fresh, 1, 2 * WS, 1.5 * WS, 1 * WS, WS);
+  assert.equal(proxFace(fresh, 0, 2 * WS, 0.5 * WS, 1 * WS, WS), k1);
   const tr = mk('house');
   tr.beginRun('house.k');
   assert.ok(tr._award('prox', { face: a, dt: 3 }) > 0);
@@ -218,7 +237,13 @@ test('the run on the sim clock: the wall clock moving on (a pause, the menu) nei
   assert.equal(tr.comboN(), 1);
   tr._award('roll', { dt: 1 });
   assert.equal(tr.comboN(), 2, 'still one combo');
-  tr._award('flip', { dt: COMBO_WINDOW_S + 0.1, skip: 1 });
+  const live = tr.comboPoints();
+  assert.equal(tr.runScore(), live);
+  // The sim clock past the combo window: it banks, into the run.
+  tr.step(null, COMBO_WINDOW_S + 0.1);
+  assert.equal(tr.comboN(), 0, 'banked on the sim clock');
+  assert.equal(tr.session(), live);
+  assert.equal(tr.runScore(), live, 'into the run');
   assert.equal(tr.runState(), 'running');
 });
 
@@ -284,7 +309,107 @@ test('outside a run nothing changes: without beginRun the session scores as befo
   const tr = mk('rig');
   assert.ok(tr._award('flip', { dt: 3 }) > 0);
   assert.equal(tr.runState(), 'idle');
-  assert.equal(tr.runScore(), 0);
   tr.noteCrash();
-  assert.ok(tr.session() > 0);
+  assert.ok(tr.session() > 0, 'banked to the session');
+  assert.equal(tr.runScore(), 0, 'not to a run');
+  tr.step(null, RUN_S + 1);
+  assert.equal(tr.runResult(), null, 'no run to end');
+});
+
+test('the time with a call waiting: a trick flown before it is called and scores; one flown after scores nothing; the run ends once none waits, or RUN_CLOSE_S on', () => {
+  const tr = mk('rig');
+  tr.beginRun('rig.k');
+  tr._award('yawspin', { dt: 50 });
+  tr.step(null, 10);
+  const banked = tr.runScore();
+  assert.ok(banked > 0);
+  tr.runReady();
+  // A call waiting at the time (a Powerloop for its next loop: _pend).
+  const t2 = mk('rig');
+  t2.beginRun('rig.k2');
+  t2._award('yawspin', { dt: 50 });
+  t2._pend(true);
+  t2.step(null, 10);
+  assert.equal(t2.runState(), 'running', 'past the time, a call waiting');
+  assert.equal(t2.runLeft(), 0);
+  assert.equal(t2._award('roll', { dt: 0.1, late: 1 }), 0, 'flown after the time: called only');
+  const got = t2._award('flip', { dt: 0.1 });
+  assert.ok(got > 0, 'flown before it: scores');
+  const live = t2.runScore();
+  t2._pend(false);
+  t2.step(null, 0.004);
+  assert.equal(t2.runState(), 'done', 'none waiting: ended');
+  const r = t2.runResult();
+  assert.equal(r.end, 'time');
+  assert.equal(r.t, RUN_S);
+  assert.equal(r.score, live);
+  // A call that never comes: ended RUN_CLOSE_S after the time.
+  const t3 = mk('rig');
+  t3.beginRun('rig.k3');
+  t3._pend(true);
+  t3.step(null, RUN_S + 0.1);
+  assert.equal(t3.runState(), 'running');
+  t3.step(null, RUN_CLOSE_S - 0.2);
+  assert.equal(t3.runState(), 'running');
+  t3.step(null, 0.2);
+  assert.equal(t3.runState(), 'done');
+  // A respawn or P past the time ends it by the time.
+  const t4 = mk('rig');
+  t4.beginRun('rig.k4');
+  t4._pend(true);
+  t4.step(null, RUN_S + 0.5);
+  t4.noteReset();
+  assert.equal(t4.runResult().end, 'time');
+});
+
+test('a board key the store would not keep starts no run; a debug pop voids a run, its made-up combo never a best', () => {
+  const tr = mk('rig');
+  assert.equal(tr.beginRun('a b'), false, 'a space');
+  assert.equal(tr.beginRun('x'.repeat(81)), false, 'too long');
+  assert.equal(tr.runState(), 'idle');
+  assert.equal(tr.beginRun('rig.ok'), true);
+  tr._award('flip', { dt: 2 });
+  tr.debugPop('Side Loop');
+  assert.equal(tr.runState(), 'idle', 'voided');
+  tr.step(null, RUN_S + 1);
+  assert.equal(tr.runResult(), null);
+  assert.equal(tr.runBest('rig.ok'), 0, 'no 1,250 best');
+});
+
+test('two tabs: a save keeps the other tab\'s run bests, medals and map bests (the higher of each)', () => {
+  const storage = memStore();
+  const a = mk('rig', storage);
+  const b = mk('rig', storage);
+  a.beginRun('rig.a');
+  a._award('yawspin', { dt: 2 });
+  a.endRun('respawn');
+  const best = a.runBest('rig.a');
+  assert.ok(best > 0);
+  assert.equal(a.recordMedal('m.rig.angle', 2), true);
+  // b loaded before a saved: its own store has none of that. A trick of its
+  // own saves.
+  assert.equal(b.runBest('rig.a'), 0);
+  b._award('flip', { dt: 1 });
+  const disk = loadStore(storage);
+  assert.equal(disk.runs['rig.a'], best, 'a\'s run best kept');
+  assert.equal(disk.medals['m.rig.angle'], 2, 'a\'s medal kept');
+  assert.equal(b.runBest('rig.a'), best, 'and b knows it now');
+  assert.equal(b.medalFor('m.rig.angle'), 2);
+  // Never lowered by the merge.
+  assert.equal(b.recordMedal('m.rig.angle', 3), true);
+  a._award('roll', { dt: 1 });
+  assert.equal(loadStore(storage).medals['m.rig.angle'], 3);
+  // A store that will not parse: saved over, nothing thrown.
+  storage.setItem(TRICKS_KEY, '{nope');
+  assert.equal(saveStore(normalizeStore(null), storage), true);
+});
+
+test('stale flags: a reset clears a segment\'s sloppy and bump (Proximity and Dive set their own)', () => {
+  const d = makeDetector();
+  resetDetector(d, null);
+  d.lastSloppy = 1;
+  d.lastBump = 1;
+  resetDetector(d, null);
+  assert.equal(d.lastSloppy, 0);
+  assert.equal(d.lastBump, 0);
 });
