@@ -27,7 +27,7 @@ import { createCountPings } from '../sim-retention.js';
 import * as T from '../sim-tricks.js';
 import {
   createTricks, MEDAL_LINES, MEDAL_NAMES, medalLines, medalRank, nextMedal, geoHash, runBoardKey, medalKey, runClock,
-  RUN_S, runBest, recordRun, medalFor, recordMedal, emptyStore,
+  RUN_S, runBest, recordRun, medalFor, recordMedal, emptyStore, mapIsIndoor,
 } from '../sim-tricks.js';
 
 function memStore() {
@@ -40,10 +40,13 @@ const box = (x0, y0, z0, x1, y1, z1, tag) => {
   return b;
 };
 
-test('medal lines per mode and map: Angle 200 / 500 / 1,300 (House 1,100); no lines, no medal', () => {
+test('medal lines per mode and map: Angle 200 / 500 / 1,300 (House 1,100; the Playground 180 / 450 / 1,100); no lines, no medal', () => {
   assert.deepEqual(MEDAL_NAMES, ['', 'BRONZE', 'SILVER', 'GOLD']);
   for (const map of ['rig', 'depot', 'bando']) assert.deepEqual([...medalLines(map, 'angle')], [200, 500, 1300], map);
   assert.deepEqual([...medalLines('house', 'angle')], [200, 500, 1100]);
+  // The Playground's lines are its routes on the outdoor points column.
+  assert.deepEqual([...medalLines('playground', 'angle')], [180, 450, 1100]);
+  assert.equal(mapIsIndoor('playground'), false, 'the Playground scores outdoors');
   assert.equal(medalLines('city', 'angle'), null);
   assert.equal(medalLines('toString', 'angle'), null, 'no prototype keys');
   for (const mode of Object.keys(MEDAL_LINES)) {
@@ -59,11 +62,14 @@ test('medal lines per mode and map: Angle 200 / 500 / 1,300 (House 1,100); no li
   // Angle's on every map; a map without them has no medal.
   for (const map of ['rig', 'depot', 'bando']) assert.deepEqual([...medalLines(map, 'acro')], [600, 2000, 5000], map);
   assert.deepEqual([...medalLines('house', 'acro')], [600, 2000, 4000]);
-  for (const map of ['rig', 'house', 'depot', 'bando']) {
+  assert.deepEqual([...medalLines('playground', 'acro')], [500, 1700, 4500]);
+  for (const map of ['rig', 'house', 'depot', 'bando', 'playground']) {
     const a = medalLines(map, 'angle'), c = medalLines(map, 'acro');
     for (let i = 0; i < 3; i++) assert.ok(c[i] > a[i], map + ' Acro above Angle');
   }
-  assert.equal(medalRank('playground', 'acro', 9000), 0, 'no lines yet');
+  assert.equal(medalRank('city', 'acro', 9000), 0, 'no lines, no medal');
+  assert.deepEqual([179, 180, 449, 450, 1099, 1100].map((v) => medalRank('playground', 'angle', v)), [0, 1, 1, 2, 2, 3]);
+  assert.deepEqual([499, 500, 1699, 1700, 4499, 4500].map((v) => medalRank('playground', 'acro', v)), [0, 1, 1, 2, 2, 3]);
   assert.deepEqual([599, 600, 1999, 2000, 4999, 5000].map((v) => medalRank('depot', 'acro', v)), [0, 1, 1, 2, 2, 3]);
   assert.equal(medalRank('house', 'acro', 4000), 3);
   assert.deepEqual(nextMedal('bando', 'acro', 700, 1), { rank: 2, at: 2000 });

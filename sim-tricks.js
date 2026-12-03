@@ -189,21 +189,26 @@ export const PROX_TOUCH_M = 0.05;
 // (Yaw Spin, Proximity, Orbit and Trippy round an object, the Cradle, the
 // Dive). Acro's from its tiers (notes/freestyle-board): bronze the basic
 // tricks with variety, silver chains of 3 to 5 of them, gold an object or a
-// hard trick in each combo; the House, with one tight post, lower. A map with
-// none has no medals yet. Lines may move (no line moves until a map has 200
-// runs); a medal earned is kept (recordMedal never lowers one).
+// hard trick in each combo; the House, with one tight post, lower. The
+// Playground scores on the outdoor points column (mapIsIndoor), so its lines
+// are the same routes scored there. A map with none has no medals yet. Every
+// line is provisional, priced on scored routes, not flown runs: lines may move
+// (no line moves until a map has 200 runs); a medal earned is kept
+// (recordMedal never lowers one).
 export const MEDAL_LINES = Object.freeze({
   angle: Object.freeze({
     rig: Object.freeze([200, 500, 1300]),
     house: Object.freeze([200, 500, 1100]),
     depot: Object.freeze([200, 500, 1300]),
     bando: Object.freeze([200, 500, 1300]),
+    playground: Object.freeze([180, 450, 1100]),
   }),
   acro: Object.freeze({
     rig: Object.freeze([600, 2000, 5000]),
     house: Object.freeze([600, 2000, 4000]),
     depot: Object.freeze([600, 2000, 5000]),
     bando: Object.freeze([600, 2000, 5000]),
+    playground: Object.freeze([500, 1700, 4500]),
   }),
 });
 export const MEDAL_NAMES = Object.freeze(['', 'BRONZE', 'SILVER', 'GOLD']);
