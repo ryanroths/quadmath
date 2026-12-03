@@ -312,6 +312,14 @@ async function flows(d, label, { core, share, menus, record }) {
   say('input: ' + JSON.stringify(input));
   say('W held: ' + JSON.stringify(wHeld));
   say('armed and flown: ' + JSON.stringify(st));
+  // Why a quad that should be up is not, printed on every run: Easy mode's
+  // state (the keys' hover spring runs only in Easy mode, out of Acro), its
+  // last disarm and crash, and how upright the quad is (the spring asks
+  // hover x 1.73 over the square root of that, so a quad tipped near 45
+  // degrees reads full throttle).
+  const why = await d.js(`const e = T.s.easy(), q = T.s.coreState().quaternion;
+    return JSON.stringify({ easy: e.mode, flightMode: e.flightMode, disarmReason: e.disarmReason, crashed: e.crashAt > -1e15, upZ: +(1 - 2 * (q.x * q.x + q.y * q.y)).toFixed(3) });`);
+  say('easy: ' + JSON.stringify(why));
   assert.equal(wHeld.ok, true, label + ': W held to its climb and 2.2 s of sim time: ' + JSON.stringify(wHeld));
   assert.equal(st.armed, true, label + ': still armed');
   assert.ok(st.z > 0.3, label + ': it climbed (' + st.z + ' m)');
