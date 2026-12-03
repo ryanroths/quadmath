@@ -19,6 +19,7 @@
 //     board.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import {
   createTricks, MEDAL_LINES, MEDAL_NAMES, medalLines, medalRank, nextMedal, geoHash, runBoardKey, medalKey, runClock,
   RUN_S, runBest, recordRun, medalFor, recordMedal, emptyStore,
@@ -150,4 +151,15 @@ test('setRunKey: an Angle run flown on in Acro keeps its best on the Acro board;
   assert.equal(tr.runBest(acro), r.score);
   assert.equal(tr.runBest(angle), 0, 'nothing on the Angle board');
   assert.equal(tr.setRunKey(angle), false, 'done: the key stays');
+});
+
+test('sim.html: another track on the same map (a duel, the tutorial lap) voids a run flying and sets tricks by free flight, before its respawn', () => {
+  const src = readFileSync(new URL('../sim.html', import.meta.url), 'utf8');
+  const i = src.indexOf('function setActiveTrack(id){');
+  assert.ok(i > 0);
+  const body = src.slice(i, src.indexOf('function leaveRace(){', i));
+  const same = body.indexOf('const tid=trackRefId(t);');
+  const v = body.indexOf("try{if(tricks){tricks.voidRun('track');tricks.setActive(isFreeFlight(t,tid),currentMap);}}catch(e){}");
+  assert.ok(same > 0 && v > same, 'in the same-map branch');
+  assert.ok(v < body.lastIndexOf('resetQuad();'), 'before the respawn (noteReset would end it as a respawn)');
 });

@@ -7203,6 +7203,10 @@ function setActiveTrack(id){
   const tid=trackRefId(t);
   activeTrackId=tid;
   currentTrackObj=t;
+  // Another track on this map (a duel's, the tutorial's lap): a freestyle
+  // run flying is voided, as on a map change (not ended by the respawn
+  // below), and tricks only in free flight.
+  try{if(tricks){tricks.voidRun('track');tricks.setActive(isFreeFlight(t,tid),currentMap);}}catch(e){}
   if(currentMap==='city'){
     spawnCityRaces();
     if(t.legacyId==null)spawnTrackData(t,t.id);
