@@ -17,9 +17,14 @@
 //     its time; then BEST, the medal and the next one.
 //   - setRunKey: an Angle run flown on in Acro keeps its best on the Acro
 //     board.
+//   - A class switched in a run's close ends it by the time; its counts go
+//     under the class and core it flew on (sim.html's own fsRunTick,
+//     fsRunResult and countNote, run on the real count pings).
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { createCountPings } from '../sim-retention.js';
+import * as T from '../sim-tricks.js';
 import {
   createTricks, MEDAL_LINES, MEDAL_NAMES, medalLines, medalRank, nextMedal, geoHash, runBoardKey, medalKey, runClock,
   RUN_S, runBest, recordRun, medalFor, recordMedal, emptyStore,
@@ -202,4 +207,77 @@ test('sim.html: another track on the same map (a duel, the tutorial lap) voids a
   const v = body.indexOf("try{if(tricks){tricks.voidRun('track');tricks.setActive(isFreeFlight(t,tid),currentMap);}}catch(e){}");
   assert.ok(same > 0 && v > same, 'in the same-map branch');
   assert.ok(v < body.lastIndexOf('resetQuad();'), 'before the respawn (noteReset would end it as a respawn)');
+});
+
+// sim.html's freestyle run functions, verbatim, run on a stand-in page.
+function pageRun() {
+  const html = readFileSync(new URL('../sim.html', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+  const fn = (name) => {
+    const start = html.indexOf('function ' + name + '(');
+    assert.ok(start > 0, name);
+    for (let i = html.indexOf('{', start), d = 0; i < html.length; i++) {
+      if (html[i] === '{') d++;
+      else if (html[i] === '}' && --d === 0) return html.slice(start, i + 1);
+    }
+    throw new Error('unbalanced ' + name);
+  };
+  const line = (p) => { const i = html.indexOf(p); assert.ok(i > 0, p); return html.slice(i, html.indexOf('\n', i)); };
+  const code = [line('const FS_READY_LAND_MS='), line('const fsRun={'),
+    ...['fsGeo', 'fsMode', 'fsKey', 'fsRunShow', 'fsRunTick', 'fsRunResult', 'countNote'].map(fn)].join('\n');
+  const page = {
+    currentBuild: { frameMm: 65 }, core: { kind: 'bf' }, cs: { armed: true }, threeD: false, replayOn: false, builderOn: false,
+    currentMap: 'rig', colliders: [box(0, 0, 0, 1, 1, 1)], flightMode: 'angle', coach: null, PHYS_VER: 8,
+  };
+  const sent = [];
+  const countPings = createCountPings({ send: (b) => sent.push(b), off: () => '' });
+  const tricks = T.createTricks({ document: null, storage: memStore(), muted: () => true, now: () => 1, runs: true });
+  tricks.setActive(true, 'rig');
+  const own = {
+    tricks, countPings, qp: { flightMode: 'angle' }, inTheAir: () => true, toast: () => {}, bfInputKind: () => 'radio',
+    classId: (mm) => (mm === 75 || mm === 85 ? mm : 65),
+  };
+  const env = new Proxy({}, {
+    has: (_, k) => k in page || k in own || k in T,
+    get: (_, k) => (k in page ? page[k] : k in own ? own[k] : T[k]),
+    set: (_, k, v) => { page[k] = v; return true; },
+  });
+  const api = new Function('env', 'with (env) { ' + code + '\n return { fsRunTick }; }')(env);
+  countPings.note('ready', { class: 65, core: 'bf', input: 'radio' });
+  return { page, tricks, sent, fsRunTick: api.fsRunTick };
+}
+
+test('a class switched in the close: the run ends by the time on its board; its fsrun and medal counts carry the class and core it flew on', () => {
+  for (const how of ['bf 65 to 85 (the js core: a fresh frame)', 'js core 65 to 75 (no respawn: the close ends in the frame)']) {
+    const p = pageRun();
+    if (how.startsWith('js')) p.page.core = { kind: 'js' };
+    const kind = p.page.core.kind;
+    p.fsRunTick(16); // takeoff on the 65: a run
+    const key = p.tricks.runKey();
+    for (const e of ['yawspin', 'flip', 'roll', 'yawspin', 'flip', 'roll']) p.tricks._award(e, { dt: e === 'yawspin' ? 8 : 0.5 });
+    p.tricks._pend(true); // a call waiting at the time
+    p.tricks.step(null, 42); // 0:00 (18 s of tricks flown)
+    assert.equal(p.tricks.runState(), 'running', how + ': in the close');
+    if (how.startsWith('bf')) {
+      p.page.currentBuild = { frameMm: 85 };
+      p.page.core = { kind: 'js' }; // bfPark: the js core; placeQuadAt clears the call
+      p.tricks.resetDetector();
+      p.fsRunTick(0); // the fresh frame: no step first, fsRunTick ends it
+    } else {
+      p.page.currentBuild = { frameMm: 75 };
+      p.tricks._pend(false);
+      p.tricks.step(null, 0.004); // the close ends in the frame's own step
+      p.fsRunTick(4);
+    }
+    const r = p.tricks.runResult();
+    assert.equal(r && r.end, 'time', how);
+    assert.equal(r.key, key, how + ': its own board');
+    const fs = p.sent.filter((b) => b.event.startsWith('fs'));
+    assert.ok(fs.some((b) => b.event === 'fsrun'), how + ': ' + JSON.stringify(p.sent));
+    assert.ok(fs.length > 1, how + ': a medal too');
+    for (const b of fs) {
+      assert.equal(b.class, 65, how + ': ' + JSON.stringify(b));
+      assert.equal(b.core, kind, how + ': ' + JSON.stringify(b));
+      assert.equal(b.map, 'rig');
+    }
+  }
 });

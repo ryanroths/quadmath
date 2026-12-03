@@ -1633,8 +1633,10 @@ const countPings=createCountPings({
 // What a ping says of the pilot: the class flown, the core flying it, the
 // input (bfInputKind: a radio, another pad, touch or the keyboard); and a
 // freestyle run's event its map (sim-retention.js COUNT_FS_EVENTS).
-function countNote(event,map){
-  return countPings.note(event,()=>({class:classId(currentBuild&&currentBuild.frameMm),core:core.kind,input:bfInputKind(),map}));
+// build, kind: a freestyle run's class and core (fsRun.build, fsRun.core),
+// the ones it flew on; else the ones flying now.
+function countNote(event,map,build,kind){
+  return countPings.note(event,()=>{const b=build||currentBuild;return {class:classId(b&&b.frameMm),core:kind||core.kind,input:bfInputKind(),map};});
 }
 // ready: the page booted and the class's core flies (a bf class once
 // Betaflight has taken over or failed to load). Asked each frame until sent.
@@ -4599,8 +4601,11 @@ function fsRunResult(r){
   const had=tricks.medalFor(mk);
   const rank=medalRank(map,mode,r.score);
   if(rank>had)tricks.recordMedal(mk,rank);
-  if(r.end==='time')countNote('fsrun',map);
-  for(let i=1;i<=rank;i++)countNote(['','fsbronze','fssilver','fsgold'][i],map);
+  // Its counts under the class and core it flew on: a class switched in its
+  // close ends it by the time, on the new class's frame.
+  const note=(ev)=>countNote(ev,map,fsRun.build,fsRun.core);
+  if(r.end==='time')note('fsrun');
+  for(let i=1;i<=rank;i++)note(['','fsbronze','fssilver','fsgold'][i]);
   if(!(r.score>0)&&r.end!=='time')return;
   const parts=['RUN '+formatScoreFull(r.score)];
   if(r.isBest&&r.prevBest>0)parts.push('NEW BEST');

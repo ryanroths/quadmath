@@ -379,7 +379,7 @@ test('sim.html: one beacon per event, the events where they happen, nothing stor
   assert.ok(block.includes("off:()=>countOffAtLoad||(testPilotUsed?'test':''),"));
   assert.ok(block.includes("navigator.sendBeacon(url+'/api/count',data)") && block.includes("keepalive:true,credentials:'omit'"));
   assert.ok(!/toast\(/.test(block), 'never says anything');
-  assert.ok(extract(html, 'countNote').includes("countPings.note(event,()=>({class:classId(currentBuild&&currentBuild.frameMm),core:core.kind,input:bfInputKind(),map}))"));
+  assert.ok(extract(html, 'countNote').includes("countPings.note(event,()=>{const b=build||currentBuild;return {class:classId(b&&b.frameMm),core:kind||core.kind,input:bfInputKind(),map};})"));
   // Where each event comes from.
   assert.ok(extract(html, 'loop').includes('countReadyWatch();'));
   assert.ok(extract(html, 'countReadyWatch').includes("if(core.kind!=='bf'&&bfWanted()&&!bfOf().failed)return;"));
@@ -404,12 +404,14 @@ test('sim.html: one beacon per event, the events where they happen, nothing stor
   assert.ok(extract(html, 'maybeSubmitTrackBoard').includes("countNote('name');"));
   // A built-in race's board: on the post the Worker took (the finish, or the result card's Post).
   assert.ok(extract(html, 'maybeSubmitBuiltin').includes("if(j&&j.ok)countNote('name');"));
-  // The freestyle run's: fsrun at its time, a medal's at its line, each with the run's map.
+  // The freestyle run's: fsrun at its time, a medal's at its line, each with the run's map, class and core.
   const fs = extract(html, 'fsRunResult');
-  assert.ok(fs.includes("if(r.end==='time')countNote('fsrun',map);"));
-  assert.ok(fs.includes("for(let i=1;i<=rank;i++)countNote(['','fsbronze','fssilver','fsgold'][i],map);"));
+  assert.ok(fs.includes("const note=(ev)=>countNote(ev,map,fsRun.build,fsRun.core);"));
+  assert.ok(fs.includes("if(r.end==='time')note('fsrun');"));
+  assert.ok(fs.includes("for(let i=1;i<=rank;i++)note(['','fsbronze','fssilver','fsgold'][i]);"));
   assert.ok(extract(html, 'stepCore').includes('fsRunTick(simClockMs-simAtMs);'));
-  assert.equal(html.split("countNote('").length - 1, 14, 'ready, kbd twice (the choice, after ready), arm, flew30, pack2, race, two laps, four names, fsrun');
+  assert.equal(html.split("countNote('").length - 1, 13, 'ready, kbd twice (the choice, after ready), arm, flew30, pack2, race, two laps, four names');
+  assert.equal(html.split('countNote(').length - 1, 15, 'and the freestyle run\'s (fsRunResult) and countNote itself');
   // The beacon's host is in connect-src.
   const csp = html.match(/<meta http-equiv="Content-Security-Policy" content="([^"]+)"/)[1];
   const connect = csp.split(';').map((s) => s.trim()).find((s) => s.startsWith('connect-src')).split(/\s+/);
