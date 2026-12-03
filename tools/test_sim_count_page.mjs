@@ -318,11 +318,31 @@ test('anonymous flight counts: a normal flight sends ready, kbd, arm, flew30 in 
     await open('floor', `${site}/sim.html?quality=low&map=rig`);
     assert.ok(await waitFor('floor', 'ready', 15000));
     await evaluate(ws, `window._sim.setTestStick({ r: 0, p: 0, y: 0, t: 0 }), true`);
+    // Where the quad is: clearance (m), vertical speed (m/s), the core's
+    // airborne flag, armed, and the race offer's air time.
+    const pose = async () => JSON.parse(await evaluate(ws, `JSON.stringify((() => { const c = window._sim.coreState(); return { ms: Math.round(window._sim.simClockMs()), air: !!c.airborne, clr: c.clearance, vz: c.velocity && c.velocity.z, armed: !!c.armed, airMs: window._sim.raceOffer().airMs }; })())`));
+    // Each red floor check so far had the quad falling from about 25 cm at
+    // arm, throttle still idle. Arm only once it sits still on the pad, 500 ms
+    // of sim time, so a drop after load is not read as flying; and log where
+    // it was at ready and at arm, so a kick from arming shows as one.
+    const atReady = await pose();
+    let atSettled = null, still0 = null;
+    const settle0 = Date.now();
+    while (!atSettled && Date.now() - settle0 < 20000) {
+      const p = await pose();
+      if (!(p.clr <= 0.01 && Math.abs(p.vz || 0) < 0.05)) still0 = null;
+      else if (still0 === null) still0 = p.ms;
+      else if (p.ms - still0 >= 500) atSettled = p;
+      if (!atSettled) await sleep(100);
+    }
+    const settleWallMs = Date.now() - settle0;
+    assert.ok(atSettled, 'floor: still on the pad before arming: ' + JSON.stringify({ atReady, now: await pose() }));
     await space();
     let armedUp = false;
     for (let i = 0; i < 40 && !armedUp; i++) { await sleep(100); armedUp = await evaluate(ws, `window._sim.coreState().armed`); }
     assert.ok(armedUp, 'floor: armed on the pad');
-    const armMs = await evaluate(ws, `window._sim.simClockMs()`);
+    const atArm = await pose();
+    const armMs = atArm.ms;
     // Frame times (wall ms) against the sim clock, the last 40, so a lift can
     // be read against the frames around it: a long frame, or steady ones.
     await evaluate(ws, `(() => { const f = window.__floorFrames = { last: performance.now(), ring: [] }; const tick = (now) => { f.ring.push([Math.round(window._sim.simClockMs()), Math.round(now - f.last)]); f.last = now; if (f.ring.length > 40) f.ring.shift(); if (!f.stop) requestAnimationFrame(tick); }; requestAnimationFrame(tick); return true; })()`);
@@ -340,7 +360,7 @@ test('anonymous flight counts: a normal flight sends ready, kbd, arm, flew30 in 
     }
     await evaluate(ws, `window._sim.setTestStick({ r: 0, p: 0, y: 0, t: 0 }), true`);
     await evaluate(ws, `(window.__floorFrames.stop = true)`);
-    t.diagnostic('floor: ' + JSON.stringify({ sawAir, lifted, armToThrottleMs: Math.round(f0 - armMs), liftAt, last }));
+    t.diagnostic('floor: ' + JSON.stringify({ atReady, atSettled, settleWallMs, atArm, sawAir, lifted, armToThrottleMs: Math.round(f0 - armMs), liftAt, last }));
     assert.ok(last.armed, 'floor: armed throughout');
     assert.ok(lifted <= 0.04, 'floor: never off the floor: ' + lifted);
     assert.equal(last.airMs, 0, 'floor: no race-offer air time');
