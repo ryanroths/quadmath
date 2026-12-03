@@ -4202,7 +4202,8 @@ export function createTricks(opts) {
   // over and the run's clock from 0; key names its board (map, geometry,
   // class, mode) for the best. endRun(why): early (a respawn, P), the score
   // kept; at RUN_S the step ends it ('time'). Both bank a live combo first.
-  // voidRun(why): nothing kept (a map, class or build change). runReady():
+  // voidRun(why): nothing kept (a map, class or build change; past the time
+  // it ends the run by the time instead). runReady():
   // 'done' back to 'idle', so the next takeoff can begin one.
   function beginRun(key) {
     if (run.state !== 'idle') return false;
@@ -4230,9 +4231,12 @@ export function createTricks(opts) {
     bank(why || 'end');
     run.state = 'done';
     run.end = why || 'end';
+    // Another tab's best on this board first (saveStore merges it), so the
+    // result's best and NEW BEST are against that one too.
+    saveStore(store, storage);
     const best0 = runBest(store, run.key);
     const isBest = recordRun(store, run.key, run.score);
-    saveStore(store, storage);
+    if (isBest) saveStore(store, storage);
     run.result = {
       score: run.score, t: Math.min(run.t, RUN_S), end: run.end, key: run.key, best: Math.max(best0, run.score), prevBest: best0, isBest,
     };
@@ -4240,9 +4244,12 @@ export function createTricks(opts) {
   }
 
   // The live combo is left alone: it still banks to the session's best (a
-  // map change, leaving freestyle), never to the run's.
+  // map change, leaving freestyle), never to the run's. Past its time (the
+  // close: run.cut) the run is over: whatever would void it ends it by the
+  // time instead, its score kept (false: not voided).
   function voidRun(why) {
     if (run.state !== 'running') return false;
+    if (run.cut >= 0) { finishRun('time'); return false; }
     run.state = 'idle';
     run.end = why || 'void';
     run.score = 0;

@@ -362,6 +362,87 @@ test('the time with a call waiting: a trick flown before it is called and scores
   assert.equal(t4.runResult().end, 'time');
 });
 
+test('past the time with a call waiting, a map change, leaving freestyle or a void ends the run by the time, its score kept; before the time they void it', () => {
+  // The close held open (_pend), a combo live: each action ends it 'time'.
+  const close = (what, fn) => {
+    const tr = mk('rig');
+    tr.beginRun('rig.angle');
+    tr._award('yawspin', { dt: 50 });
+    tr._pend(true);
+    tr.step(null, 10);
+    assert.equal(tr.runState(), 'running', what + ': in the close');
+    const live = tr.runScore();
+    assert.ok(live > 0);
+    fn(tr);
+    const r = tr.runResult();
+    assert.ok(r, what + ': a result');
+    assert.equal(r.end, 'time', what);
+    assert.equal(r.key, 'rig.angle', what);
+    assert.equal(r.score, live, what + ': the score kept');
+    assert.equal(tr.runBest('rig.angle'), live, what + ': the best');
+  };
+  close('another map', (tr) => tr.setMap('house'));
+  close('leaving freestyle', (tr) => tr.setActive(false));
+  close('a track', (tr) => assert.equal(tr.voidRun('track'), false, 'not voided'));
+  close('a build', (tr) => assert.equal(tr.voidRun('build'), false, 'not voided'));
+  // Before the time each voids it.
+  const before = (what, fn) => {
+    const tr = mk('rig');
+    tr.beginRun('rig.angle');
+    tr._award('yawspin', { dt: 2 });
+    tr._pend(true);
+    fn(tr);
+    assert.equal(tr.runResult(), null, what + ': voided');
+    assert.notEqual(tr.runState(), 'running', what);
+    tr.step(null, RUN_S + RUN_CLOSE_S + 1);
+    assert.equal(tr.runResult(), null, what);
+    assert.equal(tr.runBest('rig.angle'), 0, what + ': no best');
+  };
+  before('another map', (tr) => tr.setMap('house'));
+  before('leaving freestyle', (tr) => tr.setActive(false));
+  before('a build', (tr) => assert.equal(tr.voidRun('build'), true));
+});
+
+test('two tabs: the end of a run reads the best the other tab saved first, so no NEW BEST under a higher one', () => {
+  const storage = memStore();
+  const b = mk('rig', storage);
+  b.beginRun('rig.k');
+  b._award('yawspin', { dt: 2 });
+  b.endRun('respawn');
+  const old = b.runBest('rig.k');
+  b.runReady();
+  // b's second run: its combo banks (and saves) before the other tab saves.
+  b.beginRun('rig.k');
+  b._award('flip', { dt: 1 });
+  b._award('roll', { dt: 1 });
+  b.step(null, COMBO_WINDOW_S + 1);
+  const mine = b.runScore();
+  assert.ok(mine > old, 'a best of its own: ' + mine + ' over ' + old);
+  // The other tab, loaded now, flies a higher run on the same board.
+  const a = mk('rig', storage);
+  a.beginRun('rig.k');
+  for (const e of ['flip', 'roll', 'yawspin', 'flip', 'roll']) a._award(e, { dt: 1 });
+  a.endRun('respawn');
+  const high = a.runBest('rig.k');
+  assert.ok(high > mine, 'the other tab higher: ' + high + ' over ' + mine);
+  // b ends with nothing live: its result is against the other tab's best.
+  const r = b.endRun('respawn');
+  assert.equal(r.score, mine);
+  assert.equal(r.isBest, false, 'not a new best');
+  assert.equal(r.best, high);
+  assert.equal(r.prevBest, high);
+  assert.equal(loadStore(storage).runs['rig.k'], high, 'the stored best');
+  // A real new best still is one, and is saved.
+  const c = mk('rig', storage);
+  c.beginRun('rig.k');
+  for (const e of ['flip', 'roll', 'yawspin', 'prox', 'flip', 'roll', 'yawspin']) c._award(e, { dt: 1, face: 'x+1' });
+  const r2 = c.endRun('respawn');
+  assert.ok(r2.score > high);
+  assert.equal(r2.isBest, true);
+  assert.equal(r2.prevBest, high);
+  assert.equal(loadStore(storage).runs['rig.k'], r2.score);
+});
+
 test('a board key the store would not keep starts no run; a debug pop voids a run, its made-up combo never a best', () => {
   const tr = mk('rig');
   assert.equal(tr.beginRun('a b'), false, 'a space');
