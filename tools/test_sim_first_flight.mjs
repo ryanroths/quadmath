@@ -999,6 +999,15 @@ test('the first-flight card in Chrome', { timeout: 8 * 60 * 1000 }, async (t) =>
       }
       const flying = await F.until(() => !F.paused(), 3000);`;
     const T = `F.s.stickOverlay().stick.t`;
+    // The arm hint is the page's frame's: feel.updateHud runs in the loop,
+    // after the core's step, not on the input poll. So a read after wall
+    // time alone can come before any frame where frames are slow (#364 item
+    // 16: 600 ms with no frame, the hint never set). Wait on the sim clock,
+    // which only frames advance, and count the frames seen while waiting.
+    const hudWait = (ms) => `let frames = 0, longestMs = 0, last = performance.now(), on = true; const w0 = last;
+      const f = () => { if (!on) return; const now = performance.now(); longestMs = Math.max(longestMs, now - last); last = now; frames++; requestAnimationFrame(f); };
+      requestAnimationFrame(f);
+      const ran = await F.passed(F.sim, ${ms}, 10000); on = false; longestMs = Math.round(Math.max(longestMs, performance.now() - last)); const wallMs = Math.round(performance.now() - w0);`;
     await t.test('keyboard: W held straight after the map pick arms and climbs', async () => {
       await pass('', {}, async ({ js, hold, enter }) => {
         await enter();
@@ -1070,9 +1079,10 @@ test('the first-flight card in Chrome', { timeout: 8 * 60 * 1000 }, async (t) =>
         assert.equal(r.core, 'js', 'Betaflight not in yet');
         assert.ok(wasmHeld() > 0, 'its wasm held back');
         await hold(true, 'w', 'KeyW', 87);
-        r = await js(`await F.wait(600); const h = document.getElementById('hudArmHint');
-          return JSON.stringify({ armed: F.s.coreState().armed, t: ${T}, toast: document.getElementById('toast').textContent, hint: h.classList.contains('show') ? h.textContent : null, core: F.s.core() });`);
+        r = await js(`${hudWait(600)} const h = document.getElementById('hudArmHint');
+          return JSON.stringify({ ran, frames, longestMs, wallMs, armed: F.s.coreState().armed, t: ${T}, toast: document.getElementById('toast').textContent, hint: h.classList.contains('show') ? h.textContent : null, core: F.s.core() });`);
         console.log('keyboard, W while loading: ' + JSON.stringify(r));
+        assert.equal(r.ran, true, '600 ms of sim time ran under W: ' + JSON.stringify(r));
         assert.equal(r.core, 'js');
         assert.equal(r.armed, false, 'no arm while Betaflight loads');
         assert.equal(r.t, 0, 'the throttle stays at the bottom under W');
@@ -1086,8 +1096,10 @@ test('the first-flight card in Chrome', { timeout: 8 * 60 * 1000 }, async (t) =>
         assert.equal(r.armed, false, 'the W held through the load does not arm');
         assert.equal(r.t, 0, 'nor move the throttle');
         await hold(false, 'w', 'KeyW', 87);
-        r = await js(`await F.wait(200); const h = document.getElementById('hudArmHint');
-          return JSON.stringify({ t: ${T}, armed: F.s.coreState().armed, hint: h.classList.contains('show') ? h.textContent : null });`);
+        r = await js(`${hudWait(200)} const h = document.getElementById('hudArmHint');
+          return JSON.stringify({ ran, frames, longestMs, wallMs, t: ${T}, armed: F.s.coreState().armed, hint: h.classList.contains('show') ? h.textContent : null });`);
+        console.log('keyboard, W let go on Betaflight: ' + JSON.stringify(r));
+        assert.equal(r.ran, true, '200 ms of sim time ran after W let go: ' + JSON.stringify(r));
         assert.equal(r.armed, false);
         assert.equal(r.t, 0);
         assert.equal(r.hint, 'W up · S down');
