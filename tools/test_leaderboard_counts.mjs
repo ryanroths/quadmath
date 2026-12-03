@@ -2,16 +2,17 @@
 // The leaderboard Worker's anonymous flight counts on real D1, under wrangler
 // dev (tools/sim_rooms_dev.mjs startLeaderboardDev, a local D1 made from
 // schema.sql):
-//   - each event counts once per ping: a page load's eight pings are eight rows of
-//     1; the same ping again adds one;
-//   - a bad value (event, class, core, input, an extra key, not JSON, too
-//     big) is a 400 and writes nothing; another site's page a 403;
+//   - each event counts once per ping: a page load's thirteen pings are
+//     thirteen rows of 1, a freestyle one under event.map (fsrun.depot); the
+//     same ping again adds one;
+//   - a bad value (event, class, core, input, map, an extra key, not JSON,
+//     too big) is a 400 and writes nothing; another site's page a 403;
 //   - a ping is one D1 write: no rate_limit row, the limit is in memory
 //     (RATE_COUNT_MAX pings an hour per client, then 429); no address in D1;
 //   - migrate-counts.sql runs twice on a database from before it (the boards'
 //     tables and rows) and twice on one that has it, and changes no rows;
-//   - DEPLOY.md's funnel and by-input commands, run as written (but --local),
-//     on what the pings wrote;
+//   - DEPLOY.md's funnel, by-input and freestyle-runs-per-map commands, run
+//     as written (but --local), on what the pings wrote;
 //   - the boards' rate limit (RATE_KEY set): an hourly HMAC, never the
 //     address, and a client's first post of an hour prunes earlier hours'
 //     rows (raw addresses from before included); migrate-rate-limit.sql
@@ -28,7 +29,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { findWrangler, startLeaderboardDev, leaderboardWorkerDir } from './sim_rooms_dev.mjs';
-import { COUNT_EVENTS, RATE_COUNT_MAX, utcDateId } from '../sim-retention.js';
+import { COUNT_EVENTS, COUNT_FS_EVENTS, RATE_COUNT_MAX, utcDateId } from '../sim-retention.js';
 
 const DB = 'quadmath-sim-leaderboard';
 const ORIGIN = 'https://quadmath.com';
@@ -50,7 +51,9 @@ function deployQueries() {
   const md = readFileSync(join(leaderboardWorkerDir, 'DEPLOY.md'), 'utf8');
   const q = [...md.matchAll(/^npx wrangler d1 execute quadmath-sim-leaderboard --remote --command "(SELECT day, [^"]+ FROM counts [^"]+)"$/gm)].map((m) => m[1]);
   assert.equal(q.length, 2);
-  return { funnel: q[0], byInput: q[1] };
+  const m = [...md.matchAll(/^npx wrangler d1 execute quadmath-sim-leaderboard --remote --command "(SELECT substr\(event, [^"]+ FROM counts [^"]+)"$/gm)].map((x) => x[1]);
+  assert.equal(m.length, 1);
+  return { funnel: q[0], byInput: q[1], perMap: m[0] };
 }
 
 test('anonymous flight counts on wrangler dev (real D1)', { timeout: 420000 }, async (t) => {
@@ -70,10 +73,14 @@ test('anonymous flight counts on wrangler dev (real D1)', { timeout: 420000 }, a
   const day = utcDateId();
   const scratch = mkdtempSync(join(tmpdir(), 'qm-counts-'));
   try {
-    await t.test('each event counts once per ping: a page load\'s eight are eight rows of 1', async () => {
-      for (const event of COUNT_EVENTS) assert.equal((await ping({ event, class: 75, core: 'bf', input: 'radio' })).status, 204, event);
+    await t.test('each event counts once per ping: a page load\'s thirteen are thirteen rows of 1, a freestyle one under event.map', async () => {
+      const fs = (event) => COUNT_FS_EVENTS.includes(event);
+      for (const event of COUNT_EVENTS) assert.equal((await ping({ event, class: 75, core: 'bf', input: 'radio', ...(fs(event) ? { map: 'depot' } : {}) })).status, 204, event);
       const got = rows(bin, w.persist, "SELECT day, event, class, core, input, n FROM counts WHERE input = 'radio' ORDER BY event");
-      assert.deepEqual(got, [...COUNT_EVENTS].sort().map((event) => ({ day, event, class: 75, core: 'bf', input: 'radio', n: 1 })));
+      assert.deepEqual(got, COUNT_EVENTS.map((event) => (fs(event) ? event + '.depot' : event)).sort().map((event) => ({ day, event, class: 75, core: 'bf', input: 'radio', n: 1 })));
+      // Another map: a row of its own.
+      assert.equal((await ping({ event: 'fsrun', class: 75, core: 'bf', input: 'radio', map: 'rig' })).status, 204);
+      assert.deepEqual(rows(bin, w.persist, "SELECT event, n FROM counts WHERE event LIKE 'fsrun.%' ORDER BY event"), [{ event: 'fsrun.depot', n: 1 }, { event: 'fsrun.rig', n: 1 }]);
       assert.equal((await ping({ event: 'ready', class: 75, core: 'bf', input: 'radio' })).status, 204);
       assert.deepEqual(rows(bin, w.persist, "SELECT n FROM counts WHERE event = 'ready' AND input = 'radio'"), [{ n: 2 }], 'another page load: one more');
     });
@@ -85,6 +92,9 @@ test('anonymous flight counts on wrangler dev (real D1)', { timeout: 420000 }, a
         [{ ...good, event: 'visit' }, 'BAD EVENT'], [{ ...good, class: 5 }, 'BAD CLASS'], [{ ...good, class: '65' }, 'BAD CLASS'],
         [{ ...good, core: 'wasm' }, 'BAD CORE'], [{ ...good, input: 'mouse' }, 'BAD INPUT'], [{ ...good, uid: 'x' }, 'BAD PING'],
         ['{nope', 'BAD JSON'], [JSON.stringify({ ...good, pad: 'x'.repeat(400) }), 'PAYLOAD TOO LARGE'],
+        // A map only with a freestyle event, and one of COUNT_MAPS.
+        [{ ...good, map: 'rig' }, 'BAD PING'], [{ ...good, event: 'fsrun' }, 'BAD PING'],
+        [{ ...good, event: 'fsrun', map: 'city' }, 'BAD MAP'], [{ ...good, event: 'fsgold', map: 7 }, 'BAD MAP'],
       ];
       for (const [body, reason] of bad) assert.deepEqual(await ping(body, '203.0.113.50'), { status: 400, json: { ok: false, reason } }, reason);
       assert.deepEqual(await ping(good, '203.0.113.50', 'https://example.org'), { status: 403, json: { ok: false, reason: 'ORIGIN' } });
@@ -93,7 +103,8 @@ test('anonymous flight counts on wrangler dev (real D1)', { timeout: 420000 }, a
     });
 
     await t.test('the rate limit: RATE_COUNT_MAX an hour per client, in memory: no rate_limit row, no address in D1', async () => {
-      assert.equal(RATE_COUNT_MAX, 30);
+      assert.equal(RATE_COUNT_MAX, 39, 'three full funnels of thirteen');
+      assert.equal(RATE_COUNT_MAX, 3 * COUNT_EVENTS.length);
       const p = { event: 'lap', class: 85, core: 'js', input: 'gamepad' };
       for (let i = 0; i < RATE_COUNT_MAX; i++) assert.equal((await ping(p, '198.51.100.9')).status, 204, 'ping ' + (i + 1));
       assert.deepEqual(await ping(p, '198.51.100.9'), { status: 429, json: { ok: false, reason: 'RATE LIMIT' } });
@@ -106,14 +117,18 @@ test('anonymous flight counts on wrangler dev (real D1)', { timeout: 420000 }, a
       assert.deepEqual(rows(bin, w.persist, "SELECT sql LIKE '%WITHOUT ROWID' AS bare FROM sqlite_master WHERE name = 'counts'"), [{ bare: 1 }], 'one row written a ping');
     });
 
-    await t.test('DEPLOY.md\'s funnel and by-input commands, as written, on the rows the pings wrote', () => {
-      const { funnel, byInput } = deployQueries();
+    await t.test('DEPLOY.md\'s funnel, by-input and freestyle-runs-per-map commands, as written, on the rows the pings wrote', () => {
+      const { funnel, byInput, perMap } = deployQueries();
       const f = rows(bin, w.persist, funnel);
       assert.deepEqual(f, [{ day, ready: 2, kbd: 1, arm: 1, flew30: 1, pack2: 1, race: 1, lap: RATE_COUNT_MAX + 2, name: 1 }]);
       const s = rows(bin, w.persist, byInput);
       assert.deepEqual(s, [
         { day, input: 'radio', ready: 2, kbd: 1, arm: 1, flew30: 1, pack2: 1, race: 1, lap: 1, name: 1 },
         { day, input: 'gamepad', ready: 0, kbd: 0, arm: 0, flew30: 0, pack2: 0, race: 0, lap: RATE_COUNT_MAX + 1, name: 0 },
+      ]);
+      assert.deepEqual(rows(bin, w.persist, perMap), [
+        { map: 'depot', fsrun: 1, fsbronze: 1, fssilver: 1, fsgold: 1, fsname: 1 },
+        { map: 'rig', fsrun: 1, fsbronze: 0, fssilver: 0, fsgold: 0, fsname: 0 },
       ]);
     });
 

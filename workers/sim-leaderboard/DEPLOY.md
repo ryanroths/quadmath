@@ -600,10 +600,20 @@ finer than the day. If that write fails (a D1 error, the daily limit), the
 ping is dropped and still answered 204: a count never fails a request or
 reaches the boards.
 
-Rate limit: 30 pings per client per UTC hour (`RATE_COUNT_MAX`: three full
-funnels), counted in the Worker isolate's memory (`countAllowed`), never in
-D1. Nothing of it is stored or outlives the isolate. It is per isolate: a
-client whose pings land on several isolates (or locations) gets 30 in each.
+Rate limit: 39 pings per client per UTC hour (`RATE_COUNT_MAX`: three full
+funnels of thirteen), counted in the Worker isolate's memory (`countAllowed`),
+never in D1. Nothing of it is stored or outlives the isolate. It is per
+isolate: a client whose pings land on several isolates (or locations) gets
+39 in each.
+
+The freestyle run's events (`fsrun`, a run flown to its 60 s; `fsbronze`,
+`fssilver`, `fsgold`, a run at that medal's line or more; `fsname`, a
+freestyle board took a run under the pilot's name) carry the run's map as
+well (`map`: rig, house, depot, bando or playground), and only they do. The
+Worker keeps the map in the event column, `fsrun.depot`, so `counts` needs
+no new column and no migration. Each is sent once a page load, like the rest:
+`fsrun` counts page loads with a run flown to its time, a floor on the runs
+flown.
 
 Deploy order (the page copes with either: until the Worker answers, a ping
 fails quietly):
@@ -657,15 +667,25 @@ npx wrangler d1 execute quadmath-sim-leaderboard --remote --command "SELECT day,
 Days are UTC (`date('now')` in D1 is UTC). For class or core, put `class` or
 `core` where `input` is.
 
-Cost: a page load sends at most eight pings, so eight requests, and each ping is
-exactly one row written (measured on a local D1: the day's first row for a
-combination and every one after it, 1 each; no reads). Per 1,000 visitors a
-day: 1,000 to 8,000 requests (Workers Free: 100,000 a day for the account,
-this Worker's boards and the rooms Worker included) and 1,000 to 8,000
-rows written (D1 Free: 100,000 a day, shared with the boards: at the limit D1
-refuses every query, the boards' too, until 00:00 UTC; counts reach it alone
-at about 12,000 full-funnel visitors a day). `counts` grows by at most 192
-rows a day (8 events x 3 classes x 2 cores x 4 inputs).
+The freestyle runs of the last 14 days, per map (a medal line moves only
+once its map has 200 `fsrun`):
+
+```bash
+npx wrangler d1 execute quadmath-sim-leaderboard --remote --command "SELECT substr(event, instr(event, '.') + 1) AS map, SUM(CASE WHEN event LIKE 'fsrun.%' THEN n ELSE 0 END) AS fsrun, SUM(CASE WHEN event LIKE 'fsbronze.%' THEN n ELSE 0 END) AS fsbronze, SUM(CASE WHEN event LIKE 'fssilver.%' THEN n ELSE 0 END) AS fssilver, SUM(CASE WHEN event LIKE 'fsgold.%' THEN n ELSE 0 END) AS fsgold, SUM(CASE WHEN event LIKE 'fsname.%' THEN n ELSE 0 END) AS fsname FROM counts WHERE event LIKE 'fs%.%' AND day >= date('now', '-13 days') GROUP BY map ORDER BY fsrun DESC, map"
+```
+
+For class or input, add it after `map` in the SELECT and the GROUP BY.
+
+Cost: a page load sends at most thirteen pings, so thirteen requests, and each
+ping is exactly one row written (measured on a local D1: the day's first row
+for a combination and every one after it, 1 each; no reads). Per 1,000
+visitors a day: 1,000 to 13,000 requests (Workers Free: 100,000 a day for the
+account, this Worker's boards and the rooms Worker included) and 1,000 to
+13,000 rows written (D1 Free: 100,000 a day, shared with the boards: at the
+limit D1 refuses every query, the boards' too, until 00:00 UTC; counts reach
+it alone at about 7,700 full-funnel visitors a day, 12,000 before the
+freestyle events). `counts` grows by at most 792 rows a day (8 events x 3
+classes x 2 cores x 4 inputs, and 5 freestyle events x 5 maps x 24).
 
 ## The boards' rate limit stores no addresses
 

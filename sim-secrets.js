@@ -4,7 +4,7 @@
 // New localStorage key only: quadmathSimSecrets.
 // Stock skin ids / unlocks in sim-retention.js stay frozen.
 
-import { SKINS, isSkinUnlocked, mapObstacles, skinById as stockSkinById } from './sim-retention.js?v=1a623289ad54';
+import { SKINS, isSkinUnlocked, mapObstacles, skinById as stockSkinById } from './sim-retention.js?v=5a8c6a6db49b';
 import { LAYOUT } from './sim-maps.js?v=e0051fab8284';
 import { MAPS, knownMapId, isFreestyleTrackId } from './sim-tracks.js?v=d8055217ad7c';
 
