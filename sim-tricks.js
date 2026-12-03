@@ -179,8 +179,11 @@ export const RUN_S = 60;
 // or RUN_CLOSE_S after its time at the most (LOOP.maxS: a loop half flown).
 export const RUN_CLOSE_S = 4;
 // Proximity's surface: faces this close to one plane (m) and touching are
-// one surface.
+// one surface. Touching: within PROX_TOUCH_M (m) along the face (the City
+// tunnel's voxel cells sit 3.8 cm apart; no face on the public maps is split
+// by a crack under 10 cm).
 export const PROX_FACE_M = 0.1;
+export const PROX_TOUCH_M = 0.05;
 
 const INDOOR_IDS = Object.freeze({
   living: 1, garage: 1, warehouse: 1, office: 1, gym: 1, trainer: 1, room: 1, rig: 1, house: 1, depot: 1, bando: 1,
@@ -343,12 +346,15 @@ export function scoreTrick(id, priorSame, chainCount, uniqueN, opts) {
 // plane that touches it, and every face touching those, and so on: the boxes
 // stacked in one wall are one surface; posts in a row, apart, are one each.
 // Named by the axis, the side and the lowest box index in it. '' when there
-// is none. The surfaces of a side are found once per colliders array.
+// is none. The surfaces of a side are found once per colliders array. A
+// gate's boxes (solid gates: _tag 'gate') are no part of them; a gate's face
+// is named by its plane ('g', the side, the plane rounded to PROX_FACE_M), so
+// the same side of one gate flown past again is the same wall.
 const proxMemo = typeof WeakMap === 'function' ? new WeakMap() : null;
 function proxSurfaces(colliders, s, ax, lo) {
   const n = colliders.length;
   const u = ax === 'x' ? 'y' : 'x', v = ax === 'z' ? 'y' : 'z';
-  const eps = PROX_FACE_M * s, touch = 0.02 * s;
+  const eps = PROX_FACE_M * s, touch = PROX_TOUCH_M * s;
   const pl = new Float64Array(n), par = new Int32Array(n), idx = [];
   for (let k = 0; k < n; k++) {
     par[k] = k;
@@ -377,7 +383,7 @@ function proxSurfaces(colliders, s, ax, lo) {
 }
 export function proxFace(colliders, i, wx, wy, wz, ws) {
   const b = colliders && i >= 0 ? colliders[i] : null;
-  if (!b || !b.min || !b.max || b._tag === 'gate') return '';
+  if (!b || !b.min || !b.max) return '';
   const s = ws || 3.5;
   const min = b.min, max = b.max;
   const dx = wx < min.x ? min.x - wx : (wx > max.x ? wx - max.x : 0);
@@ -387,6 +393,10 @@ export function proxFace(colliders, i, wx, wy, wz, ws) {
   if (dz > best) { ax = 'z'; lo = wz < min.z; best = dz; }
   if (dy > best) { ax = 'y'; lo = wy < min.y; }
   const side = ax + (lo ? '-' : '+');
+  if (b._tag === 'gate') {
+    const p = lo ? min[ax] : max[ax];
+    return p === p ? 'g' + side + Math.round(p / s / PROX_FACE_M) : '';
+  }
   let memo = proxMemo ? proxMemo.get(colliders) : null;
   if (!memo || memo.n !== colliders.length || memo.ws !== s) {
     memo = { n: colliders.length, ws: s, sides: Object.create(null) };

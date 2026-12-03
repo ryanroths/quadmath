@@ -186,6 +186,33 @@ test('Proximity pays once a surface (stacked boxes in one wall are one surface);
   assert.equal(tr._award('prox', { face: 'z-98', dt: 3 }), 0, 'the fourth');
 });
 
+test('Proximity on a solid gate: its face is named by its plane, so the same side flown past again is the same wall; faces a few cm apart (voxel cells) are one surface', () => {
+  const WS = 3.5;
+  // Two boxes of one gate's side, one plane (x = 2.05 m), and a map wall.
+  const g1 = { min: { x: 2 * WS, y: 0, z: 0 }, max: { x: 2.05 * WS, y: 0.5 * WS, z: 0.05 * WS }, _tag: 'gate' };
+  const g2 = { min: { x: 2 * WS, y: 0.5 * WS, z: 0 }, max: { x: 2.05 * WS, y: 1 * WS, z: 0.05 * WS }, _tag: 'gate' };
+  const wall = { min: { x: 2 * WS, y: 0, z: 2 * WS }, max: { x: 2.05 * WS, y: 3 * WS, z: 4 * WS } };
+  const cols = [g1, g2, wall];
+  const k1 = proxFace(cols, 0, 2.3 * WS, 0.2 * WS, 0.02 * WS, WS);
+  const k2 = proxFace(cols, 1, 2.3 * WS, 0.8 * WS, 0.02 * WS, WS);
+  const kw = proxFace(cols, 2, 2.3 * WS, 1 * WS, 3 * WS, WS);
+  assert.ok(k1 && k1[0] === 'g', 'a gate face: ' + k1);
+  assert.equal(k1, k2, 'one gate side');
+  assert.notEqual(k1, kw, 'never a map wall');
+  assert.notEqual(proxFace(cols, 0, 1.7 * WS, 0.2 * WS, 0.02 * WS, WS), k1, 'its other side');
+  const tr = mk('rig');
+  tr.beginRun('rig.k');
+  assert.ok(tr._award('prox', { face: k1, dt: 3 }) > 0);
+  assert.equal(tr._award('prox', { face: k2, dt: 3 }), 0, 'the same gate side again');
+  // Cells of one wall a few cm apart (the City tunnel: 3.8 cm), one plane:
+  // one surface; 7 cm apart: two.
+  const cell = (x0) => ({ min: { x: x0 * WS, y: 0, z: 2 * WS }, max: { x: (x0 + 0.3) * WS, y: 1 * WS, z: 2.3 * WS } });
+  const near = [cell(0), cell(0.338)];
+  assert.equal(proxFace(near, 0, 0.15 * WS, 0.5 * WS, 1.7 * WS, WS), proxFace(near, 1, 0.49 * WS, 0.5 * WS, 1.7 * WS, WS), '3.8 cm apart');
+  const far = [cell(0), cell(0.37)];
+  assert.notEqual(proxFace(far, 0, 0.15 * WS, 0.5 * WS, 1.7 * WS, WS), proxFace(far, 1, 0.52 * WS, 0.5 * WS, 1.7 * WS, WS), '7 cm apart');
+});
+
 test('back to back halves a trick only inside one combo: lone repeats pay 100 / 75 / 50 %, chained repeats are halved and bank', () => {
   const tr = mk('rig');
   tr.beginRun('rig.k');
