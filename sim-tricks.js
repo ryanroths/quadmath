@@ -348,9 +348,37 @@ export function scoreTrick(id, priorSame, chainCount, uniqueN, opts) {
 // Named by the axis, the side and the lowest box index in it. '' when there
 // is none. The surfaces of a side are found once per colliders array. A
 // gate's boxes (solid gates: _tag 'gate') are no part of them; a gate's face
-// is named by its plane ('g', the side, the plane rounded to PROX_FACE_M), so
-// the same side of one gate flown past again is the same wall.
+// is named by its gate and its plane ('g', the gate, the side, the plane
+// rounded to PROX_FACE_M), so the same side of one gate flown past again is
+// the same wall, and another gate of the same height and size is another.
 const proxMemo = typeof WeakMap === 'function' ? new WeakMap() : null;
+// A solid gate's ring is boxes that overlap their neighbours (sim.html
+// addGate: spaced 1.5 box widths): each 'gate' box's group of boxes touching
+// within PROX_TOUCH_M, named by its lowest box index; -1 for any other box.
+function proxGates(colliders, s) {
+  const n = colliders.length, touch = PROX_TOUCH_M * s;
+  const par = new Int32Array(n), idx = [];
+  for (let k = 0; k < n; k++) {
+    const c = colliders[k];
+    par[k] = c && c._tag === 'gate' && c.min && c.max && c.min.x === c.min.x ? k : -1;
+    if (par[k] >= 0) idx.push(k);
+  }
+  idx.sort((a, b) => colliders[a].min.x - colliders[b].min.x || a - b);
+  const find = (k) => { while (par[k] !== k) { par[k] = par[par[k]]; k = par[k]; } return k; };
+  for (let i = 0; i < idx.length; i++) {
+    const a = idx[i], A = colliders[a];
+    for (let j = i + 1; j < idx.length && colliders[idx[j]].min.x <= A.max.x + touch; j++) {
+      const b = idx[j], B = colliders[b];
+      if (B.min.y > A.max.y + touch || B.max.y < A.min.y - touch) continue;
+      if (B.min.z > A.max.z + touch || B.max.z < A.min.z - touch) continue;
+      const ra = find(a), rb = find(b);
+      if (ra < rb) par[rb] = ra; else if (rb < ra) par[ra] = rb;
+    }
+  }
+  const out = new Int32Array(n);
+  for (let k = 0; k < n; k++) out[k] = par[k] < 0 ? -1 : find(k);
+  return out;
+}
 function proxSurfaces(colliders, s, ax, lo) {
   const n = colliders.length;
   const u = ax === 'x' ? 'y' : 'x', v = ax === 'z' ? 'y' : 'z';
@@ -393,14 +421,15 @@ export function proxFace(colliders, i, wx, wy, wz, ws) {
   if (dz > best) { ax = 'z'; lo = wz < min.z; best = dz; }
   if (dy > best) { ax = 'y'; lo = wy < min.y; }
   const side = ax + (lo ? '-' : '+');
-  if (b._tag === 'gate') {
-    const p = lo ? min[ax] : max[ax];
-    return p === p ? 'g' + side + Math.round(p / s / PROX_FACE_M) : '';
-  }
   let memo = proxMemo ? proxMemo.get(colliders) : null;
   if (!memo || memo.n !== colliders.length || memo.ws !== s) {
-    memo = { n: colliders.length, ws: s, sides: Object.create(null) };
+    memo = { n: colliders.length, ws: s, sides: Object.create(null), gates: null };
     if (proxMemo) proxMemo.set(colliders, memo);
+  }
+  if (b._tag === 'gate') {
+    const p = lo ? min[ax] : max[ax];
+    const g = (memo.gates || (memo.gates = proxGates(colliders, s)))[i];
+    return p === p && g >= 0 ? 'g' + g + side + Math.round(p / s / PROX_FACE_M) : '';
   }
   const surf = memo.sides[side] || (memo.sides[side] = proxSurfaces(colliders, s, ax, lo));
   return surf[i] < 0 ? '' : side + surf[i];

@@ -186,7 +186,7 @@ test('Proximity pays once a surface (stacked boxes in one wall are one surface);
   assert.equal(tr._award('prox', { face: 'z-98', dt: 3 }), 0, 'the fourth');
 });
 
-test('Proximity on a solid gate: its face is named by its plane, so the same side flown past again is the same wall; faces a few cm apart (voxel cells) are one surface', () => {
+test('Proximity on a solid gate: its face is named by its gate and plane, so the same side flown past again is the same wall; faces a few cm apart (voxel cells) are one surface', () => {
   const WS = 3.5;
   // Two boxes of one gate's side, one plane (x = 2.05 m), and a map wall.
   const g1 = { min: { x: 2 * WS, y: 0, z: 0 }, max: { x: 2.05 * WS, y: 0.5 * WS, z: 0.05 * WS }, _tag: 'gate' };
@@ -200,6 +200,12 @@ test('Proximity on a solid gate: its face is named by its plane, so the same sid
   assert.equal(k1, k2, 'one gate side');
   assert.notEqual(k1, kw, 'never a map wall');
   assert.notEqual(proxFace(cols, 0, 1.7 * WS, 0.2 * WS, 0.02 * WS, WS), k1, 'its other side');
+  // Another gate on the same plane, apart: another wall.
+  const g3 = { min: { x: 2 * WS, y: 0, z: 1 * WS }, max: { x: 2.05 * WS, y: 0.5 * WS, z: 1.05 * WS }, _tag: 'gate' };
+  const cols3 = [g1, g2, wall, g3];
+  assert.equal(proxFace(cols3, 1, 2.3 * WS, 0.8 * WS, 0.02 * WS, WS), k2, 'its first gate as before');
+  const k3 = proxFace(cols3, 3, 2.3 * WS, 0.2 * WS, 1.02 * WS, WS);
+  assert.ok(k3 && k3[0] === 'g' && k3 !== k1, 'another gate, same plane: ' + k3 + ' vs ' + k1);
   const tr = mk('rig');
   tr.beginRun('rig.k');
   assert.ok(tr._award('prox', { face: k1, dt: 3 }) > 0);
@@ -211,6 +217,41 @@ test('Proximity on a solid gate: its face is named by its plane, so the same sid
   assert.equal(proxFace(near, 0, 0.15 * WS, 0.5 * WS, 1.7 * WS, WS), proxFace(near, 1, 0.49 * WS, 0.5 * WS, 1.7 * WS, WS), '3.8 cm apart');
   const far = [cell(0), cell(0.37)];
   assert.notEqual(proxFace(far, 0, 0.15 * WS, 0.5 * WS, 1.7 * WS, WS), proxFace(far, 1, 0.52 * WS, 0.5 * WS, 1.7 * WS, WS), '7 cm apart');
+});
+
+test('Proximity on two builder gates of one height and size (sim.html addGate: 28 overlapping boxes a ring): each gate top is a wall of its own, one gate top again the same', () => {
+  const WS = 3.5;
+  // addGate's solid ring, verbatim but for addCollider (a centre and size).
+  const ring = (cols, x, y, z, size, rot) => {
+    const cosR = Math.cos(rot), sinR = Math.sin(rot), segs = 28;
+    const spacing = 2 * Math.PI * size / segs, bs = Math.max(spacing * 1.5, size * 0.07 * 4);
+    for (let i = 0; i < segs; i++) {
+      const t = (i / segs) * Math.PI * 2, lx = size * Math.cos(t), ly = size * Math.sin(t);
+      const cx = x + lx * cosR, cy = y + ly - bs / 2, cz = z - lx * sinR;
+      cols.push({ min: { x: cx - bs / 2, y: cy - bs / 2, z: cz - bs / 2 }, max: { x: cx + bs / 2, y: cy + bs / 2, z: cz + bs / 2 }, _tag: 'gate' });
+    }
+  };
+  const cols = [{ min: { x: -20 * WS, y: -1 * WS, z: -20 * WS }, max: { x: 20 * WS, y: 0, z: 20 * WS } }];
+  // The builder's indoor defaults: y 2.3, size 1.8, ry 0; 11 m apart.
+  ring(cols, -5.5 * WS, 2.3 * WS, 5.5 * WS, 1.8 * WS, 0);
+  ring(cols, -4.5 * WS, 2.3 * WS, -5.5 * WS, 1.8 * WS, 0);
+  const top = (g) => 1 + g * 28 + 7; // box 7: the top of the ring
+  const over = (i) => { const b = cols[i]; return [(b.min.x + b.max.x) / 2, b.max.y + 0.15 * WS, (b.min.z + b.max.z) / 2]; };
+  const kA = proxFace(cols, top(0), ...over(top(0)), WS);
+  const kB = proxFace(cols, top(1), ...over(top(1)), WS);
+  assert.ok(kA && kA[0] === 'g' && kA.includes('y+'), 'a gate top: ' + kA);
+  assert.notEqual(kA, kB, 'two gates, one height and size');
+  assert.equal(proxFace(cols, top(0), ...over(top(0)), WS), kA, 'one gate top again');
+  // Each ring's 28 boxes are one gate: its x side keys share the gate.
+  const gate = (k) => k.slice(0, k.search(/[xyz]/));
+  const side0 = proxFace(cols, 1, cols[1].max.x + 0.1 * WS, (cols[1].min.y + cols[1].max.y) / 2, 5.5 * WS, WS);
+  assert.equal(gate(side0), gate(kA), 'box 0 and box 7: one gate');
+  assert.notEqual(gate(side0), gate(kB));
+  const tr = mk('rig');
+  tr.beginRun('rig.k');
+  assert.ok(tr._award('prox', { face: kA, dt: 3 }) > 0);
+  assert.ok(tr._award('prox', { face: kB, dt: 3 }) > 0, 'the second gate pays');
+  assert.equal(tr._award('prox', { face: kA, dt: 3 }), 0, 'the first gate top again');
 });
 
 test('back to back halves a trick only inside one combo: lone repeats pay 100 / 75 / 50 %, chained repeats are halved and bank', () => {
