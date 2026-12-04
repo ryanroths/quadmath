@@ -260,7 +260,9 @@ test('sim.html: the overlay reads the merged stick in the frame loop, and hides 
   for (const c of ['menu-open', 'builder-on', 'calibrating']) assert.ok(sync.includes(`b.contains('${c}')`), c + ': off in script too');
   assert.match(sync, /const shown=want&&!covered&&/);
   assert.match(extract('loop'), /\n\s+syncStickOverlay\(\);\r?\n/);
-  assert.match(html, /core\.input\(held===stick\.aux\?stick:/, 'the core flies the same object');
+  // The same object, but while the touchdown latch (tools/test_sim_touchdown_latch.mjs) holds the
+  // throttle the core flies at 0: the overlay shows the pilot's thumb.
+  assert.match(html, /const flown=tdLatch\.latched\?Object\.assign\(\{\},stick,\{t:0,aux:held\}\):held===stick\.aux\?stick:/, 'the core flies the same object');
   // Placed only on a resize and a touch-stick change, the footer's height
   // (which the touch sticks stand on) measured first.
   assert.match(html, /addEventListener\('resize',\(\)=>\{measureFooter\(\);placeStickOverlay\(\);\}\);/, 'on a resize');

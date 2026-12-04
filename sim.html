@@ -1423,7 +1423,7 @@ document.addEventListener('click',function(e){
   "imports": {
     "three": "./vendor/three.module.min.js?v=e2b5ee6bccd3",
     "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/",
-    "./vendor/sim-core/cli-policy.js": "./vendor/sim-core/cli-policy.js?v=v0.9.0"
+    "./vendor/sim-core/cli-policy.js": "./vendor/sim-core/cli-policy.js?v=v0.10.0"
   }
 }
 </script>
@@ -1446,14 +1446,15 @@ import {
   parseThreeDQuery, runCountsForBoards, throttleHudText,
   throttleCollective, armHintText, stepEasyArm, isLanded, EASY_ARM_HOLD_S,
   stepKeysHover, keysHoverSeed, KEYS_HINT,
+  stepTouchdownLatch, releaseTouchdownLatch, stepTouchHover, LATCH_LINE_MARGIN,
   sticksUnsafe, stepThrottleWatch, controllerArmHelp, RADIO_CENTRE_TOL, PAD_CENTRE_TOL,
-} from "./sim-3d.js?v=0c80ba73eb8c";
+} from "./sim-3d.js?v=f79d01ce35ce";
 import {
   WHOOP_KEY, PHYSICS_VER, BOUNCE_MAPS,
   normalizeWhoop, loadWhoop, saveWhoop, whoopScale, whoopGroundK,
   stepBattery, resolveDuctHit, jsContact, jsSupportZ, stepPropwash, indoorDraft, combineDisturbance,
   emptyWake, tagGhost, ghostSamples, washLevelFromStr, washStrFromLevel,
-} from "./sim-whoop.js?v=62c2945fdf20";
+} from "./sim-whoop.js?v=42a648cf219e";
 import {createLooks,decorateGate,pulseGate,QUALITY_KEY,CROSSHAIR_KEY,loadCrosshairOn,saveCrosshairOn} from "./sim-looks.js?v=006c87bc315c";
 import {
   VIBES, vibeFor, resolveMapLighting, restyleCity, restyleLandmarks, decorateVibeGate, pulseCityGate, tickCityArt,
@@ -1469,7 +1470,7 @@ import {
   restyleBackyard, decorateBackyardGate, pulseBackyardGate, tickBackyardArt,
   restyleRoom, decorateRoomGate, pulseRoomGate, tickRoomArt,
   tryDressCityKit, tryDressGarageKit, tryDressWarehouseKit, tryDressOfficeKit, tryDressGymKit, tryDressLivingKit, tryDressBackyardKit, mergeStaticArt,
-} from "./sim-art.js?v=d9a0790d035a";
+} from "./sim-art.js?v=bcb7888ec585";
 import {
   loadTouch, saveTouch,
   detectMobile, detectDesktopSafari, defaultFlightMode, loadFlightMode, saveFlightMode, toggleAcro,
@@ -1503,18 +1504,18 @@ import {
   LINE_GHOST_HZ, LINE_GHOST_MAX, lineDeltaMs, fmtSignedDelta, visibleSplits,
   trackLink, trackCodeFromHash, trackFromLinkCode,
   sprintForMap, sprintLoopOf, isSprintTrackId,
-} from "./sim-tracks.js?v=d8055217ad7c";
-import {buildMap, MAP_ORBIT, MAP_LOOKS, makeFlagMesh, setIndoorLights, installCityExploreColliders} from "./sim-maps.js?v=e0051fab8284";
+} from "./sim-tracks.js?v=dba523cf14ef";
+import {buildMap, MAP_ORBIT, MAP_LOOKS, makeFlagMesh, setIndoorLights, installCityExploreColliders} from "./sim-maps.js?v=0903f024277a";
 import {
   ROOM_KEY, ROOM_TRACK_ID, DEFAULT_ROOM,
   normalizeRoomSpec, loadRoom, saveRoom, planRoom, roomSignature,
   formatRoomSize, parseRoomQuery,
-} from "./sim-room.js?v=fa1444cf6cd6";
+} from "./sim-room.js?v=82c54c21d7e6";
 import {createFeel,applyRatePreset,RATE_PRESETS,loadFloatiness,saveFloatiness,FLOATINESS_KEY,loadFov,saveFov,fovChosen,VFOV_DEFAULT,CAM_TILT_PRESETS,loadCamDeg,saveCamDeg,nudgeCamDeg,bodyUpZ,wantsTurtle,wantsEasyTurtle,EASY_TURTLE_UP_Z,stepStuck,stuckRespawnText,
   loadFirstFlight,saveFirstFlight,stepFirstFlight,firstFlightInput,FIRST_FLIGHT_TEXT,FIRST_FLIGHT_KEYS_IMG,FIRST_FLIGHT_KEYS_ALT,FIRST_FLIGHT_PACK_TEXT,
   loadStickOverlay,saveStickOverlay,stickOverlayOn,createStickOverlay,STICK_OVERLAY_PHONE,
   SPEED_UNITS,SPEED_UNITS_KEY,loadSpeedUnits,saveSpeedUnits,speedUnitsOn,speedText,
-  legendHtml,keysCardHtml,SAFARI_RADIO_LINE} from "./sim-feel.js?v=f01895513a8b";
+  legendHtml,keysCardHtml,SAFARI_RADIO_LINE} from "./sim-feel.js?v=6da1ec305bbf";
 import {LOOK,lookVfov,yawBlurPx,lookShadowProxy,lookEnableKtx2} from "./sim-look.js?v=73378d552076";
 import {
   RATE_TYPES, RATE_TYPE_LABELS, RATE_FIELDS, RATE_SLIDER_RANGES,
@@ -1536,7 +1537,7 @@ import {
 } from "./sim-build.js?v=1dedc1c1fd57";
 import {
   COACH_KEY, createCoach, drillById, roomDoorway,
-} from "./sim-coach.js?v=515d32fb42ad";
+} from "./sim-coach.js?v=480e6b32b58f";
 import {
   TRICKS_KEY, createTricks, trickLineupText,
   MEDAL_NAMES, medalRank, nextMedal, geoHash, runBoardKey, medalKey, formatScoreFull,
@@ -1564,15 +1565,15 @@ import {
   CUSTOM_TRACK_MIN_GATES, CUSTOM_TRACK_CODE_MAX, builtinFloorMs,
   builtinTrackHash, normalizeBuiltinSubmit, BUILTIN_GHOST_MAX_SAMPLES,
   createCountPings, countPingsOff, countOwnerOff, COUNT_FLEW_MS, PHYS_VER,
-} from "./sim-retention.js?v=5a8c6a6db49b";
+} from "./sim-retention.js?v=18051b2dcce9";
 import {
   SECRETS_KEY, SECRET_SKINS, createSecrets, loadSecrets, saveSecrets,
   sparksLabel, menuSparksText, allSkins, catalogSkinById, catalogSkinUnlocked,
   catalogSkinLabel, loadCatalogSkinId, saveCatalogSkinId, resolveCatalogSkin,
   freestyleSecretsActive, placementsFor, isSecretsMap,
-} from "./sim-secrets.js?v=d18795b799e7";
+} from "./sim-secrets.js?v=f38b08668d69";
 import {hasHunt,huntTitle,makeHunt,huntStep,huntTick,huntReset,huntSave,huntCounts,huntComplete,huntList,
-  fmtHuntTime,huntShareText,GAP_HUNT_KEY} from "./sim-gap-hunt.js?v=4a5ecaff628d";
+  fmtHuntTime,huntShareText,GAP_HUNT_KEY} from "./sim-gap-hunt.js?v=225e4415a5a3";
 window._simBooted=true; // tells the watchdog above the module actually executed
 // GLTFLoader is imported dynamically, and only after the first painted frame:
 // kicking the CDN + ~40 GLBs on boot contended with first paint on phones.
@@ -4459,6 +4460,9 @@ function placeQuadAt(x,y,z,yaw,opts){
   if(opts&&opts.freshPack&&countPings.has('arm'))countNote('pack2');
   state.pos.set(x,Math.max(0.15,y),z);state.vel.set(0,0,0);state.q.identity();
   stuckState={};turtleFailed=false;turtleRetryWait=false;
+  // The touchdown latch lets go; a fresh pack's hover is the seed's again.
+  tdLatch={};tdContact=false;
+  if(opts&&opts.freshPack){tdHoverSeen.delete(core);tdHover={};}
   prevGatePos.copy(state.pos);
   qp.reset(toModule(state.pos,{x:0,y:0,z:0}));
   const h=Number.isFinite(yaw)&&yaw?yaw*0.5:0;
@@ -4492,6 +4496,7 @@ const FRESH={freshPack:true};
 function attemptTrack(){return isDailyTrackId(activeTrackId)||isWeeklyTrackId(activeTrackId)||isSprintTrackId(activeTrackId);}
 function freestyleOnBf(){return core.kind==='bf'&&(isFreestyleTrackId(activeTrackId)||activeTrackId==='freestyle');}
 function resetQuad(){
+  tdLatch={};
   // Crash / flip recovery: R respawns at the last passed JSON-track gate and
   // keeps gate-progress (nextGateIndex / run / splits). Tutorial has its own pad.
   // Coach drills respawn on their pad, on a fresh pack, and do not start a
@@ -5519,11 +5524,55 @@ function keysHoverStep(dt){
   const speed=Math.hypot(cs.velocity.x,cs.velocity.y,cs.velocity.z);
   const omega=Math.hypot(cs.omega.x,cs.omega.y,cs.omega.z);
   const out=stepKeysHover(keysHover,{dt,w:!!keys['w']&&!kbLoadWait,s:!!keys['s'],t:kbThrottle,
-    clearance:cs.clearance,landed:isLanded({clearanceM:cs.clearance,speed,omega}),upZ:bodyUpZ(cs.quaternion),vz:cs.velocity.z,
+    clearance:cs.clearance,landed:isLanded({clearanceM:cs.clearance,speed,omega})||!!tdLatch.latched,upZ:bodyUpZ(cs.quaternion),vz:cs.velocity.z,
     twr:cs.twr,contact:cs.contactFlags,crashed:simClockMs-easyCrashAt<EASY_CRASH_MEMORY_MS,seed:keysHoverSeed(core.kind,droneType)});
   keysHover=Object.assign(out.state,{key});
   keysHoverSeen.set(key,out.state.hover);
   return out.t;
+}
+// The touchdown latch (sim-3d.js stepTouchdownLatch): Easy mode, 2D, Angle
+// or Horizon, on touch or the keys, the bf core, armed, no turtle, no test
+// pilot. A landing from above with the thumb under the line (touch's hover
+// reading + LATCH_LINE_MARGIN) or no W holds the throttle the core flies at
+// 0 until the thumb goes over the line or W (pollInput); stick.t stays the
+// pilot's, so Easy mode's disarm, the stuck check, the turtle and the HUD read
+// the thumb. Held on the keys, the spring reads landed (keysHoverStep): its
+// throttle goes to 0 and Easy mode disarms. A radio and a gamepad never latch.
+// It steps once a frame on the frame's state (tdLatchFrame, in stepCore),
+// with the core's contact events since the last frame (onCoreEvent).
+let tdLatch={};          // the latch's state; {} while it does not apply
+let tdContact=false;     // a contact event since the latch's last step
+let tdHover={};          // touch's hover reading (stepTouchHover) for tdHover.core
+// Each core's last reading and its pack's charge: a class's core keeps its
+// pack over a class switch, so its reading comes back with it. A fresh pack
+// drops the reading, back to the seed's: placeQuadAt with FRESH here, and a
+// full pack the core gave without it (a respawn with a world, a diff, a
+// plant: the charge up) in stepTouchHover.
+const tdHoverSeen=new WeakMap();
+function tdInput(){
+  if(core.kind!=='bf'||!easyMode()||threeD||flightMode==='acro')return null;
+  const k=stickInputKind();
+  return k==='touch'?'touch':k==='keyboard'?'keys':null;
+}
+function tdLatchOn(){return !!tdInput()&&!!cs.armed&&core.turtlePhase==null&&!testPilotOn();}
+function tdLine(){return ((tdHover.core===core?tdHover.hover:undefined)??keysHoverSeed(core.kind,droneType))+LATCH_LINE_MARGIN;}
+// The keys: W. A test's stick (_sim.setTestStick) on the keys page flies its
+// own throttle, so over the line counts too.
+function tdUp(){return tdInput()==='keys'?(!!keys['w']&&!kbLoadWait)||(!!testStick&&stick.t>tdLine()):stick.t>tdLine();}
+// Touch's hover, on every poll while armed on touch (its line).
+function tdHoverStep(dt){
+  if(tdHover.core!==core){const seen=tdHoverSeen.get(core)||{};tdHover={core,hover:seen.hover??keysHoverSeed(core.kind,droneType),soc:seen.soc};}
+  if(tdInput()!=='touch'||!cs.armed)return;
+  tdHover=Object.assign(stepTouchHover(tdHover,{dt,t:stick.t,twr:cs.twr,clearance:cs.clearance,upZ:bodyUpZ(cs.quaternion),
+    vz:cs.velocity.z,latched:!!tdLatch.latched,seed:keysHoverSeed(core.kind,droneType),soc:cs.soc}),{core});
+  tdHoverSeen.set(core,{hover:tdHover.hover,soc:tdHover.soc});
+}
+function tdLatchFrame(){
+  const on=tdLatchOn();
+  if(!on){tdLatch={};tdContact=false;return;}
+  tdLatch=stepTouchdownLatch(tdLatch,{nowMs:simClockMs,up:tdUp(),hard:tdInput()==='keys',contact:tdContact||(cs.contactFlags&3)!==0,
+    vz:cs.velocity.z,z:cs.position.z,clearance:cs.clearance,hs:Math.hypot(cs.velocity.x,cs.velocity.y)});
+  tdContact=false;
 }
 // A roll or pitch arrow down at the last poll (readInput): 1 while any is,
 // opposite arrows together too (their stick is centred, but neither key is
@@ -11144,6 +11193,7 @@ function stepCore(frameMs,now){
   core.anchor(now);
   for(const ev of core.events())onCoreEvent(ev);
   syncStateFromCore();
+  tdLatchFrame();
   countFlight(simClockMs-simAtMs);
   tickRaceOffer(simClockMs-simAtMs);
   fsRunTick(simClockMs-simAtMs);
@@ -11155,6 +11205,7 @@ function stepCore(frameMs,now){
 }
 // ---------- Core events: contacts and portal triggers (the bf core) ----------
 function onCoreEvent(ev){
+  if(ev.kind==='contact'||ev.kind==='floorTouch')tdContact=true;
   if(ev.kind==='contact'){
     hitEffects(!!ev.crashed,(ev.impactMs||0)*WS);
     simAudio.contact(ev.impactMs||0,!!ev.crashed);
@@ -11189,7 +11240,7 @@ const BF_CLASSES={
 // ./cli-policy.js itself, unversioned (the vendor files ship byte for byte), so
 // the import map above maps that URL to ?v= this version too: a browser holding
 // the last release's cli-policy.js must not pair it with this sim-core.js.
-const SIM_CORE_VERSION='v0.9.0';
+const SIM_CORE_VERSION='v0.10.0';
 // Per class: its core once made (bfCore is the flying class's), the airframe
 // and diff as fetched, the CLI text the core last configured with, the map
 // whose contact profile its plant carries ('' = none), the world last sent to
@@ -11562,7 +11613,13 @@ function pollInput(){
   }
   // The pool's cut with a radio (yardHoldArm): a copy, stick.aux stays the radio's.
   const held=core.kind==='bf'&&yardSt.armHold?yardHoldArm(stick.aux):stick.aux;
-  if(!testPilotOn()&&!turtleOnTicks)core.input(held===stick.aux?stick:Object.assign({},stick,{aux:held}),tUs);
+  // The touchdown latch (tdLatchFrame): let go on this poll's thumb or W, or
+  // once it no longer applies (W, or no longer applying, spends the landing);
+  // held, the core flies a throttle of 0 (a copy: stick.t stays the pilot's).
+  tdHoverStep(dt);
+  if(tdLatch.latched&&(!tdLatchOn()||tdUp()))tdLatch=releaseTouchdownLatch(tdLatch,{hard:!tdLatchOn()||tdInput()==='keys'});
+  const flown=tdLatch.latched?Object.assign({},stick,{t:0,aux:held}):held===stick.aux?stick:Object.assign({},stick,{aux:held});
+  if(!testPilotOn()&&!turtleOnTicks)core.input(flown,tUs);
   // This sample carries an arm asked since the last one (bfArmAsk): Betaflight
   // sees the switch when it lands, tUs, ahead of the core's clock by
   // tUs-simTimeUs, and its 300 ms start there (bfArmWatch).
