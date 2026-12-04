@@ -11,7 +11,8 @@ import { normalizeBuild, DEFAULT_BUILD, batteryFromBuild } from './sim-build.js?
 export const WHOOP_KEY = 'quadmathSimWhoop';
 // 9: sim-core v0.10.0, landings and ramps (the floor's restitution law: one
 // landing, one bounce; the Fractal75 sits and lands on its pack; the ramp
-// core), so the boards start clean; 8: sim-core v0.9.0, contact (walls scrub at wallFriction 0.5, hard
+// core) and the js core's Angle and Horizon levelling against body tilt (the
+// 85), so the boards start clean; 8: sim-core v0.9.0, contact (walls scrub at wallFriction 0.5, hard
 // landings stop, the floor's Coulomb friction, Betaflight's yaw-spin recovery
 // in the simulator build), and the bf core's bounce maps scale only the crash
 // threshold, so the boards start clean; 7: sim-core v0.7.0, the RPM filter off in the sim's policy (both

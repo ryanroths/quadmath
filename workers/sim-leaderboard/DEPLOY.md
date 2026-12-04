@@ -155,7 +155,8 @@ Anti-cheat on POST `/api/submit`:
 - Board GET filters by that week's track id.
 - Ghost `phys` must equal current physics version (`PHYS_VER` in
   `sim-retention.js`: 9 since sim-core v0.10.0's landings and ramps (the floor's
-  restitution law, the Fractal75 on its pack, the ramp core), 8 since sim-core v0.9.0's contact (walls scrub, hard
+  restitution law, the Fractal75 on its pack, the ramp core) with the js
+  core's Angle fix, 8 since sim-core v0.9.0's contact (walls scrub, hard
   landings stop, the floor's Coulomb friction, Betaflight's yaw-spin
   recovery) with the bf core's bounce maps on the crash threshold only, 7
   since sim-core v0.7.0 turned the RPM filter off in
