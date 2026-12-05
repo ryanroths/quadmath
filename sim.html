@@ -475,6 +475,11 @@
   .fly-map span{font-size:13px;font-weight:600;padding:0 2px}
   .fly-map small{font-size:10px;letter-spacing:.06em;text-transform:uppercase;color:var(--orange);padding:0 2px}
   .menu-layer .fly-map.on{border-color:var(--orange);background:rgba(255,77,26,.12)}
+  /* A map the class or core can't fly (mapRefusal): greyed, its card says
+     why, a tap says it in full. */
+  .menu-layer .fly-map.refused,.track-maps button.refused{opacity:.55}
+  .fly-map small.no{color:var(--txt)}
+  .refused-note{color:var(--orange)}
   /* Three maps or more (.many): a row of three in a wider layer, so the cards
      fit a landscape phone's height and each thumbnail stays well over 120 px
      wide (tools/test_sim_mobile_launch.mjs, 844x390). 572 px makes them 160 x
@@ -1432,10 +1437,10 @@ document.addEventListener('click',function(e){
 import * as THREE from "three";
 import {QuadPhysics,PRESETS,PHYSICS_HZ_DEFAULT,PHYSICS_HZ_FAST,FLOATINESS_DEFAULT,FLOOR_CLEARANCE_M} from "./quadphysics.js?v=40cba11373b4";
 import {
-  WS as CORE_WS, TICK_US, SAMPLE_US, toScene, toModule, boxToModule, emptyState,
+  WS as CORE_WS, TICK_US, SAMPLE_US, toScene, toModule, boxToModule, coreWorld, coreRampOf, emptyState,
   createJsCore, createBfCore, contactPlant, armingFlagNames, switchAux, rangeActive,
   BF_CLASS_TUNES, bfClassDiff,
-} from "./sim-core-adapter.js?v=93dfaf4b6189";
+} from "./sim-core-adapter.js?v=e7dd97e5e067";
 import {LINE_URL_MAX,LINE_ID_RE,lineForLink,lineLink,lineFromHash,decodeLineCode,lineBannerText} from "./sim-share.js?v=c7b112319e28";
 import {pilotNameProblem,pilotNameKey} from "./sim-pilot-names.js?v=265d8504aeef";
 import {openRoom,createRoom,roomsUrl,normalizeRoomCode,roomPilotName,POSE_HZ,ROOM_MAX} from "./sim-ghost-rooms.js?v=11abf898ae0b";
@@ -1454,8 +1459,8 @@ import {
   normalizeWhoop, loadWhoop, saveWhoop, whoopScale, whoopGroundK,
   stepBattery, resolveDuctHit, jsContact, jsSupportZ, stepPropwash, indoorDraft, combineDisturbance,
   emptyWake, tagGhost, ghostSamples, washLevelFromStr, washStrFromLevel,
-} from "./sim-whoop.js?v=8257656a6724";
-import {createLooks,decorateGate,pulseGate,QUALITY_KEY,CROSSHAIR_KEY,loadCrosshairOn,saveCrosshairOn} from "./sim-looks.js?v=006c87bc315c";
+} from "./sim-whoop.js?v=69e6d258c539";
+import {createLooks,decorateGate,pulseGate,QUALITY_KEY,CROSSHAIR_KEY,loadCrosshairOn,saveCrosshairOn} from "./sim-looks.js?v=f2fd952f933e";
 import {
   VIBES, vibeFor, resolveMapLighting, restyleCity, restyleLandmarks, decorateVibeGate, pulseCityGate, tickCityArt,
   decorateRigGate, pulseRigGate,
@@ -1470,7 +1475,7 @@ import {
   restyleBackyard, decorateBackyardGate, pulseBackyardGate, tickBackyardArt,
   restyleRoom, decorateRoomGate, pulseRoomGate, tickRoomArt,
   tryDressCityKit, tryDressGarageKit, tryDressWarehouseKit, tryDressOfficeKit, tryDressGymKit, tryDressLivingKit, tryDressBackyardKit, mergeStaticArt,
-} from "./sim-art.js?v=bcb7888ec585";
+} from "./sim-art.js?v=ca0d9d2db165";
 import {
   loadTouch, saveTouch,
   detectMobile, detectDesktopSafari, defaultFlightMode, loadFlightMode, saveFlightMode, toggleAcro,
@@ -1491,7 +1496,7 @@ import {
 } from "./sim-touch.js?v=227ed2cd16a0";
 import {
   FROZEN_CITY, MAPS, MISS_PENALTY_MS, CUSTOM_TRACKS_KEY, SELECTED_TRACK_KEY,
-  cityTrackJson, normalizeTrack, lapLengthMetres, startPad, detectPassOrMiss,
+  cityTrackJson, normalizeTrack, lapLengthMetres, startPad, detectPassOrMiss, quadHalfWidth,
   encodeShare, decodeShare, loadCustomTracks, saveCustomTracks, loadSelected, saveSelected,
   ghostStorageKey, bestLapStorageKey, bestRunStorageKey, isLegacyTrackId, legacyIndex,
   hostedGhostUrl, fetchBuiltinTracks, makePaceGhost,
@@ -1504,19 +1509,19 @@ import {
   LINE_GHOST_HZ, LINE_GHOST_MAX, lineDeltaMs, fmtSignedDelta, visibleSplits,
   trackLink, trackCodeFromHash, trackFromLinkCode,
   sprintForMap, sprintLoopOf, isSprintTrackId,
-} from "./sim-tracks.js?v=dba523cf14ef";
-import {buildMap, MAP_ORBIT, MAP_LOOKS, makeFlagMesh, setIndoorLights, installCityExploreColliders} from "./sim-maps.js?v=0903f024277a";
+} from "./sim-tracks.js?v=4fd60ca0f228";
+import {buildMap, MAP_ORBIT, MAP_LOOKS, makeFlagMesh, setIndoorLights, installCityExploreColliders} from "./sim-maps.js?v=569bc4c354a2";
 import {
   ROOM_KEY, ROOM_TRACK_ID, DEFAULT_ROOM,
   normalizeRoomSpec, loadRoom, saveRoom, planRoom, roomSignature,
   formatRoomSize, parseRoomQuery,
-} from "./sim-room.js?v=82c54c21d7e6";
+} from "./sim-room.js?v=24e9d8faefb5";
 import {createFeel,applyRatePreset,RATE_PRESETS,loadFloatiness,saveFloatiness,FLOATINESS_KEY,loadFov,saveFov,fovChosen,VFOV_DEFAULT,CAM_TILT_PRESETS,loadCamDeg,saveCamDeg,nudgeCamDeg,bodyUpZ,wantsTurtle,wantsEasyTurtle,EASY_TURTLE_UP_Z,stepStuck,stuckRespawnText,
   loadFirstFlight,saveFirstFlight,stepFirstFlight,firstFlightInput,FIRST_FLIGHT_TEXT,FIRST_FLIGHT_KEYS_IMG,FIRST_FLIGHT_KEYS_ALT,FIRST_FLIGHT_PACK_TEXT,
   loadStickOverlay,saveStickOverlay,stickOverlayOn,createStickOverlay,STICK_OVERLAY_PHONE,
   SPEED_UNITS,SPEED_UNITS_KEY,loadSpeedUnits,saveSpeedUnits,speedUnitsOn,speedText,
-  legendHtml,keysCardHtml,SAFARI_RADIO_LINE} from "./sim-feel.js?v=6da1ec305bbf";
-import {LOOK,lookVfov,yawBlurPx,lookShadowProxy,lookEnableKtx2} from "./sim-look.js?v=73378d552076";
+  legendHtml,keysCardHtml,SAFARI_RADIO_LINE} from "./sim-feel.js?v=ae22474c7c86";
+import {LOOK,lookVfov,yawBlurPx,lookShadowProxy,lookEnableKtx2} from "./sim-look.js?v=80d078d46f9c";
 import {
   RATE_TYPES, RATE_TYPE_LABELS, RATE_FIELDS, RATE_SLIDER_RANGES,
   parseCli as parseCliDump, rateSetpoint, maxRateDps as maxRateDpsOf,
@@ -1537,7 +1542,7 @@ import {
 } from "./sim-build.js?v=1dedc1c1fd57";
 import {
   COACH_KEY, createCoach, drillById, roomDoorway,
-} from "./sim-coach.js?v=480e6b32b58f";
+} from "./sim-coach.js?v=20feeaddca79";
 import {
   TRICKS_KEY, createTricks, trickLineupText,
   MEDAL_NAMES, medalRank, nextMedal, geoHash, runBoardKey, medalKey, formatScoreFull,
@@ -1565,15 +1570,16 @@ import {
   CUSTOM_TRACK_MIN_GATES, CUSTOM_TRACK_CODE_MAX, builtinFloorMs,
   builtinTrackHash, normalizeBuiltinSubmit, BUILTIN_GHOST_MAX_SAMPLES,
   createCountPings, countPingsOff, countOwnerOff, COUNT_FLEW_MS, PHYS_VER,
-} from "./sim-retention.js?v=18051b2dcce9";
+  BF_ONLY_MAPS,
+} from "./sim-retention.js?v=b727ebf6b04f";
 import {
   SECRETS_KEY, SECRET_SKINS, createSecrets, loadSecrets, saveSecrets,
   sparksLabel, menuSparksText, allSkins, catalogSkinById, catalogSkinUnlocked,
   catalogSkinLabel, loadCatalogSkinId, saveCatalogSkinId, resolveCatalogSkin,
   freestyleSecretsActive, placementsFor, isSecretsMap,
-} from "./sim-secrets.js?v=f38b08668d69";
+} from "./sim-secrets.js?v=7ee10af1b558";
 import {hasHunt,huntTitle,makeHunt,huntStep,huntTick,huntReset,huntSave,huntCounts,huntComplete,huntList,
-  fmtHuntTime,huntShareText,GAP_HUNT_KEY} from "./sim-gap-hunt.js?v=225e4415a5a3";
+  fmtHuntTime,huntShareText,GAP_HUNT_KEY} from "./sim-gap-hunt.js?v=6021c5681af8";
 window._simBooted=true; // tells the watchdog above the module actually executed
 // GLTFLoader is imported dynamically, and only after the first painted frame:
 // kicking the CDN + ~40 GLBs on boot contended with first paint on phones.
@@ -1710,13 +1716,15 @@ const raceOffer={airMs:0,shows:0,due:false,until:0,wasArmed:false,raceStarted:fa
 const raceOfferEl=document.getElementById('raceOffer');
 // The map's loop: its first built-in track with gates (sim-tracks.js
 // BUILTIN_TRACK_FILES order: Rig Loop, House Loop, Warehouse Loop, Bando
-// Loop; each sprint is listed after its loop), or null.
+// Loop, Playground Loop; each sprint is listed after its loop), or null.
 function mapLoop(mapId){
   return builtinTracks.find(t=>t.map===mapId&&t.legacyId==null&&!t.freestyle&&t.gates&&t.gates.length>1)||null;
 }
 // The map's race, the one the offer, T and RACE fly: its sprint, else its
-// loop, or null.
+// loop, or null; none on a closed map (mapOpen: the Playground's races are
+// ?dev=1 only, as the map is).
 function mapRace(mapId){
+  if(!mapOpen(mapId,DEV_UI))return null;
   const sid=sprintForMap(mapId);
   const s=sid?builtinTracks.find(t=>t.id===sid&&t.gates&&t.gates.length>1):null;
   return s||mapLoop(mapId);
@@ -2135,6 +2143,10 @@ let coach=null;
 let tricks=null;
 let trickDebug=null; // ?tricks=debug only (sim-tricks-debug.js); null otherwise
 let trickGaps=[];    // the map's authored gap volumes (sim-maps.js mapGaps), for the trick detector's gap passes (not a trick)
+let mapRamps=[];     // the map's sloped ramps (sim-maps.js buildMap ramps, world units): sent to a bf core that takes them (bfWorld)
+let bfWorldKeys=null; // the loaded sim-core.js's WORLD_KEYS (null: v0.9.0, which has none and takes no ramps)
+let slideSeenAt=-Infinity; // simClockMs of the last touch on a slide's ramp (slideOn)
+let slideHold=false;  // a Betaflight reboot waits: on a slide, or off it and not yet still (slideHoldOn)
 function resize(){
   const w=canvas.clientWidth||1,h=canvas.clientHeight||1;
   renderer.setSize(w,h,false);
@@ -2226,9 +2238,35 @@ scene.add(sunFill);
 const mobileHint=detectMobile(window);
 // Safari on a Mac: no radio ever shows up there (sim-touch.js detectDesktopSafari).
 const safariDesktop=!mobileHint&&detectDesktopSafari(window);
+// The dev frame-rate sampler's box (?dev=1&perf=): fixed top-left over the
+// HUD and the menu, at any width, for a phone screenshot; the summary to the
+// console too.
+function showPerf(s){
+  let box=document.getElementById('perfBox');
+  if(!box){
+    box=document.createElement('pre');
+    box.id='perfBox';
+    box.style.cssText='position:fixed;left:8px;top:8px;z-index:9999;margin:0;padding:8px 10px;background:rgba(0,0,0,.82);color:#fff;font:600 13px/1.35 ui-monospace,Menlo,Consolas,monospace;border-radius:6px;pointer-events:none;white-space:pre';
+    document.body.appendChild(box);
+  }
+  const cv=renderer.domElement,q=new URLSearchParams(location.search);
+  // The post chain the loop actually draws through (its own rule, below):
+  // the first ?quality=low load after Med still has the page's composer.
+  const post=!!(looks&&looks.composer?looks.composer:composer);
+  const tag=post?(String(s.quality)==='low'?' +post: RELOAD for true Low':' +post'):' no post';
+  const head='PERF '+currentMap+(q.get('look')?' @'+q.get('look'):'')+' · '+String(s.quality).toUpperCase()+tag;
+  const dev=cv.width+'x'+cv.height+' px · dpr '+(window.devicePixelRatio||1)+'\n'+(s.gpu||'gpu ?').slice(0,48);
+  if(s.phase!=='done'){box.textContent=head+'\n'+(s.phase==='settling'?'settling '+Math.ceil(s.t)+' s':'sampling '+Math.floor(s.t)+' / '+s.secs+' s')+' · hands off\n'+dev;return;}
+  const t=s.stats,f=(v,d)=>v==null?'?':v.toFixed(d);
+  box.textContent=head+'\nmedian '+f(t&&t.medianFps,1)+' fps · mean '+f(t&&t.meanFps,1)+'\np95 '+f(t&&t.p95Ms,1)+' ms · p99 '+f(t&&t.p99Ms,1)+' ms · p5 '+f(t&&t.p5Ms,1)+' ms\nover 22.2 ms: '+f(t&&t.over22Pct,1)+'% of '+(t?t.n:0)+' frames ('+s.secs+' s)\n'+dev;
+  console.log('[perf]',JSON.stringify({map:currentMap,look:q.get('look'),quality:s.quality,post,gpu:s.gpu,w:cv.width,h:cv.height,dpr:window.devicePixelRatio,secs:s.secs,stats:t}));
+}
 looksReady=createLooks({
   THREE,renderer,scene,camera,LIGHTING,sun,sunFill,hemi,
   isMobile:mobileHint,
+  // Dev only: ?perf=<seconds> (60 when bare) samples the frame rate (sim-looks.js frameStats).
+  perf:DEV_UI&&new URLSearchParams(location.search).has('perf')?(+new URLSearchParams(location.search).get('perf')||60):0,
+  onPerf(s){showPerf(s);},
   onResize(){resize();},
   onComposer(c){composer=c;if(looks)bloomPass=looks.bloomPass;window._bloomReady=!!c;}
 }).then(function(l){
@@ -2522,7 +2560,13 @@ function addTrackFlag(f,col){
 function spawnTrackData(track,trackId,parent){
   const id=track.legacyId!=null?track.legacyId:trackId;
   for(const g of track.gates){
-    addGate(g.x,g.y,g.z,g.ry,g.size,g.solid,id,parent);
+    const ring=addGate(g.x,g.y,g.z,g.ry,g.size,g.solid,id,parent);
+    if(g.zone==='square'){
+      // a frame on the map (sim-tracks.js normalizeGate): passed through its
+      // opening (squareCrossing); the ring sits inside it, flat on a flat one
+      Object.assign(gates[gates.length-1],{zone:'square',open:g.open,flat:!!g.flat,dir:g.dir||0});
+      if(g.flat)ring.rotation.set(Math.PI/2,0,0);
+    }
   }
   for(const f of track.flags||[])addTrackFlag(f,0x3DDC97);
   const list=trackGates(id);
@@ -2754,8 +2798,8 @@ function updateGates(){
   updateGateHighlight(); // every frame — drives the pulse on the active track's target gate
   // in-sequence advance, scoped to the active track only
   const list=trackGates(activeTrackId);
-  const gateObjs=list.map(g=>({x:g.pos.x,y:g.pos.y,z:g.pos.z,r:g.r}));
-  const hit=detectPassOrMiss(prevGatePos,state.pos,gateObjs,nextGateIndex);
+  const gateObjs=list.map(g=>({x:g.pos.x,y:g.pos.y,z:g.pos.z,r:g.r,ry:g.ry,zone:g.zone,open:g.open,flat:g.flat,dir:g.dir}));
+  const hit=detectPassOrMiss(prevGatePos,state.pos,gateObjs,nextGateIndex,quadHalfWidth(classId(currentBuild&&currentBuild.frameMm)));
   prevGatePos.copy(state.pos);
   if(hit.type==='miss'){
     missesThisLap++;
@@ -4098,6 +4142,7 @@ function applyMapLooks(mapId){
     else if(mapId==='rig')credit.textContent='The Rig is original procedural geometry — Soft Industrial. Poly Haven CC0 HDRI and textures.';
     else if(mapId==='house')credit.textContent='The House is original procedural geometry — Afternoon House. Poly Haven CC0 HDRI and textures.';
     else if(mapId==='depot')credit.textContent='The Warehouse is original procedural geometry — Morning Warehouse. Poly Haven CC0 HDRI and textures.';
+    else if(mapId==='playground')credit.textContent='The Playground is original procedural geometry — Clear Afternoon Playground. Poly Haven CC0 textures, a generated overcast sky.';
     else if(mapId==='bando')credit.textContent='The Bando is original procedural geometry and graffiti — Overcast Bando. Poly Haven CC0 textures, a generated overcast sky.';
   }
 }
@@ -4106,6 +4151,9 @@ function isFreeFlight(t,trackId){
   return !!(t&&(t.freestyle||!(t.gates&&t.gates.length)));
 }
 async function setMap(mapId,trackId,opts){
+  // A map this class or core can't fly (mapRefusal): the class's own map
+  // instead, unsaved, and the refusal said.
+  {const no=mapRefusal(knownMapId(mapId));if(no)return refusedToClassMap(knownMapId(mapId),trackId,no);}
   if(!cityColliderSnap)snapCityColliders();
   const persist=!(opts&&opts.save===false);
   currentMap=knownMapId(mapId)||DEFAULT_MAP;
@@ -4116,6 +4164,7 @@ async function setMap(mapId,trackId,opts){
     indoorWorld.visible=false;
     restoreColliders(cityColliderSnap);
     trickGaps=[];
+    mapRamps=[];
     bfSyncPlant();
     if(wantFree){
       clearRace();
@@ -4136,6 +4185,7 @@ async function setMap(mapId,trackId,opts){
     indoorLights=built.lights||[];
     restoreColliders(built.colliders);
     trickGaps=built.gaps||[];
+    mapRamps=built.ramps||[];
     bfSyncPlant();
     clearRace();
     if(wantFree){
@@ -4190,6 +4240,7 @@ async function setMap(mapId,trackId,opts){
   syncSecrets();
   syncGapHunt();
   if(typeof roomCheckPlace==='function')roomCheckPlace();
+  syncClassGuardUI();
 }
 
 // ---------- Gap Hunt (sim-gap-hunt.js) ----------
@@ -4339,15 +4390,64 @@ function applyDuctHit(s,normal,into,floorHit){
   hitEffects(hit.crashed,into);
   return hit;
 }
+// ---------- Slides: a dead slide down a slide's ramps (ramp-contract.md) ----------
+// The slide disarm: fly onto a slide, disarm, slide down dead, re-arm before
+// its end, fly out. On the bf core a ramp touch shows in the contact flags
+// (4, with 2) and in a CONTACT event's id (coreRampOf). Every ramp a map
+// sends is part of a slide on the Playground; a map with other ramps would
+// read only the events' ids (mapSlidesOnly false). Latched SLIDE_LATCH_MS of
+// sim time: a dead quad rattles down a bed, off it a tick or two at a time,
+// and the flags are read once a frame. The flag counts only while the quad
+// moves (Ryan, 2026-12-04): the core sets it for a hull resting on a ramp's
+// top edge too, so an Air65 parked on the deck just before a crest read as
+// on a slide for as long as it sat there. A CONTACT naming a ramp counts
+// moving or not (a touchdown on a slide latches its 300 ms, as before).
+const SLIDE_LATCH_MS=300;
+const SLIDE_STILL_MS=0.1,SLIDE_STILL_OMEGA=1;   // m/s, rad/s: still
+function slideStill(){const v=cs.velocity,w=cs.omega;return Math.hypot(v.x,v.y,v.z)<SLIDE_STILL_MS&&Math.hypot(w.x,w.y,w.z)<SLIDE_STILL_OMEGA;}
+function mapSlidesOnly(){return mapRamps.length>0&&mapRamps.every(r=>r.slide);}
+function noteSlideFlags(flags){
+  if(cs.armed)slideHold=false;   // armed again: that dead slide is over (a later dead touch holds anew)
+  if(core.kind==='bf'&&((flags|0)&4)&&mapSlidesOnly()&&!slideStill())slideTouch();
+}
+function noteSlideContact(id){
+  const r=core.kind==='bf'?coreRampOf(mapRamps,id):null;
+  if(r&&r.slide)slideTouch();
+}
+// A dead touch sets the reboot hold at once: the 2 Hz disarmed watch
+// (bfWorldWatch) may first look after the latch has gone cold, the quad
+// still skidding off the end.
+function slideTouch(){slideSeenAt=simClockMs;if(slideDead())slideHold=true;}
+function slideOn(){return core.kind==='bf'&&simClockMs-slideSeenAt<=SLIDE_LATCH_MS;}
+// Disarmed on a slide: a dead slide. No crash, stuck, turtle or respawn
+// prompt (hitEffects, stepStuckState, noteFlip), and the Easy arm switch
+// arms at once (tickEasyArmSwitch). Betaflight's own arm state, not the
+// page's intent (coreArmed): Betaflight can disarm itself (runaway takeoff
+// after a tilted re-arm) with the switch still on. A turtle is not dead.
+function slideDead(){return slideOn()&&!cs.armed&&core.turtlePhase==null;}
+// A Betaflight reboot (a Tune change, a collider resend: bfRatesWatch,
+// bfWorldWatch) respawns the quad where it stands with its speed zeroed, so
+// a dead slide would stop dead. Held from a slide touch until the quad is
+// off the slide and still.
+function slideHoldOn(){
+  if(slideOn()){slideHold=true;return true;}
+  if(!slideHold)return false;
+  if(slideStill())slideHold=false;
+  return slideHold;
+}
 // What an impact does to the page, whichever core reported it: into is the
 // impact speed in world units/s (the bf core's contact events give m/s × WS).
+// A dead slide's knocks are the slide, not a crash: no drill ended, no combo
+// banked (the bounce and the shake stay).
 function hitEffects(crashed,into){
   if(crashed){
     if(coreArmed())easyCrashAt=simClockMs;
     bounce();
     camShake=Math.max(camShake,Math.min(1.4,into/16));
-    if(coach&&coach.isActive())coach.noteCrash();
-    try{if(tricks&&!(coach&&coach.isActive()))tricks.noteCrash();}catch(e){}
+    if(!slideDead()){
+      if(coach&&coach.isActive())coach.noteCrash();
+      try{if(tricks&&!(coach&&coach.isActive()))tricks.noteCrash();}catch(e){}
+    }
   }else{
     camShake=Math.max(camShake,Math.min(0.45,into/28));
   }
@@ -4430,6 +4530,7 @@ function syncStateFromCore(){
   toScene(cs.quaternion,state.q);
   thrustActual=cs.totalThrustAbsN*WS;
   if(cs.kind==='bf'&&cs.battV!=null){battV=cs.battV;battCharge=cs.soc;}
+  noteSlideFlags(cs.contactFlags);
 }
 // camShake is the shared screen-shake channel — impacts feed it, and it decays
 // every rendered frame in updateCamera().
@@ -4463,6 +4564,7 @@ function placeQuadAt(x,y,z,yaw,opts){
   // The touchdown latch lets go; a fresh pack's hover is the seed's again.
   tdLatch={};tdContact=false;
   if(opts&&opts.freshPack){tdHoverSeen.delete(core);tdHover={};}
+  slideSeenAt=-Infinity;slideHold=false;
   prevGatePos.copy(state.pos);
   qp.reset(toModule(state.pos,{x:0,y:0,z:0}));
   const h=Number.isFinite(yaw)&&yaw?yaw*0.5:0;
@@ -4646,22 +4748,30 @@ function yardHeld(){
   if(!yardVis||!yardVis.parent)yardVis=indoorWorld.getObjectByName('houseYardArtVisuals')||null;
   return yardVis&&yardVis.visible?yardVis:null;
 }
-// ---------- The House's backyard: the pool and the soft boundary ----------
+// ---------- A map's yard: its water and its soft boundary ----------
+// The House's backyard (its pool) and the Playground (its pond, open sky).
 // Once a frame while the core flies (stepCore: not in a replay, the menu or
 // the builder), both cores, on the scene position. Data: the built map's yard
-// (sim-maps.js buildMap -> yard, sim-house-yard.js buildHouseYard), world units.
+// (sim-maps.js buildMap -> yard: sim-house-yard.js buildHouseYard, sim-maps.js
+// buildPlayground), world units. A water hazard is a box, or an ellipse in
+// plan (shape 'ellipse': cx, cz, rx, rz) between min.y and max.y.
 // Water: entering a hazard volume armed is a crash (the contacts' effects and
 // sound) and the motors cut, a drowned whoop; once per entry. The boundary:
 // out of the soft rectangle (or over its ceiling) toasts TURN BACK once per
 // exit, no collider; past the respawn margin, the page's own reset (resetQuad).
+function inWater(h,p){
+  if(h.kind!=='water'||p.y<h.min.y||p.y>h.max.y)return false;
+  if(h.shape==='ellipse'){const dx=(p.x-h.cx)/h.rx,dz=(p.z-h.cz)/h.rz;return dx*dx+dz*dz<=1;}
+  return p.x>=h.min.x&&p.x<=h.max.x&&p.z>=h.min.z&&p.z<=h.max.z;
+}
 function yardWatch(){
-  const built=currentMap==='house'?indoorBuilt.house:null;
+  const built=currentMap!=='city'?indoorBuilt[currentMap]:null;
   const yard=built&&built.yard;
   if(!yard)return;
   const p=state.pos;
   let wet=false;
   for(const h of yard.hazards){
-    if(h.kind==='water'&&p.x>=h.min.x&&p.x<=h.max.x&&p.y>=h.min.y&&p.y<=h.max.y&&p.z>=h.min.z&&p.z<=h.max.z){wet=true;break;}
+    if(inWater(h,p)){wet=true;break;}
   }
   if(wet&&!yardSt.water&&coreArmed()){
     const into=state.vel.length();          // wu/s
@@ -4673,14 +4783,15 @@ function yardWatch(){
     // intent: hold that switch's channels off until the radio shows it off.
     if(bfRadio())yardSt.armHold=true;
     yardSt.splashes++;
-    toast('SPLASH — CRASHED');
+    // The Playground's pond names the way out (yard.splashHint); the pool keeps its wording.
+    toast(yard.splashHint?'SPLASH — '+(touchThrottleSide()?'TAP RESPAWN':'R TO RESPAWN'):'SPLASH — CRASHED');
   }
   yardSt.water=wet;
   const B=yard.bounds,S=B.soft,R=B.respawn;
   if(p.x<R.min.x||p.x>R.max.x||p.z<R.min.z||p.z>R.max.z||p.y>R.ceiling){
     yardSt.respawns++;
     resetQuad();                            // clears yardSt.water/out (placeQuadAt)
-    toast('OUT OF THE YARD');
+    toast(yard.outText||'OUT OF THE YARD');
     return;
   }
   const out=p.x<S.min.x||p.x>S.max.x||p.z<S.min.z||p.z>S.max.z||p.y>S.ceiling;
@@ -4761,7 +4872,9 @@ let turtleFailed=false;             // a turtle here ended 'stuck' (a slot): the
 let turtleRetryWait=false;          // after such an end, the next stick turtle waits for the stick to come back
 function stepStuckState(dt){
   const v=cs.velocity,w=cs.omega;
-  stuckState=stepStuck(stuckState,{upZ:bodyUpZ(cs.quaternion),clearanceM:cs.clearance,contactFlags:cs.contactFlags,
+  // A dead slide is not stuck: slow on a 30-degree bed it reads as propped
+  // on a box (sim-feel.js stuckPose; a ramp's contact carries 2).
+  stuckState=slideDead()?{}:stepStuck(stuckState,{upZ:bodyUpZ(cs.quaternion),clearanceM:cs.clearance,contactFlags:cs.contactFlags,
     speed:Math.hypot(v.x,v.y,v.z),omega:Math.hypot(w.x,w.y,w.z),twr:cs.twr,threeD},dt);
   if(!stuckState.pose)turtleFailed=false;
   if(turtleRetryWait&&Math.abs(stick.r)<0.5&&Math.abs(stick.p)<0.5)turtleRetryWait=false;
@@ -4804,8 +4917,16 @@ function tickEasyArmSwitch(gp){
   if(v==null||!Number.isFinite(v))return;
   const on=v>0.5;
   const left=!on&&easySwPrev!=null&&easySwPrev>0.5;
+  const rose=on&&easySwPrev!=null&&!(easySwPrev>0.5);
   easySwPrev=v;
-  if(on){easySwOff=false;return;}
+  if(on){
+    easySwOff=false;
+    // Mid-slide, disarmed: the switch arms at once, as a radio's does in
+    // normal mode (no 1 s hold, no wait for a throttle raise; the throttle
+    // is held low until Betaflight arms). ramp-contract.md rule 1.
+    if(rose&&slideDead()){easyCrashAt=-Infinity;tryArm({fromAuto:true});}
+    return;
+  }
   if(!left)return;
   easySwOff=true;
   if(coreArmed()||(core.kind!=='bf'&&jsTurtle)){
@@ -7106,6 +7227,8 @@ function toast(m,opts){
     if(loopBtn)loopBtn.onclick=function(e){e.preventDefault();loopBtn.blur();flyFullLoop();};
     const presetBtn=document.getElementById('toastPreset');
     if(presetBtn)presetBtn.onclick=function(e){e.preventDefault();openRadioPreset();};
+    const fly75Btn=document.getElementById('toastFly75');
+    if(fly75Btn)fly75Btn.onclick=function(e){e.preventDefault();fly75Btn.blur();flyThe75();};
   }else toastEl.textContent=m;
   toastEl.style.opacity=1;
   clearTimeout(toastTimer);toastTimer=setTimeout(()=>{toastEl.style.opacity=0;toastEl.classList.remove('has-action');},o.ms||1500);
@@ -7319,10 +7442,14 @@ function startFreestyle(mapHint){
   // Warehouse, or any map with ?dev=1), else the class's map (classMap: the
   // 65 the Rig, the 75 and 85 The Warehouse). A hint (Freestyle this map, the
   // picker) flies its map if open; a closed one (the pilot is on it from an
-  // archive link) goes to the Rig, with ARCHIVE_TOAST.
-  const last=saved&&mapOpen(saved.map,DEV_UI)?saved.map:null;
+  // archive link) goes to the Rig, with ARCHIVE_TOAST. A map the class or
+  // core can't fly (mapRefusal): a hint of it is refused and says why, a
+  // saved one passed over.
+  const last=saved&&mapOpen(saved.map,DEV_UI)&&!mapRefusal(saved.map)?saved.map:null;
   const hint=knownMapId(mapHint);
   const archived=!!hint&&!mapOpen(hint,DEV_UI);
+  const refused=archived?'':mapRefusal(hint);
+  if(refused){sayRefused(hint,freestyleIdFor(hint),refused);return null;}
   const fly=resolveFly({map:(archived?DEFAULT_MAP:hint)||last||classMap()});
   hideMenuLayer();
   leaveRace();
@@ -7368,22 +7495,24 @@ function syncMenuShare(){
 // flown last is offered too. The last map flown (the saved selection) is
 // marked and has the focus, so Fly then Enter flies it again; with none saved,
 // the class's map (classMap), marked and focused but not labelled Last flown
-// (a first visit has flown nothing). A tap flies that map.
+// (a first visit has flown nothing). A tap flies that map. A map this class
+// or core can't fly (mapRefusal) is greyed, says why, and is never the
+// marked one; a tap on it says it in full.
 const FLY_THUMBS={rig:'assets/sim-thumbs/rig.jpg',house:'assets/sim-thumbs/house.jpg',depot:'assets/sim-thumbs/depot.jpg',bando:'assets/sim-thumbs/bando.jpg'};
 function flyMapChoices(){
   const maps=MAPS.filter(m=>mapOpen(m.id,false));
   const saved=savedSelection();
   const own=saved&&MAPS.find(m=>m.id===saved.map);
   if(own&&mapOpen(own.id,DEV_UI)&&!maps.includes(own))maps.push(own);
-  const flown=!!(own&&maps.includes(own));
+  const flown=!!(own&&maps.includes(own)&&!mapRefusal(own.id));
   return {maps,last:flown?own.id:classMap(),flown};
 }
 function openFlyPicker(){
   const {maps,last,flown}=flyMapChoices();
   showMenuLayer('<h2>Fly</h2><p>Free flight: no gates, no timer. Pick a map.</p><div class="fly-maps'+(maps.length>2?' many':'')+(maps.length>3?' four':'')+'">'+
-    maps.map(m=>'<button type="button" class="fly-map'+(m.id===last?' on':'')+'" data-fly-map="'+m.id+'">'+
+    maps.map(m=>{const no=mapRefusal(m.id);return '<button type="button" class="fly-map'+(m.id===last?' on':'')+(no?' refused':'')+'" data-fly-map="'+m.id+'">'+
       (FLY_THUMBS[m.id]?'<img src="'+FLY_THUMBS[m.id]+'" alt="" width="480" height="270">':'')+
-      '<span>'+escapeHtml(m.name)+'</span>'+(m.id===last&&flown?'<small>Last flown</small>':'')+'</button>').join('')+
+      '<span>'+escapeHtml(m.name)+'</span>'+(no?'<small class="no">'+refusalShort(no)+'</small>':m.id===last&&flown?'<small>Last flown</small>':'')+'</button>';}).join('')+
     '</div><button type="button" id="layerClose">Close</button>');
   document.getElementById('menuLayer').classList.add('wide');
   document.querySelectorAll('#menuLayer [data-fly-map]').forEach(b=>{b.onclick=()=>startFreestyle(b.dataset.flyMap);});
@@ -7531,6 +7660,9 @@ function applyDailyLineMod(mod){
 function flyPickedTrack(mapId,id){
   if(id==null||id==='')return null;
   if(id==='freestyle'||isFreestyleTrackId(id))return startFreestyle(mapId);
+  if(!mapOpen(mapId,DEV_UI)){archivedToRig();return null;} // a closed map's track (the Playground's without ?dev=1)
+  const refused=mapRefusal(mapId);
+  if(refused){sayRefused(mapId,id,refused);return null;} // a map the class or core can't fly
   hideMenuLayer();
   leaveRace();
   if(coach&&coach.isActive())coach.cancel();
@@ -7788,7 +7920,7 @@ function openTrackPicker(startMap){
   const layer=document.getElementById('menuLayer');
   if(layer)layer.classList.add('wide');
   function render(){
-    const maps=MAPS.filter(m=>mapOpen(m.id,DEV_UI)).map(m=>'<button type="button" data-map="'+m.id+'" class="'+(m.id===pickerMap?'on':'')+'">'+escapeHtml(m.name)+'</button>').join('');
+    const maps=MAPS.filter(m=>mapOpen(m.id,DEV_UI)).map(m=>'<button type="button" data-map="'+m.id+'" class="'+(m.id===pickerMap?'on':'')+(mapRefusal(m.id)?' refused':'')+'">'+escapeHtml(m.name)+'</button>').join('');
     // Each sprint above its loop (listed after it, so a map's first track
     // stays its loop: sim-tracks.js BUILTIN_SPRINTS).
     const list=tracksForMap(pickerMap).slice();
@@ -7805,6 +7937,7 @@ function openTrackPicker(startMap){
     const roomBlock=pickerMap==='room'?roomFormHtml():'';
     showMenuLayer('<h2>Tracks</h2><p>Tap a race to fly it. Freestyle is no gates and no timer. Combo / session are local. Best run is local.</p>'+
       '<div class="track-maps">'+maps+'</div>'+
+      (mapRefusal(pickerMap)?'<p class="refused-note">'+escapeHtml(mapRefusal(pickerMap))+'</p>':'')+
       roomBlock+
       '<div class="track-list">'+rows+'</div>'+
       '<button type="button" id="pickerBuild">Build on this map</button>'+
@@ -7825,7 +7958,7 @@ function openTrackPicker(startMap){
     });
     bindRoomForm();
     const pb=document.getElementById('pickerBuild');
-    if(pb)pb.onclick=()=>{hideMenuLayer();toggleStartMenu(false);if(pickerMap!==currentMap){setMap(pickerMap);resetQuad();}openBuilder();};
+    if(pb)pb.onclick=()=>{const no=mapRefusal(pickerMap);if(no){sayRefused(pickerMap,null,no);return;}hideMenuLayer();toggleStartMenu(false);if(pickerMap!==currentMap){setMap(pickerMap);resetQuad();}openBuilder();};
     document.getElementById('layerClose').onclick=hideMenuLayer;
   }
   render();
@@ -8028,7 +8161,8 @@ function wireBuilderUI(){
     try{
       const t=decodeShare(document.getElementById('builderCode').value);
       t.map=t.map||currentMap;
-      if(!mapOpen(t.map,DEV_UI)){archivedToRig();return;}
+      if(!mapOpen(t.map,DEV_UI)||closedTrackRef(t)){archivedToRig();return;}
+      {const no=mapRefusal(t.map);if(no){sayRefused(t.map,null,no);return;}}
       builder.draft=t;
       if(t.map!==currentMap)setMap(t.map,t.id);
       syncBuilderRace();renderBuilderList();
@@ -8041,6 +8175,7 @@ function wireBuilderUI(){
       customTracks=loadCustomTracks().filter(c=>c.id!==t.id);
       customTracks.push(t);
       saveCustomTracks(customTracks);
+      {const no=mapRefusal(t.map);if(no){sayRefused(t.map,t.id,no);return;}}
       currentTrackObj=t;
       closeBuilder();
       setMap(t.map,t.id);
@@ -8419,6 +8554,84 @@ if(!DRONE_TYPES[droneType])droneType='whoop65';
 function classMap(){
   try{const d=DRONE_TYPES[droneType];return classDefaultMap(d&&d.frame);}catch(e){return DEFAULT_MAP;}
 }
+// ---------- The Playground's class and core guard ----------
+// The Playground is flown on the Betaflight core only (sim-retention.js
+// BF_ONLY_MAPS): its smooth slides and ramps are the core's, and the js core
+// (the 85's classic physics, ?core=js, a 65 or 75 whose Betaflight did not
+// load) has no ramps, so a quad sits floating over a slide. A pick of it is
+// refused and says why (the pickers grey it); a link, a reload or a boot
+// lands on the class's own map (classMap), unsaved. Keyed on the class
+// (droneType), never on the build or the Preset list. The 85 has no board
+// there (sim-retention.js boardClassesFor).
+const PG_NEEDS_BF_CORE='THE PLAYGROUND NEEDS THE BETAFLIGHT CORE — NOT ON ?core=js';
+const PG_NEEDS_65_75="THE 85MM CLASS CAN'T FLY THE PLAYGROUND — PICK THE 65 OR 75";
+const PG_BF_FAILED='BETAFLIGHT DID NOT LOAD — THE PLAYGROUND NEEDS IT';
+// Why this class (default: the flying one) can't fly a map, or '' if it can.
+// The core first: on ?core=js no class flies it, so it names no class.
+function mapRefusal(mapId,type=droneType){
+  if(!BF_ONLY_MAPS.includes(mapId))return '';
+  if(CORE_KIND!=='bf')return PG_NEEDS_BF_CORE;
+  if(!BF_CLASSES[type])return PG_NEEDS_65_75;
+  if(bfClasses[type]&&bfClasses[type].failed)return PG_BF_FAILED;
+  return '';
+}
+// A picker card's short line for a refusal.
+function refusalShort(msg){return msg===PG_NEEDS_65_75?'Needs the 65 or 75':'Needs the Betaflight core';}
+// The refusal, as the last toast of whatever asked (setTimeout 0, after the
+// asker's own toasts: a boot's RESET, a build's announce). Asks in one turn
+// show it once (the pending one is replaced); a later ask shows it again (a
+// boot asks twice: its own map, then the query's, which resets the quad).
+// The 85's carries FLY THE 75 (flyThe75) when the 75 can fly the map and the
+// flying class can't (not a 65 or 75 refused an 85 build or Drone type).
+let refusedTarget=null,refusedTimer=0,refusedLanded=null;
+function sayRefused(mapId,trackId,msg){
+  refusedTarget={map:mapId,track:trackId==null?null:trackId};
+  const fly75=msg===PG_NEEDS_65_75&&!!mapRefusal(mapId)&&!mapRefusal(mapId,'whoop75');
+  clearTimeout(refusedTimer);
+  refusedTimer=setTimeout(()=>{
+    refusedTimer=0;
+    if(fly75)toast(escapeHtml(msg)+' <button type="button" id="toastFly75">FLY THE 75</button>',{html:true,ms:7000});
+    else toast(msg,{ms:4500});
+  },0);
+}
+// A refusal no longer true before it showed (a boot whose ?build= makes the
+// class fly the map after all): not said.
+function unsayRefused(){clearTimeout(refusedTimer);refusedTimer=0;refusedTarget=null;}
+// A link, reload or boot naming a refused map: the class's own map, unsaved.
+function refusedToClassMap(mapId,trackId,msg){
+  sayRefused(mapId,trackId,msg);
+  const m=refusedLanding();
+  refusedLanded={map:m,track:freestyleIdFor(m)};
+  return setMap(m,freestyleIdFor(m),{save:false});
+}
+// Where a refused map lands: the class's own map (the Rig if that is refused too).
+function refusedLanding(){return mapRefusal(classMap())?DEFAULT_MAP:classMap();}
+// FLY THE 75: Drone type's own change to the 75 (droneSel.onchange: its
+// build, PIDs, camera and core, saved as a pick there is), then the map and
+// track that were refused.
+function flyThe75(){
+  const t=refusedTarget;
+  if(droneType!=='whoop75'){droneSel.value='whoop75';droneSel.onchange();}
+  if(droneType!=='whoop75'||!t||mapRefusal(t.map))return null;
+  if(t.room)return roomJoinCode(t.room);
+  if(t.duel){
+    // As a line link or a paste on the same map flies it: the map and the
+    // track's pad first, then the duel there (setActiveTrack: its rival), and
+    // a line link's banner.
+    setMap(t.map,t.track,{save:false});resetQuad();
+    applyDuel(t.duel,{pick:true});
+    if(t.line&&rivalGhost&&rivalGhost.samples===t.duel.ghost.samples)activeLine={name:t.duel.ghost.name,rival:rivalGhost};
+    return null;
+  }
+  if(t.track==null||t.track==='freestyle'||isFreestyleTrackId(t.track))return startFreestyle(t.map);
+  return flyPickedTrack(t.map,t.track);
+}
+// Drone type's classes the map refuses (mapRefusal): greyed. Found by id: a
+// setMap before droneSel's line has run would find that const uninitialised.
+function syncClassGuardUI(){
+  const sel=document.getElementById('droneType');
+  if(sel)for(const o of sel.options)o.disabled=!!mapRefusal(currentMap,o.value);
+}
 // The saved selection, or null when the pilot has none (loadSelected() alone
 // answers the Rig then).
 function savedSelection(){return hasSelected()?loadSelected():null;}
@@ -8484,7 +8697,11 @@ function applyDroneType(){
     refreshTwr();                                      // update the derived thrust:weight readout
   }finally{applyingType=false;}
 }
+// A class the map refuses (mapRefusal: the 85 on the Playground): refused,
+// the picker put back.
 droneSel.onchange=()=>{
+  const no=mapRefusal(currentMap,droneSel.value);
+  if(no){droneSel.value=droneType;sayRefused(currentMap,activeTrackId,no);return;}
   droneType=droneSel.value;
   try{localStorage.setItem('ryflyDroneType',droneType);}catch(e){}
   applyDroneType();
@@ -8554,6 +8771,14 @@ function syncBuildUI(){
 }
 function applyBuild(raw,opts){
   const o=opts||{};
+  // A pilot's class change (Drone type, Your build's preset or frame) to a
+  // class this map refuses (mapRefusal) is refused before anything is set
+  // or saved. A boot's (o.boot: the saved build, ?build=) applies, and the
+  // map gives way after (applyQueryBoot).
+  if(!o.boot){
+    const no=mapRefusal(currentMap,physicsFromBuild(normalizeBuild(raw)).droneType);
+    if(no){sayRefused(currentMap,activeTrackId,no);syncBuildUI();return null;}
+  }
   currentBuild=normalizeBuild(raw);
   if(o.save!==false)saveBuild(currentBuild);
   const phys=physicsFromBuild(currentBuild);
@@ -8652,7 +8877,7 @@ function openBuildPicker(){
 }
 {
   const saved=loadBuild();
-  if(saved) applyBuild(saved,{save:false,announce:false});
+  if(saved) applyBuild(saved,{save:false,announce:false,boot:true});
   else { syncBuildUI(); applyWhoopToQp(); }
   wireBuildUI();
   const gearBtn=document.getElementById('gear');
@@ -9041,6 +9266,7 @@ function bfInputWatch(){
 function bfRatesWatch(){
   const b=bfOf();
   if(!(b.core&&b.core===bfCore))return;
+  if(slideHoldOn())return;   // never mid-slide: a reboot zeroes the speed
   if(bfPendingHere()){if(!cs.airborne&&bodyUpZ(cs.quaternion)>0.5)bfApplyPending();return;}
   if(bfWantDiff()!==b.diffLoaded)bfApplyRates();
 }
@@ -9053,11 +9279,12 @@ function bfRatesWatch(){
 // that class lands). An edit is the change itself (a slider's one field),
 // made again on what flies at the landing, after any paste before it.
 let bfTunePending=null;
-function bfPend(op){
+// slide: kept disarmed, mid-slide (bfPendAfter), not for the landing.
+function bfPend(op,slide){
   (bfTunePending=bfTunePending||[]).push(op);
-  toast(op.k==='paste'?'CLI IMPORT APPLIES WHEN YOU LAND':'RATES CHANGE APPLIES WHEN YOU LAND',{ms:2600});
+  toast((op.k==='paste'?'CLI IMPORT':'RATES CHANGE')+(slide?' APPLIES OFF THE SLIDE':' APPLIES WHEN YOU LAND'),{ms:2600});
   const what=op.k==='paste'?'Your IMPORT CLI paste':op.k==='thr'?'Your throttle change':'Your rates change';
-  (op.k==='paste'?setCliStatus:setBfRatesStatus)(what+' is kept: Betaflight takes settings only while disarmed, so it goes in when you land and disarm.','ok');
+  (op.k==='paste'?setCliStatus:setBfRatesStatus)(what+(slide?' is kept: loading it reboots Betaflight, which would stop the slide dead, so it goes in once the quad is off the slide and still.':' is kept: Betaflight takes settings only while disarmed, so it goes in when you land and disarm.'),'ok');
   syncRatesSource();
 }
 // Kept for the flying class: the rates, and its own throttle and pastes.
@@ -9069,8 +9296,11 @@ function bfPendRates(st){let out=st;for(const o of bfTunePending||[])if(o.k==='r
 function bfPendThr(){let t=null;for(const o of bfTunePending||[])if(o.k==='thr'&&o.type===droneType)t=o.edit(t||bfThrShown());return t;}
 // A change made disarmed while kept ones still wait for this class (the quad
 // down but not upright yet): it goes in after them, all now, in the order
-// made. Otherwise null: the caller loads it.
+// made. Otherwise null: the caller loads it. Mid-slide (slideHoldOn) it is
+// kept and waits, with or without kept ones, as bfRatesWatch's loads do: a
+// load reboots Betaflight and stops the slide dead.
 function bfPendAfter(op){
+  if(slideHoldOn()){bfPend(op,true);return false;}
   if(!bfPendingHere())return null;
   bfTunePending.push(op);
   return bfApplyPending();
@@ -9598,6 +9828,7 @@ function roomCheckPlace(){
 async function roomJoin(code){
   const room=await openRoom({base:roomsUrl(),code,name:roomPilotNameNow(),onEvent:onRoomEvent});
   if(!knownMapId(room.map)||!mapOpen(room.map,DEV_UI)){room.close();throw new Error('THAT ROOM IS ON A CLOSED MAP');}
+  {const no=mapRefusal(knownMapId(room.map));if(no){room.close();sayRefused(knownMapId(room.map),null,no);refusedTarget.room=room.code;const e=new Error(no);e.said=true;throw e;}}
   if(ghostRoom)endGhostRoom();
   hideMenuLayer();
   leaveRace();
@@ -9618,7 +9849,7 @@ async function roomCreate(){
   try{
     const made=await createRoom(roomsUrl(),currentMap);
     return await roomJoin(made.code);
-  }catch(e){toast(roomError(e),{ms:2500});return null;}
+  }catch(e){if(!(e&&e.said))toast(roomError(e),{ms:2500});return null;}
   finally{roomBusy=false;}
 }
 async function roomJoinCode(raw){
@@ -9627,7 +9858,7 @@ async function roomJoinCode(raw){
   if(roomBusy)return null;
   roomBusy=true;
   try{return await roomJoin(code);}
-  catch(e){toast(roomError(e),{ms:2500});return null;}
+  catch(e){if(!(e&&e.said))toast(roomError(e),{ms:2500});return null;}
   finally{roomBusy=false;}
 }
 function openRoomCard(){
@@ -10029,7 +10260,7 @@ async function importGhost(){
     try{
       const parsed=decodeQm2(code);
       if(parsed.type==='duel'||parsed.type==='ghost'){
-        applyDuel(parsed);
+        applyDuel(parsed,{pick:true});
         return;
       }
     }catch(e){ /* fall through to gzip / raw ghost */ }
@@ -10346,6 +10577,7 @@ function queueBuilderBoard(){
 // or null: not sent, or no answer.
 async function maybeSubmitTrackBoard(id,total,rec){
   if(testPilotUsed||runRespawned)return null;
+  if(coreLocalBuild())return null;
   const track=customBoardTrack(id);
   if(!track||!rec||rec.length<2||!onlineBoardsEnabled(leaderboardUrl()))return null;
   const body={
@@ -10382,6 +10614,7 @@ async function maybeSubmitTrackBoard(id,total,rec){
 async function maybeSubmitOnline(id, total, rec, opts){
   const quiet=!!(opts&&opts.quiet);
   if(testPilotUsed)return null;
+  if(coreLocalBuild())return null;
   const url=leaderboardUrl();
   if(!onlineBoardsEnabled(url)||!rec||!rec.length)return null;
   if(!onlineNameOk())return null;
@@ -10413,6 +10646,7 @@ async function maybeSubmitOnline(id, total, rec, opts){
 }
 async function maybeSubmitDailyLine(challenge, total, rec, splits){
   if(testPilotUsed)return;
+  if(coreLocalBuild())return;
   const url=leaderboardUrl();
   if(!onlineBoardsEnabled(url)||!rec||!rec.length||!challenge)return;
   if(!onlineNameOk())return;
@@ -10492,6 +10726,7 @@ function builtinPlaceHtml(id){
 // opts.post: posted whatever this session sent before (the card's Post).
 async function maybeSubmitBuiltin(id,total,rec,opts){
   if(testPilotUsed||runRespawned)return null;
+  if(coreLocalBuild())return null;
   const t=builtinBoardTrack(id);
   if(!t||!onlineBoardsEnabled(leaderboardUrl()))return null;
   const body=await builtinBody(id,total,rec);
@@ -10760,10 +10995,20 @@ async function exportDuel(){
 }
 // A duel's track on a closed map goes to the Rig without the rival
 // (archivedToRig); on another open map, the toast names the map it moved to.
-function applyDuel(parsed){
+// A shared code names its track by id, and the page flies the track that id
+// finds (findTrack: the built-ins first), whatever map the code says: a code
+// naming a closed map's track (the Playground's without ?dev=1) is closed.
+function closedTrackRef(t){
+  const real=t&&t.id!=null?findTrack(t.id):null;
+  return !!(real&&real.map&&!mapOpen(real.map,DEV_UI));
+}
+// o.pick: pasted in Tune (a pick: a refused map is refused in place); else a
+// line link (a link: the class's own map).
+function applyDuel(parsed,o={}){
   const ghost=parsed.ghost;
   const t=parsed.track||(ghost.track!=null?findTrack(ghost.track):null);
-  if(t&&t.map&&!mapOpen(t.map,DEV_UI)){archivedToRig();return;}
+  if(t&&((t.map&&!mapOpen(t.map,DEV_UI))||closedTrackRef(t))){archivedToRig();return;}
+  {const no=t&&t.map?mapRefusal(t.map):'';if(no){if(o.pick)sayRefused(t.map,t.id,no);else{refusedToClassMap(t.map,t.id,no);resetQuad();}refusedTarget.duel=parsed;return;}}
   let moved='';
   if(t){
     if(t.map&&t.map!==currentMap){
@@ -10872,8 +11117,12 @@ async function applyLineLink(){
       customTracks=customTracks.filter(t=>t.id!==track.id);
       customTracks.push(track);
     }else if(typeof ghost.track==='string')track=trackFromRetentionId(ghost.track);
-    applyDuel({type:'duel',ghost,track});
-    // Not on a closed map's track (applyDuel went to the Rig without the rival).
+    const duel={type:'duel',ghost,track};
+    applyDuel(duel);
+    // Not on a closed map's track (applyDuel went to the Rig without the
+    // rival), nor on a refused one (the class's own map, without it: FLY THE 75
+    // flies the line, banner and all).
+    if(refusedTarget&&refusedTarget.duel===duel)refusedTarget.line=true;
     if(rivalGhost&&rivalGhost.samples===ghost.samples)activeLine={name:ghost.name,rival:rivalGhost};
     syncLineBanner();
   }catch(e){
@@ -10897,10 +11146,13 @@ function applyTrackLink(){
   let t=null;
   try{t=trackFromLinkCode(code);}catch(e){t=null;}
   if(!t||!knownMapId(t.map)){toast('BAD TRACK CODE');return;}
-  if(!mapOpen(t.map,DEV_UI)){archivedToRig();return;}
+  if(!mapOpen(t.map,DEV_UI)||closedTrackRef(t)){archivedToRig();return;}
   if(builderOn)closeBuilder();
   customTracks=customTracks.filter(c=>c.id!==t.id);
   customTracks.push(t);
+  // A map the class or core can't fly (mapRefusal): the class's own map; the
+  // track stays this session's, for FLY THE 75.
+  {const no=mapRefusal(t.map);if(no){refusedToClassMap(t.map,t.id,no);resetQuad();return;}}
   hideMenuLayer();leaveRace();
   if(coach&&coach.isActive())coach.cancel();
   toggleStartMenu(false);sessionLive=true;
@@ -11207,6 +11459,7 @@ function stepCore(frameMs,now){
 function onCoreEvent(ev){
   if(ev.kind==='contact'||ev.kind==='floorTouch')tdContact=true;
   if(ev.kind==='contact'){
+    noteSlideContact(ev.box);
     hitEffects(!!ev.crashed,(ev.impactMs||0)*WS);
     simAudio.contact(ev.impactMs||0,!!ev.crashed);
   }
@@ -11241,6 +11494,11 @@ const BF_CLASSES={
 // the import map above maps that URL to ?v= this version too: a browser holding
 // the last release's cli-policy.js must not pair it with this sim-core.js.
 const SIM_CORE_VERSION='v0.10.0';
+// A sim-core that is not a release (a local build, its VERSION a git
+// describe: v0.9.0-34-gbb9e1f5) flies physics the boards do not hold, so
+// it posts no run to any board (maybeSubmit*). Only a plain release tag
+// (v0.10.0) posts: any other shape (-dirty, -rc1, a describe) is local.
+function coreLocalBuild(){return !/^v\d+\.\d+\.\d+$/.test(SIM_CORE_VERSION);}
 // Per class: its core once made (bfCore is the flying class's), the airframe
 // and diff as fetched, the CLI text the core last configured with, the map
 // whose contact profile its plant carries ('' = none), the world last sent to
@@ -11321,16 +11579,13 @@ function bfSyncMode(){
 function bfWorldSig(){
   let a=0;
   for(const bb of colliders)a+=bb.min.x*3+bb.min.y*5+bb.min.z*7+bb.max.x*11+bb.max.y*13+bb.max.z*17;
-  return currentMap+':'+colliders.length+':'+a.toFixed(3);
+  for(const r of mapRamps)a+=r.a0*3+r.a1*5+r.c0*7+r.c1*11+r.top0*13+r.top1*17+r.thick*19+(r.friction||0)*23;
+  return currentMap+':'+colliders.length+':'+mapRamps.length+':'+a.toFixed(3);
 }
+// The colliders as boxes, the map's ramps when this core takes them (their
+// stepped stand-ins then stay with the js core and the detectors), the
+// city's portals as triggers: sim-core-adapter.js coreWorld.
 function bfWorld(){
-  const boxes=[];
-  const ok=v=>Number.isFinite(v)&&Math.abs(v)<=2000;
-  for(const bb of colliders){
-    if(bb.isEmpty())continue;
-    const b=boxToModule(bb);
-    if(b.min.every(ok)&&b.max.every(ok))boxes.push(b);
-  }
   const triggers=[];
   if(currentMap==='city'){
     portals.forEach((p,i)=>{
@@ -11338,7 +11593,12 @@ function bfWorld(){
       triggers.push({min:[c.x-h,c.y-h,c.z-h],max:[c.x+h,c.y+h,c.z+h],id:i+1});
     });
   }
-  return {floorZ:0,boxes,triggers};
+  return coreWorld(colliders,mapRamps,{worldKeys:bfWorldKeys,triggers});
+}
+function bfWorldNote(){
+  const w=bfWorld();
+  const note=w.boxes.length+' world boxes'+(w.ramps?', '+w.ramps.length+' ramps':'');
+  return mapRamps.length&&!w.ramps?note+' (this core takes no ramps: the slides collide as their stepped slices)':note;
 }
 // The quad's heading (yaw about scene +Y), so a core handover keeps the pad's.
 function curHeading(){
@@ -11390,6 +11650,7 @@ function bfWorldWatch(now){
   bfInputWatch();
   if(coreArmed())return;
   bfRatesWatch();
+  if(slideHoldOn())return;   // the collider resend waits too (it respawns the quad)
   const b=bfOf();
   const sig=bfWorldSig();
   if(sig===b.worldSigSent)return;
@@ -11484,6 +11745,7 @@ function selectCore(){
   ]).then(([mod,airframe,diff])=>{
     b.ownerDiff=diff;
     b.airframe=airframe;
+    bfWorldKeys=Array.isArray(mod.WORLD_KEYS)?mod.WORLD_KEYS:null;
     b.worldSigSent=bfWorldSig();
     const plantMap=BOUNCE_MAPS[currentMap]?currentMap:'';
     return createBfCore({SimCore:mod.SimCore,wasm:new URL('vendor/sim-core/sim-core.wasm'+v,location.href),airframe:contactPlant(airframe,BOUNCE_MAPS[currentMap]),diff:bfDiff(type),world:bfWorld()}).then(bf=>{
@@ -11491,7 +11753,7 @@ function selectCore(){
       b.diffLoaded=bfDiff(type);
       b.plantMap=plantMap;
       b.core=bf;
-      console.info('sim-core '+SIM_CORE_VERSION+': '+c.quad+', '+c.diff+' ('+r.applied+' lines applied, '+r.rejected+' refused, '+r.errors+' not in the sim target'+bfOverrideNote(r)+'; '+bfConfigNote(bf)+'); tune shown: '+bfTuneId(type)+'; '+bfWorld().boxes.length+' world boxes; the Build\'s cells and mAh are not used (the plant is the '+c.quad+')');
+      console.info('sim-core '+SIM_CORE_VERSION+': '+c.quad+', '+c.diff+' ('+r.applied+' lines applied, '+r.rejected+' refused, '+r.errors+' not in the sim target'+bfOverrideNote(r)+'; '+bfConfigNote(bf)+'); tune shown: '+bfTuneId(type)+'; '+bfWorldNote()+'; the Build\'s cells and mAh are not used (the plant is the '+c.quad+')');
       // The class can change while the wasm loads: this core waits for it.
       if(!bfWanted()||droneType!==type)return;
       const jsArmed=core.kind==='js'&&!!qp.armed;
@@ -11524,6 +11786,11 @@ function selectCore(){
     // Arming waited for it (bfLoadPending): say it is free now, on classic physics.
     if(droneType===type)toast('BETAFLIGHT DID NOT LOAD — FLYING CLASSIC PHYSICS',{ms:3500});
     if(bfArmHeld===type)bfArmHeld='';
+    // The Playground needs it (mapRefusal): greyed for this class now, and a
+    // pilot on it goes to the class's own map.
+    syncClassGuardUI();
+    const no=droneType===type?mapRefusal(currentMap):'';
+    if(no){refusedToClassMap(currentMap,activeTrackId,no);resetQuad();}
   });
 }
 // ---------- Input poll: every 4 ms, stamped in sim time ----------
@@ -11804,7 +12071,7 @@ function loop(now){
         core:cs.kind,radio:bfRadio(),threeD,touch:!!(touchCtl&&touchCtl.enabled),
         easy:stickTurtleOn(),
         stuck:easyMode()&&!threeD?!!stuckState.stuck:null,stuckS:stuckState.heldS||0,turtleFailed,
-        flipAux:core.kind==='bf'?(bfRadio()?pilotAux('turtle'):core.auxOf('flip')):null,
+        slide:slideDead(),flipAux:core.kind==='bf'?(bfRadio()?pilotAux('turtle'):core.auxOf('flip')):null,
         turtling:core.kind==='bf'?(core.turtlePhase!=null||cs.crashFlip):!!jsTurtle});
     }
     if(coach&&coach.isActive()){
@@ -12207,6 +12474,8 @@ function applyQueryBoot(){
   // An unknown ?map= still lands on the boot map (the page is built on City),
   // unsaved.
   const already=currentMap===boot.map&&String(activeTrackId)===String(boot.track);
+  // The boot map judged with the saved class; a ?build= below may change it.
+  const bootRefused=mapRefusal(boot.map);
   if(map||trackRaw||!already){
     try{
       setMap(boot.map,boot.track,{save:!boot.unknownMap&&boot.save!==false});
@@ -12216,7 +12485,14 @@ function applyQueryBoot(){
   const buildRaw=q.get('build');
   if(buildRaw){
     const decoded=decodeBuild(buildRaw);
-    if(decoded) applyBuild(decoded,{save:false,announce:true});
+    if(decoded) applyBuild(decoded,{save:false,announce:true,boot:true});
+    // A class the boot map refuses (mapRefusal): the class's own map, unsaved.
+    // A boot map refused for the saved class that the link's build can fly
+    // (a 75's Playground link opened on the 85): the link's map after all,
+    // unsaved, the refusal unsaid.
+    const no=decoded?mapRefusal(currentMap):'';
+    if(no){refusedToClassMap(currentMap,activeTrackId,no);resetQuad();}
+    else if(decoded&&bootRefused&&!mapRefusal(boot.map)){unsayRefused();setMap(boot.map,boot.track,{save:false});resetQuad();}
   }
   const threeDRaw=parseThreeDQuery(q.get('3d'));
   if(threeDRaw!=null)setThreeD(threeDRaw,false);
@@ -12300,8 +12576,11 @@ function applyQueryBoot(){
   const secretQ=q.get('secret');
   const sparkParts=String(sparkQ||secretQ||'').split(':');
   const sparkMap=knownMapId(sparkParts[0])||currentMap;
-  // Spot links fly their map: a closed one needs ?dev=1, as ?map= does.
-  if((sparkQ||secretQ)&&secrets&&mapOpen(sparkMap,DEV_UI)){
+  // Spot links fly their map: a closed one needs ?dev=1, as ?map= does; one
+  // the class or core can't fly (mapRefusal) lands on the class's own map.
+  const sparkNo=(sparkQ||secretQ)&&mapOpen(sparkMap,DEV_UI)?mapRefusal(sparkMap):'';
+  if(sparkNo){refusedToClassMap(sparkMap,freestyleIdFor(sparkMap),sparkNo);resetQuad();}
+  if((sparkQ||secretQ)&&secrets&&mapOpen(sparkMap,DEV_UI)&&!sparkNo){
     if(feel&&feel.hideFirstRun)feel.hideFirstRun();
     const parts=sparkParts;
     const map=sparkMap;
@@ -12322,6 +12601,10 @@ function applyQueryBoot(){
       }
     }
   }
+  // A later step of this boot (a daily, weekly, drill, spot or secret link)
+  // flew something other than where the boot map's refusal landed: its own
+  // toasts are the last word, not the refusal.
+  if(refusedTimer&&refusedLanded&&(currentMap!==refusedLanded.map||String(activeTrackId)!==String(refusedLanded.track)))unsayRefused();
   applyTrackLink();
   syncMenuSparks();
   syncBuildUI();
@@ -12344,7 +12627,11 @@ Object.assign(window._sim,{resultCard:()=>({up:!!(resultCardEl&&!resultCardEl.hi
 // fetch below lets applyQueryBoot run, so the launch screen never shows a
 // closed map first; applyQueryBoot then adds only what the boot needs.
 (function(){
-  const m=bootMapHint();
+  let m=bootMapHint();
+  // A map the class or core can't fly (mapRefusal): where a refusal lands,
+  // quietly. applyQueryBoot, the link's ?build= in hand, says it (or flies the
+  // map after all).
+  if(mapRefusal(m))m=refusedLanding();
   if(m===currentMap)return;
   setMap(m,freestyleIdFor(m),{save:false}).then(function(){
     const pad=resetSpawnPos();
@@ -12402,7 +12689,7 @@ Object.assign(window._sim,{usingGltf:()=>usingGltf,confirmSaves:()=>looks&&looks
   builtinFloorMs:(id,c)=>{const t=findTrack(id);return t?builtinFloorMs(t,c):null;},
   firstFlight:()=>({show:firstFlightState.show||null,seen:{...firstFlightSeen},liveS:firstFlightState.liveS||0,shownS:firstFlightState.shownS||0}),
   // The House's backyard (yardWatch): its data and edge state, and the check itself.
-  yardState:()=>({yard:currentMap==='house'&&indoorBuilt.house?indoorBuilt.house.yard:null,...yardSt}),yardWatch,tryArm,coreArmed,
+  yardState:()=>({yard:currentMap!=='city'&&indoorBuilt[currentMap]?indoorBuilt[currentMap].yard||null:null,...yardSt}),yardWatch,tryArm,coreArmed,
   // The radio's ARM hold after a splash (tests): hold true/false sets it first.
   yardHoldArm:(aux,hold)=>{if(hold!=null)yardSt.armHold=!!hold;const out=yardHoldArm(aux);
     return {aux:out,hold:yardSt.armHold,arm:core.kind==='bf'?(core.auxRanges||[]).filter(r=>r.box===0):[]};},

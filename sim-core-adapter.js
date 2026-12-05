@@ -58,6 +58,66 @@ export function boxToModule(bb) {
   };
 }
 
+// A scene ramp (world units) as a sim-core world ramp in module metres. The
+// ramp: axis, the scene axis its slope runs along ('x' or 'z'); a0..a1, its
+// ends along that axis; c0..c1, its extent across it (scene z for 'x', scene
+// x for 'z'); top0 and top1, the top's height at a0 and at a1; thick, its
+// VERTICAL thickness (the layout's thick, not tperp); friction (optional,
+// 0..2: the Coulomb friction on its top, omitted the airframe's
+// floorFriction). Scene x is module -y and scene z module -x (boxToModule),
+// so the slope axis maps 'x' to 1 and 'z' to 0, and its ends swap: top0, at
+// a0, is the top at the module footprint's max end (topAtMax).
+export function rampToModule(r) {
+  if (r.axis !== 'x' && r.axis !== 'z') throw new Error(`ramp axis '${r.axis}': 'x' or 'z'`);
+  const along = [-r.a1 / WS, -r.a0 / WS];
+  const across = [-r.c1 / WS, -r.c0 / WS];
+  const x = r.axis === 'x';
+  const out = {
+    min: x ? [across[0], along[0]] : [along[0], across[0]],
+    max: x ? [across[1], along[1]] : [along[1], across[1]],
+    axis: x ? 1 : 0,
+    topAtMin: r.top1 / WS,
+    topAtMax: r.top0 / WS,
+    thick: r.thick / WS,
+  };
+  if (r.friction != null) out.friction = r.friction;
+  return out;
+}
+
+// Ramps go to the core with ids from here up (the box ids are their indices,
+// far below it), so a CONTACT event's id names the ramp (CORE_RAMP_ID0 + its
+// index in the map's list) whatever the box count (race gates change it).
+export const CORE_RAMP_ID0 = 1000000;
+
+// The world the bf core is sent: every collider as a box (boxToModule,
+// finite and within 2 km), and the map's ramps when this core takes them
+// (worldKeys: sim-core.js WORLD_KEYS; v0.9.0 has none, and its wrapper drops
+// a ramps key unsaid). A ramp's stand-ins, the stepped slices tagged
+// 'rampProxy' (the js core and the page's detectors keep them), go to the
+// core only when its ramps do not: a core without ramps gets the steps as
+// before. With no ramps sent the world is exactly { floorZ, boxes, triggers },
+// as it was before ramps.
+export function coreWorld(colliders, ramps, { worldKeys = null, triggers = [] } = {}) {
+  const sendRamps = !!(ramps && ramps.length && worldKeys && worldKeys.includes('ramps'));
+  const ok = (v) => Number.isFinite(v) && Math.abs(v) <= 2000;
+  const boxes = [];
+  for (const bb of colliders) {
+    if (bb.isEmpty()) continue;
+    if (sendRamps && bb._tag === 'rampProxy') continue;
+    const b = boxToModule(bb);
+    if (b.min.every(ok) && b.max.every(ok)) boxes.push(b);
+  }
+  const world = { floorZ: 0, boxes, triggers };
+  if (sendRamps) world.ramps = ramps.map((r, i) => ({ ...rampToModule(r), id: CORE_RAMP_ID0 + i }));
+  return world;
+}
+
+// The map's ramp a CONTACT event's id names (coreWorld's ids), or null.
+export function coreRampOf(ramps, id) {
+  const i = id - CORE_RAMP_ID0;
+  return ramps && Number.isInteger(i) && i >= 0 && i < ramps.length ? ramps[i] : null;
+}
+
 // ---- Sim-time stamps for the 4 ms poll (fly harness InputClock) ----
 
 // After each frame's advance(), the frame's wall time maps to

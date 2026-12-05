@@ -75,7 +75,7 @@ import {
 } from '../sim-retention.js';
 import { legendHtml } from '../sim-feel.js';
 import {
-  BUILTIN_TRACK_FILES, BUILTIN_SPRINTS, sprintForMap, sprintLoopOf, isSprintTrackId, firstTrackForMap, MAPS,
+  BUILTIN_TRACK_FILES, BUILTIN_SPRINTS, sprintForMap, sprintLoopOf, isSprintTrackId, firstTrackForMap, MAPS, mapOpen,
 } from '../sim-tracks.js';
 import { BUILTIN_BOARD_TRACKS } from '../sim-builtin-boards.js';
 import { buildPath } from './coach_rig_autopilot.mjs';
@@ -89,8 +89,8 @@ const HOST = 'sim.quadmath.test';
 const WS = 3.5;
 const readTrack = (id) => JSON.parse(readFileSync(join(root, 'tracks', id + '.json'), 'utf8'));
 // The sprints (sim-tracks.js BUILTIN_SPRINTS): each its loop's first n gates.
-const SPRINT_GATES = { 'rig-sprint': 5, 'house-sprint': 6, 'depot-sprint': 5 };
-const SPRINT_NAMES = { 'rig-sprint': 'Rig Sprint', 'house-sprint': 'House Sprint', 'depot-sprint': 'Warehouse Sprint' };
+const SPRINT_GATES = { 'rig-sprint': 5, 'house-sprint': 6, 'depot-sprint': 5, 'playground-sprint': 5 };
+const SPRINT_NAMES = { 'rig-sprint': 'Rig Sprint', 'house-sprint': 'House Sprint', 'depot-sprint': 'Warehouse Sprint', 'playground-sprint': 'Playground Sprint' };
 
 // The test's flight of a Rig track (as tools/test_sim_finish_name_page.mjs
 // flies the Rig Loop): waypoints in metres (scene axes), a point 0.4 m either
@@ -723,8 +723,8 @@ test('the race offer in the source: no offer for a test pilot; T not in SIM_KEYS
   assert.ok(fn('openTrackPicker').includes('const lid=sprintLoopOf(t.id),at=lid?list.findIndex(x=>x.id===lid):-1;'));
 });
 
-test('the sprints: each its loop\'s first gates from its pad, listed after its loop, a pace ghost and a board each; none on the Bando', async () => {
-  assert.deepEqual(BUILTIN_SPRINTS.map((s) => [s.id, s.map, s.loop]), [['rig-sprint', 'rig', 'rig-loop'], ['house-sprint', 'house', 'house-loop'], ['depot-sprint', 'depot', 'depot-loop']]);
+test('the sprints: each its loop\'s first gates from its pad, listed after its loop, a pace ghost and a board each (none on a closed map: the Playground\'s, ?dev=1 only); none on the Bando', async () => {
+  assert.deepEqual(BUILTIN_SPRINTS.map((s) => [s.id, s.map, s.loop]), [['rig-sprint', 'rig', 'rig-loop'], ['house-sprint', 'house', 'house-loop'], ['depot-sprint', 'depot', 'depot-loop'], ['playground-sprint', 'playground', 'playground-loop']]);
   const catalog = JSON.parse(readFileSync(join(root, 'tracks', 'catalog.json'), 'utf8'));
   for (const s of BUILTIN_SPRINTS) {
     const t = readTrack(s.id), loop = readTrack(s.loop);
@@ -751,7 +751,12 @@ test('the sprints: each its loop\'s first gates from its pad, listed after its l
     const end = g.samples[g.samples.length - 1], last = t.gates[t.gates.length - 1];
     assert.ok(Math.hypot(end[1] - last.x, end[2] - last.y, end[3] - last.z) < 0.5, s.id + ': the pace ghost ends at the last gate');
     // A board of its own: the Worker's copy is the file, keyed apart from the loop's.
+    // A closed map's (the Playground's, until its release) has none.
     const w = BUILTIN_BOARD_TRACKS.find((x) => x.id === s.id);
+    if (!mapOpen(s.map, false)) {
+      assert.equal(w, undefined, s.id + ': no board on a closed map');
+      continue;
+    }
     assert.ok(w, s.id + ' has a board');
     assert.deepEqual(w.gates, t.gates.map(({ x, y, z, ry, size, solid }) => ({ x, y, z, ry, size, solid: !!solid })));
     assert.notEqual(await builtinTrackHash(w), await builtinTrackHash(BUILTIN_BOARD_TRACKS.find((x) => x.id === s.loop)), s.id + ': its own board');

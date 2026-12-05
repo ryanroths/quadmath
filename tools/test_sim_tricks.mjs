@@ -1937,9 +1937,9 @@ test('bf core in the Rig: the detector tracks a pass through each crate slot (no
   assert.equal(edge.passes.some((p) => p.startsWith('through')), false, edge.passes.join(' | '));
 });
 
-test('the Rig, House, Warehouse (depot and the archived one) and Bando gap volumes are openings: clear of every collider, walled on a side', () => {
+test('the Rig, House, Warehouse (depot and the archived one), Bando and Playground gap volumes are openings: clear of every collider, walled on a side', () => {
   if (!globalThis.document) rigScene();
-  for (const id of ['rig', 'house', 'warehouse', 'depot', 'bando']) {
+  for (const id of ['rig', 'house', 'warehouse', 'depot', 'bando', 'playground']) {
     const built = buildMap(THREE, id);
     assert.deepEqual(built.gaps, mapGaps(id));
     assert.ok(built.gaps.length > 0, id + ' has gaps');
@@ -1968,7 +1968,7 @@ test('the Rig, House, Warehouse (depot and the archived one) and Bando gap volum
     'cargo net hole', 'between the cable trays, z -4.4', 'under the truss over the cable trays, x -5', 'tyre bore, middle row, west']) {
     assert.ok(mapGaps('depot').some((g) => g.name === n), 'the Warehouse: ' + n);
   }
-  for (const id of ['rig', 'house', 'warehouse', 'depot', 'bando']) {
+  for (const id of ['rig', 'house', 'warehouse', 'depot', 'bando', 'playground']) {
     const names = mapGaps(id).map((g) => g.name);
     assert.equal(new Set(names).size, names.length, id + ': each gap named once');
   }

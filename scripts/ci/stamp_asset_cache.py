@@ -62,6 +62,7 @@ FIRST_PARTY_ASSETS = (
     "sim-bando-dress.js",
     "sim-maps.js",
     "sim-house-yard.js",
+    "sim-playground.js",
     "sim-tracks.js",
     "sim-room.js",
     "sim-coach-lines.js",

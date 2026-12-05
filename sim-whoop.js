@@ -250,6 +250,8 @@ export const BOUNCE_MAPS = Object.freeze({
   house: Object.freeze({ crash: 4, bounce: 2 }),
   depot: Object.freeze({ crash: 4, bounce: 2 }),
   bando: Object.freeze({ crash: 4, bounce: 2 }),
+  // The Playground flies as the four public maps do (Ryan, 2026-12-01).
+  playground: Object.freeze({ crash: 4, bounce: 2 }),
 });
 
 // Duct bounce. Soft hits rebound + spin. Crash only above a build-scaled

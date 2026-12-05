@@ -24,6 +24,12 @@ export const RUN_LAPS = 3;
 export const LEADERBOARD_URL = 'https://sim-leaderboard.ryan-roths.workers.dev';
 export const CLASS_IDS = Object.freeze([65, 75, 85]);
 export const CLASS_MAX_SPEED = Object.freeze({ 65: 48, 75: 58, 85: 72 });
+// The maps flown on the Betaflight core only, by its classes (sim.html
+// mapRefusal: the 85, ?core=js and a failed Betaflight load are refused
+// there). Their built-in tracks have boards for those classes only.
+export const BF_ONLY_MAPS = Object.freeze(['playground']);
+export const BF_CORE_CLASSES = Object.freeze([65, 75]);
+export function boardClassesFor(map) { return BF_ONLY_MAPS.includes(map) ? BF_CORE_CLASSES : CLASS_IDS; }
 export const MISS_PENALTY_MS = 2000;
 // sim-whoop.js PHYSICS_VER, here for the Worker (it bundles this file, not
 // sim-whoop.js). Submitted ghosts must carry it, and every board is kept per
@@ -197,6 +203,10 @@ export function createCountPings({ send, off } = {}) {
 // and the longest step between samples (the page samples every 67 ms; a
 // hitched frame is longer).
 export const LINE_SWEEP_SLACK_MAX = 0.6;
+// A square gate's opening, as the Worker counts it: less the smallest class's
+// half-width (sim-tracks.js QUAD_HALF_WIDTH_M 65, 0.0506 m), world units, so
+// no class's pass the page counts falls outside it.
+export const LINE_SQUARE_HW = 0.0506 * 3.5;
 export const LINE_MAX_GAP_MS = 500;
 // A line run's flight, as a whoop flies it: the force on it (its
 // acceleration less gravity) at most FLIGHT_FORCE_MARGIN x (its thrust's,
@@ -838,11 +848,41 @@ function enteredGate(prev, pos, gate) {
   return insideGate(pos, gate) && !insideGate(prev, gate);
 }
 
-function detectPassOrMiss(prev, pos, gates, nextIndex) {
+// sim-tracks.js squareCrossing and detectPassOrMiss, copied (this module has
+// no imports).
+export function squareCrossing(prev, pos, g, hw, slack) {
+  const c = Math.cos(g.ry || 0), s = Math.sin(g.ry || 0);
+  const n = g.flat ? [0, 1, 0] : [s, 0, c];
+  const u = [c, 0, -s];
+  const v = g.flat ? [s, 0, c] : [0, 1, 0];
+  const along = (p, a) => (p.x - g.x) * a[0] + (p.y - g.y) * a[1] + (p.z - g.z) * a[2];
+  const d0 = along(prev, n), d1 = along(pos, n);
+  if ((d0 < 0) === (d1 < 0)) return 0;
+  const t = d0 / (d0 - d1);
+  const p = { x: prev.x + (pos.x - prev.x) * t, y: prev.y + (pos.y - prev.y) * t, z: prev.z + (pos.z - prev.z) * t };
+  const half = (g.open || 0) / 2 - (hw || 0) + (slack || 0);
+  if (Math.abs(along(p, u)) > half || Math.abs(along(p, v)) > half) return 0;
+  return d1 > d0 ? 1 : -1;
+}
+
+function detectPassOrMiss(prev, pos, gates, nextIndex, hw) {
   if (!gates || !gates.length) return { type: 'none' };
-  const n = ((nextIndex % gates.length) + gates.length) % gates.length;
-  for (let i = 0; i < gates.length; i++) {
-    if (!enteredGate(prev, pos, gates[i])) continue;
+  const len = gates.length;
+  const n = ((nextIndex % len) + len) % len;
+  const passed = (n + len - 1) % len;
+  for (let i = 0; i < len; i++) {
+    const g = gates[i];
+    if (g.zone === 'square') {
+      const way = squareCrossing(prev, pos, g, hw, 0);
+      if (!way) continue;
+      if (i === n) {
+        if (g.dir && way !== g.dir) continue;
+        return { type: 'pass', index: i };
+      }
+      if (i === passed) continue;
+      return { type: 'miss', index: i, expected: n, penaltyMs: MISS_PENALTY_MS };
+    }
+    if (!enteredGate(prev, pos, g)) continue;
     if (i === n) return { type: 'pass', index: i };
     return { type: 'miss', index: i, expected: n, penaltyMs: MISS_PENALTY_MS };
   }
@@ -874,6 +914,8 @@ function startPad(track) {
   };
 }
 
+// sim-tracks.js normalizeGate, copied: a ring, or a square frame (zone
+// 'square', open, flat, dir).
 function normalizeGate(raw) {
   const g = {
     x: num(raw.x, 0),
@@ -884,6 +926,12 @@ function normalizeGate(raw) {
     solid: !!raw.solid,
   };
   g.r = gateRadius(g);
+  if (raw.zone === 'square') {
+    g.zone = 'square';
+    g.open = Math.min(20, Math.max(0.1, num(raw.open, g.size * 2)));
+    g.flat = !!raw.flat;
+    g.dir = raw.dir > 0 ? 1 : raw.dir < 0 ? -1 : 0;
+  }
   return g;
 }
 
@@ -1736,7 +1784,7 @@ function lapsFrom(samples, gates, startNext) {
   for (let i = 1; i < samples.length; i++) {
     const prev = { x: samples[i - 1][1], y: samples[i - 1][2], z: samples[i - 1][3] };
     const pos = { x: samples[i][1], y: samples[i][2], z: samples[i][3] };
-    const hit = detectPassOrMiss(prev, pos, gates, next);
+    const hit = detectPassOrMiss(prev, pos, gates, next, LINE_SQUARE_HW);
     if (hit.type !== 'pass') continue;
     next = (next + 1) % gates.length;
     if (next === 0) laps++;
@@ -1761,6 +1809,29 @@ function segmentGateDist(a, b, g) {
   return Math.hypot(a.x + dx * t - g.x, a.y + dy * t - g.y, a.z + dz * t - g.z);
 }
 
+// One step a→b of a line run passes gate g (lineRunPasses). A square gate:
+// the step crosses its opening its own way; or, with slack, an end of the
+// step lies within the slack of its plane, inside the opening, on a step that
+// moves its way. The page checks every frame, so a quad whose centre went
+// through the plane and back between two samples passed there.
+function sweptGate(a, b, g, slack) {
+  if (g.zone === 'square') {
+    const way = squareCrossing(a, b, g, LINE_SQUARE_HW, slack);
+    if (way) return !g.dir || way === g.dir;
+    if (!(slack > 0)) return false;
+    const c = Math.cos(g.ry || 0), s = Math.sin(g.ry || 0);
+    const n = g.flat ? [0, 1, 0] : [s, 0, c];
+    const moved = (b.x - a.x) * n[0] + (b.y - a.y) * n[1] + (b.z - a.z) * n[2];
+    if (g.dir && !(moved * g.dir > 0)) return false;
+    // A point within the slack of the plane: a short step through it along the facing crosses the opening.
+    const near = (p) => squareCrossing(
+      { x: p.x - n[0] * slack, y: p.y - n[1] * slack, z: p.z - n[2] * slack },
+      { x: p.x + n[0] * slack, y: p.y + n[1] * slack, z: p.z + n[2] * slack }, g, LINE_SQUARE_HW, slack) !== 0;
+    return near(a) || near(b);
+  }
+  return segmentGateDist(a, b, g) < g.r + slack;
+}
+
 // A line run (the page flies every track but the city loops as one pass,
 // sim-tracks.js isLineTrackId): gate 0, then each gate in order to the last.
 // The page counts a gate when the quad enters its sphere on any frame; the
@@ -1768,8 +1839,11 @@ function segmentGateDist(a, b, g) {
 // a small gate's sphere. So each step between samples is swept: it passes the
 // next gate within its radius plus a quarter of the step, at most
 // LINE_SWEEP_SLACK_MAX (the chord cuts the corner the quad flew), and any
-// further gate on the same step within its radius alone. The page records the
-// finish frame last, inside the last gate's sphere, so that is the finish.
+// further gate on the same step within its radius alone. A square gate
+// (squareCrossing) is passed the same way: the step crosses its opening, its
+// own way, less the smallest class's half-width (LINE_SQUARE_HW) plus the
+// slack. The page records the finish frame last, inside the last gate's
+// sphere, so that is the finish.
 // Returns the sample indices of the gate-0 pass and the finish, or -1, and
 // in `at` the sample index each gate was passed on, in order.
 export function lineRunPasses(samples, track) {
@@ -1787,7 +1861,7 @@ export function lineRunPasses(samples, track) {
     const a = at(samples[i - 1]), b = at(samples[i]);
     const slack = Math.min(dist3(a, b) * 0.25, LINE_SWEEP_SLACK_MAX);
     let credited = 0;
-    while (next < last && segmentGateDist(a, b, gates[next]) < gates[next].r + (credited ? 0 : slack)) {
+    while (next < last && sweptGate(a, b, gates[next], credited ? 0 : slack)) {
       if (next === 0) out.start = i;
       out.at.push(i);
       next++;
@@ -2267,13 +2341,17 @@ function roundTo(v, dp) {
   return r === 0 ? 0 : r; // never -0 in the JSON
 }
 
-// The canonical form the key hashes: [map, [[x, y, z, ry, size, solid]...]].
-// The id, the name and the flags are not part of it.
+// The canonical form the key hashes: [map, [[x, y, z, ry, size, solid]...]],
+// and a square gate (normalizeGate) one more entry, ['s', open, flat, dir],
+// so every ring-only track keeps its key. The id, the name and the flags are
+// not part of it.
 export function customTrackCanon(track) {
   const t = normalizeTrack(track);
-  return JSON.stringify([String(t.map), t.gates.map((g) => [
-    roundTo(g.x, 2), roundTo(g.y, 2), roundTo(g.z, 2), roundTo(g.ry, 3), roundTo(g.size, 2), g.solid ? 1 : 0,
-  ])]);
+  return JSON.stringify([String(t.map), t.gates.map((g) => {
+    const row = [roundTo(g.x, 2), roundTo(g.y, 2), roundTo(g.z, 2), roundTo(g.ry, 3), roundTo(g.size, 2), g.solid ? 1 : 0];
+    if (g.zone === 'square') row.push(['s', roundTo(g.open, 3), g.flat ? 1 : 0, g.dir]);
+    return row;
+  })]);
 }
 
 export async function customBoardKey(track) {
@@ -2288,7 +2366,7 @@ export function customTrackCode(track) {
 
 // The maps the builder builds on (sim-tracks.js MAPS ids; this file has no
 // imports, and tools/test_sim_track_boards.mjs keeps the two in step).
-export const CUSTOM_TRACK_MAPS = Object.freeze(['rig', 'house', 'depot', 'bando', 'city', 'living', 'garage', 'warehouse', 'backyard', 'office', 'gym', 'trainer', 'room']);
+export const CUSTOM_TRACK_MAPS = Object.freeze(['rig', 'house', 'depot', 'bando', 'city', 'living', 'garage', 'warehouse', 'backyard', 'office', 'gym', 'trainer', 'room', 'playground']);
 // Gate sizes and places a builder track can have (the builder's are 1.8 u
 // indoors and 7 u in the city, on maps well inside 400 u), and no more gates
 // or flags than a code within CUSTOM_TRACK_CODE_MAX can hold: a gate costs at
@@ -2628,9 +2706,12 @@ export async function builtinBoardKey(track) {
   return 'b.' + (await builtinTrackHash(track)) + '.p' + PHYS_VER;
 }
 
-export function builtinBoardTrack(tracks, id) {
+// The built-in track an id names, or null. With a class, null too when the
+// track's map has no board for it (boardClassesFor: no 85 on the Playground).
+export function builtinBoardTrack(tracks, id, frameMm) {
   const want = String(id == null ? '' : id);
-  return (tracks || []).find((t) => t.id === want) || null;
+  const t = (tracks || []).find((x) => x.id === want) || null;
+  return t && frameMm != null && !boardClassesFor(t.map).includes(classId(frameMm)) ? null : t;
 }
 
 // POST /api/builtin/submit, checked: { track: id (or {id}), trackHash,
@@ -2641,7 +2722,7 @@ export async function normalizeBuiltinSubmit(body, tracks) {
   const frameMm = classId(body.frameMm || body.class);
   const builtClass = classFromBuild(body.build);
   if (builtClass != null && builtClass !== frameMm) return { ok: false, reason: 'CLASS MISMATCH' };
-  const raw = builtinBoardTrack(tracks, submittedTrackId(body.track) || body.trackId);
+  const raw = builtinBoardTrack(tracks, submittedTrackId(body.track) || body.trackId, frameMm);
   if (!raw) return { ok: false, reason: 'NO BOARD' };
   let track;
   try { track = normalizeTrack(raw); }

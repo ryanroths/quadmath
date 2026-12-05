@@ -6,7 +6,7 @@
 // quadmathSimCrosshair.
 import { resolveAutoQuality, gpuTier, autoQualityStep } from './sim-touch.js?v=227ed2cd16a0';
 import { updateSceneLighting } from './sim-lighting.js?v=db386ea7cfd2';
-import { LOOK } from './sim-look.js?v=73378d552076';
+import { LOOK } from './sim-look.js?v=80d078d46f9c';
 
 export const QUALITY_KEY = 'quadmathSimQuality';
 export const FPV_KEY = 'quadmathSimFpv';
@@ -182,6 +182,15 @@ export const LOOK_SPOTS = {
   // van, the dead tree and the parapet gap. sim.html?map=bando&quality=high
   // &look=bandoThumb, UI hidden, 960x540 scaled to 480x270.
   bandoThumb: { pos: [59.5, 45.5, 59.5], target: [-7, 14, -14] },
+  // The Playground: from just behind the pad at whoop height, north up the
+  // park to the culvert, the tube and the tower (the phone frame-rate spot,
+  // with depotStart); from over the south-west hedge across it all; low by
+  // the monkey bars to the stack tower; across the pond to the bridge and the
+  // tower. World units (m x 3.5).
+  playgroundStart: { pos: [0, 4.9, 49], target: [0, 7, -35] },
+  playgroundOver: { pos: [-80.5, 45.5, 59.5], target: [7, 0, -10.5] },
+  playgroundStacks: { pos: [21, 7, 42], target: [57, 6.3, 0] },
+  playgroundPond: { pos: [-42, 5.6, 7], target: [-42, 4.2, -38.5] },
   builder: { pos: [0, 14, 0.1], target: [0, 0, 0] },
 };
 
@@ -339,6 +348,23 @@ export function syncTargetSamples(rt, samples) {
   rt.samples = samples;
   try { rt.dispose(); } catch (e) { /* not built yet */ }
   return true;
+}
+
+// The dev frame-rate sampler's summary (sim.html ?dev=1&perf=<seconds>): from
+// frame times in ms, the median frame rate (its true mean beside it, which
+// the HUD's running mean of rates overstates when frames are uneven), the
+// 5th, 95th and 99th percentile frame times, and the share of frames slower
+// than 45 fps (22.2 ms, the phone target).
+export function frameStats(dts) {
+  const a = Array.from(dts).filter((v) => v > 0).sort((x, y) => x - y), n = a.length;
+  if (!n) return null;
+  const at = (p) => a[Math.min(n - 1, Math.max(0, Math.round(p * (n - 1))))];
+  const mean = a.reduce((s, v) => s + v, 0) / n;
+  return {
+    n, medianFps: 1000 / at(0.5), meanFps: 1000 / mean,
+    p5Ms: at(0.05), p95Ms: at(0.95), p99Ms: at(0.99),
+    over22Pct: 100 * a.filter((v) => v > 1000 / 45).length / n,
+  };
 }
 
 function gpuHint(renderer) {
@@ -576,6 +602,29 @@ export async function createLooks(ctx) {
   try { maxAniso = renderer.capabilities.getMaxAnisotropy() || 8; } catch (e) { /* ignore */ }
 
   const fps = { inst: 0, avg: 60, auto: {}, samples: [], ready: false, t0: 0, sum: 0 };
+  // The dev frame-rate sampler (ctx.perf seconds, sim.html ?dev=1&perf=):
+  // from the first frame drawn on the final quality, 5 s to settle, then
+  // every frame time for perf seconds (room for 250 Hz); ctx.onPerf hears its
+  // progress once a second and its summary (frameStats) at the end.
+  const perf = ctx && ctx.perf > 0
+    ? { secs: Math.min(600, ctx.perf), warm: 5000, buf: new Float32Array(Math.ceil(Math.min(600, ctx.perf) * 250)), n: 0, t0: 0, said: 0, done: false }
+    : null;
+  function perfTick(now, dt) {
+    if (!perf.t0) perf.t0 = now + perf.warm;
+    const tell = (o) => { if (ctx.onPerf) ctx.onPerf(Object.assign({ secs: perf.secs, quality: applied, gpu: gpuHint(renderer).info }, o)); };
+    if (now < perf.t0) {
+      if (now - perf.said >= 1000) { perf.said = now; tell({ phase: 'settling', t: (perf.t0 - now) / 1000 }); }
+      return;
+    }
+    if (perf.n < perf.buf.length) perf.buf[perf.n++] = dt;
+    if (now - perf.t0 >= perf.secs * 1000 || perf.n >= perf.buf.length) {
+      perf.done = true;
+      tell({ phase: 'done', stats: frameStats(perf.buf.subarray(0, perf.n)) });
+    } else if (now - perf.said >= 1000) {
+      perf.said = now;
+      tell({ phase: 'sampling', t: (now - perf.t0) / 1000 });
+    }
+  }
   let firstFrameDone = false;
   // Boot hold (afterFirstFrame until every setQuality in flight settles): the HDRI IBL
   // and the post chain land together. Each one alone recompiles every scene
@@ -1260,6 +1309,7 @@ export async function createLooks(ctx) {
     fps.sum += inst;
     if (fps.samples.length > 90) fps.sum -= fps.samples.shift();
     fps.avg = fps.sum / fps.samples.length;
+    if (perf && !perf.done && fps.ready && dt) perfTick(now, dt);
     if (choice === 'auto' && now - fps.t0 > 3000) {
       const down = autoQualityStep(fps.auto, dt, applied);
       if (down) { autoCap = down; setQuality('auto', true); }

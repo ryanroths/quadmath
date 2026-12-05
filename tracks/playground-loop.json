@@ -1,0 +1,26 @@
+{
+  "id": "playground-loop",
+  "map": "playground",
+  "name": "Playground Loop",
+  "class": "whoop",
+  "start": { "x": 0, "y": 1.225, "z": 43.75 },
+  "gates": [
+    { "x": 1.05, "y": 2.1, "z": 22.75, "ry": 0, "size": 1.75, "solid": false },
+    { "x": 8.75, "y": 3.5, "z": -11.2, "ry": 2.8198, "size": 1.3379, "solid": false },
+    { "x": 14.7, "y": 2.8, "z": -18.2, "ry": 1.5708, "size": 2.1, "solid": false },
+    { "x": 25.9, "y": 2.1, "z": -14.7, "ry": 1.5708, "size": 1.75, "solid": false },
+    { "x": 36.4, "y": 1.4, "z": -10.5, "ry": 1.5708, "size": 1.225, "solid": false },
+    { "x": 55.6308, "y": 1.4543, "z": 0, "ry": 1.5708, "size": 1.05, "solid": false, "zone": "square", "open": 2.4885, "flat": false, "dir": 0 },
+    { "x": 49.7, "y": 6.825, "z": 24.5, "ry": 0, "size": 1.05, "solid": false, "zone": "square", "open": 2.4885, "flat": true, "dir": -1 },
+    { "x": 51.1, "y": 1.4543, "z": -40.25, "ry": 1.5708, "size": 1.05, "solid": false, "zone": "square", "open": 2.4885, "flat": false, "dir": 0 },
+    { "x": 33.25, "y": 4.55, "z": -43.05, "ry": 1.5708, "size": 1.3379, "solid": false },
+    { "x": -2.1, "y": 4.9, "z": -44.1, "ry": 1.5708, "size": 1.3379, "solid": false },
+    { "x": -35, "y": 2.625, "z": -31.5, "ry": 1.5708, "size": 1.225, "solid": false },
+    { "x": -49, "y": 2.625, "z": -31.5, "ry": 1.5708, "size": 1.225, "solid": false },
+    { "x": -50.75, "y": 1.4543, "z": 17.1307, "ry": 0, "size": 1.05, "solid": false, "zone": "square", "open": 2.4885, "flat": false, "dir": 0 },
+    { "x": -63, "y": 1.4, "z": 31.5, "ry": 0, "size": 1.225, "solid": false },
+    { "x": -42, "y": 2.625, "z": 31.5, "ry": 0, "size": 1.925, "solid": false },
+    { "x": -21, "y": 4.375, "z": 31.5, "ry": 0, "size": 2.1, "solid": false }
+  ],
+  "flags": []
+}

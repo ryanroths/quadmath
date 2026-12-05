@@ -15,7 +15,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as THREE from '../vendor/three.module.min.js';
-import { createBfCore, contactPlant, boxToModule, toModule, WS } from '../sim-core-adapter.js';
+import { createBfCore, contactPlant, coreWorld, toModule, WS } from '../sim-core-adapter.js';
 import { SimCore } from '../vendor/sim-core/sim-core.js';
 import { BOUNCE_MAPS } from '../sim-whoop.js';
 import { defaultSpec, drillSpawn, chainStart, chainStep, chainResult } from '../sim-coach.js';
@@ -43,22 +43,18 @@ function installDomStub() {
 
 // The Rig as the page's bfWorld() sends it: every collider of buildMap, as
 // module-frame boxes. mapWorld does the same for any map (The Warehouse's
-// loop, tools/build_depot_loop.mjs).
+// loop, tools/build_depot_loop.mjs), through the page's own coreWorld:
+// worldKeys (sim-core.js WORLD_KEYS) sends a map's ramps to a core that
+// takes them; without it the world is the boxes alone, the ramps' stepped
+// stand-ins included, as v0.9.0 takes it.
 export function rigWorld() {
   return mapWorld('rig');
 }
-export async function mapWorld(mapId) {
+export async function mapWorld(mapId, { worldKeys = null } = {}) {
   installDomStub();
   const { buildMap } = await import('../sim-maps.js');
   const built = buildMap(THREE, mapId);
-  const ok = (v) => Number.isFinite(v) && Math.abs(v) <= 2000;
-  const boxes = [];
-  for (const bb of built.colliders) {
-    if (bb.isEmpty()) continue;
-    const b = boxToModule(bb);
-    if (b.min.every(ok) && b.max.every(ok)) boxes.push(b);
-  }
-  return { floorZ: 0, boxes, triggers: [] };
+  return coreWorld(built.colliders, built.ramps, { worldKeys, triggers: [] });
 }
 
 // The bf core as the page loads it on the Rig (or on another map: its

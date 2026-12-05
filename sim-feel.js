@@ -5,7 +5,7 @@
 //   quadmathSimFov, quadmathSimStickOverlay, quadmathSimSpeedUnits.
 // Nothing here is copied from WebFPV.
 
-import { makeWorldLabel } from './sim-art.js?v=bcb7888ec585';
+import { makeWorldLabel } from './sim-art.js?v=ca0d9d2db165';
 
 export const INPUT_CHOICE_KEY = 'quadmathSimInputChoice';
 export const FLOATINESS_KEY = 'quadmathSimFloatiness';
@@ -1215,12 +1215,13 @@ export function createFeel(ctx) {
     return { x: pos.x, y: pos.y, z: pos.z, yaw: (tutorial && tutorial.spawnYaw) || TUTORIAL_YAW };
   }
 
-  // payload: the stuck test's fields, flipHintText's, and turtling (a turtle
-  // under way: no hint).
+  // payload: the stuck test's fields, flipHintText's, turtling (a turtle
+  // under way: no hint) and slide (a dead slide down a slide's ramps,
+  // ramp-contract.md: no turtle prompt, no respawn hint).
   function noteFlip(info) {
     const payload = typeof info === 'boolean' ? { upsideDown: info } : (info || {});
     const dt = payload.dt == null ? 0 : +payload.dt;
-    if (payload.turtling) {
+    if (payload.turtling || payload.slide) {
       stuckHoldS = 0;
       return;
     }

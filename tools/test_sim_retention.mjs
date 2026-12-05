@@ -1268,7 +1268,8 @@ test('Daily Line seed is stable, named, and not a city 3-lap', () => {
     // Daily asked for them). The House's Backyard Lap is not in the pool either
     // (owner: no Daily asked for it yet; adding it would redraw played days).
     // Nor are the sprints, the loops' first gates (the same: none asked for).
-    if (meta.legacyId != null || meta.map === 'depot' || meta.map === 'bando' || meta.id === 'house-backyard-lap' || isSprintTrackId(meta.id)) {
+    // Nor the Playground's loop (?dev=1 only until the map's release).
+    if (meta.legacyId != null || meta.map === 'depot' || meta.map === 'bando' || meta.map === 'playground' || meta.id === 'house-backyard-lap' || isSprintTrackId(meta.id)) {
       assert.equal(named.has(meta.id), false, meta.id);
       continue;
     }

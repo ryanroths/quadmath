@@ -37,6 +37,7 @@ import {
   COUNT_BODY_MAX,
   normalizeCountPing,
   allowedOriginList,
+  boardClassesFor,
 } from '../../../sim-retention.js';
 import { decodeLineCode, lineIdOf, LINE_CODE_MAX, LINE_ID_RE } from '../../../sim-share.js';
 import { pilotNameProblem, pilotNameKey, pilotDisplayName, nameHasBlockedWord } from '../../../sim-pilot-names.js';
@@ -604,9 +605,10 @@ export async function handleLeaderboard(request, env) {
   // GET /api/builtin/board?track=&class=[&name=]: the top 20, the board's row
   // count, and the named pilot's place.
   if (request.method === 'GET' && path === '/api/builtin/board') {
-    const bt = builtinBoardTrack(BUILTIN_BOARD_TRACKS, url.searchParams.get('track'));
-    if (!bt) return reply({ ok: false, reason: 'NO BOARD' }, 404);
     const c = classId(url.searchParams.get('class') || url.searchParams.get('frameMm') || 65);
+    // None for a class the track's map has no board for (no 85 on the Playground).
+    const bt = builtinBoardTrack(BUILTIN_BOARD_TRACKS, url.searchParams.get('track'), c);
+    if (!bt) return reply({ ok: false, reason: 'NO BOARD' }, 404);
     const key = await builtinKeyOf(bt);
     const hash = key.slice(2, 18);
     if (!env || !env.DB) return reply({ ok: true, track: bt.id, key, hash, class: c, entries: [], count: 0, online: false, note: 'no D1' });
@@ -622,6 +624,7 @@ export async function handleLeaderboard(request, env) {
     const c = classId(url.searchParams.get('class') || url.searchParams.get('frameMm') || 65);
     const tops = {};
     for (const bt of BUILTIN_BOARD_TRACKS) {
+      if (!boardClassesFor(bt.map).includes(c)) continue;   // no 85 board on the Playground
       const key = await builtinKeyOf(bt);
       const row = env && env.DB ? (await listBuiltin(env, key, c, 1))[0] : null;
       tops[bt.id] = { hash: key.slice(2, 18), top: row ? { name: row.name, timeMs: row.timeMs } : null };
@@ -632,10 +635,10 @@ export async function handleLeaderboard(request, env) {
   // GET /api/builtin/ghost?track=&class=&name=: a top-BUILTIN_BOARD_GHOSTS
   // pilot's ghost.
   if (request.method === 'GET' && path === '/api/builtin/ghost') {
-    const bt = builtinBoardTrack(BUILTIN_BOARD_TRACKS, url.searchParams.get('track'));
+    const c = classId(url.searchParams.get('class') || url.searchParams.get('frameMm') || 65);
+    const bt = builtinBoardTrack(BUILTIN_BOARD_TRACKS, url.searchParams.get('track'), c);
     if (!bt) return reply({ ok: false, reason: 'NO BOARD' }, 404);
     if (!env || !env.DB) return reply({ ok: false, reason: 'NO DATABASE' }, 503);
-    const c = classId(url.searchParams.get('class') || url.searchParams.get('frameMm') || 65);
     const key = await builtinKeyOf(bt);
     const row = await env.DB.prepare(
       'SELECT ghost, time_ms AS timeMs FROM track_ghosts WHERE board = ? AND class = ? AND name_key = ?',

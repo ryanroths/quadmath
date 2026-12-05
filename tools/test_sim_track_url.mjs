@@ -137,7 +137,7 @@ test('sim.html: Share copies the link and keeps the code in the box; boot reads 
   assert.match(apply, /trackCodeFromHash\(location\.hash\)/);
   assert.match(apply, /trackFromLinkCode\(code\)/);
   assert.ok(apply.includes("toast('BAD TRACK CODE')"));
-  assert.match(apply, /if\(!mapOpen\(t\.map,DEV_UI\)\)\{archivedToRig\(\);return;\}/, 'Import\'s map check');
+  assert.match(apply, /if\(!mapOpen\(t\.map,DEV_UI\)\|\|closedTrackRef\(t\)\)\{archivedToRig\(\);return;\}/, 'Import\'s map check, and the map of the track its id finds');
   assert.match(apply, /setMap\(t\.map,t\.id,\{save:false\}\)/);
   assert.ok(apply.includes("toast('SHARED TRACK: '+t.name"));
   assert.doesNotMatch(apply, /saveCustomTracks|localStorage|saveSelected/, 'this session\'s only');

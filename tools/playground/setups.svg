@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1480" height="470" viewBox="0 0 1480 470" font-family="Arial, Helvetica, sans-serif">
+<rect width="100%" height="100%" fill="#ffffff"/>
+<text x="50.0" y="40.0" font-size="16" fill="#1B1F2A" text-anchor="start" font-weight="bold">Standard setups, true size (side view, 1 m = 110 px); openings 0.711 m = 28 in</text>
+<polygon points="50.0,135.3 1430.0,135.3 1430.0,168.8 50.0,168.8" fill="#FDECEA" />
+<text x="1430.0" y="131.3" font-size="11" fill="#C62828" text-anchor="end">6-7 ft (1.83-2.13 m)</text>
+<polyline points="50.0,315.0 1430.0,315.0" fill="none" stroke="#E1E6ED" stroke-width="0.6" stroke-linecap="round" stroke-linejoin="round" />
+<text x="46.0" y="319.0" font-size="10.5" fill="#6A7080" text-anchor="end">0.5</text>
+<polyline points="50.0,260.0 1430.0,260.0" fill="none" stroke="#E1E6ED" stroke-width="0.6" stroke-linecap="round" stroke-linejoin="round" />
+<text x="46.0" y="264.0" font-size="10.5" fill="#6A7080" text-anchor="end">1</text>
+<polyline points="50.0,205.0 1430.0,205.0" fill="none" stroke="#E1E6ED" stroke-width="0.6" stroke-linecap="round" stroke-linejoin="round" />
+<text x="46.0" y="209.0" font-size="10.5" fill="#6A7080" text-anchor="end">1.5</text>
+<polyline points="50.0,150.0 1430.0,150.0" fill="none" stroke="#E1E6ED" stroke-width="0.6" stroke-linecap="round" stroke-linejoin="round" />
+<text x="46.0" y="154.0" font-size="10.5" fill="#6A7080" text-anchor="end">2</text>
+<polyline points="50.0,95.0 1430.0,95.0" fill="none" stroke="#E1E6ED" stroke-width="0.6" stroke-linecap="round" stroke-linejoin="round" />
+<text x="46.0" y="99.0" font-size="10.5" fill="#6A7080" text-anchor="end">2.5</text>
+<polyline points="50.0,370.0 1430.0,370.0" fill="none" stroke="#1B1F2A" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+<polygon points="80.0,109.0 86.6,109.0 86.6,370.0 80.0,370.0" fill="#FFE066" stroke="#1B1F2A" stroke-width="0.8" stroke-linejoin="round" />
+<polygon points="164.8,109.0 171.4,109.0 171.4,370.0 164.8,370.0" fill="#FFE066" stroke="#1B1F2A" stroke-width="0.8" stroke-linejoin="round" />
+<polygon points="86.6,363.4 164.8,363.4 164.8,370.0 86.6,370.0" fill="#FFE066" stroke="#1B1F2A" stroke-width="0.8" stroke-linejoin="round" />
+<polygon points="86.6,278.6 164.8,278.6 164.8,285.2 86.6,285.2" fill="#FFE066" stroke="#1B1F2A" stroke-width="0.8" stroke-linejoin="round" />
+<polygon points="86.6,193.8 164.8,193.8 164.8,200.4 86.6,200.4" fill="#FFE066" stroke="#1B1F2A" stroke-width="0.8" stroke-linejoin="round" />
+<polygon points="86.6,109.0 164.8,109.0 164.8,115.6 86.6,115.6" fill="#232B4A" stroke="#1B1F2A" stroke-width="0.8" stroke-linejoin="round" />
+<text x="125.7" y="390.0" font-size="12" fill="#1B1F2A" text-anchor="middle" font-weight="bold">TGS (on the map)</text>
+<text x="125.7" y="405.0" font-size="11" fill="#4A5060" text-anchor="middle">2.373 m tall</text>
+<polygon points="270.0,278.6 276.6,278.6 276.6,370.0 270.0,370.0" fill="#FFE066" stroke="#1B1F2A" stroke-width="0.8" stroke-linejoin="round" />
+<polygon points="354.8,278.6 361.4,278.6 361.4,370.0 354.8,370.0" fill="#FFE066" stroke="#1B1F2A" stroke-width="0.8" stroke-linejoin="round" />
+<polygon points="276.6,363.4 354.8,363.4 354.8,370.0 276.6,370.0" fill="#FFE066" stroke="#1B1F2A" stroke-width="0.8" stroke-linejoin="round" />
+<polygon points="276.6,278.6 354.8,278.6 354.8,285.2 276.6,285.2" fill="#232B4A" stroke="#1B1F2A" stroke-width="0.8" stroke-linejoin="round" />
+<text x="315.7" y="390.0" font-size="12" fill="#1B1F2A" text-anchor="middle" font-weight="bold">Single gate (new)</text>
+<text x="315.7" y="405.0" font-size="11" fill="#4A5060" text-anchor="middle">0.711 m opening, 0.831 m tall</text>
+<polygon points="490.0,274.2 501.0,274.2 501.0,370.0 490.0,370.0" fill="#FFE066" stroke="#1B1F2A" stroke-width="0.8" stroke-linejoin="round" />
+<polygon points="579.2,274.2 590.2,274.2 590.2,370.0 579.2,370.0" fill="#FFE066" stroke="#1B1F2A" stroke-width="0.8" stroke-linejoin="round" />
+<polygon points="501.0,363.4 579.2,363.4 579.2,370.0 501.0,370.0" fill="#FFE066" stroke="#1B1F2A" stroke-width="0.8" stroke-linejoin="round" />
+<polygon points="501.0,274.2 579.2,274.2 579.2,285.2 501.0,285.2" fill="#232B4A" stroke="#1B1F2A" stroke-width="0.8" stroke-linejoin="round" />
+<text x="540.1" y="266.2" font-size="10.5" fill="#4A5060" text-anchor="middle">open top 0.711 m</text>
+<text x="540.1" y="390.0" font-size="12" fill="#1B1F2A" text-anchor="middle" font-weight="bold">Gate cube (new)</text>
+<text x="540.1" y="405.0" font-size="11" fill="#4A5060" text-anchor="middle">4 sides + top, 0.871 m tall</text>
+<polygon points="740.0,150.0 753.2,150.0 753.2,370.0 740.0,370.0" fill="#232B4A" stroke="#1B1F2A" stroke-width="0.8" stroke-linejoin="round" />
+<polygon points="753.2,150.0 844.6,150.0 844.6,161.0 753.2,161.0" fill="#FFE066" stroke="#1B1F2A" stroke-width="0.8" stroke-linejoin="round" />
+<polyline points="759.8,150.0 759.8,161.0" fill="none" stroke="#1B1F2A" stroke-width="0.8" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="2 2" />
+<polyline points="838.0,150.0 838.0,161.0" fill="none" stroke="#1B1F2A" stroke-width="0.8" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="2 2" />
+<text x="798.9" y="124.0" font-size="10.5" fill="#4A5060" text-anchor="middle">flat 0.711 m opening,</text>
+<text x="798.9" y="137.0" font-size="10.5" fill="#4A5060" text-anchor="middle">facing up</text>
+<polyline points="798.9,166.5 798.9,194.0" fill="none" stroke="#C62828" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" />
+<polyline points="798.9,210.5 798.9,238.0" fill="none" stroke="#C62828" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" />
+<polyline points="798.9,254.5 798.9,282.0" fill="none" stroke="#C62828" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" />
+<polygon points="792.9,280.0 804.9,280.0 798.9,291.0" fill="#C62828" />
+<text x="798.9" y="390.0" font-size="12" fill="#1B1F2A" text-anchor="middle" font-weight="bold">Dive gate (new)</text>
+<text x="798.9" y="405.0" font-size="11" fill="#4A5060" text-anchor="middle">frame 1.90-2.00 m on one post</text>
+<polygon points="1000.0,224.8 1013.2,224.8 1013.2,370.0 1000.0,370.0" fill="#FFE066" stroke="#1B1F2A" stroke-width="0.8" stroke-linejoin="round" />
+<polygon points="1277.2,224.8 1290.4,224.8 1290.4,370.0 1277.2,370.0" fill="#FFE066" stroke="#1B1F2A" stroke-width="0.8" stroke-linejoin="round" />
+<polygon points="1013.2,224.8 1277.2,224.8 1277.2,238.0 1013.2,238.0" fill="#FFE066" stroke="#1B1F2A" stroke-width="0.8" stroke-linejoin="round" />
+<text x="1145.2" y="390.0" font-size="12" fill="#1B1F2A" text-anchor="middle" font-weight="bold">Beginner arch (new)</text>
+<text x="1145.2" y="405.0" font-size="11" fill="#4A5060" text-anchor="middle">2.4 x 1.2 m opening</text>
+<polygon points="1360.0,255.6 1373.2,255.6 1373.2,260.0 1360.0,260.0" fill="#555B66" stroke="#1B1F2A" stroke-width="0.8" stroke-linejoin="round" />
+<text x="1366.6" y="247.6" font-size="10.5" fill="#4A5060" text-anchor="middle">75 (0.12 m)</text>
+<text x="50.0" y="452.0" font-size="12" fill="#4A5060" text-anchor="start">The Playground  ·  layout 64d917e730ed  ·  side view to scale; the dive gate seen from the east, its 0.711 m opening facing up</text>
+</svg>
