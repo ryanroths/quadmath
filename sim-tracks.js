@@ -48,7 +48,8 @@ export const MAPS = [
   { id: 'depot', name: 'The Warehouse', class: 'whoop', indoor: true },
   // The Bando: a gutted concrete frame and its courtyard, at the Warehouse's scale.
   { id: 'bando', name: 'The Bando', class: 'whoop', indoor: true },
-  // The Playground: an outdoor whoop park; a greybox behind ?dev=1 for now.
+  // The Playground: an outdoor whoop park, flown on the Betaflight core only
+  // (the 65 and 75; sim.html mapRefusal).
   { id: 'playground', name: 'The Playground', class: 'whoop', indoor: false },
   { id: 'city', name: 'City', class: 'open', indoor: false },
   { id: 'living', name: 'Living Room', class: 'whoop', indoor: true },
@@ -87,10 +88,10 @@ export function knownMapId(id) {
 
 // The fallback for an unknown or closed map, and the map a fresh pilot
 // launches into when the class names none (CLASS_MAPS). The House, The
-// Warehouse and The Bando are open beside it (Fly and Tracks); the other maps are open with
-// ?dev=1 only (mapOpen).
+// Warehouse, The Bando and The Playground are open beside it (Fly and
+// Tracks); the other maps are open with ?dev=1 only (mapOpen).
 export const DEFAULT_MAP = 'rig';
-export const PUBLIC_MAPS = Object.freeze([DEFAULT_MAP, 'house', 'depot', 'bando']);
+export const PUBLIC_MAPS = Object.freeze([DEFAULT_MAP, 'house', 'depot', 'bando', 'playground']);
 export function mapOpen(mapId, dev) {
   return !!dev || PUBLIC_MAPS.includes(mapId);
 }
@@ -938,8 +939,8 @@ export const BUILTIN_TRACK_FILES = [
   { id: 'depot-loop', file: 'tracks/depot-loop.json', map: 'depot', name: 'Warehouse Loop' },
   { id: 'depot-sprint', file: 'tracks/depot-sprint.json', map: 'depot', name: 'Warehouse Sprint' },
   { id: 'bando-loop-v2', file: 'tracks/bando-loop-v2.json', map: 'bando', name: 'Bando Loop' },
-  // The Playground's (tools/build_playground_tracks.mjs): ?dev=1 only, as its
-  // map is, until its public release (sim.html mapRace, flyPickedTrack).
+  // The Playground's (tools/build_playground_tracks.mjs): boards for the 65
+  // and 75 only (sim-retention.js boardClassesFor).
   { id: 'playground-loop', file: 'tracks/playground-loop.json', map: 'playground', name: 'Playground Loop' },
   { id: 'playground-sprint', file: 'tracks/playground-sprint.json', map: 'playground', name: 'Playground Sprint' },
   { id: 'city-loop', file: 'tracks/city-loop.json', legacyId: 0, map: 'city', name: 'City Loop' },

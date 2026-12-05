@@ -253,7 +253,7 @@ assert.deepEqual([houseLink.map, houseLink.track, houseLink.closedMap], ['house'
 const houseSaved = resolveSimBoot({}, { map: 'house', track: 'house-loop' }, files, { dev: false });
 assert.deepEqual([houseSaved.map, houseSaved.track], ['house', 'house-freestyle']);
 // The Warehouse (map id depot; the archived map owns 'warehouse'), as the House.
-assert.deepEqual([...PUBLIC_MAPS], ['rig', 'house', 'depot', 'bando']);
+assert.deepEqual([...PUBLIC_MAPS], ['rig', 'house', 'depot', 'bando', 'playground']);
 assert.equal(mapOpen('depot', false), true);
 assert.ok(MAPS.some((m) => m.id === 'depot' && m.name === 'The Warehouse' && m.class === 'whoop' && m.indoor));
 assert.equal(MAPS[MAPS.findIndex((m) => m.id === 'house') + 1].id, 'depot', 'right after the House');

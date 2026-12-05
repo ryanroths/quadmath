@@ -1,7 +1,7 @@
 // Headless Chrome, no ?dev=1: every menu path that loads a map ends on The
-// Rig, or says why not. The Rig and The House are open without ?dev=1
-// (sim-tracks.js mapOpen: Fly's map chooser and Tracks); the other maps are
-// the archive. Boards and Coach stay Rig-only: from the House they fly the
+// Rig, or says why not. The open maps (sim-tracks.js PUBLIC_MAPS: the Rig,
+// the House, The Warehouse, The Bando, The Playground) need no ?dev=1
+// (mapOpen: Fly's map chooser and Tracks); the other maps are the archive. Boards and Coach stay Rig-only: from the House they fly the
 // Rig. The Daily flies the day's map, the Rig or the House.
 //   - Daily flies a Rig track (from 2026-10-30, sim-retention.js RIG_DAILY_FROM);
 //     from RIG_GEN_DAILY_FROM every second day the House Loop.
@@ -193,8 +193,9 @@ test('without ?dev=1 Daily, Boards, Freestyle this map, builder Import and duel 
     assert.equal(r.map, 'rig', 'a duel on the Rig Loop moves to the Rig');
     assert.match(r.toast, /^DUEL: RIVAL .* · THE RIG$/, `and names the map it moved to (${r.toast})`);
 
-    // The House: Fly opens a map chooser, the Rig, the House and The
-    // Warehouse (depot) with their thumbnails, the last map flown marked; a
+    // The House: Fly opens a map chooser, the five open maps (the Rig, the
+    // House, The Warehouse (depot), The Bando, The Playground) with their
+    // thumbnails, the last map flown marked; a
     // card flies its map, and the chooser remembers it. Freestyle this map
     // stays on the House; Daily from the House flies the day's map (the Rig
     // or, every second day from RIG_GEN_DAILY_FROM, the House itself); Boards
@@ -214,8 +215,8 @@ test('without ?dev=1 Daily, Boards, Freestyle this map, builder Import and duel 
       });
     })()`;
     let fly = JSON.parse(await evaluate(ws, chooser));
-    assert.deepEqual(fly.maps, ['rig', 'house', 'depot', 'bando'], 'Fly offers the Rig, the House, The Warehouse and The Bando');
-    assert.deepEqual(fly.thumbs, [480, 480, 480, 480], 'each with its thumbnail');
+    assert.deepEqual(fly.maps, ['rig', 'house', 'depot', 'bando', 'playground'], 'Fly offers the Rig, the House, The Warehouse, The Bando and The Playground');
+    assert.deepEqual(fly.thumbs, [480, 480, 480, 480, 480], 'each with its thumbnail');
     assert.deepEqual(fly.on, ['rig'], 'the last map flown is marked');
     assert.equal(fly.focus, 'rig', 'and has the focus');
     r = JSON.parse(await evaluate(ws, after(`document.querySelector('#menuLayer [data-fly-map="house"]').click();`)));

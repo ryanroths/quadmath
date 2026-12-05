@@ -6,9 +6,9 @@
 // New localStorage key only: quadmathSimCoach. Do not write old ryfly* keys
 // or the M2 / W1 / W2 / W3 keys.
 
-import { detectPassOrMiss, gateRadius } from './sim-tracks.js?v=4fd60ca0f228';
-import { DEFAULT_ROOM, planRoom } from './sim-room.js?v=24e9d8faefb5';
-import { makeWorldLabel } from './sim-art.js?v=ca0d9d2db165';
+import { detectPassOrMiss, gateRadius } from './sim-tracks.js?v=6dece9758b66';
+import { DEFAULT_ROOM, planRoom } from './sim-room.js?v=8bf6d4023d48';
+import { makeWorldLabel } from './sim-art.js?v=fcca463592e2';
 import { RIG_LINES } from './sim-coach-lines.js?v=293377aeef24';
 
 export const COACH_KEY = 'quadmathSimCoach';

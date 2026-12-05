@@ -463,7 +463,9 @@ async function main() {
         `${r.ms === null ? 'no climb' : 'up 0.5 m in ' + r.ms + ' ms'}; armed ${r.st.armed}, z ${r.st.z.toFixed(2)}, toasts ${JSON.stringify(r.toasts)}`);
       await tap(...SPACE);
 
-      // 5. Every map the Fly picker offers, with its look.
+      // 5. Every map the Fly picker offers, with its look; a card greyed for
+      // this core (The Playground on the js core, sim.html mapRefusal) is
+      // refused in place: the map stays.
       await tap(...ESC);
       await sleep(150);
       const ids = await js(`
@@ -483,10 +485,24 @@ async function main() {
             document.getElementById('menuFly').click();
             await U.wait(150);
           }
-          document.querySelector('#menuLayer [data-fly-map="${id}"]').click();
+          const card = document.querySelector('#menuLayer [data-fly-map="${id}"]');
+          const refused = card.classList.contains('refused'), was = U.s.map();
+          card.click();
+          if (refused) {
+            await U.wait(500);
+            const stayed = U.s.map() === was, no = card.querySelector('small.no');
+            document.getElementById('menuResume').click();
+            await U.until(() => !U.open(), 3000);
+            return JSON.stringify({ refused, stayed, map: U.s.map(), no: no ? no.textContent : '', core: U.s.core() });
+          }
           const ok = await U.until(() => { const v = U.s.vibe && U.s.vibe(); return U.s.map() === '${id}' && v && v.id === '${id}' && U.s.looks.fps.ready && !U.open(); }, 30000);
           const v = U.s.vibe && U.s.vibe();
           return JSON.stringify({ ok, map: U.s.map(), vibe: v && v.id, core: U.s.core() });`);
+        const mustRefuse = core === 'js' && id === 'playground';
+        if (r.refused || mustRefuse) {
+          check(`${tag}: map ${id} refused on this core, in place`, mustRefuse && r.refused && r.stayed && r.no === 'Needs the Betaflight core', `refused ${!!r.refused}, stayed ${r.stayed} on ${r.map}, card says ${JSON.stringify(r.no)}, core ${r.core}`);
+          continue;
+        }
         check(`${tag}: map ${id} loads with its look`, r.ok && r.core === core, `map ${r.map}, look ${r.vibe}, core ${r.core}, ${((Date.now() - t0) / 1000).toFixed(1)} s`);
       }
       // The window over this core's run (hidden time since this page loaded),

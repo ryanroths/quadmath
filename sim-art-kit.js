@@ -6,8 +6,8 @@
 // fails, the procedural meshes already in the scene stay visible. Nothing
 // from the GPL whoop sim.
 
-import { hexNum, CAR_TYPES, carHeading } from './sim-art-city.js?v=333149101c29';
-import { BACKYARD_PLAY } from './sim-maps.js?v=569bc4c354a2';
+import { hexNum, CAR_TYPES, carHeading } from './sim-art-city.js?v=11d5fea8f084';
+import { BACKYARD_PLAY } from './sim-maps.js?v=ca9c48d457c7';
 
 const KIT_ROOT = 'assets/sim-city/';
 

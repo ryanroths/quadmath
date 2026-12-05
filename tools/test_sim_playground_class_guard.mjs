@@ -335,9 +335,10 @@ return {r,currentBuild};`);
 });
 
 test('Fly: a refused hint says so and flies nothing; a refused saved map is passed over for the class\'s map; a closed map still goes to the Rig', () => {
-  const fly = ({ hint, saved = null, dev = true, type = 'whoop85', core = 'bf' }) => {
+  const fly = ({ hint, saved = null, dev = true, type = 'whoop85', core = 'bf', refuseAll = false }) => {
     const calls = [];
     const g = guard({ type, core });
+    if (refuseAll) g.mapRefusal = () => 'NO';
     const r = run(['savedSelection', 'mapOpen', 'DEV_UI', 'knownMapId', 'mapRefusal', 'sayRefused', 'freestyleIdFor', 'resolveFly', 'DEFAULT_MAP', 'classMap',
       'hideMenuLayer', 'leaveRace', 'coach', 'setMap', 'resetQuad', 'toggleStartMenu', 'panel', 'toast', 'ARCHIVE_TOAST', 'calls'],
     [() => saved, mapOpen, dev, knownMapId, g.mapRefusal, (m, t, no) => calls.push(['sayRefused', m, t, no]), freestyleIdFor,
@@ -350,7 +351,9 @@ test('Fly: a refused hint says so and flies nothing; a refused saved map is pass
   assert.deepEqual(fly({ hint: PG, type: 'whoop75' }).calls, [['setMap', PG], ['toast', 'FREESTYLE — NO GATES']], 'the 75: flown');
   assert.deepEqual(fly({ hint: undefined, saved: { map: PG } }).calls, [['setMap', 'depot'], ['toast', 'FREESTYLE — NO GATES']], 'Fly, the Playground saved: the 85\'s own map');
   assert.deepEqual(fly({ hint: undefined, saved: { map: PG }, type: 'whoop65' }).calls[0], ['setMap', PG], 'the 65: its last map');
-  assert.deepEqual(fly({ hint: PG, dev: false }).calls, [['setMap', 'rig'], ['toast', 'ARCHIVED']], 'without ?dev=1: the archive rule, not the refusal');
+  assert.deepEqual(fly({ hint: PG, dev: false }), { r: null, calls: [['sayRefused', PG, freestyleIdFor(PG), RYAN_85]] }, 'public: refused without ?dev=1 too');
+  assert.deepEqual(fly({ hint: 'gym', dev: false }).calls, [['setMap', 'rig'], ['toast', 'ARCHIVED']], 'a closed map without ?dev=1: the archive rule');
+  assert.deepEqual(fly({ hint: 'gym', dev: false, refuseAll: true }).calls, [['setMap', 'rig'], ['toast', 'ARCHIVED']], 'a closed map that is also refused: the archive rule, not the refusal');
   assert.deepEqual(fly({ hint: PG, type: 'whoop65', core: 'js' }).calls, [['sayRefused', PG, freestyleIdFor(PG), guard({ core: 'js' }).PG_NEEDS_BF_CORE]]);
   // The Fly picker: a refused map is never the marked one.
   const choices = (type, saved) => run(['MAPS', 'mapOpen', 'savedSelection', 'DEV_UI', 'classMap', 'mapRefusal'],
@@ -363,10 +366,11 @@ test('Fly: a refused hint says so and flies nothing; a refused saved map is pass
 });
 
 test('a shared track link naming the Playground: the class\'s own map, the track kept for FLY THE 75; a closed map still goes to the Rig', () => {
-  const link = ({ type = 'whoop85', dev = true }) => {
+  const link = ({ type = 'whoop85', dev = true, map = PG, refuseAll = false }) => {
     const calls = [];
     const g = guard({ type });
-    const t = { id: 'custom-pg1', map: PG, name: 'Pg One', gates: [] };
+    if (refuseAll) g.mapRefusal = () => 'NO';
+    const t = { id: 'custom-pg1', map, name: 'Pg One', gates: [] };
     const r = run(['trackCodeFromHash', 'location', 'trackFromLinkCode', 'toast', 'knownMapId', 'mapOpen', 'DEV_UI', 'closedTrackRef', 'archivedToRig', 'builderOn',
       'closeBuilder', 'mapRefusal', 'refusedToClassMap', 'resetQuad', 'hideMenuLayer', 'leaveRace', 'coach', 'toggleStartMenu', 'setMap', 'loadTrackBoard', 'calls'],
     [() => 'code', { hash: '#t=code' }, () => t, (m) => calls.push(['toast', m]), knownMapId, mapOpen, dev, () => false, () => calls.push('archivedToRig'), false,
@@ -377,7 +381,9 @@ test('a shared track link naming the Playground: the class\'s own map, the track
   };
   assert.deepEqual(link({}), { kept: ['custom-pg1'], calls: [['refusedToClassMap', PG, 'custom-pg1', RYAN_85], 'resetQuad'] });
   assert.deepEqual(link({ type: 'whoop75' }).calls, [['setMap', PG, 'custom-pg1'], 'resetQuad', ['toast', 'SHARED TRACK: Pg One'], 'loadTrackBoard']);
-  assert.deepEqual(link({ dev: false }).calls, ['archivedToRig'], 'without ?dev=1: the archive rule');
+  assert.deepEqual(link({ dev: false }).calls, [['refusedToClassMap', PG, 'custom-pg1', RYAN_85], 'resetQuad'], 'public: refused without ?dev=1 too');
+  assert.deepEqual(link({ dev: false, map: 'gym' }).calls, ['archivedToRig'], 'a closed map without ?dev=1: the archive rule');
+  assert.deepEqual(link({ dev: false, map: 'gym', refuseAll: true }).calls, ['archivedToRig'], 'a closed map that is also refused: the archive rule, not the refusal');
 });
 
 test('every other way onto a map: the refusal after the closed-map gate (line links and duels, Import, Builder Fly, Tracks, rooms, spot links, a failed Betaflight load)', () => {
@@ -395,7 +401,7 @@ test('every other way onto a map: the refusal after the closed-map gate (line li
   after('roomJoin', "{room.close();throw new Error('THAT ROOM IS ON A CLOSED MAP');}\n",
     '  {const no=mapRefusal(knownMapId(room.map));if(no){room.close();sayRefused(knownMapId(room.map),null,no);refusedTarget.room=room.code;const e=new Error(no);e.said=true;throw e;}}\n');
   for (const fn of ['roomCreate', 'roomJoinCode']) assert.ok(pick(fn).includes('catch(e){if(!(e&&e.said))toast(roomError(e),{ms:2500});return null;}'), fn + ': a said refusal is not toasted again');
-  after('flyPickedTrack', "  if(!mapOpen(mapId,DEV_UI)){archivedToRig();return null;} // a closed map's track (the Playground's without ?dev=1)\n",
+  after('flyPickedTrack', "  if(!mapOpen(mapId,DEV_UI)){archivedToRig();return null;} // a closed map's track (an archived map's without ?dev=1)\n",
     "  const refused=mapRefusal(mapId);\n  if(refused){sayRefused(mapId,id,refused);return null;} // a map the class or core can't fly\n");
   const builder = html.slice(html.indexOf("document.getElementById('builderImport').onclick"), html.indexOf("document.getElementById('builderClose').onclick"));
   assert.ok(builder.includes("      if(!mapOpen(t.map,DEV_UI)||closedTrackRef(t)){archivedToRig();return;}\n      {const no=mapRefusal(t.map);if(no){sayRefused(t.map,null,no);return;}}\n      builder.draft=t;\n"), 'Import');
@@ -430,9 +436,9 @@ test('every other way onto a map: the refusal after the closed-map gate (line li
   assert.ok(html.includes('  .menu-layer .fly-map.refused,.track-maps button.refused{opacity:.55}\n'));
 });
 
-// The page's own builtinBoardTrack(id) also asks mapOpen: while the Playground is closed it refuses
-// every class there, so the class rule is checked here on the shared code (sim-retention.js), which
-// the page's builtinCheck and the Worker's POST both run.
+// The class rule is checked here on the shared code (sim-retention.js), which the page's
+// builtinCheck and the Worker's POST both run (the page's own builtinBoardTrack(id) also asks
+// mapOpen: a closed map's tracks have no board).
 test('boards: the Playground\'s built-in tracks have the 65 and 75 boards only, in the shared submit check and the Worker\'s GETs (text)', async () => {
   for (const id of MAPS.map((m) => m.id)) assert.deepEqual(boardClassesFor(id), id === PG ? [65, 75] : CLASS_IDS, id);
   assert.deepEqual(CLASS_IDS, [65, 75, 85]);
@@ -448,8 +454,8 @@ test('boards: the Playground\'s built-in tracks have the 65 and 75 boards only, 
   const body = (frameMm) => ({ track: 'playground-loop', trackHash: 'x', frameMm, name: 'Tester', timeMs: 20000, ghost: null, token: 'x' });
   assert.deepEqual(await normalizeBuiltinSubmit(body(85), tracks), { ok: false, reason: 'NO BOARD' });
   for (const c of [65, 75]) assert.notEqual((await normalizeBuiltinSubmit(body(c), tracks)).reason, 'NO BOARD', c + ': past the board check');
-  // The Worker's three GETs (it bundles sim-retention.js). sim-builtin-boards.js has no Playground
-  // track until the v0.10.0 deploy, so they are pinned as text here.
+  // The Worker's three GETs (it bundles sim-retention.js), pinned as text here; its copy of the
+  // tracks, sim-builtin-boards.js, has the Playground's two from v0.10.0 (test_sim_playground.mjs).
   assert.match(worker, /\n {2}boardClassesFor,\n\} from '\.\.\/\.\.\/\.\.\/sim-retention\.js';/);
   const get = (path) => { const i = worker.indexOf(`path === '${path}'`); assert.ok(i > 0, path); return worker.slice(i, worker.indexOf('\n  }\n', i)); };
   for (const p of ['/api/builtin/board', '/api/builtin/ghost']) {

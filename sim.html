@@ -491,22 +491,49 @@
      stands beside it (500 px tall or more) and 756 px would not fit (under
      1220 px wide), two by two at 572 px as the three were; on a short
      landscape phone under 700 px, the row tighter so a thumbnail keeps about
-     120 px; two by two on a narrow screen. */
+     120 px; two by two on a narrow screen. Five (.five): a row of five in a
+     952 px layer, the same 160 x 90 thumbnails; where the launch card stands
+     beside it (500 px tall or more) and 952 px would not fit (under 1416 px
+     wide), three over two, centred, at 572 px as the three were; on a short
+     landscape phone (under 500 px tall) a row of five at 764 px with 6 px
+     gaps, 128 x 72 thumbnails, whole pixels, at 844 x 390 (narrower, they
+     shrink: about 100 px at 667 x 375); two columns on a narrow screen, the
+     fifth centred under them, each card a whole number of pixels tall (the
+     thumbnail's height rounded, its lines 16 and 12 px), so three rows still
+     leave Close on the same fraction of a pixel at every phone width: at
+     390 x 844 a fractional row put its rounded corner a hair off where a tap
+     lands. */
   .fly-maps.many{grid-template-columns:repeat(3,1fr)}
   .menu-layer.wide:has(.fly-maps.many){width:min(572px,92vw)}
   .fly-maps.many.four{grid-template-columns:repeat(4,1fr)}
   .menu-layer.wide:has(.fly-maps.four){width:min(756px,92vw)}
+  .fly-maps.many.five{grid-template-columns:repeat(5,1fr)}
+  .menu-layer.wide:has(.fly-maps.five){width:min(952px,92vw)}
+  @media (559px < width < 1416px) and (height >= 500px){
+    .fly-maps.many.five{grid-template-columns:repeat(6,1fr)}
+    .fly-maps.many.five>.fly-map{grid-column:span 2}
+    .fly-maps.many.five>.fly-map:nth-child(4):nth-last-child(2){grid-column:2/span 2}
+    .menu-layer.wide:has(.fly-maps.five){width:min(572px,92vw)}
+  }
+  @media (height < 500px) and (width > 559px){
+    .fly-maps.many.five{gap:6px}
+    .menu-layer.wide:has(.fly-maps.five){width:min(764px,92vw)}
+  }
   @media (max-width:1219px) and (min-height:500px){
     .fly-maps.many.four{grid-template-columns:1fr 1fr}
     .menu-layer.wide:has(.fly-maps.four){width:min(572px,92vw)}
   }
   @media (max-width:699px) and (max-height:499px){
     .fly-maps.many.four{gap:6px}
-    .menu-layer .fly-maps.four .fly-map{padding:4px 4px 6px}
+    .menu-layer .fly-maps.four .fly-map,.menu-layer .fly-maps.five .fly-map{padding:4px 4px 6px}
   }
   @media (max-width:559px){
-    .fly-maps.many,.fly-maps.many.four{grid-template-columns:1fr 1fr}
+    .fly-maps.many,.fly-maps.many.four,.fly-maps.many.five{grid-template-columns:1fr 1fr}
     .fly-maps.many>.fly-map:last-child:nth-child(odd){grid-column:1/-1;justify-self:center;width:calc(50% - 5px)}
+    .menu-layer .fly-maps.five .fly-map{container-type:inline-size}
+    .menu-layer .fly-maps.five .fly-map img{height:round(nearest,calc(100cqi * 9 / 16),1px)}
+    .menu-layer .fly-maps.five .fly-map span{line-height:16px}
+    .menu-layer .fly-maps.five .fly-map small{line-height:12px}
   }
   /* The launch screen shows five; the in-flight menu (#startMenu.in-flight) its
      own list; dev-only needs ?dev=1 (body.dev); menu-hide never shows. */
@@ -1459,8 +1486,8 @@ import {
   normalizeWhoop, loadWhoop, saveWhoop, whoopScale, whoopGroundK,
   stepBattery, resolveDuctHit, jsContact, jsSupportZ, stepPropwash, indoorDraft, combineDisturbance,
   emptyWake, tagGhost, ghostSamples, washLevelFromStr, washStrFromLevel,
-} from "./sim-whoop.js?v=69e6d258c539";
-import {createLooks,decorateGate,pulseGate,QUALITY_KEY,CROSSHAIR_KEY,loadCrosshairOn,saveCrosshairOn} from "./sim-looks.js?v=f2fd952f933e";
+} from "./sim-whoop.js?v=87ad278f4a37";
+import {createLooks,decorateGate,pulseGate,QUALITY_KEY,CROSSHAIR_KEY,loadCrosshairOn,saveCrosshairOn} from "./sim-looks.js?v=84bdc5131cc4";
 import {
   VIBES, vibeFor, resolveMapLighting, restyleCity, restyleLandmarks, decorateVibeGate, pulseCityGate, tickCityArt,
   decorateRigGate, pulseRigGate,
@@ -1475,7 +1502,7 @@ import {
   restyleBackyard, decorateBackyardGate, pulseBackyardGate, tickBackyardArt,
   restyleRoom, decorateRoomGate, pulseRoomGate, tickRoomArt,
   tryDressCityKit, tryDressGarageKit, tryDressWarehouseKit, tryDressOfficeKit, tryDressGymKit, tryDressLivingKit, tryDressBackyardKit, mergeStaticArt,
-} from "./sim-art.js?v=ca0d9d2db165";
+} from "./sim-art.js?v=fcca463592e2";
 import {
   loadTouch, saveTouch,
   detectMobile, detectDesktopSafari, defaultFlightMode, loadFlightMode, saveFlightMode, toggleAcro,
@@ -1509,18 +1536,18 @@ import {
   LINE_GHOST_HZ, LINE_GHOST_MAX, lineDeltaMs, fmtSignedDelta, visibleSplits,
   trackLink, trackCodeFromHash, trackFromLinkCode,
   sprintForMap, sprintLoopOf, isSprintTrackId,
-} from "./sim-tracks.js?v=4fd60ca0f228";
-import {buildMap, MAP_ORBIT, MAP_LOOKS, makeFlagMesh, setIndoorLights, installCityExploreColliders} from "./sim-maps.js?v=569bc4c354a2";
+} from "./sim-tracks.js?v=6dece9758b66";
+import {buildMap, MAP_ORBIT, MAP_LOOKS, makeFlagMesh, setIndoorLights, installCityExploreColliders} from "./sim-maps.js?v=ca9c48d457c7";
 import {
   ROOM_KEY, ROOM_TRACK_ID, DEFAULT_ROOM,
   normalizeRoomSpec, loadRoom, saveRoom, planRoom, roomSignature,
   formatRoomSize, parseRoomQuery,
-} from "./sim-room.js?v=24e9d8faefb5";
+} from "./sim-room.js?v=8bf6d4023d48";
 import {createFeel,applyRatePreset,RATE_PRESETS,loadFloatiness,saveFloatiness,FLOATINESS_KEY,loadFov,saveFov,fovChosen,VFOV_DEFAULT,CAM_TILT_PRESETS,loadCamDeg,saveCamDeg,nudgeCamDeg,bodyUpZ,wantsTurtle,wantsEasyTurtle,EASY_TURTLE_UP_Z,stepStuck,stuckRespawnText,
   loadFirstFlight,saveFirstFlight,stepFirstFlight,firstFlightInput,FIRST_FLIGHT_TEXT,FIRST_FLIGHT_KEYS_IMG,FIRST_FLIGHT_KEYS_ALT,FIRST_FLIGHT_PACK_TEXT,
   loadStickOverlay,saveStickOverlay,stickOverlayOn,createStickOverlay,STICK_OVERLAY_PHONE,
   SPEED_UNITS,SPEED_UNITS_KEY,loadSpeedUnits,saveSpeedUnits,speedUnitsOn,speedText,
-  legendHtml,keysCardHtml,SAFARI_RADIO_LINE} from "./sim-feel.js?v=ae22474c7c86";
+  legendHtml,keysCardHtml,SAFARI_RADIO_LINE} from "./sim-feel.js?v=387ba5ba9fba";
 import {LOOK,lookVfov,yawBlurPx,lookShadowProxy,lookEnableKtx2} from "./sim-look.js?v=80d078d46f9c";
 import {
   RATE_TYPES, RATE_TYPE_LABELS, RATE_FIELDS, RATE_SLIDER_RANGES,
@@ -1542,7 +1569,7 @@ import {
 } from "./sim-build.js?v=1dedc1c1fd57";
 import {
   COACH_KEY, createCoach, drillById, roomDoorway,
-} from "./sim-coach.js?v=20feeaddca79";
+} from "./sim-coach.js?v=95ae4e528061";
 import {
   TRICKS_KEY, createTricks, trickLineupText,
   MEDAL_NAMES, medalRank, nextMedal, geoHash, runBoardKey, medalKey, formatScoreFull,
@@ -1577,9 +1604,9 @@ import {
   sparksLabel, menuSparksText, allSkins, catalogSkinById, catalogSkinUnlocked,
   catalogSkinLabel, loadCatalogSkinId, saveCatalogSkinId, resolveCatalogSkin,
   freestyleSecretsActive, placementsFor, isSecretsMap,
-} from "./sim-secrets.js?v=7ee10af1b558";
+} from "./sim-secrets.js?v=aa9477516095";
 import {hasHunt,huntTitle,makeHunt,huntStep,huntTick,huntReset,huntSave,huntCounts,huntComplete,huntList,
-  fmtHuntTime,huntShareText,GAP_HUNT_KEY} from "./sim-gap-hunt.js?v=6021c5681af8";
+  fmtHuntTime,huntShareText,GAP_HUNT_KEY} from "./sim-gap-hunt.js?v=f800e513989a";
 window._simBooted=true; // tells the watchdog above the module actually executed
 // GLTFLoader is imported dynamically, and only after the first painted frame:
 // kicking the CDN + ~40 GLBs on boot contended with first paint on phones.
@@ -1721,7 +1748,7 @@ function mapLoop(mapId){
   return builtinTracks.find(t=>t.map===mapId&&t.legacyId==null&&!t.freestyle&&t.gates&&t.gates.length>1)||null;
 }
 // The map's race, the one the offer, T and RACE fly: its sprint, else its
-// loop, or null; none on a closed map (mapOpen: the Playground's races are
+// loop, or null; none on a closed map (mapOpen: an archived map's races are
 // ?dev=1 only, as the map is).
 function mapRace(mapId){
   if(!mapOpen(mapId,DEV_UI))return null;
@@ -7438,8 +7465,8 @@ function leaveRace(){
 }
 function startFreestyle(mapHint){
   const saved=savedSelection();
-  // Fly: the last map, if it is open (mapOpen: The Rig, The House, The
-  // Warehouse, or any map with ?dev=1), else the class's map (classMap: the
+  // Fly: the last map, if it is open (mapOpen: the open maps, PUBLIC_MAPS,
+  // or any map with ?dev=1), else the class's map (classMap: the
   // 65 the Rig, the 75 and 85 The Warehouse). A hint (Freestyle this map, the
   // picker) flies its map if open; a closed one (the pilot is on it from an
   // archive link) goes to the Rig, with ARCHIVE_TOAST. A map the class or
@@ -7491,14 +7518,14 @@ function syncMenuShare(){
   b.textContent=lastRunLine?'SHARE last run':'Finish a run to share';
 }
 // Fly: a map chooser. The open maps (mapOpen without ?dev=1: The Rig, The
-// House, The Warehouse, The Bando), each with its thumbnail; with ?dev=1 an archived map
+// House, The Warehouse, The Bando, The Playground), each with its thumbnail; with ?dev=1 an archived map
 // flown last is offered too. The last map flown (the saved selection) is
 // marked and has the focus, so Fly then Enter flies it again; with none saved,
 // the class's map (classMap), marked and focused but not labelled Last flown
 // (a first visit has flown nothing). A tap flies that map. A map this class
 // or core can't fly (mapRefusal) is greyed, says why, and is never the
 // marked one; a tap on it says it in full.
-const FLY_THUMBS={rig:'assets/sim-thumbs/rig.jpg',house:'assets/sim-thumbs/house.jpg',depot:'assets/sim-thumbs/depot.jpg',bando:'assets/sim-thumbs/bando.jpg'};
+const FLY_THUMBS={rig:'assets/sim-thumbs/rig.jpg',house:'assets/sim-thumbs/house.jpg',depot:'assets/sim-thumbs/depot.jpg',bando:'assets/sim-thumbs/bando.jpg',playground:'assets/sim-thumbs/playground.jpg'};
 function flyMapChoices(){
   const maps=MAPS.filter(m=>mapOpen(m.id,false));
   const saved=savedSelection();
@@ -7509,7 +7536,7 @@ function flyMapChoices(){
 }
 function openFlyPicker(){
   const {maps,last,flown}=flyMapChoices();
-  showMenuLayer('<h2>Fly</h2><p>Free flight: no gates, no timer. Pick a map.</p><div class="fly-maps'+(maps.length>2?' many':'')+(maps.length>3?' four':'')+'">'+
+  showMenuLayer('<h2>Fly</h2><p>Free flight: no gates, no timer. Pick a map.</p><div class="fly-maps'+(maps.length>2?' many':'')+(maps.length===4?' four':'')+(maps.length>4?' five':'')+'">'+
     maps.map(m=>{const no=mapRefusal(m.id);return '<button type="button" class="fly-map'+(m.id===last?' on':'')+(no?' refused':'')+'" data-fly-map="'+m.id+'">'+
       (FLY_THUMBS[m.id]?'<img src="'+FLY_THUMBS[m.id]+'" alt="" width="480" height="270">':'')+
       '<span>'+escapeHtml(m.name)+'</span>'+(no?'<small class="no">'+refusalShort(no)+'</small>':m.id===last&&flown?'<small>Last flown</small>':'')+'</button>';}).join('')+
@@ -7660,7 +7687,7 @@ function applyDailyLineMod(mod){
 function flyPickedTrack(mapId,id){
   if(id==null||id==='')return null;
   if(id==='freestyle'||isFreestyleTrackId(id))return startFreestyle(mapId);
-  if(!mapOpen(mapId,DEV_UI)){archivedToRig();return null;} // a closed map's track (the Playground's without ?dev=1)
+  if(!mapOpen(mapId,DEV_UI)){archivedToRig();return null;} // a closed map's track (an archived map's without ?dev=1)
   const refused=mapRefusal(mapId);
   if(refused){sayRefused(mapId,id,refused);return null;} // a map the class or core can't fly
   hideMenuLayer();
@@ -7914,8 +7941,8 @@ function openSkinsCard(){
 }
 function openTrackPicker(startMap){
   pickerMap=startMap||currentMap;
-  // Only open maps get a tab (mapOpen: The Rig, The House, The Warehouse, or
-  // every map with ?dev=1).
+  // Only open maps get a tab (mapOpen: the open maps, PUBLIC_MAPS, or every
+  // map with ?dev=1).
   if(!mapOpen(pickerMap,DEV_UI))pickerMap=DEFAULT_MAP;
   const layer=document.getElementById('menuLayer');
   if(layer)layer.classList.add('wide');
@@ -10997,7 +11024,7 @@ async function exportDuel(){
 // (archivedToRig); on another open map, the toast names the map it moved to.
 // A shared code names its track by id, and the page flies the track that id
 // finds (findTrack: the built-ins first), whatever map the code says: a code
-// naming a closed map's track (the Playground's without ?dev=1) is closed.
+// naming a closed map's track (an archived map's without ?dev=1) is closed.
 function closedTrackRef(t){
   const real=t&&t.id!=null?findTrack(t.id):null;
   return !!(real&&real.map&&!mapOpen(real.map,DEV_UI));

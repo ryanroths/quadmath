@@ -191,6 +191,12 @@ export const LOOK_SPOTS = {
   playgroundOver: { pos: [-80.5, 45.5, 59.5], target: [7, 0, -10.5] },
   playgroundStacks: { pos: [21, 7, 42], target: [57, 6.3, 0] },
   playgroundPond: { pos: [-42, 5.6, 7], target: [-42, 4.2, -38.5] },
+  // The Fly chooser's Playground thumbnail (assets/sim-thumbs/playground.jpg):
+  // high over the south of the park, past the culvert and up the tube slide
+  // to the tower, the open steel slide, the pond and its bridge.
+  // sim.html?map=playground&dev=1&quality=high&look=playgroundThumb, UI
+  // hidden, 960x540 scaled to 480x270.
+  playgroundThumb: { pos: [15.75, 26.25, 17.5], target: [-8.75, 5.25, -31.5] },
   builder: { pos: [0, 14, 0.1], target: [0, 0, 0] },
 };
 

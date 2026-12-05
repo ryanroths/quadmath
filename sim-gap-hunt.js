@@ -12,8 +12,8 @@
 // the time the last one was found in. No meshes, no textures: the page shows
 // it as a toast, a list in the menu and a card.
 
-import { mapGaps } from './sim-maps.js?v=569bc4c354a2';
-import { gateCrossing } from './sim-coach.js?v=20feeaddca79';
+import { mapGaps } from './sim-maps.js?v=ca9c48d457c7';
+import { gateCrossing } from './sim-coach.js?v=95ae4e528061';
 
 export const GAP_HUNT_KEY = 'qm_gap_hunt_v1';
 

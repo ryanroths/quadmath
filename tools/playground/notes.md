@@ -416,7 +416,7 @@ Templates: Rig #278, House #290, Warehouse #300, Bando #316 (37-48 files each).
 
 In the same change:
 - **Pins:** `test_sim_house.mjs:83`, `sim-tracks-test.mjs:256`, `test_sim_archive_routes`, `test_sim_csp`, `test_sim_mobile_launch`, and `test_sim_race_offer_page.mjs:688` if a sprint is added.
-- `FLY_THUMBS` + `assets/sim-thumbs/playground.jpg`. **There is no five-card Fly CSS rule yet.**
+- `FLY_THUMBS` + `assets/sim-thumbs/playground.jpg`. **There is no five-card Fly CSS rule yet.** (Built in (d), §16 "Release".)
 - **Daily Line:** keep the new track out of `DAILY_LINE_TRACKS` (the test exclusion, as depot and bando), or give it a `from` day after the Worker deploy.
 - Gap Hunt `HUNTS` + `test_sim_gap_hunt.mjs:80`. **Deferred (Ryan, 2026-12-04): not in the release.**
 - `DEPLOY.md`, `SIM-LINKS.md`, `docs/sim-tricks.md`.
@@ -712,10 +712,10 @@ Cost: tower to dive gate 10.9 m, dive gate to single gate 27.9 m. It adds about 
   - the Worker crediting a through-and-back between samples;
   - the floors (pinned) and the pace bots: 1.7 x Ryan's times, one pass each, raced as the page runs a line (starts at gate 0, every gate in order, no miss, one finish just before its time).
   Mutation checks: dropping the zone in `updateGates`, the flat ring, the share-code guard, the Worker's near-plane credit or its direction check each fails a test, and so does putting back the old 3-circuit loop ghost.
-- Not touched: `PUBLIC_MAPS`, `DAILY_LINE_TRACKS`, `FLY_THUMBS`, builder and share. These drop the square fields, so a builder copy of a Playground track (dev only) flies its frames as rings: the old 0.84 u sphere, the dive ring upright, the dive gate either way. The built-in tracks are unaffected.
+- Not touched: `PUBLIC_MAPS`, `DAILY_LINE_TRACKS`, `FLY_THUMBS`, builder and share (`PUBLIC_MAPS` and `FLY_THUMBS` changed in (d); builder and share still not, §16 "Release"). These drop the square fields, so a builder copy of a Playground track (dev only) flies its frames as rings: the old 0.84 u sphere, the dive ring upright, the dive gate either way. The built-in tracks are unaffected.
 
 ### 15.6 Boards and the Worker deploy
-- No Playground board until release. `build_builtin_boards.mjs` keys on `PUBLIC_MAPS`; the page's `builtinBoardTrack` needs `mapOpen(map,false)`; the Worker answers NO BOARD.
+- No Playground board until release (done in (d): ten board tracks). `build_builtin_boards.mjs` keys on `PUBLIC_MAPS`; the page's `builtinBoardTrack` needs `mapOpen(map,false)`; the Worker answers NO BOARD.
 - At the v0.10.0 deploy, after the ramp physics is frozen:
   - Add `'playground'` to `PUBLIC_MAPS`, run `node tools/build_builtin_boards.mjs --write`, and update the board id pin (`test_leaderboard_builtin_boards.mjs:91`, 8 today, 10 after).
   - The square-gate Worker code is already in `sim-retention.js`, so it ships with whichever Worker deploy comes next. The 8 live boards are ring-only, so nothing changes for them. Custom submit takes a gate's `zone` from the POST, so a custom track posted with a square gate gets the square check on its own board. Custom tracks are insert-only and the square row changes the board key, so that only makes a new board; no existing board changes (review finding, checked).
@@ -732,7 +732,7 @@ Cost: tower to dive gate 10.9 m, dive gate to single gate 27.9 m. It adds about 
 - PHYS_VER bumps when physics on an existing map changes, so a ramp fix after the boards open resets every board. That is why the boards open with v0.10.0.
 
 ### 15.7 Race offer and Tracks picker (built)
-- `mapRace` returns null on a closed map (`mapOpen(mapId, DEV_UI)`), so the offer, T and RACE give no Playground race without `?dev=1`. With it, they give the Playground Sprint.
+- `mapRace` returns null on a closed map (`mapOpen(mapId, DEV_UI)`), so the offer, T and RACE gave no Playground race without `?dev=1` until (d); now public, they give the Playground Sprint.
 - `flyPickedTrack` sends a closed map's track to the Rig (`archivedToRig`), as an archived map's link.
 - Shared codes (line links, duel codes, track links, Import): the page flies the track the code's id finds, built-ins first, whatever map the code names. So a hand-made code could name `playground-loop` under the Rig's map. `closedTrackRef` sends such a code to the Rig. The hole was older than the Playground (it reached every closed map's tracks); the review found it.
 - Tracks picker: the tabs are filtered by `mapOpen(id, DEV_UI)`. With `?dev=1` the Playground lists Freestyle, Playground Sprint and Playground Loop.
@@ -762,6 +762,7 @@ Points column: outdoor (`playground` is not in `INDOOR_IDS`). Scored on PR A's r
 - Side finding: Bando is in `INDOOR_IDS` although it is outdoors.
 
 ### 15.9 Unlisted: not built (ruling 4)
+- **Done in (d), v0.10.0 (2026-12-05): public.** The list below is what it took; §16 "Release" has what was built.
 - The map stays `?dev=1` only until public release. `?map=playground` without it lands on the Rig.
 - **Release** (one commit, then one deploy, with v0.10.0):
   - `PUBLIC_MAPS`;
@@ -774,7 +775,7 @@ Points column: outdoor (`playground` is not in `INDOOR_IDS`). Scored on PR A's r
 - **Still to do:**
   - Ryan flew the sprint and the loop (2026-12-03); the floors and the pace ghosts are locked. Done.
   - Browser suites (Ryan's go 2026-12-03; one session at a time).
-  - The phone frame-rate run on the live site through `?dev=1` once this is merged dev-only.
+  - The phone frame-rate run on the live site (no `?dev=1` needed after (d)'s deploy).
   - The page-side ramp wiring when Ryan says go.
 
 ### 15.10 Where the 3-lap reading came from (2026-12-03)
@@ -923,7 +924,7 @@ Nothing here points at the Playground (these tests, sim-3d, sim-core-adapter and
   - `setMap` (every way onto a map), `?map=`, a saved map, a track link (its track kept this session), a line link, a spot link;
   - `?build=`: the build applies, then the map gives way;
   - a failed Betaflight load while on the Playground.
-  - The closed-map rule still comes first: without `?dev=1` a Playground link goes to the Rig with ARCHIVE_TOAST, as before.
+  - The closed-map rule still comes first (until (d): without `?dev=1` a Playground link went to the Rig with ARCHIVE_TOAST). Public from (d), the refusal applies without `?dev=1` too; the archive-first order is pinned on the Gym with a refusing stub.
 - Boot order:
   - The early boot (before the tracks and `?build=`) lands a refused map quietly. `applyQueryBoot` says the refusal, last of its toasts (after RESET and a build's announce).
   - A link whose `?build=` can fly the map (a 75's Playground link opened on the 85) flies it after all, unsaved, with nothing said.
@@ -944,4 +945,33 @@ Nothing here points at the Playground (these tests, sim-3d, sim-core-adapter and
 - Mutations: 74 (scratchpad block/mutate_block.py; the files restored and sha-checked after each): all caught by test_sim_playground_class_guard.mjs, the rooms, duels, boot and Worker paths by its text pins.
 - Review: two read-only passes, each finding put to two skeptics. The first (page, tests, ruling and text): 7 survived, all fixed (the boot refusal covered by RESET; `?build=` judged with the old class; the room refusal a plain, upper-cased toast; a Tune paste moving the pilot; this section missing; the boards test's name; tracks.md's 85 floors). The second, on the fixes: 6 survived, all fixed (the early boot's refusal before `?build=`; FLY THE 75 on a duel with no pad and no line banner; a later boot step covered by the refusal; FLY THE 75 offered to a 65 or 75; test_sim_map_boot.mjs's `?core=js` cases on the Playground; this section).
 - Node: 93 files, 90 pass; the 3 known fail (coach and rig_daily: the vendored VERSION; house_yard: origin/main's house-loop ghost). Stamps current.
-- Browser, not yet run (ask first): the greyed cards and tabs, the boot toast order on a real load, FLY THE 75 from a boot, a saved 85 build reloading on the Playground, `test_sim_map_boot.mjs`'s js tours.
+- Browser (Ryan's go 2026-12-05, TX16S unplugged; scratchpad block/browser_checks.mjs, judged by judge_browser.py): 31 of 31.
+  - A, a saved 85 with the Playground saved: boots The Warehouse, unsaved, the refusal the last toast with FLY THE 75; Fly's card and the Tracks tab greyed ("Needs the 65 or 75", the reason over the list), no other; a card, tab row pick refused in place.
+  - B, a 65 `?core=js` Playground link: the Rig on the js core, the core's wording last, no FLY THE 75; Fly's card "Needs the Betaflight core".
+  - C, an 85 Playground link: The Warehouse, unsaved, RESET then the refusal; FLY THE 75 flies the Playground on the 75, bf core, Drone type's change saved, the 85 greyed there; Drone type 85 refused, the picker put back.
+  - D, a saved 85 reloaded twice: The Warehouse each time, the Playground still saved, the refusal last; FLY THE 75 from there.
+  - E, `?build=` links: a 75 build on the 85 flies the Playground, unsaved, nothing said; an 85 build on the 65 applies and the map gives way, the refusal last (its build announce is overwritten by RESET in the same task: only the refusal shows).
+  - F, control: a `?map=` link saves its map anyway.
+  - `test_sim_map_boot.mjs`'s js tours: pass.
+
+**Release: (c) and (d) on `sim/v010-release-pg` (2026-12-05; worktree `files-release-pg`, off 7915e48)**
+- Ryan flew the fly tree 2026-12-04/05 on the R6 bundle: slide disarm on both slides, a Tune edit on the deck applies, the 85 refused with FLY THE 75.
+- (c) f9f0f35: 0fcd79e..02b0985 squashed onto (a)+(b), as `notes/physics-v010/v010-release-report.md` step 7 items 1-8 say. The LOCAL ONLY bundles (e2531a2, f074540, 60ef815) dropped; vendor/ is (a)'s v0.10.0 (the R6 wasm, b24dd04c). Pace ghosts rebuilt for PHYS 9 (`phys` 8 to 9 only). Its tree is the dry run's: Node 99 of 99.
+- (d) going public, layout 64d917e730ed (no layout change):
+  - `PUBLIC_MAPS` gains `'playground'`; `node tools/build_builtin_boards.mjs --write`: ten board tracks (`playground-loop` with its four frames' square fields, `playground-sprint`); the 85 has none there at run time (`boardClassesFor`): 28 boards.
+  - `FLY_THUMBS.playground`, `assets/sim-thumbs/playground.jpg` (480x270, q84; `sim-looks.js` `playgroundThumb`, shot at 960x540 with the UI hidden).
+  - Fly's five-card chooser (`.five`, only at more than four cards; `.four` only at exactly four): a row of five in a 952 px layer, 160x90 thumbnails; three over two, centred, at 572 px beside the launch card (559 < width < 1416, height 500 or more; 156 px thumbnails on a desktop, as the three were); a row of five at 764 px with 6 px gaps on a short landscape phone (128x72 at 844x390, about 100 px at 667x375, where the longer names wrap); two columns at 559 px or less, the fifth centred, each card a whole number of pixels tall (the thumbnail's height rounded through container units, its lines 16 and 12 px). With `?dev=1` and six cards, two rows of three.
+  - Comments that called the Playground closed now say "an archived map's"; the closed-map tests use the Gym (`gym-court`) as the stand-in.
+  - Both exemptions dropped (the Daily Line pool keeps the Playground out, now as for The Warehouse and The Bando: none asked for; a sprint's board is checked on every map).
+  - Pins: `test_leaderboard_builtin_boards` (ids, square fields kept, the honest run through the dive gate from above), `test_sim_playground`, the class guard, `sim-tracks-test`, `test_sim_house`, `test_sim_archive_routes` (five cards), `test_sim_csp` (five maps; the js core's Playground row refused in place; back on the Rig before the room), `test_sim_mobile_launch` (five cards), `test_sim_race_offer_page` (the longest name now RACE THE PLAYGROUND), `smoke_sim_headed` (a greyed card refused in place).
+  - Copy: `index.html`, `SIM-LINKS.md`, `workers/sim-leaderboard/DEPLOY.md`, `docs/sim-art-direction.md`, `docs/sim-tricks.md` (the Playground's 111 gap volumes).
+- Browser (2026-12-05, after the physics session's "clear"; one at a time, 0 leftovers after each). The block's checks ran on (d) before the whole-pixel cards (a CSS rule for phones 559 px wide or less, nothing they read); the rest on the tip:
+  - The block's checks: 31 of 31 without `?dev=1` (scratchpad block/browser_checks_pub.mjs) and 31 of 31 with it.
+  - `test_sim_mobile_launch`: 2 of 2, twice. Before the whole-pixel cards, portrait 390x844 failed: the probe's point 3 px in from Close's bottom-right corner sits 9.9 px from the centre of its 10 px radius, so a fractional row (78.19 px thumbnails) put it outside.
+  - `test_sim_archive_routes` 1 of 1; `test_sim_csp` 11 pass, 1 skipped (no Playwright), its rooms run through `WRANGLER=` (files' leaderboard install; `wrangler dev`, nothing deployed): the room made on the Rig, joined from the js tab; `test_sim_race_offer_page` 9 pass, 1 skipped (the RO_WORKER_ROOT probe).
+  - Fly sweep (scratchpad block/fly_sweep.mjs: the test's phone emulation and probe at 14 sizes, against fd3add8's four cards). The 3 px corner probe already missed before (d) at 360, 375, 393, 414 and 430 wide, 812x375, and on Close at every desktop size. Now Close is clean at every phone size and at 1440 wide and up. Corner misses remain at 375, 412, 414 and 812x375 (fractional card widths) and on the top cards at 1280-1366 (87.75 px thumbnails). At 1024x768 the chooser sits under the launch card and scrolls, as the four did (Close at y 842, was 943). Not changed: no test covers them, and a tap there still lands.
+- Known, not changed:
+  - Between the Pages publish and the Worker deploy a Playground run gets `NO BOARD`.
+  - A hand-made code naming `playground-loop` under another open map's id flies the built-in track its id finds, as for every public map's tracks (`closedTrackRef` covers closed maps only); `setMap`'s guard still refuses the 85 and the js core on the Playground.
+  - The 667x375 phone gets about 100 px thumbnails in the row of five (under the 120 px the four kept).
+  - Builder and share still drop square-gate fields (`openBuilder`, `sim-tracks.js` `sharePayload` / `fromSharePayload`, `saveCustomTracks`). Now that the map is public, a pilot's builder copy of Playground Loop flies its four frames as rings (0.84 u sphere, the dive ring upright, either way) on its own custom board; the built-in tracks and boards are unaffected. Review finding 2026-12-05; Ryan's call.

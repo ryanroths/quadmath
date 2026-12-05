@@ -11,8 +11,9 @@
 // - the slides drawn smooth: each ramp once, as the solid sim-core rides; the
 //   stepped slices collide but are not drawn; nothing drawn stands above a
 //   ramp by more than 1 mm;
-// - its race loop and sprint (tools/build_playground_tracks.mjs): ?dev=1
-//   only, the sprint the loop's first 5 gates, no board; the 28 in frames
+// - its race loop and sprint (tools/build_playground_tracks.mjs): public
+//   with v0.10.0, boards for the 65 and 75, the sprint the loop's first 5
+//   gates; the 28 in frames
 //   square gates (the whole opening less the quad's half-width counts, the
 //   dive gate only down through it), on the page and in the Worker.
 import test from 'node:test';
@@ -46,13 +47,13 @@ if (!globalThis.document) {
 const built = buildMap(THREE, 'playground');
 const R = PLAYGROUND.boxes;
 
-test('a dev-only outdoor whoop map, on the map list', () => {
+test('a public outdoor whoop map (v0.10.0), on the map list', () => {
   assert.ok(MAP_IDS.includes('playground'));
   const m = MAPS.find((x) => x.id === 'playground');
   assert.ok(m, 'in MAPS');
   assert.equal(m.class, 'whoop');
   assert.equal(m.indoor, false);
-  assert.equal(PUBLIC_MAPS.includes('playground'), false, 'behind ?dev=1 until it is flown and public');
+  assert.equal(PUBLIC_MAPS.includes('playground'), true, 'public with v0.10.0');
   // Generated from notes/playground/layout.json, which names its geometry's version (layout_version).
   assert.match(PLAYGROUND_LAYOUT, /^[0-9a-f]{12}$/, 'the layout version it was built from');
 });
@@ -392,7 +393,7 @@ const readJson = (rel) => JSON.parse(readFileSync(join(root, rel), 'utf8'));
 // The 28 in frames on the loop, by their gap's name: its gate index.
 const FRAMES = { 'tower-W1': 5, 'dive-gate': 6, 'gate-single': 7, 'gcube-N': 12 };
 
-test('the race loop and sprint: ?dev=1 only, the sprint the loop\'s first 5 gates, no board; built from tools/playground/line.json', () => {
+test('the race loop and sprint: public, boards for the 65 and 75, the sprint the loop\'s first 5 gates; built from tools/playground/line.json', () => {
   const mine = BUILTIN_TRACK_FILES.filter((t) => t.map === 'playground');
   assert.deepEqual(mine.map((t) => [t.id, t.name, t.file]), [
     ['playground-loop', 'Playground Loop', 'tracks/playground-loop.json'],
@@ -400,9 +401,13 @@ test('the race loop and sprint: ?dev=1 only, the sprint the loop\'s first 5 gate
   ], 'the loop, then its sprint');
   assert.deepEqual(readJson('tracks/catalog.json').tracks.filter((t) => t.map === 'playground'), mine);
   assert.equal(sprintForMap('playground'), 'playground-sprint');
-  assert.equal(PUBLIC_MAPS.includes('playground'), false, 'not public until its release');
-  assert.deepEqual([mapOpen('playground', false), mapOpen('playground', true)], [false, true]);
-  assert.equal(BUILTIN_BOARD_TRACKS.some((t) => t.map === 'playground'), false, 'no board: they open with the v0.10.0 deploy');
+  assert.equal(PUBLIC_MAPS.includes('playground'), true, 'public with v0.10.0');
+  assert.deepEqual([mapOpen('playground', false), mapOpen('playground', true)], [true, true]);
+  // The Worker's copy (sim-builtin-boards.js): both tracks, the loop with its
+  // four frames for the square check (the 85 has no board: boardClassesFor).
+  assert.deepEqual(BUILTIN_BOARD_TRACKS.filter((t) => t.map === 'playground').map((t) => t.id), ['playground-loop', 'playground-sprint'], 'its boards open with the v0.10.0 deploy');
+  assert.deepEqual(BUILTIN_BOARD_TRACKS.find((t) => t.id === 'playground-loop').gates.map((g, i) => (g.zone === 'square' ? i : -1)).filter((i) => i >= 0),
+    Object.values(FRAMES).sort((a, b) => a - b), 'the loop\'s board copy keeps its 28 in frames');
   const line = playgroundLine();
   assert.equal(line.layout, PLAYGROUND_LAYOUT, 'line.json is from the locked layout (python tools/playground/tracks.py)');
   for (const [rel, text] of playgroundFiles(line)) {
@@ -573,24 +578,28 @@ test('the Worker\'s copy: the same crossings; a run down the loop line passes al
 test('board keys: a ring-only track\'s canon is as it was (every built-in board keeps its key); a square gate is in its track\'s', () => {
   const round = (v, dp) => { const q = 10 ** dp, x = Math.round(v * q) / q; return x === 0 ? 0 : x; };
   const before = (t) => JSON.stringify([String(t.map), t.gates.map((g) => [round(+g.x, 2), round(+g.y, 2), round(+g.z, 2), round(+g.ry || 0, 3), round(+g.size, 2), g.solid ? 1 : 0])]);
-  assert.ok(BUILTIN_BOARD_TRACKS.length >= 8);
-  for (const t of BUILTIN_BOARD_TRACKS) assert.equal(customTrackCanon(t), before(t), t.id);
+  const ringOnly = BUILTIN_BOARD_TRACKS.filter((t) => t.gates.every((g) => g.zone !== 'square'));
+  assert.ok(ringOnly.length >= 9, 'the 8 boards before the Playground, and its sprint');
+  for (const t of ringOnly) assert.equal(customTrackCanon(t), before(t), t.id);
   const loop = readJson('tracks/playground-loop.json');
+  // The Worker's copy of the loop keys as the page's track file does.
+  assert.equal(customTrackCanon(BUILTIN_BOARD_TRACKS.find((t) => t.id === 'playground-loop')), customTrackCanon(loop), 'the loop\'s board: one key, page and Worker');
   const rings = { ...loop, gates: loop.gates.map(({ x, y, z, ry, size, solid }) => ({ x, y, z, ry, size, solid })) };
   assert.equal(customTrackCanon(rings), before(rings));
   assert.notEqual(customTrackCanon(loop), customTrackCanon(rings), 'the frames are part of the key');
   assert.ok(customTrackCanon(loop).includes(',0,["s",2.489,1,-1]]'), 'the dive gate: square, 2.489 a side, flat, down');
 });
 
-test('the race offer, T and RACE: no Playground race without ?dev=1; the Tracks picker\'s way in leaves a closed map\'s track for the Rig', () => {
+test('the race offer, T and RACE: the Playground\'s sprint, public; the Tracks picker\'s way in leaves a closed map\'s track for the Rig', () => {
   const html = readFileSync(join(root, 'sim.html'), 'utf8').replace(/\r\n/g, '\n');
   const pick = (name) => { const i = html.indexOf(`function ${name}(`); assert.ok(i > 0, name); return html.slice(i, html.indexOf('\n}', i) + 2); };
   const tracks = BUILTIN_TRACK_FILES.filter((m) => m.legacyId == null).map((m) => normalizeTrack(readJson(m.file), m.id));
   const race = (dev) => new Function('builtinTracks', 'sprintForMap', 'mapOpen', 'DEV_UI', `${pick('mapLoop')}\n${pick('mapRace')}\nreturn mapRace;`)(tracks, sprintForMap, mapOpen, dev);
-  assert.equal(race(false)('playground'), null, 'no race offered on the Playground without ?dev=1');
-  assert.equal(race(true)('playground').id, 'playground-sprint', 'with it, its sprint');
-  assert.deepEqual(['rig', 'house', 'depot', 'bando'].map((m) => race(false)(m).id), ['rig-sprint', 'house-sprint', 'depot-sprint', 'bando-loop-v2'], 'the open maps\' races as they were');
-  // refuse: what mapRefusal says of the Playground (the 85, ?core=js, a failed Betaflight load); '' = flyable.
+  assert.equal(race(false)('playground').id, 'playground-sprint', 'public: its sprint without ?dev=1');
+  assert.equal(race(false)('gym'), null, 'none on a closed map without ?dev=1');
+  assert.ok(race(true)('gym'), 'with it, the closed map\'s race');
+  assert.deepEqual(['rig', 'house', 'depot', 'bando', 'playground'].map((m) => race(false)(m).id), ['rig-sprint', 'house-sprint', 'depot-sprint', 'bando-loop-v2', 'playground-sprint'], 'the open maps\' races');
+  // refuse: what mapRefusal says of the map flown (the Playground: the 85, ?core=js, a failed Betaflight load); '' = flyable.
   const fly = (dev, map, id, refuse = '') => {
     const calls = [];
     const log = (name) => () => { calls.push(name); };
@@ -599,12 +608,14 @@ test('the race offer, T and RACE: no Playground race without ?dev=1; the Tracks 
       `let sessionLive = false, activeTrackId = null;\n${pick('flyPickedTrack')}\nreturn flyPickedTrack;`)(
       mapOpen, dev, () => false, log('startFreestyle'), log('archivedToRig'), log('hideMenuLayer'), log('leaveRace'), null,
       log('toggleStartMenu'), log('setMap'), log('resetQuad'), null, log('toast'), () => '',
-      (m) => (m === 'playground' ? refuse : ''), (m, t, msg) => calls.push('sayRefused ' + m + ' ' + t + ' ' + msg));
+      (m) => (m === map ? refuse : ''), (m, t, msg) => calls.push('sayRefused ' + m + ' ' + t + ' ' + msg));
     f(map, id);
     return calls;
   };
-  assert.deepEqual(fly(false, 'playground', 'playground-sprint'), ['archivedToRig'], 'without ?dev=1: to the Rig, as an archived map\'s link');
-  assert.deepEqual(fly(false, 'playground', 'playground-sprint', 'NO'), ['archivedToRig'], 'a closed map wins over a refusal: the Rig, not a dev-only map\'s message');
+  assert.ok(fly(false, 'playground', 'playground-sprint').includes('setMap'), 'public: flown without ?dev=1');
+  assert.deepEqual(fly(false, 'playground', 'playground-sprint', 'NO'), ['sayRefused playground playground-sprint NO'], 'public, a class or core it refuses: said, not flown');
+  assert.deepEqual(fly(false, 'gym', 'gym-court'), ['archivedToRig'], 'a closed map without ?dev=1: to the Rig, as an archived map\'s link');
+  assert.deepEqual(fly(false, 'gym', 'gym-court', 'NO'), ['archivedToRig'], 'a closed map wins over a refusal: the Rig, not a dev-only map\'s message');
   assert.ok(fly(true, 'playground', 'playground-loop').includes('setMap'), 'with it: flown');
   assert.deepEqual(fly(true, 'playground', 'playground-loop', 'NO'), ['sayRefused playground playground-loop NO'], 'with it, a class or core it refuses: said, not flown');
   assert.ok(fly(false, 'rig', 'rig-sprint').includes('setMap'), 'an open map\'s: flown');
@@ -643,15 +654,16 @@ test("sim.html: a track's square gates reach the page's gate check (spawnTrackDa
   assert.deepEqual(check({ x: dv.x, y: dv.y - 0.3, z: dv.z }, { x: dv.x, y: dv.y + 0.3, z: dv.z }, 6, 65), { type: 'none' }, 'not up through it');
 });
 
-test('a shared code naming a Playground track goes to the Rig without ?dev=1, whatever map the code says (line link, duel, track link, Import)', () => {
+test('a shared code naming a closed map\'s track goes to the Rig without ?dev=1, whatever map the code says (line link, duel, track link, Import); the Playground\'s are open', () => {
   const html = readFileSync(join(root, 'sim.html'), 'utf8').replace(/\r\n/g, '\n');
   const pick = (name) => { const i = html.indexOf(`function ${name}(`); assert.ok(i > 0, name); return html.slice(i, html.indexOf('\n}', i) + 2); };
   const tracks = BUILTIN_TRACK_FILES.filter((m) => m.legacyId == null).map((m) => normalizeTrack(readJson(m.file), m.id));
   const findTrack = (id) => tracks.find((t) => t.id === id) || null;
   const closed = (dev) => new Function('findTrack', 'mapOpen', 'DEV_UI', `${pick('closedTrackRef')}\nreturn closedTrackRef;`)(findTrack, mapOpen, dev);
-  assert.equal(closed(false)({ id: 'playground-loop', map: 'rig' }), true, 'a Playground id under the Rig\'s map');
-  assert.equal(closed(false)({ id: 'playground-sprint', map: 'house' }), true);
-  assert.equal(closed(true)({ id: 'playground-loop', map: 'rig' }), false, 'with ?dev=1, open');
+  assert.equal(closed(false)({ id: 'gym-court', map: 'rig' }), true, 'a closed map\'s id under the Rig\'s map');
+  assert.equal(closed(false)({ id: 'garage-bench', map: 'house' }), true);
+  assert.equal(closed(true)({ id: 'gym-court', map: 'rig' }), false, 'with ?dev=1, open');
+  assert.equal(closed(false)({ id: 'playground-loop', map: 'playground' }), false, 'the Playground\'s: public');
   assert.equal(closed(false)({ id: 'rig-sprint', map: 'rig' }), false, 'an open map\'s track');
   assert.equal(closed(false)({ id: 'custom-abc', map: 'rig' }), false, 'a pilot\'s own track (no built-in by that id)');
   assert.ok(pick('applyDuel').includes('if(t&&((t.map&&!mapOpen(t.map,DEV_UI))||closedTrackRef(t))){archivedToRig();return;}'), 'line links and duel codes');

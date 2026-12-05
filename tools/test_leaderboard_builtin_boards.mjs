@@ -10,7 +10,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { makePaceGhost, PUBLIC_MAPS, isSprintTrackId } from '../sim-tracks.js';
+import { makePaceGhost, PUBLIC_MAPS, isSprintTrackId, normalizeGate } from '../sim-tracks.js';
 import {
   PHYS_VER, builtinTrackHash, builtinBoardKey, BUILTIN_BOARD_KEY_RE, BUILTIN_BOARD_ROWS, BUILTIN_BOARD_GHOSTS,
   lineRunPasses, lineRunSplits, hashPilotToken, ghostDigest, dailyLineFor, utcDateId, addUtcDays, MISS_PENALTY_MS,
@@ -64,6 +64,15 @@ function pageRun(t, { speed = 8, seed = 0, name = 'RyFly', gates = t.gates } = {
   return g;
 }
 
+// The page's line through a flat square gate that is passed downward only
+// (the Playground Loop's dive gate: zone 'square', flat, dir -1): a pilot
+// climbs over it and drops through. The pace bot's spline through gate
+// centres is level there, so the run goes via a point above and one below.
+function viaGates(t) {
+  return t.gates.flatMap((g) => (g.zone === 'square' && g.flat && g.dir < 0
+    ? [{ ...g, y: g.y + 2, z: g.z + 3 }, g, { ...g, y: g.y - 2, z: g.z - 3 }] : [g]));
+}
+
 // A run whose time from gate 0 to the finish is within 100 ms of ms: a smooth
 // page-shaped run (pageRun) at the speed that lands it there, near the class
 // cap. Submitted with timeMs set to ms, which the board takes as its time
@@ -88,11 +97,16 @@ async function body(t, ghost, extra = {}) {
 test('sim-builtin-boards.js is the public maps\' tracks, as tracks/*.json has them', () => {
   const have = readFileSync(join(root, 'sim-builtin-boards.js'), 'utf8').replace(/\r\n/g, '\n');
   assert.equal(have, builtinBoardsModule(), 'node tools/build_builtin_boards.mjs --write');
-  assert.deepEqual(BUILTIN_BOARD_TRACKS.map((t) => t.id), ['rig-loop', 'rig-sprint', 'house-loop', 'house-sprint', 'house-backyard-lap', 'depot-loop', 'depot-sprint', 'bando-loop-v2']);
+  assert.deepEqual(BUILTIN_BOARD_TRACKS.map((t) => t.id), ['rig-loop', 'rig-sprint', 'house-loop', 'house-sprint', 'house-backyard-lap', 'depot-loop', 'depot-sprint', 'bando-loop-v2', 'playground-loop', 'playground-sprint']);
   assert.deepEqual([...new Set(BUILTIN_BOARD_TRACKS.map((t) => t.map))].sort(), [...PUBLIC_MAPS].sort());
   for (const t of builtinBoardTracks()) {
     const file = JSON.parse(readFileSync(join(root, 'tracks', t.id + '.json'), 'utf8'));
-    assert.deepEqual(track(t.id).gates, file.gates.map(({ x, y, z, ry, size, solid }) => ({ x, y, z, ry, size, solid: !!solid })), t.id);
+    // A square gate keeps its frame (the Playground Loop's 28 in frames).
+    assert.deepEqual(track(t.id).gates, file.gates.map((g) => {
+      const n = normalizeGate(g);
+      return { x: g.x, y: g.y, z: g.z, ry: g.ry, size: g.size, solid: !!g.solid,
+        ...(n.zone === 'square' ? { zone: 'square', open: n.open, flat: n.flat, dir: n.dir } : {}) };
+    }), t.id);
   }
 });
 
@@ -121,10 +135,10 @@ test('names: the rules, look-alikes are one key, reserved and blocked names refu
   for (const bad of ['Fuuck', 'Phuck', 'VVhore', 'P0rn', 'Asss', 'Pisss', 'Dickk']) assert.equal(pilotNameProblem(bad), 'NAME NOT ALLOWED', bad);
 });
 
-test('a built-in board takes an honest run on each of the five tracks: splits, digest, ghost, place', async () => {
+test('a built-in board takes an honest run on each of its tracks: splits, digest, ghost, place', async () => {
   const env = { DB: sqliteD1() };
   for (const t of BUILTIN_BOARD_TRACKS) {
-    const ghost = pageRun(t);
+    const ghost = pageRun(t, { gates: viaGates(t) });
     const r = await call(env, 'POST', '/api/builtin/submit', await body(t, ghost));
     assert.equal(r.status, 200, t.id + ': ' + r.json.reason);
     assert.equal(r.json.improved, true);

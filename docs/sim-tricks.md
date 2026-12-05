@@ -361,8 +361,13 @@ combo banked when it timed out).
 
 What counts as a pass:
 
-- The Rig, the House, the Warehouse, the Bando and the archived Warehouse
-  carry their intentional gaps as volumes (sim-maps.js `mapGaps`): crate
+- The Rig, the House, the Warehouse, the Bando, the Playground and the
+  archived Warehouse carry their intentional gaps as volumes (sim-maps.js
+  `mapGaps`; the Playground's 111 from sim-playground.js: the tower's
+  windows and hatches, the bridge's rails and piers, the parasols'
+  windows, the monkey bars and their rungs, under the hop bars, the peek
+  panel's three holes, the swing bay, the arches, the culvert, through the
+  tube slide and under the open one, the gates): crate
   slots, pipe and riser slits, tunnel, loft hole; bookshelf gap, under the
   patio table and the backyard's (sim-house-yard.js: the windows, the
   doggy door, the slide, the pool ladder, the trampoline, the swings, the
@@ -451,7 +456,7 @@ backwards on the opposite side. `sim-tricks.js` `CRADLE`, `cradleStep`:
   legs, 0.36–0.90 m; not a pot, a nightstand or the mower). Walls, decks,
   floors and ceilings are never posts. The census (2026-11-20, as the page
   builds the colliders): Rig 15, House 52 (28 of them legs), Warehouse 125,
-  Bando 59, and no clutter.
+  Bando 59, and no clutter; the Playground (2026-12-05) 85, 12 of them legs.
 - **A pass** is the post's centre crossing the line square to a level
   direction through the quad (0.1 m of hysteresis), the quad **beside** it:
   within 0.05 m of the post's height (not over a table, not under the beam

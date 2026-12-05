@@ -2,7 +2,7 @@
 // Headless Chrome: the race offer, the race count and the sprints (sim.html
 // tickRaceOffer, raceThisMap, startRun's countNote('race'), flyFullLoop).
 //   - In node: each sprint (sim-tracks.js BUILTIN_SPRINTS) is its loop's
-//     first gates (Rig 5, House 6, Warehouse 5) from the loop's pad, listed
+//     first gates (Rig 5, House 6, Warehouse 5, Playground 5) from the loop's pad, listed
 //     after its loop (a map's first track is still its loop), with a pace
 //     ghost and a board of its own; the Bando has none. The test's flight of
 //     the Rig Sprint clears the Rig's boxes and passes the Worker's check.
@@ -10,7 +10,7 @@
 //     before the offer does nothing. Free flight on the Rig, 30 s of sim time
 //     in the air, and the prompt shows, not before: "RACE THE RIG · 5 gates
 //     · T" (the Rig Sprint), off the view's centre and clear of the HUD (the
-//     Warehouse's longer name too), for 10 s of sim time. The next disarm
+//     Playground's longer name too), for 10 s of sim time. The next disarm
 //     shows it once more, held while Tune is open (which hides it) until Tune
 //     closes; the disarm after that does not. Disarmed, T from a text or
 //     number box does nothing; T itself flies the Rig Sprint as the Tracks
@@ -27,7 +27,7 @@
 //     buttons clear (and at 667x375; 375x812 keeps the whole blurb). In the
 //     air 30 s: the prompt with a RACE button, 44 px or more, clear of the
 //     sticks, the footer and the HUD at 812x375, 667x375 and 375x812 (the
-//     Warehouse's name too). One tap on RACE from the air: the Rig Sprint,
+//     Playground's name too). One tap on RACE from the air: the Rig Sprint,
 //     the arm hint at once, ARM, gate 0, the race ping with input 'touch'.
 //     Back in free flight after that race, a disarm shows nothing: no offer
 //     once a race has started.
@@ -75,7 +75,7 @@ import {
 } from '../sim-retention.js';
 import { legendHtml } from '../sim-feel.js';
 import {
-  BUILTIN_TRACK_FILES, BUILTIN_SPRINTS, sprintForMap, sprintLoopOf, isSprintTrackId, firstTrackForMap, MAPS, mapOpen,
+  BUILTIN_TRACK_FILES, BUILTIN_SPRINTS, sprintForMap, sprintLoopOf, isSprintTrackId, firstTrackForMap, MAPS,
 } from '../sim-tracks.js';
 import { BUILTIN_BOARD_TRACKS } from '../sim-builtin-boards.js';
 import { buildPath } from './coach_rig_autopilot.mjs';
@@ -723,7 +723,7 @@ test('the race offer in the source: no offer for a test pilot; T not in SIM_KEYS
   assert.ok(fn('openTrackPicker').includes('const lid=sprintLoopOf(t.id),at=lid?list.findIndex(x=>x.id===lid):-1;'));
 });
 
-test('the sprints: each its loop\'s first gates from its pad, listed after its loop, a pace ghost and a board each (none on a closed map: the Playground\'s, ?dev=1 only); none on the Bando', async () => {
+test('the sprints: each its loop\'s first gates from its pad, listed after its loop, a pace ghost and a board each; none on the Bando', async () => {
   assert.deepEqual(BUILTIN_SPRINTS.map((s) => [s.id, s.map, s.loop]), [['rig-sprint', 'rig', 'rig-loop'], ['house-sprint', 'house', 'house-loop'], ['depot-sprint', 'depot', 'depot-loop'], ['playground-sprint', 'playground', 'playground-loop']]);
   const catalog = JSON.parse(readFileSync(join(root, 'tracks', 'catalog.json'), 'utf8'));
   for (const s of BUILTIN_SPRINTS) {
@@ -751,12 +751,7 @@ test('the sprints: each its loop\'s first gates from its pad, listed after its l
     const end = g.samples[g.samples.length - 1], last = t.gates[t.gates.length - 1];
     assert.ok(Math.hypot(end[1] - last.x, end[2] - last.y, end[3] - last.z) < 0.5, s.id + ': the pace ghost ends at the last gate');
     // A board of its own: the Worker's copy is the file, keyed apart from the loop's.
-    // A closed map's (the Playground's, until its release) has none.
     const w = BUILTIN_BOARD_TRACKS.find((x) => x.id === s.id);
-    if (!mapOpen(s.map, false)) {
-      assert.equal(w, undefined, s.id + ': no board on a closed map');
-      continue;
-    }
     assert.ok(w, s.id + ' has a board');
     assert.deepEqual(w.gates, t.gates.map(({ x, y, z, ry, size, solid }) => ({ x, y, z, ry, size, solid: !!solid })));
     assert.notEqual(await builtinTrackHash(w), await builtinTrackHash(BUILTIN_BOARD_TRACKS.find((x) => x.id === s.loop)), s.id + ': its own board');
@@ -828,9 +823,9 @@ test('desktop, keyboard: T armed before 30 s does nothing; the offer at 30 s; on
       assert.equal(o1.text, 'RACE THE RIG · 5 gates · T');
       assert.equal(o1.go, null, 'no button on a keyboard');
       assertPlaced(o1, 'desktop 1280x720');
-      await P.evaluate(`document.getElementById('raceOfferMap').textContent = 'RACE THE WAREHOUSE', document.getElementById('raceOfferGates').textContent = '19 gates', true`);
+      await P.evaluate(`document.getElementById('raceOfferMap').textContent = 'RACE THE PLAYGROUND', document.getElementById('raceOfferGates').textContent = '19 gates', true`);
       await P.frames();
-      assertPlaced(await P.offer(), 'desktop 1280x720, RACE THE WAREHOUSE');
+      assertPlaced(await P.offer(), 'desktop 1280x720, RACE THE PLAYGROUND');
       await P.evaluate(`document.getElementById('raceOfferMap').textContent = 'RACE THE RIG', document.getElementById('raceOfferGates').textContent = '5 gates', true`);
     });
     // 10 s of sim time, by the page's own clock (the step that ends it can run
@@ -1023,10 +1018,10 @@ test('phone, touch: the launch line about tracks; the offer with RACE, clear at 
       assert.equal(o.text, 'RACE THE RIG 5 gates RACE', `${W}x${H}`);
       assertPlaced(o, `phone ${W}x${H}`);
       assert.ok(o.go && o.go.h >= 44 && o.go.w >= 44 && o.go.uncovered, `${W}x${H}: RACE, 44 px or more and clear ` + JSON.stringify(o.go));
-      // The longest map's name (The Warehouse) stays clear too.
-      await P.evaluate(`document.getElementById('raceOfferMap').textContent = 'RACE THE WAREHOUSE', document.getElementById('raceOfferGates').textContent = '19 gates', true`);
+      // The longest map's name (The Playground) stays clear too.
+      await P.evaluate(`document.getElementById('raceOfferMap').textContent = 'RACE THE PLAYGROUND', document.getElementById('raceOfferGates').textContent = '19 gates', true`);
       await P.frames();
-      assertPlaced(await P.offer(), `phone ${W}x${H}, RACE THE WAREHOUSE`);
+      assertPlaced(await P.offer(), `phone ${W}x${H}, RACE THE PLAYGROUND`);
       await P.evaluate(`document.getElementById('raceOfferMap').textContent = 'RACE THE RIG', document.getElementById('raceOfferGates').textContent = '5 gates', true`);
     }
     await P.size(812, 375);

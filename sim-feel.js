@@ -5,7 +5,7 @@
 //   quadmathSimFov, quadmathSimStickOverlay, quadmathSimSpeedUnits.
 // Nothing here is copied from WebFPV.
 
-import { makeWorldLabel } from './sim-art.js?v=ca0d9d2db165';
+import { makeWorldLabel } from './sim-art.js?v=fcca463592e2';
 
 export const INPUT_CHOICE_KEY = 'quadmathSimInputChoice';
 export const FLOATINESS_KEY = 'quadmathSimFloatiness';

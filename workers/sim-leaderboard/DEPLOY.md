@@ -244,10 +244,16 @@ and bans" below.
 
 ## Built-in track boards, names and bans
 
-Every race on a public map has its own board: `rig-loop`, `house-loop`,
-`house-backyard-lap`, `depot-loop` and `bando-loop-v2`
+Every race on a public map has its own board: `rig-loop`, `rig-sprint`,
+`house-loop`, `house-sprint`, `house-backyard-lap`, `depot-loop`,
+`depot-sprint`, `bando-loop-v2`, `playground-loop` and `playground-sprint`
 (`sim-builtin-boards.js`, generated from `tracks/*.json` by
-`node tools/build_builtin_boards.mjs --write`). Routes:
+`node tools/build_builtin_boards.mjs --write`). The Playground's two (from
+v0.10.0) have boards for the 65 and 75 only: the 85 can't fly the map
+(`sim-retention.js` `boardClassesFor`; its submit and the board and ghost
+GETs say `NO BOARD`, and tops leaves its rows out).
+Until the Worker is deployed with them, a Playground run gets `NO BOARD`
+too. Routes:
 
 - `POST /api/builtin/submit` `{track, trackHash, frameMm, name, timeMs, ghost, build, token}`
 - `GET /api/builtin/board?track=&class=[&name=]`: the top 20, the row count, the named pilot's place
@@ -280,8 +286,8 @@ Worker's copy of the track, never one a client sent:
 A board keeps its 200 fastest per class, each row with its time, splits
 and the ghost's digest. The full ghost is kept for the 10 fastest only,
 stored as the board serves it (its samples under the pilot's claimed name;
-at most 1600 samples, about 100 KB), so about 14 MB at most over the five
-tracks' fifteen boards. A pilot who moves into the top 10 because rows
+at most 1600 samples, about 100 KB), so about 26 MB at most over the ten
+tracks' 28 boards. A pilot who moves into the top 10 because rows
 above were deleted has no ghost until their next better run. A run slower
 than the 200th is not stored, and the reply gives its place. Builder boards
 also keep their 200 fastest. A clean Daily Line (no modifier) on one of
@@ -357,7 +363,8 @@ curl.exe -sS "https://sim-leaderboard.ryan-roths.workers.dev/api/builtin/tops?cl
 npx wrangler d1 execute quadmath-sim-leaderboard --remote --command "SELECT key, name FROM pilot_keys"
 ```
 
-The first lists the five tracks with `"top":null`. The second shows each
+The first lists each built-in track (five at this deploy, each
+`"top":null`; ten from v0.10.0). The second shows each
 earlier claim under its key (`ryfly | RyFly`).
 
 Never `migrations apply`: production's `d1_migrations` table is empty.

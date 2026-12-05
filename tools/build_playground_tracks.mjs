@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later. Part of the QuadMath simulator; see SIM-NOTICE.txt.
-// The Playground's race loop and sprint (dev only until the map's public
-// release): the track files and their pace ghosts, from
+// The Playground's race loop and sprint (public with v0.10.0): the track
+// files and their pace ghosts, from
 // tools/playground/line.json (python tools/playground/tracks.py writes it:
 // the gates in track-file form and the flown line's points, metres).
 //

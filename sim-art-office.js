@@ -4,8 +4,8 @@
 // Kenney kit (sim-art-kit.js) swaps floor clutter after first paint.
 // Procedural meshes stay if a mesh fails. Nothing from the GPL whoop sim.
 
-import { hexNum, propClearOfCourse, disposeArtGroup, swapOwnedMap } from './sim-art-city.js?v=333149101c29';
-import { OFFICE_PLAY } from './sim-maps.js?v=569bc4c354a2';
+import { hexNum, propClearOfCourse, disposeArtGroup, swapOwnedMap } from './sim-art-city.js?v=11d5fea8f084';
+import { OFFICE_PLAY } from './sim-maps.js?v=ca9c48d457c7';
 
 export const OFFICE_STOCK = Object.freeze({
   wall: 0xd6d0c6,
