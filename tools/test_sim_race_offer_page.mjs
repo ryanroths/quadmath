@@ -166,6 +166,9 @@ const PAGE = `(() => {
   // What the prompt must stay clear of, where it is on screen.
   const HUD = ['#osdTR', '#osdTL', '#osdGate', '#osdLap', '#osdBC', '#osdBR', '#menuBtn', '#gear', '#feelHud .feel-meta', '#hudArmHint',
     '#legend', '#touchBtns', '#touchLandscape', '#touchLayer .vstick.left', '#touchLayer .vstick.right', 'footer', '#stickOverlay', '#packHint', '#firstFlight', '#coachHud'];
+  // Each resize, and when the last came: the offer is placed again from the
+  // sim's tick once 250 ms have passed since (see resized() below).
+  addEventListener('resize', () => { window.__roResizeAt = performance.now(); window.__roResizes = (window.__roResizes || 0) + 1; });
   window.__ro = {
     shown,
     offer() {
@@ -177,8 +180,10 @@ const PAGE = `(() => {
       const over = HUD.map((q) => [q, document.querySelector(q)]).filter(([, e]) => e && shown(e) && hit(r, e.getBoundingClientRect())).map(([q]) => q);
       const go = document.getElementById('raceOfferGo');
       const g = shown(go) ? go.getBoundingClientRect() : null;
+      // Where each covered element is, so a failure shows what the offer was placed against (#364 item 21).
+      const overRects = Object.fromEntries(over.map((q) => [q, box(document.querySelector(q).getBoundingClientRect())]));
       return { shown: true, text: el.innerText.replace(/\\s+/g, ' ').trim(), rect: box(r), view: [W, H],
-        inView: r.left >= 0 && r.top >= 0 && r.right <= W && r.bottom <= H, overCentre: hit(r, centre), over,
+        inView: r.left >= 0 && r.top >= 0 && r.right <= W && r.bottom <= H, overCentre: hit(r, centre), over, overRects,
         go: g ? { w: Math.round(g.width), h: Math.round(g.height), uncovered: uncovered(go) } : null };
     },
     launch() {
@@ -521,6 +526,30 @@ async function openPage({ mobile, w, h, before, worker: withWorker }) {
   const sim = async () => JSON.parse(await evaluate(`JSON.stringify((() => { const s = window._sim, c = s.coreState(), v = c.velocity; return { clock: s.simClockMs(), armed: !!c.armed, air: !!c.airborne, z: c.position.z, clr: c.clearance, speed: Math.hypot(v.x, v.y, v.z), offer: s.raceOffer(), testPilot: s.testPilotUsed() }; })())`));
   // Two painted frames from now.
   const frames = () => evaluate(`new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(true))))`);
+  // A resize, then where the page leaves the offer. sim.html places it on
+  // 'resize' before the rotate note's own listener shows the note (listeners
+  // run in the order added), then again from the sim's tick once 250 ms have
+  // passed (tickRaceOffer). Chrome fires 'resize' from a rendering frame, not
+  // inside the CDP call, so when a runner stalls a read 300 ms and two frames
+  // after the reply can still see the first spot, under the note and #osdTR
+  // (#364 item 21). So: the resize event itself when the size changes (none
+  // comes when it does not), then more than 260 ms past it with the sim
+  // stepping, then two more frames (the sim's loop runs first in each, so it
+  // places the offer again before the read).
+  const resized = async (W, H) => {
+    const [w0, h0, n0] = JSON.parse(await evaluate('JSON.stringify([innerWidth, innerHeight, window.__roResizes || 0])'));
+    await size(W, H);
+    const wait = JSON.parse(await evaluate(`new Promise((done) => {
+      const s = performance.now(), c0 = window._sim.simClockMs(), event = ${w0 !== W || h0 !== H};
+      const f = () => {
+        const now = performance.now(), at = Math.max(s, window.__roResizeAt ?? 0);
+        if (event && (window.__roResizes || 0) === ${n0}) return now - s > 5000 ? done(JSON.stringify({ ok: false, why: 'no resize event in 5 s', from: [${w0}, ${h0}], view: [innerWidth, innerHeight] })) : requestAnimationFrame(f);
+        return now > at + 260 && window._sim.simClockMs() > c0 ? done(JSON.stringify({ ok: true })) : requestAnimationFrame(f);
+      };
+      requestAnimationFrame(f); })`));
+    assert.ok(wait.ok, `${W}x${H}: placed after the resize ` + JSON.stringify(wait));
+    await frames();
+  };
   const type = (text) => cdp('Input.insertText', { text });
   const loadRun = async () => {
     if (await evaluate('!!window.__run')) return;
@@ -583,7 +612,7 @@ async function openPage({ mobile, w, h, before, worker: withWorker }) {
     const r = await lb(new Request(LEADERBOARD_URL + '/api/builtin/board?track=' + track + '&class=65', { headers: { Origin: site } }), worker.env);
     return r.status === 200 ? (await r.json()).entries : { status: r.status, body: await r.json() };
   };
-  return { cdp, evaluate, key, tap, click, size, open, until, race, offer, sim, frames, type, run, top, startRace, hoverUntilOffer, flyRace, board, pings, calls, close };
+  return { cdp, evaluate, key, tap, click, size, open, until, race, offer, sim, frames, resized, type, run, top, startRace, hoverUntilOffer, flyRace, board, pings, calls, close };
 }
 
 // A freestyle run flying (sim.html fsRunTick) run out to its time at once:
@@ -981,11 +1010,10 @@ test('phone, touch: the launch line about tracks; the offer with RACE, clear at 
     await P.until(async () => !(await P.evaluate(`document.body.classList.contains('menu-open')`)), 10000, 'flying');
     const arm = () => P.tap('#touchArm');
     await flyUntilOffer(P, arm);
-    // The prompt and its RACE, at three sizes.
+    // The prompt and its RACE, at three sizes, once the page has placed it
+    // again after the resize (P.resized).
     for (const [W, H] of [[812, 375], [667, 375], [375, 812]]) {
-      await P.size(W, H);
-      await sleep(300);
-      await P.frames();
+      await P.resized(W, H);
       const o = await P.offer();
       assert.equal(o.text, 'RACE THE RIG 5 gates RACE', `${W}x${H}`);
       assertPlaced(o, `phone ${W}x${H}`);
