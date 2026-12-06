@@ -334,30 +334,46 @@ const CLICKLOG = String.raw`(() => {
 
 // In the page: the flight as the novice and the checks read it; the air time
 // as flew30 counts it (armed, the core's airborne, 4 cm clear, no box touched),
-// added up on the sim clock; the crashes.
+// added up on the sim clock; the crashes; each disarm, with what was going on.
+// Easy mode sets its reason in the tick it disarms (sim.html tickEasyArm), and
+// never while a turtle is under way. The turtle's own disarms (its re-arm out
+// of crash flip, its end) set none, so they would carry the last Easy reason:
+// a disarm whose reason has not changed since the last disarm is the turtle's
+// ('turtle') with one under way, or its end's ('turtle-end') within TURTLE_MS
+// of sim time after one, unless a crash was stamped since it ended.
+// Each also keeps the turtle phase, the pose, the contact flags and crashAt.
 const PAGE = String.raw`(() => {
   const s = window._sim;
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   const until = async (fn, ms) => { const t0 = performance.now(); while (performance.now() - t0 < ms) { if (fn()) return true; await wait(10); } return !!fn(); };
   const sim = () => s.simClockMs();
   const up = (q) => 1 - 2 * (q.x * q.x + q.y * q.y);
-  const K = { airMs: 0, crashes: 0, lastClock: null, lastCrash: s.easy().crashAt, disarms: [] };
-  let wasArmed = false;
+  const TURTLE_MS = 300;
+  const K = { airMs: 0, crashes: 0, lastClock: null, lastCrash: s.easy().crashAt, crashSeen: null, disarms: [] };
+  let wasArmed = false, turtleAt = -Infinity, whyAtDisarm = s.easy().disarmReason;
   setInterval(() => {
     const c = s.coreState(), clock = sim();
     const dt = K.lastClock == null ? 0 : Math.max(0, clock - K.lastClock);
     K.lastClock = clock;
     if (c.armed && c.airborne && c.clearance > 0.04 && !((c.contactFlags | 0) & 2)) K.airMs += dt;
-    const e = s.easy();
-    if (e.crashAt !== K.lastCrash) { K.lastCrash = e.crashAt; if (Number.isFinite(e.crashAt)) K.crashes++; }
-    if (wasArmed && !c.armed) K.disarms.push({ at: Math.round(clock), why: e.disarmReason });
+    const e = s.easy(), b = s.bfCore && s.bfCore(), phase = b ? b.turtlePhase : null;
+    if (phase != null) turtleAt = clock;
+    if (e.crashAt !== K.lastCrash) { K.lastCrash = e.crashAt; if (Number.isFinite(e.crashAt)) { K.crashes++; K.crashSeen = e.crashAt; } }
+    if (wasArmed && !c.armed) {
+      const fresh = e.disarmReason !== whyAtDisarm, crashSince = K.crashSeen != null && K.crashSeen > turtleAt;
+      const turtle = phase != null ? 'turtle' : clock - turtleAt <= TURTLE_MS && !crashSince ? 'turtle-end' : null;
+      whyAtDisarm = e.disarmReason;
+      K.disarms.push({ at: Math.round(clock), why: !fresh && turtle ? turtle : e.disarmReason, easy: e.disarmReason, fresh, phase,
+        turtleMs: Number.isFinite(turtleAt) ? Math.round(clock - turtleAt) : null, up: +up(c.quaternion).toFixed(2), clr: +(+c.clearance).toFixed(3),
+        flags: c.contactFlags | 0, crashAt: Number.isFinite(e.crashAt) ? Math.round(e.crashAt) : null, crashSeen: K.crashSeen == null ? null : Math.round(K.crashSeen) });
+    }
     wasArmed = !!c.armed;
   }, 4);
   const hintEl = document.getElementById('hudArmHint');
   function state() {
     const c = s.coreState(), e = s.easy();
     return { sim: sim(), armed: !!c.armed, clr: +c.clearance, z: +c.position.z, vz: +c.velocity.z, up: up(c.quaternion), flags: c.contactFlags, t: s.stickOverlay().stick.t,
-      air: K.airMs, crashes: K.crashes, dis: e.disarmReason, disarms: K.disarms.slice(-4), map: s.map(), menu: document.body.classList.contains('menu-open'),
+      air: K.airMs, crashes: K.crashes, dis: e.disarmReason, disarms: K.disarms.slice(-4), disarmsAll: K.disarms, map: s.map(), menu: document.body.classList.contains('menu-open'),
       prompt: !!(window._feel && window._feel.promptOpen), hint: hintEl.classList.contains('show') ? hintEl.textContent : null, mode: e.flightMode,
       card: s.firstFlight().show };
   }
@@ -561,10 +577,12 @@ test('keyboard first flights in Chrome: the hover spring flown by a novice, the 
           }
           await releaseAll();
           const fps = await api.raw('Math.round(window._sim.looks.fps.avg || 0)');
-          console.log('novice: ' + JSON.stringify({ simS: +((s.sim - sim0) / 1000).toFixed(1), airS: +(s.air / 1000).toFixed(1), crashes: s.crashes, rearms, respawns, disarms: s.disarms, mode: s.mode, fps }));
+          // Every disarm since the page was read (disarmsAll): its reason ('turtle', 'turtle-end' for the turtle's own),
+          // the turtle phase, the pose, the contact flags and crashAt (PAGE).
+          console.log('novice: ' + JSON.stringify({ simS: +((s.sim - sim0) / 1000).toFixed(1), airS: +(s.air / 1000).toFixed(1), crashes: s.crashes, rearms, respawns, disarms: s.disarmsAll, mode: s.mode, fps }));
           assert.ok(s.air >= 30000, `30 s in the air as flew30 counts it (${(s.air / 1000).toFixed(1)} s in ${((s.sim - sim0) / 1000).toFixed(1)} s)`);
           assert.equal(s.crashes, 0, 'no crash');
-          assert.ok(!s.disarms.some((x) => x.why === 'crash'), 'no crash disarm ' + JSON.stringify(s.disarms));
+          assert.ok(!s.disarmsAll.some((x) => x.why === 'crash'), 'no crash disarm ' + JSON.stringify(s.disarmsAll));
         });
 
         await st.test('from the pad (R), clear 5 m up and flat under it: no key holds a hover, W climbs, S lands and disarms, W again', async () => {
