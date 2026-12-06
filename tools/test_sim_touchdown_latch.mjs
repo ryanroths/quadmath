@@ -15,8 +15,9 @@
 //      the latch's step once a frame on the frame's state, with the contact
 //      events since the last frame): land, touch-and-go, a flare, a 112 ms
 //      hitch while held, a skim, a wall and a
-//      ceiling hit, a box top and a perch, and the Fractal75 after 90 s of
-//      flight (its hover sags past the seed's line), on touch and the keys,
+//      ceiling hit, a box top and a perch, the Fractal75 after 90 s of
+//      flight (its hover sags past the seed's line), and Easy mode's turtle
+//      on the keys (no latch through its re-arm), on touch and the keys,
 //      the Air65 and the Fractal75, crash x4 (the maps where the law is live).
 //      Run on vendor/sim-core and, where the tree has it, vendor/sim-core-b
 //      (the A/B page's B); SIM_CORE_DIRS (comma, relative to the root) picks
@@ -195,6 +196,8 @@ async function coreOf(dir, type, boxes) {
 
 // One flight. o: dir, type, input ('touch' | 'keys'), surface, start {x,y,z,vx,vz}, pilot(v) (sets v.r.thumb
 // or v.r.keys), preMs + prePilot (flown first), latch (false: none), line ('live' | 'seed'), maxMs.
+// o.turtle {r, p}: disarmed at start in pose o.quat, then Easy mode's stick turtle (startEasyTurtle),
+// stepped on the samples (bfTurtleSample); its re-arm as the page's turtleRearmed.
 async function fly(o) {
   const { dir, type, input, surface = 'floor', latch = true, line = 'live', maxMs = 4000, settleMs = 8, preMs = 0, frameMs = FRAME_MS } = o;
   const S = SURF[surface];
@@ -212,6 +215,7 @@ async function fly(o) {
     const speed = Math.hypot(s.velocity.x, s.velocity.y, s.velocity.z), hs = Math.hypot(s.velocity.x, s.velocity.y);
     const omega = Math.hypot(s.omega.x, s.omega.y, s.omega.z);
     const landed = isLanded({ clearanceM: s.clearance, speed, omega });
+    if (o.turtle && live && core.turtlePhase != null && core.stepTurtle(true, true) === 'rearm') { out.rearmAt = r.wall; r.easy = {}; r.crashAt = -Infinity; }
     const isArmed = armed();
     if (!live) return;
     const down = going && ((s.contactFlags & 3) !== 0 || s.clearance <= 0.002 || r.evSample);
@@ -228,6 +232,7 @@ async function fly(o) {
       const k = stepKeysHover(r.spring, { dt: DT, w: r.keys.w, s: r.keys.s, t: r.stick.t, clearance: s.clearance,
         landed: landed || !!r.td.latched, upZ, vz: s.velocity.z, twr: s.twr, contact: s.contactFlags, crashed: r.wall - r.crashAt < 3000, seed });
       r.spring = k.state; r.stick.t = isArmed ? k.t : 0;
+      if (out.rearmAt != null && out.rearmT == null) { out.rearmT = r.stick.t; out.rearmHs = hs; }
     } else {
       r.stick.t = r.thumb;
       if (isArmed) r.hover = stepTouchHover(r.hover, { dt: DT, t: r.stick.t, twr: s.twr, clearance: s.clearance, upZ, vz: s.velocity.z, latched: !!r.td.latched, seed, soc: s.soc });
@@ -286,16 +291,18 @@ async function fly(o) {
   assert.ok(armed(), 'armed for the flight');
   r.stick.t = seed;
   const st = o.start || { x: 0, y: 0, z: S.top + 1 };
-  core.teleport({ x: st.x, y: st.y, z: st.z }, { w: 1, x: 0, y: 0, z: 0 }, { x: st.vx || 0, y: 0, z: st.vz || 0 });
+  if (o.turtle) core.setArm(false);
+  core.teleport({ x: st.x, y: st.y, z: st.z }, o.quat || { w: 1, x: 0, y: 0, z: 0 }, { x: st.vx || 0, y: 0, z: st.vz || 0 });
   live = true;
   if (preMs) { pre = true; run(preMs); pre = false; }
   run(settleMs);
   going = true;
   const t0 = r.wall;
+  if (o.turtle) assert.equal(core.startEasyTurtle(o.turtle.r, o.turtle.p, true, false), true, 'the turtle starts');
   while (r.wall - t0 < maxMs) { run(100); if (out.disarmAt != null && r.wall - out.disarmAt > 500) break; }
   const s = core.getState();
-  Object.assign(out, { endZ: s.position.z, endArmed: armed(), endLatched: !!r.td.latched, hoverEnd: r.hover.hover, seed });
-  for (const k of ['touchAt', 'firstLatchAt', 'disarmAt']) if (out[k] != null) out[k] -= t0;
+  Object.assign(out, { endZ: s.position.z, endArmed: armed(), endLatched: !!r.td.latched, hoverEnd: r.hover.hover, seed, endMs: r.wall - t0 });
+  for (const k of ['touchAt', 'firstLatchAt', 'disarmAt', 'rearmAt']) if (out[k] != null) out[k] -= t0;
   return out;
 }
 
@@ -463,6 +470,22 @@ for (const dir of coreDirs) {
     if (teeth) {
       const s = await fly({ dir, type: 'whoop75', input: 'touch', start: { x: 0, y: 0, z: 1 }, preMs: 90000, settleMs: 3000, line: 'seed', ...mk() });
       assert.ok(!within60(s) && s.rebound > 0.2, `on the seed's line it misses and goes back up over 20 cm (${s.rebound.toFixed(3)})`);
+    }
+  });
+  test(`${tag}: Easy mode's turtle on the keys, from on its back: no latch while it runs or in the second after its re-arm`, async () => {
+    // The page's rule (tdLatchOn): armed, no turtle under way. Off through the turtle; on at its re-arm,
+    // with the Air65 on the keys' hover spring (about 0.41) and sliding off the flip at about 0.8 m/s, as
+    // in CI's keys-hover run of 2026-12-05. Nothing comes down onto anything there: no latch. 16 ms
+    // frames, and 80 ms (CI's 12 fps).
+    const back = { w: Math.cos(Math.PI * 89 / 180), x: Math.sin(Math.PI * 89 / 180), y: 0, z: 0 };
+    for (const type of ['whoop65', 'whoop75']) for (const frameMs of [16, 80]) {
+      const o = await fly({ dir, type, input: 'keys', frameMs, quat: back, start: { x: 0, y: 0, z: 0.12 }, settleMs: 1500, turtle: { r: 1, p: 0 },
+        maxMs: 2500, pilot: (v) => { v.r.keys.w = false; v.r.keys.s = false; } });
+      const label = `${tag} ${type}, ${frameMs} ms frames`;
+      assert.ok(o.rearmAt != null, `${label}: the turtle re-armed`);
+      assert.ok(o.disarmAt != null || o.endMs - o.rearmAt >= 1000, `${label}: flown 1 s past the re-arm (${o.rearmAt} to ${o.endMs})`);
+      assert.equal(o.engages, 0, `${label}: no latch (first at ${o.firstLatchAt} ms, the re-arm at ${o.rearmAt} ms)`);
+      if (type === 'whoop65') assert.ok(o.rearmT > 0.35 && o.rearmHs > 0.5, `${label}: the case: the spring at ${o.rearmT?.toFixed(3)}, sliding ${o.rearmHs?.toFixed(2)} m/s at the re-arm`);
     }
   });
 }
