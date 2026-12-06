@@ -810,8 +810,14 @@ test('desktop, keyboard: T armed before 30 s does nothing; the offer at 30 s; on
     await P.cdp('Page.bringToFront');
     const space = () => P.key(' ', 'Space', 32);
     const tKey = () => P.key('t', 'KeyT', 84);
+    // Held at 1 m on the height alone (the pilot's 'hold'), not the Coach
+    // autopilot's hover: at 7-10 frames a second that hover wandered metres on
+    // v0.10.0's core in local runs, into the Rig's ceiling (a freestyle run
+    // then took the first showing down) or into a box (Easy mode's stuck
+    // disarms). CI's two showings at the Tune step (2026-12-05) fit a disarm
+    // during the first showing; that path itself was not reproduced.
     // T armed, no offer up yet: nothing.
-    await flyUntilOffer(P, space, { early: async () => {
+    await flyUntilOffer(P, space, { up: 'hold', early: async () => {
       await tKey();
       await P.frames();
       const r = await P.race();
@@ -833,6 +839,11 @@ test('desktop, keyboard: T armed before 30 s does nothing; the offer at 30 s; on
     let s = await P.until(async () => { const v = await P.sim(); return v.offer.shown ? null : v; }, 30000, 'the offer goes after 10 s');
     const held = s.offer.hiddenAt - s.offer.shownAt;
     assert.ok(held >= 10000 && held < 10600, 'shown 10 s of sim time: ' + held);
+    // Flown through it armed, one showing: a disarm in it brings the second.
+    // Easy mode's reason and the toast say which disarm, if one came.
+    const why = await P.evaluate(`JSON.stringify({ easy: window._sim.easy().disarmReason, toast: document.getElementById('toast').textContent })`);
+    assert.equal(s.armed, true, 'armed through the first showing ' + JSON.stringify(s) + ' ' + why);
+    assert.equal(s.offer.shows, 1, 'one showing before Tune ' + JSON.stringify(s) + ' ' + why);
     // Down and disarmed with Tune open: the showing waits for Tune (which
     // hides it), then comes when Tune closes.
     await P.key('Tab', 'Tab', 9);
@@ -853,7 +864,7 @@ test('desktop, keyboard: T armed before 30 s does nothing; the offer at 30 s; on
     });
     await P.until(async () => !(await P.sim()).offer.shown, 30000, 'the second showing goes');
     // Up and down again: never a third time.
-    await P.evaluate(`window.__pilot.hover(1.0), true`);
+    await P.evaluate(`window.__pilot.hold(1.0), true`);
     await space();
     await P.until(async () => (await P.sim()).air, 8000, 'in the air again');
     await sleep(1500);
