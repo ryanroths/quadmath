@@ -5,12 +5,13 @@
 // W3 adds office, school gym, Tiny Trainer hall, and Your-room (from sim-room.js).
 // Nothing here is copied from WebFPV (GPL).
 
-import { planRoom } from './sim-room.js?v=fa1444cf6cd6';
+import { planRoom } from './sim-room.js?v=8bf6d4023d48';
 import {
   LOOK, lookMaterial, lookBoxUv, lookFloor, lookFloorPatch, lookAoTexture, lookGlass, lookLines, lookLooks, lookShafts, lookGraffiti, floorAo,
-} from './sim-look.js?v=73378d552076';
-import { BANDO_GRAFFITI, BANDO_DECAY, BANDO_PROP_BOXES, dressBando, bandoAtlas } from './sim-bando-dress.js?v=1c85071f2564';
-import { HOUSE_YARD, buildHouseYard } from './sim-house-yard.js?v=964cfff3d92e';
+} from './sim-look.js?v=80d078d46f9c';
+import { BANDO_GRAFFITI, BANDO_DECAY, BANDO_PROP_BOXES, dressBando, bandoAtlas } from './sim-bando-dress.js?v=787fed4adad6';
+import { HOUSE_YARD, buildHouseYard } from './sim-house-yard.js?v=838a7388b284';
+import { PLAYGROUND, PLAYGROUND_WS } from './sim-playground.js?v=c6b136b71cec';
 
 // Garage playground. Gaps sized for a 65–85 mm whoop (~0.23–0.30 wu).
 // Clearance stays ≥ 0.85 wu except the raised-car crawl (1.32 wu / ~38 cm).
@@ -199,6 +200,8 @@ export const LAYOUT = {
   depot: { w: 157.5, d: 105, h: 31.5, wall: 0.35 },
   // The lot, 36 x 36 m, open sky to 16 m (see buildBando).
   bando: { w: 126, d: 126, h: 56, wall: 0.3 },
+  // The Playground: 44 x 30 m inside its 0.6 m hedge, open sky (see buildPlayground).
+  playground: { w: 154, d: 105, h: 0, wall: 2.1 },
 };
 
 // The House's one key: a low afternoon sun from the west-north-west, warm.
@@ -224,6 +227,14 @@ export const BANDO_KEY = Object.freeze({ elevation: 35, azimuth: 20, color: 0xff
 export const BANDO_SHADOW = Object.freeze({ viewR: 92, height: 46 });
 export const BANDO_SHADOW_INTENSITY = 0.8;
 
+// The Playground's one key: a clear afternoon sun in the south-west (50°,
+// azimuth 315°), behind the pilot's left shoulder on the pad (nose north), so
+// the faces in view are the lit ones and the shadows fall away north-east.
+// Its shadow box (world units) follows the camera: the site's half diagonal
+// round it, up over the tower's mast.
+export const PLAYGROUND_KEY = Object.freeze({ elevation: 50, azimuth: 315, color: 0xfff1e0, intensity: 5.0 });
+export const PLAYGROUND_SHADOW = Object.freeze({ viewR: 97, height: 32 });
+
 export const MAP_ORBIT = {
   city: { cx: 0, cy: 5, cz: 0, r: 92, h: 22, fov: 62 },
   // Stay inside the room shell so the start-menu camera does not sit in a wall.
@@ -243,6 +254,8 @@ export const MAP_ORBIT = {
   depot: { cx: 0, cy: 7, cz: 10.5, r: 21, h: 21, fov: 68 },
   // Round the Bando from over the lot's wall, 16 m up, looking in at it.
   bando: { cx: 0, cy: 17.5, cz: -10.5, r: 77, h: 56, fov: 62 },
+  // Round the Playground from over the hedge, 14 m up, looking in at the tower.
+  playground: { cx: 0, cy: 7, cz: -7, r: 105, h: 49, fov: 62 },
 };
 
 export const MAP_LOOKS = {
@@ -261,9 +274,10 @@ export const MAP_LOOKS = {
   house: lookLooks({ sun: HOUSE_KEY.intensity }),
   depot: lookLooks({ sun: DEPOT_KEY.intensity }),
   bando: lookLooks({ sun: BANDO_KEY.intensity }),
+  playground: lookLooks({ sun: PLAYGROUND_KEY.intensity }),
 };
 
-export const MAP_IDS = ['rig', 'house', 'depot', 'bando', 'living', 'garage', 'warehouse', 'backyard', 'office', 'gym', 'trainer', 'room'];
+export const MAP_IDS = ['rig', 'house', 'depot', 'bando', 'living', 'garage', 'warehouse', 'backyard', 'office', 'gym', 'trainer', 'room', 'playground'];
 
 function mat(THREE, hex, set, extras) {
   const m = new THREE.MeshStandardMaterial(Object.assign({
@@ -3339,6 +3353,302 @@ function buildBando(THREE, parent, colliders) {
   return { floor, orbit: MAP_ORBIT.bando };
 }
 
+// ---- The Playground (Part 1a greybox) ----
+// An outdoor whoop park, 44 x 30 m inside a 1 m hedge, from sim-playground.js
+// (generated from the design's layout, notes/playground/layout.py; metres,
+// scaled here by PLAYGROUND_WS). Flat colours, one box() collider per record
+// and a mesh for each, but for the slides' stepped slices: the two slides are
+// drawn smooth from their ramps (playgroundRampSlab), the solid the bf core
+// rides; the slices collide on a core without ramps. The pond is a hazard (water, no collider) and the soft
+// boundary is the House yard's rule: both go out as `yard` (sim.html
+// yardWatch), world units.
+// The Playground on the look (Part 2): a clear afternoon over a park in bright
+// paint. Each colour of the data (sim-playground.js `col`) is one look
+// surface, so one draw; the ground is one rubber patch, the pond one water
+// mesh, the sky one unlit box.
+function playgroundSurface(type, look, color, albedoVar) {
+  const s = LOOK.surfaces[look];
+  return Object.freeze({ type, look, color, roughness: s.roughness, metalness: s.metalness, albedoVar });
+}
+export const PLAYGROUND_LOOK = Object.freeze({
+  surfaces: Object.freeze({
+    navy: playgroundSurface('navy powder-coated steel', 'paintedSteel', 0x232b4a),
+    butter: playgroundSurface('sunny yellow enamel', 'enamel', 0xffe066),
+    ruby: playgroundSurface('ruby enamel', 'enamel', 0xb5174e),
+    pink: playgroundSurface('pink enamel', 'enamel', 0xec5c9f),
+    lime: playgroundSurface('lime paint', 'paintedSteel', 0x9cbf2b),
+    steel: playgroundSurface('galvanised steel', 'galvanised', 0xc8ced8),
+    cedar: playgroundSurface('cedar', 'plywood', 0x9c6b42),
+    violet: playgroundSurface('violet canvas', 'fabric', 0x5b2e9e),
+    hedge: playgroundSurface('clipped hedge', 'fabric', 0x41651f),
+    canopy: playgroundSurface('leaves', 'fabric', 0x4a7128),
+    sage: playgroundSurface('cactus', 'fabric', 0x86a23c),
+  }),
+  // The ground, one patch: poured rubber inside the hedge in the data's bands
+  // (PLAYGROUND.floor), the pond's dark bed, the lawn round it all.
+  ground: Object.freeze({
+    rubber: playgroundSurface('poured rubber', 'rubber', 0xffffff),
+    tints: Object.freeze({ cobalt: 0x2e5aac, skyblue: 0x5aa9e6, lilac: 0xc896e6, bed: 0x123a55, lawn: 0x5d7f3a }),
+  }),
+  // The overcast fill's balance on every surface (sim-look.js opts.fill): a
+  // blue sky's, so the shade side reads blue and the sun's side neutral.
+  fill: Object.freeze([1.15, 1.3, 1.6]),
+  // Every face looking down (a deck's, a parasol's, the bridge's) takes the
+  // light the ground throws back up, which the fill's dim lower half cannot
+  // give: a shelter over the whole park, its fill unchanged (sim-look.js).
+  shelter: Object.freeze({ fill: 1, ramp: 1, soffit: 3 }),
+  // The pond: clear water over its dark bed, its reflection the blue sky's
+  // (the overcast fill it would mirror is grey: `sky` scales it).
+  water: Object.freeze({ color: 0x2f8fc0, roughness: 0.08, opacity: 0.72, sky: Object.freeze([0.35, 0.7, 1.4]) }),
+  // The sky, linear RGB, unlit and tone-mapped: blue overhead, paler down to
+  // the horizon; the lawn beyond the ground patch, hazing out.
+  sky: Object.freeze({ zenith: [0.04, 0.18, 0.77], mid: [0.08, 0.36, 1.54], horizon: [0.58, 1.37, 3.34], lawn: [0.15, 0.28, 0.06] }),
+});
+
+// The ground patch round the park, metres (the far lawn is the sky's).
+const PLAYGROUND_GROUND = Object.freeze({ x0: -42, x1: 42, z0: -35, z1: 35 });
+
+function playgroundSky(THREE, s) {
+  const K = PLAYGROUND_LOOK.sky, pos = [], col = [];
+  const quad = (a, b, c, d, cl) => { for (const p of [a, b, c, a, c, d]) { pos.push(...p); col.push(...(typeof cl === 'function' ? cl(p) : cl)); } };
+  // Inside the camera's far plane (600) to the corners from the respawn bounds.
+  const R = 280, Y = 220;
+  const mix = (a, b, t) => a.map((v, k) => v + (b[k] - v) * t);
+  const skyCol = (p) => {
+    if (p[1] < 0) return K.lawn;
+    const u = Math.pow(Math.min(1, p[1] / Y), 0.5);
+    return u < 0.35 ? mix(K.horizon, K.mid, u / 0.35) : mix(K.mid, K.zenith, (u - 0.35) / 0.65);
+  };
+  const ys = [-Y, 0, 6, 20, 50, 110, Y];
+  const sides = [[[-R, -R], [R, -R]], [[R, -R], [R, R]], [[R, R], [-R, R]], [[-R, R], [-R, -R]]];
+  for (const [[ax, az], [bx, bz]] of sides) {
+    for (let i = 0; i + 1 < ys.length; i++) quad([ax, ys[i], az], [bx, ys[i], bz], [bx, ys[i + 1], bz], [ax, ys[i + 1], az], skyCol);
+  }
+  quad([-R, Y, -R], [R, Y, -R], [R, Y, R], [-R, Y, R], K.zenith);
+  quad([-R, -Y, -R], [-R, -Y, R], [R, -Y, R], [R, -Y, -R], K.lawn);
+  // The lawn from the ground patch out to the dome's foot, hazing to the horizon.
+  const Gr = PLAYGROUND_GROUND, x0 = Gr.x0 * s, x1 = Gr.x1 * s, z0 = Gr.z0 * s, z1 = Gr.z1 * s, g = -0.02 * s;
+  const far = (p) => {
+    const t = Math.min(1, Math.max(0, (Math.max(Math.abs(p[0]) - x1, Math.abs(p[2]) - z1)) / (R - z1)));
+    return mix(K.lawn, K.horizon.map((v) => v * 0.35), t * 0.8);
+  };
+  quad([-R, g, -R], [R, g, -R], [R, g, z0], [-R, g, z0], far);
+  quad([-R, g, z1], [R, g, z1], [R, g, R], [-R, g, R], far);
+  quad([-R, g, z0], [x0, g, z0], [x0, g, z1], [-R, g, z1], far);
+  quad([x1, g, z0], [R, g, z0], [R, g, z1], [x1, g, z1], far);
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  geo.computeBoundingSphere();
+  const m = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide, fog: false });
+  m.userData.looksSkip = true;
+  const mesh = new THREE.Mesh(geo, m);
+  mesh.name = 'playgroundSky';
+  mesh.renderOrder = -1;
+  mesh.frustumCulled = false;
+  mesh.userData.artKeep = true;
+  return mesh;
+}
+
+// Each slide's friction on its ramps' tops (sim-core's ramp friction, 0..2;
+// the airframes' floorFriction is 0.2). Slides are slick plastic, so lower.
+// PROVISIONAL: 0.1 is the ramp core's suggestion (it was tested at 0.1 and
+// 0.2); Ryan sets it when he flies the slides. The whole ramp record takes
+// it (lips and tube walls too): sim-core applies it to the top only.
+export const PLAYGROUND_SLIDE_FRICTION = Object.freeze({ SLIDE: 0.1, TUBE: 0.1 });
+
+// A ramp record (layout units) as the slab sim-core collides with, in world
+// units: across c0..c1, along a0..a1 on its axis, its top top0 at a0 and
+// top1 at a1, straight between, its underside thick below the top (vertical,
+// sim-core's ramp). A box with its corners moved, so it draws, tiles
+// (lookBoxUv, its top and underside then as a floor: playgroundRampUv) and
+// merges (mergeStaticArt) as the boxes round it do. The riding surfaces (beds,
+// tube floors, tray) share their end heights, so their bends meet edge to edge;
+// the lips, tube walls and roof step 1-3 cm at a bend, as the physics has
+// them (drawn as the core's ramps, not smoothed).
+export function playgroundRampSlab(THREE, r, s, material) {
+  const x = r.axis === 'x';
+  if (!x && r.axis !== 'z') throw new Error(`ramp ${r.part}: axis '${r.axis}'`);
+  const L = (r.a1 - r.a0) * s, W = (r.c1 - r.c0) * s;
+  const g = new THREE.BoxGeometry(x ? L : W, 1, x ? W : L);
+  const p = g.getAttribute('position');
+  for (let i = 0; i < p.count; i++) {
+    const top = (p.getComponent(i, x ? 0 : 2) > 0 ? r.top1 : r.top0) * s;
+    p.setY(i, p.getY(i) > 0 ? top : top - r.thick * s);
+  }
+  g.computeVertexNormals();
+  g.computeBoundingBox();
+  g.computeBoundingSphere();
+  const mesh = new THREE.Mesh(g, material);
+  const am = (r.a0 + r.a1) / 2 * s, cm = (r.c0 + r.c1) / 2 * s;
+  mesh.position.set(x ? am : cm, 0, x ? cm : am);
+  mesh.castShadow = mesh.receiveShadow = true;
+  mesh.name = 'playground_' + r.col;
+  mesh.userData.slideRamp = r.f + '/' + r.part;
+  return mesh;
+}
+
+// A slab's top and underside tiled as a floor, (x, z) / tile like every box
+// top. lookBoxUv picks a face's projection from its normal's largest axis, as
+// on a box: a top steeper than 30 deg along x (bed1, the lips 1-2) would take
+// a wall's (z, y), the steel turned and stretched against its neighbours. The
+// ends and sides stay vertical, so lookBoxUv's walls stand. BoxGeometry's
+// groups 2 and 3 are its +y and -y faces.
+export function playgroundRampUv(mesh, tileWorld) {
+  const g = mesh.geometry, p = g.getAttribute('position'), uv = g.getAttribute('uv'), idx = g.index, o = mesh.position;
+  for (const gr of [g.groups[2], g.groups[3]]) {
+    for (let k = gr.start; k < gr.start + gr.count; k++) {
+      const i = idx.getX(k);
+      uv.setXY(i, (p.getX(i) + o.x) / tileWorld, (p.getZ(i) + o.z) / tileWorld);
+    }
+  }
+  uv.needsUpdate = true;
+  return mesh;
+}
+
+function buildPlayground(THREE, parent, colliders) {
+  const s = PLAYGROUND_WS, P = PLAYGROUND, Lk = PLAYGROUND_LOOK, Gr = PLAYGROUND_GROUND;
+  const vis = new THREE.Group();
+  vis.name = 'playgroundArtVisuals';
+  parent.add(vis);
+  const shelter = {
+    min: [Gr.x0 * s, -s, Gr.z0 * s], max: [Gr.x1 * s, 40 * s, Gr.z1 * s],
+    fill: Lk.shelter.fill, ramp: Lk.shelter.ramp * s, soffit: Lk.shelter.soffit,
+  };
+  // Faces sit a hair behind their edge lines so the lines never z-fight.
+  const material = (f) => {
+    const m = lookMaterial(THREE, f.look, f.color, { extras: { polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }, fill: Lk.fill, albedoVar: f.albedoVar, shelter });
+    m.name = 'playground ' + f.type;
+    return m;
+  };
+  const mats = {};
+  for (const [key, f] of Object.entries(Lk.surfaces)) mats[key] = material(f);
+  const tiled = (mesh) => lookBoxUv(mesh, mesh.material.userData.lookTile * s);
+  // One mesh a record, in order, each with its collider. A round one is a
+  // cylinder to look at (the data's `round`); the collider stays the box. A
+  // slide's stepped slices keep their colliders but are not drawn: the
+  // slides are drawn smooth from their ramps (playgroundRampSlab, below).
+  const edges = [];
+  const boxEdges = (a, c) => {
+    for (const y of [a[1], c[1]]) for (const z of [a[2], c[2]]) edges.push(a[0], y, z, c[0], y, z);
+    for (const x of [a[0], c[0]]) for (const z of [a[2], c[2]]) edges.push(x, a[1], z, x, c[1], z);
+    for (const x of [a[0], c[0]]) for (const y of [a[1], c[1]]) edges.push(x, y, a[2], x, y, c[2]);
+  };
+  for (const b of P.boxes) {
+    const a = b.min.map((v) => v * s), c = b.max.map((v) => v * s);
+    const w = c[0] - a[0], h = c[1] - a[1], d = c[2] - a[2];
+    const mesh = box(THREE, vis, colliders, (a[0] + c[0]) / 2, a[1], (a[2] + c[2]) / 2, w, h, d, mats[b.col]);
+    mesh.name = 'playground_' + b.col;
+    // A slice of a ramp ('bed1~3'): the js core and the detectors keep it;
+    // the bf core gets the ramp instead when it takes ramps (coreWorld). Not
+    // drawn: its step stands up to ~6 cm proud of the ramp the bf core rides.
+    if (b.part.includes('~')) {
+      colliders[colliders.length - 1]._tag = 'rampProxy';
+      vis.remove(mesh);
+      mesh.geometry.dispose();
+      continue;
+    }
+    if (b.round) {
+      mesh.geometry.dispose();
+      if (b.round === 'x') mesh.geometry = new THREE.CylinderGeometry(Math.min(h, d) / 2, Math.min(h, d) / 2, w, 10).rotateZ(Math.PI / 2);
+      else if (b.round === 'z') mesh.geometry = new THREE.CylinderGeometry(Math.min(w, h) / 2, Math.min(w, h) / 2, d, 10).rotateX(Math.PI / 2);
+      else mesh.geometry = new THREE.CylinderGeometry(Math.min(w, d) / 2, Math.min(w, d) / 2, h, 10);
+      continue;
+    }
+    tiled(mesh);
+    if (b.edge) boxEdges(a, c);
+  }
+  // The slides, drawn smooth: each ramp (the open slide's beds and lips, the
+  // tube's trough, bore and tray) as one sloped slab, the solid the bf core
+  // collides with. Drawn only (the colliders are the slices above, or the
+  // ramps themselves on a core that takes them).
+  for (const r of P.ramps) {
+    const mesh = playgroundRampSlab(THREE, r, s, mats[r.col]);
+    vis.add(mesh);
+    tiled(mesh);
+    playgroundRampUv(mesh, mesh.material.userData.lookTile * s);
+  }
+  // The tree line beyond the bounds: drawn only, on the park's own leaves
+  // and bark, casting as they do, so it merges into their draws.
+  for (const t of P.backdrop) {
+    const a = t.min.map((v) => v * s), c = t.max.map((v) => v * s);
+    const mesh = box(THREE, vis, colliders, (a[0] + c[0]) / 2, a[1], (a[2] + c[2]) / 2, c[0] - a[0], c[1] - a[1], c[2] - a[2], mats[t.col], 0, false);
+    mesh.name = 'playground_tree_line';
+    tiled(mesh);
+  }
+  const lines = lookLines(THREE, edges);
+  lines.name = 'playgroundEdges';
+  lines.userData.artKeep = true;
+  vis.add(lines);
+  // The ground, one patch out under the tree line: the rubber's bands inside
+  // the hedge, the pond's bed, the lawn round it (sim-look.js opts.bands);
+  // its AO from everything on it or low over it (the slides' and tube's
+  // slices left to the key's shadow). No wall darkens the AO's edge (h ~ 0),
+  // so past the texture, clamped, it is open ground.
+  const T = Lk.ground.tints, W = P.pond;
+  const aoRoom = { w: 48, d: 34, h: 1e-6 };
+  const ao = lookAoTexture(THREE, floorAo(P.boxes.filter((q) => q.min[1] < 1e-6 || (q.min[1] <= 2 && q.f !== 'SLIDE' && q.f !== 'TUBE')), aoRoom, { texel: 0.1 }));
+  const rubber = Lk.ground.rubber;
+  const ground = lookMaterial(THREE, rubber.look, rubber.color, {
+    extras: { polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }, fill: Lk.fill, shelter,
+    bands: {
+      unit: s, base: T[P.floor.base],
+      bands: P.floor.bands.map((b) => Object.assign({}, b, { color: T[b.col] })),
+      bed: { cx: W.cx, cz: W.cz, rx: W.rx, rz: W.rz, color: T.bed },
+      frame: P.site, outer: T.lawn,
+    },
+  });
+  ground.name = 'playground ' + rubber.type;
+  const floor = lookFloorPatch(THREE, ground, aoRoom, s, Gr, ao);
+  floor.name = 'playground floor';
+  vis.add(floor);
+  // The pond: one water surface over its bed (no collider; the hazard below).
+  const Wl = Lk.water;
+  const wm = new THREE.MeshStandardMaterial({ color: Wl.color, roughness: Wl.roughness, metalness: 0, transparent: true, opacity: Wl.opacity, depthWrite: false });
+  wm.name = 'playground water';
+  wm.userData.looksSkip = true;
+  wm.onBeforeCompile = (sh) => {
+    sh.uniforms.lookWaterSky = { value: new THREE.Vector3(...Wl.sky) };
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform vec3 lookWaterSky;')
+      .replace('#include <lights_fragment_maps>', '#include <lights_fragment_maps>\n#if defined( RE_IndirectSpecular )\n\tradiance *= lookWaterSky;\n#endif');
+  };
+  wm.customProgramCacheKey = () => 'playground:water';
+  const water = new THREE.Mesh(new THREE.CircleGeometry(1, 72), wm);
+  water.rotation.x = -Math.PI / 2;
+  water.scale.set(W.rx * s, W.rz * s, 1);
+  water.position.set(W.cx * s, W.surface * s, W.cz * s);
+  water.receiveShadow = true;
+  water.name = 'playground_water';
+  water.userData.artKeep = true;
+  vis.add(water);
+  vis.add(playgroundSky(THREE, s));
+  const hazards = [Object.freeze({
+    name: 'pond', kind: 'water', shape: 'ellipse', cx: W.cx * s, cz: W.cz * s, rx: W.rx * s, rz: W.rz * s,
+    min: Object.freeze({ x: (W.cx - W.rx) * s, y: 0, z: (W.cz - W.rz) * s }),
+    max: Object.freeze({ x: (W.cx + W.rx) * s, y: W.top * s, z: (W.cz + W.rz) * s }),
+  })];
+  const B = P.bounds;
+  const bounds = Object.freeze({
+    soft: Object.freeze({ min: Object.freeze({ x: B.x0 * s, z: B.z0 * s }), max: Object.freeze({ x: B.x1 * s, z: B.z1 * s }), ceiling: B.ceiling * s }),
+    respawn: Object.freeze({ min: Object.freeze({ x: (B.x0 - B.respawn) * s, z: (B.z0 - B.respawn) * s }), max: Object.freeze({ x: (B.x1 + B.respawn) * s, z: (B.z1 + B.respawn) * s }), ceiling: (B.ceiling + B.respawn) * s }),
+    margin: B.respawn * s,
+  });
+  // The slides as ramps, world units, each with its slide's friction. Every
+  // ramp here is part of a slide (the open slide's beds and lips, the tube's
+  // trough, bore and tray): on the bf core a ramp touch is a slide touch
+  // (sim.html slideOn).
+  const ramps = P.ramps.map((r) => {
+    const friction = PLAYGROUND_SLIDE_FRICTION[r.f];
+    if (friction == null) throw new Error(`playground ramp ${r.f}/${r.part}: no slide friction`);
+    return Object.freeze({
+      f: r.f, part: r.part, axis: r.axis, a0: r.a0 * s, a1: r.a1 * s, c0: r.c0 * s, c1: r.c1 * s,
+      top0: r.top0 * s, top1: r.top1 * s, thick: r.thick * s, friction, slide: true,
+    });
+  });
+  return { floor, orbit: MAP_ORBIT.playground, yard: { hazards: Object.freeze(hazards), bounds, splashHint: true, outText: 'OUT OF BOUNDS' }, ramps: Object.freeze(ramps) };
+}
+
 const BUILDERS = {
   rig: buildRig,
   house: buildHouse,
@@ -3352,6 +3662,7 @@ const BUILDERS = {
   gym: buildGym,
   trainer: buildTrainer,
   room: buildRoom,
+  playground: buildPlayground,
 };
 
 // ---- Authored gaps (the trick detector's gap passes, and Gap Hunt's) ----
@@ -3497,12 +3808,18 @@ function depotGaps() {
   }
   return out;
 }
+// The Playground: its volumes come with its layout (sim-playground.js, metres).
+function playgroundGaps() {
+  const s = PLAYGROUND_WS;
+  return PLAYGROUND.gaps.map((g) => gapVolume('playground', g.name, g.axis, s, g.min[0], g.min[1], g.min[2], g.max[0], g.max[1], g.max[2]));
+}
 const MAP_GAPS = Object.freeze({
   rig: Object.freeze(rigGaps()),
   house: Object.freeze(houseGaps()),
   depot: Object.freeze(depotGaps()),
   bando: Object.freeze(bandoGaps()),
   warehouse: Object.freeze(warehouseGaps()),
+  playground: Object.freeze(playgroundGaps()),
 });
 // A map's authored gap volumes (empty where it has none).
 export function mapGaps(mapId) {
@@ -3528,6 +3845,9 @@ export function buildMap(THREE, mapId, opts) {
     gaps: mapGaps(mapId),
     // The House's backyard (world units): its water hazards and soft boundary.
     yard: extra.yard || null,
+    // Sloped ramps (world units, sim-core-adapter.js rampToModule), for a
+    // core that takes them: the Playground's slides.
+    ramps: extra.ramps || null,
   };
 }
 

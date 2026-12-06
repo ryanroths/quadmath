@@ -16,7 +16,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { PUBLIC_MAPS } from '../sim-tracks.js';
+import { PUBLIC_MAPS, normalizeGate } from '../sim-tracks.js';
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 export const BUILTIN_BOARDS_FILE = join(root, 'sim-builtin-boards.js');
@@ -36,7 +36,15 @@ export function builtinBoardTracks() {
       map: t.map,
       name: t.name,
       start: t.start ? { x: num(t.start.x), y: num(t.start.y), z: num(t.start.z) } : null,
-      gates: t.gates.map((g) => ({ x: num(g.x), y: num(g.y), z: num(g.z), ry: num(g.ry), size: num(g.size), solid: !!g.solid })),
+      // A square gate keeps its frame (zone, open, flat, dir) as the page reads
+      // it (sim-tracks.js normalizeGate: a missing open is 2 x size).
+      gates: t.gates.map((g) => {
+        const n = normalizeGate(g);
+        return {
+          x: num(g.x), y: num(g.y), z: num(g.z), ry: num(g.ry), size: num(g.size), solid: !!g.solid,
+          ...(n.zone === 'square' ? { zone: 'square', open: n.open, flat: n.flat, dir: n.dir } : {}),
+        };
+      }),
     });
   }
   return out;

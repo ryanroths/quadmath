@@ -33,7 +33,7 @@
 //
 // This module imports nothing that imports sim-maps.js (no cycle).
 
-import { LOOK, lookMaterial, lookBoxUv, lookFloorPatch, lookLines } from './sim-look.js?v=73378d552076';
+import { LOOK, lookMaterial, lookBoxUv, lookFloorPatch, lookLines } from './sim-look.js?v=80d078d46f9c';
 
 export const YARD_WS = 3.5; // world units per metre, as sim-maps.js HOUSE_WS
 

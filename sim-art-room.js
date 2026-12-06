@@ -3,8 +3,8 @@
 // No third-party meshes. Nothing from the GPL whoop sim. No new colliders.
 // Clay/felt furniture on the same AABBs. Felt-ring gates. Bloom off.
 
-import { hexNum, propClearOfCourse, disposeArtGroup, swapOwnedMap } from './sim-art-city.js?v=02588de8edd5';
-import { planRoom } from './sim-room.js?v=fa1444cf6cd6';
+import { hexNum, propClearOfCourse, disposeArtGroup, swapOwnedMap } from './sim-art-city.js?v=11d5fea8f084';
+import { planRoom } from './sim-room.js?v=8bf6d4023d48';
 
 export const ROOM_STOCK = Object.freeze({
   wall: 0xd8d2c6,

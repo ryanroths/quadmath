@@ -154,7 +154,9 @@ Anti-cheat on POST `/api/submit`:
   only for 36 hours after Monday 00:00 UTC.
 - Board GET filters by that week's track id.
 - Ghost `phys` must equal current physics version (`PHYS_VER` in
-  `sim-retention.js`: 8 since sim-core v0.9.0's contact (walls scrub, hard
+  `sim-retention.js`: 9 since sim-core v0.10.0's landings and ramps (the floor's
+  restitution law, the Fractal75 on its pack, the ramp core) with the js
+  core's Angle fix, 8 since sim-core v0.9.0's contact (walls scrub, hard
   landings stop, the floor's Coulomb friction, Betaflight's yaw-spin
   recovery) with the bf core's bounce maps on the crash threshold only, 7
   since sim-core v0.7.0 turned the RPM filter off in
@@ -164,7 +166,7 @@ Anti-cheat on POST `/api/submit`:
   bf core became the default, 3 for the fixed 1 kHz cores before it).
 - Every board is kept per physics version: `scores.week` holds
   `boardKeyFor(week)`, the week (or Daily Line `D`+day) plus `.p` and
-  `PHYS_VER`, e.g. `2026-W48.p8`. A `PHYS_VER` bump needs no D1 migration:
+  `PHYS_VER`, e.g. `2026-W50.p9`. A `PHYS_VER` bump needs no D1 migration:
   once deployed, the Worker reads and writes the new keys, the boards start
   empty, and the old rows stay in D1 unlisted. Deploy it when the page with
   the same `PHYS_VER` goes live: until then each side refuses the other's
@@ -231,10 +233,10 @@ npx wrangler d1 execute quadmath-sim-leaderboard --remote --command "SELECT week
 ## Removing a row
 
 `name` is the name as the board shows it and `week` the board key from the
-query above (e.g. `2026-W48.p8`):
+query above (e.g. `2026-W50.p9`):
 
 ```bash
-npx wrangler d1 execute quadmath-sim-leaderboard --remote --command "DELETE FROM scores WHERE week='2026-W48.p8' AND class=65 AND name='SomeName'"
+npx wrangler d1 execute quadmath-sim-leaderboard --remote --command "DELETE FROM scores WHERE week='2026-W50.p9' AND class=65 AND name='SomeName'"
 ```
 
 Built-in boards, freeing a name and bans: see "Built-in track boards, names
@@ -242,10 +244,16 @@ and bans" below.
 
 ## Built-in track boards, names and bans
 
-Every race on a public map has its own board: `rig-loop`, `house-loop`,
-`house-backyard-lap`, `depot-loop` and `bando-loop-v2`
+Every race on a public map has its own board: `rig-loop`, `rig-sprint`,
+`house-loop`, `house-sprint`, `house-backyard-lap`, `depot-loop`,
+`depot-sprint`, `bando-loop-v2`, `playground-loop` and `playground-sprint`
 (`sim-builtin-boards.js`, generated from `tracks/*.json` by
-`node tools/build_builtin_boards.mjs --write`). Routes:
+`node tools/build_builtin_boards.mjs --write`). The Playground's two (from
+v0.10.0) have boards for the 65 and 75 only: the 85 can't fly the map
+(`sim-retention.js` `boardClassesFor`; its submit and the board and ghost
+GETs say `NO BOARD`, and tops leaves its rows out).
+Until the Worker is deployed with them, a Playground run gets `NO BOARD`
+too. Routes:
 
 - `POST /api/builtin/submit` `{track, trackHash, frameMm, name, timeMs, ghost, build, token}`
 - `GET /api/builtin/board?track=&class=[&name=]`: the top 20, the row count, the named pilot's place
@@ -278,8 +286,8 @@ Worker's copy of the track, never one a client sent:
 A board keeps its 200 fastest per class, each row with its time, splits
 and the ghost's digest. The full ghost is kept for the 10 fastest only,
 stored as the board serves it (its samples under the pilot's claimed name;
-at most 1600 samples, about 100 KB), so about 14 MB at most over the five
-tracks' fifteen boards. A pilot who moves into the top 10 because rows
+at most 1600 samples, about 100 KB), so about 26 MB at most over the ten
+tracks' 28 boards. A pilot who moves into the top 10 because rows
 above were deleted has no ghost until their next better run. A run slower
 than the 200th is not stored, and the reply gives its place. Builder boards
 also keep their 200 fastest. A clean Daily Line (no modifier) on one of
@@ -330,7 +338,7 @@ npx wrangler d1 execute quadmath-sim-leaderboard --remote --command "SELECT COUN
 npm run predeploy
 ```
 
-Check that its `PHYS_VER` line shows 8 and its `bundles` line lists
+Check that its `PHYS_VER` line shows 9 and its `bundles` line lists
 `sim-builtin-boards.js` and `sim-pilot-names.js`, then:
 
 ```bash
@@ -355,7 +363,8 @@ curl.exe -sS "https://sim-leaderboard.ryan-roths.workers.dev/api/builtin/tops?cl
 npx wrangler d1 execute quadmath-sim-leaderboard --remote --command "SELECT key, name FROM pilot_keys"
 ```
 
-The first lists the five tracks with `"top":null`. The second shows each
+The first lists each built-in track (five at this deploy, each
+`"top":null`; ten from v0.10.0). The second shows each
 earlier claim under its key (`ryfly | RyFly`).
 
 Never `migrations apply`: production's `d1_migrations` table is empty.
@@ -524,7 +533,7 @@ these routes, a 404 hides the board quietly):
 3. Check:
 
    ```bash
-   curl -sS 'https://sim-leaderboard.ryan-roths.workers.dev/api/track/board?key=c.0123456789abcdef.p8&class=65'
+   curl -sS 'https://sim-leaderboard.ryan-roths.workers.dev/api/track/board?key=c.0123456789abcdef.p9&class=65'
    curl -sS 'https://sim-leaderboard.ryan-roths.workers.dev/api/track/board?key=bad'
    ```
 
@@ -631,7 +640,7 @@ fails quietly):
 
    The migration is idempotent (`CREATE TABLE IF NOT EXISTS counts` only),
    safe to run twice, and touches no other table. `npm run predeploy` prints
-   the PHYS_VER of main (8 since sim-core v0.9.0); the migration changes no
+   the PHYS_VER of main (9 since sim-core v0.10.0); the migration changes no
    board.
 
 3. Check: a ping is taken, a bad one refused:
@@ -731,7 +740,7 @@ npx wrangler d1 execute quadmath-sim-leaderboard --remote --file=./src/migrate-r
 
 Paste the printed value when `wrangler secret put` asks (it is not needed
 again: a new one only starts every client's hour afresh). `npm run
-predeploy` prints PHYS_VER 8. Skip the last line if `raw` is too many rows
+predeploy` prints PHYS_VER 9. Skip the last line if `raw` is too many rows
 for today (see above).
 
 ## Local

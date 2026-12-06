@@ -7,7 +7,8 @@
 //     was blocked.
 //   - In headless Chrome, under the policy as the page carries it, with not
 //     one violation: the Betaflight core and the js core, each armed and
-//     flown on the keyboard, on all four open maps; a run on the Rig Loop and
+//     flown on the keyboard, on all five open maps (the js core refused on
+//     The Playground, in place, saying why); a run on the Rig Loop and
 //     its SHARE from the lap panel and the pause menu (by the mouse) and on K;
 //     the menus and cards; the leaderboard read (boards, Daily Line) and
 //     posted to (a line stored); a room created in one tab and joined from
@@ -420,7 +421,8 @@ async function flows(d, label, { core, share, menus, record }) {
     record('menus');
   }
 
-  // All four open maps, by the track picker.
+  // All five open maps, by the track picker. The js core can't fly The
+  // Playground (sim.html mapRefusal): its row is refused in place, and says why.
   const tabs = await d.js(`
     T.s.openTrackPicker('rig');
     await T.wait(300);
@@ -428,20 +430,37 @@ async function flows(d, label, { core, share, menus, record }) {
     T.$('layerClose').click();
     return JSON.stringify(tabs);`);
   const maps = { tabs, out: [] };
+  const refusedOn = (m) => core === 'js' && m === 'playground';
   for (const m of tabs) {
     maps.out.push(await d.js(`
       T.s.openTrackPicker(${JSON.stringify(m)});
       await T.wait(300);
       const row = document.querySelector('#menuLayer .track-list [data-tid]');
       if (!row) return ${JSON.stringify(m + ':no row')};
+      const was = T.s.map();
       row.click();
+      if (${refusedOn(m)}) {
+        await T.wait(1000);
+        const said = T.toast().startsWith('THE PLAYGROUND NEEDS THE BETAFLIGHT CORE');
+        T.$('layerClose').click();
+        await T.wait(300);
+        return ${JSON.stringify(m + ':refused:')} + (T.s.map() === was) + ':' + said;
+      }
       await T.until(() => T.s.map() === ${JSON.stringify(m)}, 15000);
       await T.wait(5000);
       return ${JSON.stringify(m + ':')} + T.s.map() + ':' + (T.s.artError() || 'ok');`));
   }
   say('maps: ' + maps.out.join(', '));
-  assert.deepEqual(maps.tabs, ['rig', 'house', 'depot', 'bando'], label + ': the four open maps');
-  assert.deepEqual(maps.out, maps.tabs.map((m) => m + ':' + m + ':ok'), label + ': each map loads');
+  assert.deepEqual(maps.tabs, ['rig', 'house', 'depot', 'bando', 'playground'], label + ': the five open maps');
+  assert.deepEqual(maps.out, maps.tabs.map((m) => (refusedOn(m) ? m + ':refused:true:true' : m + ':' + m + ':ok')), label + ': each map loads (or, refused, stays and says why)');
+  // Back to the Rig, which every core flies: the room that follows is made
+  // on a map the js tab can join.
+  const home = await d.js(`
+    T.s.openTrackPicker('rig');
+    await T.wait(300);
+    document.querySelector('#menuLayer .track-list [data-tid]').click();
+    return await T.until(() => T.s.map() === 'rig', 15000);`);
+  assert.equal(home, true, label + ': back on the Rig');
   record('maps');
 }
 
@@ -630,7 +649,7 @@ test('the sim under its policy in Chrome: no violations; injected handlers do no
       assert.deepEqual([v.doc, v.warns, v.logged], [[], [], []], 'no violation, after ' + after + ': ' + JSON.stringify(v));
     };
 
-    await t.test('the Betaflight core, high quality (KTX2 textures, bloom): flies, SHARE three ways, menus, all four maps', async () => {
+    await t.test('the Betaflight core, high quality (KTX2 textures, bloom): flies, SHARE three ways, menus, all five maps', async () => {
       await a.open('quality=high&map=rig&track=rig-loop', 'bf');
       await none(a, 'the boot');
       await flows(a, 'bf', { core: 'bf', share: true, menus: true, record: (s) => steps.push('bf ' + s) });
@@ -660,7 +679,7 @@ test('the sim under its policy in Chrome: no violations; injected handlers do no
     });
 
     let b = null;
-    await t.test('the js core in a second tab: flies, all four maps', async () => {
+    await t.test('the js core in a second tab: flies, all five maps (The Playground refused)', async () => {
       const info = await (await fetch(`http://127.0.0.1:${debugPort}/json/new?about:blank`, { method: 'PUT' })).json();
       b = await tab(info);
       await b.front();

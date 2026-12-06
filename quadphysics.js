@@ -176,6 +176,19 @@ export function attitudeOf(q) {
   };
 }
 
+// The tilt Angle and Horizon level against: world up seen from the body
+// (the conjugate rotation), so it does not turn with heading. Same signs
+// as attitudeOf: roll > 0 = right wing down, pitch > 0 = thrust tilts +X.
+// The two agree bit for bit while q.z is 0 (the rotation axis is level: no
+// yaw, no twist). attitudeOf stays the world-frame tilt the page reads.
+export function bodyTiltOf(q) {
+  const g = qRotate(qConjugate(q), v3(0, 0, 1));
+  return {
+    roll: Math.atan2(g.y, g.z),
+    pitch: Math.atan2(-g.x, g.z),
+  };
+}
+
 // Quadratic ground-effect cushion. Exported so W2 tests can pin the shape
 // without constructing a full QuadPhysics. kGE is the max bonus at zero
 // clearance; fade is complete at one prop diameter.
@@ -542,7 +555,7 @@ export class QuadPhysics {
     const yaw = acro.yaw || 0;
     if (this.flightMode === 'acro') return { roll: acro.roll, pitch: acro.pitch, yaw };
 
-    const att = attitudeOf(this.quaternion);
+    const att = bodyTiltOf(this.quaternion);
     const targetRoll = (s.r || 0) * ANGLE_MAX_RAD;
     const targetPitch = (s.p || 0) * ANGLE_MAX_RAD; // stick forward/up → fly +X
     let roll = (targetRoll - att.roll) * ANGLE_P;

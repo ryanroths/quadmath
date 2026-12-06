@@ -619,6 +619,33 @@ float lookStripe( float x, float s, float w ) {
 	return ( f.y - f.x ) / w;
 }`;
 
+// Painted bands over a floor (opts.bands), after map_fragment: a base colour,
+// up to four bands each a wave across x (its centre line c + a1 sin(x k1 +
+// p1) + a2 sin(x k2 + p2), half-width h, metres), an ellipse bed (a pond's
+// floor), and outside a frame rect the outer colour (the lawn round a park).
+// Each edge box-filtered on its own distance, so it is sharp up close and the
+// area mean far off; colours linear, the material's own white.
+const BANDS_FRAG = `
+	{
+		vec2 lookP = vLookWorld.xz / lookBandUnit;
+		vec3 lookCol = lookBandBase;
+		for ( int i = 0; i < 4; i ++ ) {
+			vec4 a = lookBandA[ i ], b = lookBandB[ i ];
+			float d = lookP.y - ( a.x + a.z * sin( lookP.x * a.w + b.x ) + b.y * sin( lookP.x * b.z + b.w ) );
+			float w = max( fwidth( d ), 1e-4 );
+			lookCol = mix( lookCol, lookBandCol[ i ], ( clamp( d + 0.5 * w, - a.y, a.y ) - clamp( d - 0.5 * w, - a.y, a.y ) ) / w );
+		}
+		{
+			vec2 q = ( lookP - lookBandBed.xy ) / max( lookBandBed.zw, vec2( 1e-4 ) );
+			float d = ( length( q ) - 1.0 ) * max( min( lookBandBed.z, lookBandBed.w ), 1e-4 );
+			float w = max( fwidth( d ), 1e-4 );
+			lookCol = mix( lookCol, lookBandBedCol, step( 1e-4, lookBandBed.z ) * clamp( 0.5 - d / w, 0.0, 1.0 ) );
+		}
+		vec2 fw = max( fwidth( lookP ), vec2( 1e-4 ) );
+		vec2 lookIn = ( clamp( lookP + 0.5 * fw, lookBandFrame.xy, lookBandFrame.zw ) - clamp( lookP - 0.5 * fw, lookBandFrame.xy, lookBandFrame.zw ) ) / fw;
+		diffuseColor.rgb *= mix( lookBandOuter, lookCol, lookIn.x * lookIn.y );
+	}`;
+
 // Pallets, in place of map_fragment: one solid box a pallet, its slats drawn
 // from world height (every pallet's base sits on a multiple of the module).
 // On top, deck boards along x with dark gaps, each board its own cut of the
@@ -658,8 +685,11 @@ const PALLET_FRAG = `
 // floorboards along x, metres. opts.pallet: { unit, module?, board?, gap? }
 // draws a solid box as stacked pallets (LOOK.pallet for any left out).
 // opts.ribs: { unit, pitch?, depth?, dark?, axis? } corrugates its walls
-// (LOOK.ribs). One pattern a material: joints, boards, pallet, ribs, the first
-// given wins. opts.fill: [r, g, b], the map's balance of the look's one HDRI
+// (LOOK.ribs). opts.bands: { unit, base, bands: [{ c, half, a1, k1, p1, a2,
+// k2, p2, color }] (at most 4), bed?: { cx, cz, rx, rz, color }, frame?: { x0,
+// z0, x1, z1 }, outer? } paints a floor in bands (metres, hex colours; the
+// material's colour should be white). One pattern a material: joints, boards,
+// pallet, ribs, bands, the first given wins. opts.fill: [r, g, b], the map's balance of the look's one HDRI
 // fill (a room the key barely reaches is lit by it). opts.albedoVar overrides
 // the surface's (a paint that hides more of its substrate); not with boards.
 // opts.stains: { unit, storey } weathers it (LOOK.stains; storey metres),
@@ -691,6 +721,7 @@ export function lookMaterial(THREE, kind, color, opts) {
   const boards = joints ? null : o.boards || null;
   const pallet = joints || boards ? null : o.pallet || null;
   const ribs = joints || boards || pallet ? null : o.ribs || null;
+  const bands = joints || boards || pallet || ribs ? null : o.bands || null;
   const albedoVar = o.albedoVar != null ? o.albedoVar : s.albedoVar;
   const albedo = !boards && albedoVar != null && albedoVar !== 1;
   const stains = o.stains || null;
@@ -715,7 +746,7 @@ export function lookMaterial(THREE, kind, color, opts) {
     }
     // The world position, once, for the patterns that read it (each pattern
     // below declares its own; stains and shelter share one when none does).
-    if ((stains || shelter) && !(joints || boards || pallet || ribs)) {
+    if ((stains || shelter) && !(joints || boards || pallet || ribs || bands)) {
       shader.vertexShader = shader.vertexShader
         .replace('#include <common>', '#include <common>\nvarying vec3 vLookWorld;')
         .replace('#include <project_vertex>', '#include <project_vertex>\n\tvLookWorld = ( modelMatrix * vec4( transformed, 1.0 ) ).xyz;');
@@ -786,8 +817,29 @@ export function lookMaterial(THREE, kind, color, opts) {
         .replace('#include <common>', '#include <common>\nvarying vec3 vLookWorld;\nuniform vec4 lookRibs;')
         .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>' + RIBS_FRAG);
     }
+    if (bands) {
+      const lin = (hex) => new THREE.Color(hex);
+      const list = (bands.bands || []).slice(0, 4);
+      const band = (k) => list[k] || { c: 0, half: 0, a1: 0, k1: 0, p1: 0, a2: 0, k2: 0, p2: 0, color: bands.base };
+      const bed = bands.bed || null, fr = bands.frame || { x0: -1e6, z0: -1e6, x1: 1e6, z1: 1e6 };
+      shader.uniforms.lookBandUnit = { value: bands.unit };
+      shader.uniforms.lookBandA = { value: [0, 1, 2, 3].map((k) => { const b = band(k); return new THREE.Vector4(b.c, b.half, b.a1 || 0, b.k1 || 0); }) };
+      shader.uniforms.lookBandB = { value: [0, 1, 2, 3].map((k) => { const b = band(k); return new THREE.Vector4(b.p1 || 0, b.a2 || 0, b.k2 || 0, b.p2 || 0); }) };
+      shader.uniforms.lookBandCol = { value: [0, 1, 2, 3].map((k) => lin(band(k).color)) };
+      shader.uniforms.lookBandBase = { value: lin(bands.base) };
+      shader.uniforms.lookBandBed = { value: bed ? new THREE.Vector4(bed.cx, bed.cz, bed.rx, bed.rz) : new THREE.Vector4(0, 0, 0, 0) };
+      shader.uniforms.lookBandBedCol = { value: lin(bed ? bed.color : bands.base) };
+      shader.uniforms.lookBandFrame = { value: new THREE.Vector4(fr.x0, fr.z0, fr.x1, fr.z1) };
+      shader.uniforms.lookBandOuter = { value: lin(bands.outer != null ? bands.outer : bands.base) };
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', '#include <common>\nvarying vec3 vLookWorld;')
+        .replace('#include <project_vertex>', '#include <project_vertex>\n\tvLookWorld = ( modelMatrix * vec4( transformed, 1.0 ) ).xyz;');
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <common>', '#include <common>\nvarying vec3 vLookWorld;\nuniform float lookBandUnit;\nuniform vec4 lookBandA[ 4 ];\nuniform vec4 lookBandB[ 4 ];\nuniform vec3 lookBandCol[ 4 ];\nuniform vec3 lookBandBase;\nuniform vec4 lookBandBed;\nuniform vec3 lookBandBedCol;\nuniform vec4 lookBandFrame;\nuniform vec3 lookBandOuter;')
+        .replace('#include <map_fragment>', '#include <map_fragment>' + BANDS_FRAG);
+    }
   };
-  const pattern = joints ? 'joints' : boards ? 'boards' : pallet ? 'pallet' : ribs ? 'ribs' : 'surface';
+  const pattern = joints ? 'joints' : boards ? 'boards' : pallet ? 'pallet' : ribs ? 'ribs' : bands ? 'bands' : 'surface';
   const ck = 'look:' + pattern + (albedo ? '+albedo' : '') + (fill ? '+fill' : '') + (stains ? '+stains' : '') + (shelter ? '+shelter' : '');
   m.customProgramCacheKey = () => ck;
   return m;

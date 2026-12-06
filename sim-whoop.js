@@ -9,7 +9,10 @@
 import { normalizeBuild, DEFAULT_BUILD, batteryFromBuild } from './sim-build.js?v=1dedc1c1fd57';
 
 export const WHOOP_KEY = 'quadmathSimWhoop';
-// 8: sim-core v0.9.0, contact (walls scrub at wallFriction 0.5, hard
+// 9: sim-core v0.10.0, landings and ramps (the floor's restitution law: one
+// landing, one bounce; the Fractal75 sits and lands on its pack; the ramp
+// core) and the js core's Angle and Horizon levelling against body tilt (the
+// 85), so the boards start clean; 8: sim-core v0.9.0, contact (walls scrub at wallFriction 0.5, hard
 // landings stop, the floor's Coulomb friction, Betaflight's yaw-spin recovery
 // in the simulator build), and the bf core's bounce maps scale only the crash
 // threshold, so the boards start clean; 7: sim-core v0.7.0, the RPM filter off in the sim's policy (both
@@ -25,7 +28,7 @@ export const WHOOP_KEY = 'quadmathSimWhoop';
 // 1 kHz cores, js the default and ?core=bf, with sim-time input; 2 ran on
 // frame time. sim-retention.js PHYS_VER (what the leaderboard Worker accepts)
 // is the same number.
-export const PHYSICS_VER = 8;
+export const PHYSICS_VER = 9;
 export const WHOOP_FEEL_VER = 3; // bump: wash + drafts default Off; migrate once
 export const GHOST_FORMAT_V = 1;
 
@@ -247,6 +250,8 @@ export const BOUNCE_MAPS = Object.freeze({
   house: Object.freeze({ crash: 4, bounce: 2 }),
   depot: Object.freeze({ crash: 4, bounce: 2 }),
   bando: Object.freeze({ crash: 4, bounce: 2 }),
+  // The Playground flies as the other public maps do (Ryan, 2026-12-01).
+  playground: Object.freeze({ crash: 4, bounce: 2 }),
 });
 
 // Duct bounce. Soft hits rebound + spin. Crash only above a build-scaled

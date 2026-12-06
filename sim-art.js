@@ -4,9 +4,9 @@
 // procedural fallback. Nothing here is copied from WebFPV.
 // Visual only: do not push new colliders, do not move gates.
 
-import { hexNum } from './sim-art-city.js?v=02588de8edd5';
-import { lookVibe, markBloom } from './sim-look.js?v=73378d552076';
-import { HOUSE_KEY, DEPOT_KEY, DEPOT_SHADOW, BANDO_KEY, BANDO_SHADOW, BANDO_SHADOW_INTENSITY } from './sim-maps.js?v=e0051fab8284';
+import { hexNum } from './sim-art-city.js?v=11d5fea8f084';
+import { lookVibe, markBloom } from './sim-look.js?v=80d078d46f9c';
+import { HOUSE_KEY, DEPOT_KEY, DEPOT_SHADOW, BANDO_KEY, BANDO_SHADOW, BANDO_SHADOW_INTENSITY, PLAYGROUND_KEY, PLAYGROUND_SHADOW } from './sim-maps.js?v=ca9c48d457c7';
 export {
   FELT_SCALE, applyFeltMaterial, feltBasic, feltClay, feltEmissive,
   studioPhoneBudget, qualityWantsStudioBloom,
@@ -24,54 +24,54 @@ export {
   SIGN_WORDS, GATE_STYLES, BRAND_BLOCKLIST, signsAreOriginal, RAIN_KEY,
   loadRain, saveRain, distToSeg, pointHitsGate,
   CAR_TYPES, carTypeForSeed, carYawFromDir, carHeading, makeCarGeo,
-} from './sim-art-city.js?v=02588de8edd5';
+} from './sim-art-city.js?v=11d5fea8f084';
 export {
   LIVING_STOCK, LIVING_KEEP_GATES, livingWantsGlow, livingBudget, planLivingKit,
   hideStockLivingMeshes, restyleLivingShell, buildClayParlor,
   decorateLivingGate, pulseLivingGate, tickLivingArt, restyleLiving,
-} from './sim-art-living.js?v=a4e9cddaf733';
+} from './sim-art-living.js?v=1362533e0774';
 export {
   GARAGE_STOCK, GARAGE_KEEP_GATES, garageWantsGlow, garageBudget, planGarageKit,
   hideStockGarageMeshes, restyleGarageShell, buildVoltStall,
   decorateGarageGate, pulseGarageGate, tickGarageArt, restyleGarage,
-} from './sim-art-garage.js?v=5fa0c9d8177c';
+} from './sim-art-garage.js?v=63c917e3c11e';
 export {
   WAREHOUSE_STOCK, WAREHOUSE_KEEP_GATES, warehouseWantsGlow, warehouseBudget, planWarehouseKit,
   hideStockWarehouseMeshes, restyleWarehouseShell, buildIonNave,
   decorateWarehouseGate, pulseWarehouseGate, tickWarehouseArt, restyleWarehouse,
-} from './sim-art-warehouse.js?v=29fec8ca90da';
+} from './sim-art-warehouse.js?v=f8e076dad097';
 
 export {
   GYM_STOCK, GYM_KEEP_GATES, gymWantsGlow, gymBudget,
   hideStockGymMeshes, restyleGymShell, buildAmberCourt,
   decorateGymGate, pulseGymGate, tickGymArt, restyleGym,
   planGymKit,
-} from './sim-art-gym.js?v=5dd0cc1bdcfd';
+} from './sim-art-gym.js?v=d8007f3b4391';
 
 export {
   OFFICE_STOCK, OFFICE_KEEP_GATES, officeWantsGlow, officeBudget, planOfficeKit,
   hideStockOfficeMeshes, restyleOfficeShell, buildPaperSun,
   decorateOfficeGate, pulseOfficeGate, tickOfficeArt, restyleOffice,
-} from './sim-art-office.js?v=6164e4fc74a6';
+} from './sim-art-office.js?v=ab1311fb2120';
 
 export {
   TRAINER_STOCK, TRAINER_KEEP_GATES, trainerWantsGlow, trainerBudget,
   hideStockTrainerMeshes, restyleTrainerShell, buildLicoriceGrid,
   decorateTrainerGate, pulseTrainerGate, tickTrainerArt, restyleTrainer,
-} from './sim-art-trainer.js?v=eb19fd522879';
+} from './sim-art-trainer.js?v=54b73b32a0a8';
 
 export {
   BACKYARD_STOCK, BACKYARD_KEEP_GATES, backyardWantsGlow, backyardBudget,
   hideStockBackyardMeshes, restyleBackyardShell, buildRyanYard, buildJadeLot,
   decorateBackyardGate, pulseBackyardGate, tickBackyardArt, restyleBackyard,
   planBackyardKit,
-} from './sim-art-backyard.js?v=bfb10987125e';
+} from './sim-art-backyard.js?v=9de23b13350c';
 
 export {
   ROOM_STOCK, ROOM_KEEP_GATES, roomWantsGlow, roomBudget,
   hideStockRoomMeshes, restyleRoomShell, buildPocketStage,
   decorateRoomGate, pulseRoomGate, tickRoomArt, restyleRoom,
-} from './sim-art-room.js?v=315689e1d542';
+} from './sim-art-room.js?v=d936ea665a4b';
 export {
   tryDressCityKit, kitBytesForQuality, CITY_KIT_CARS, CITY_KIT_PROPS,
   tryDressGarageKit, garageKitBytesForQuality, GARAGE_KIT_CORE, GARAGE_KIT_EXTRA, GARAGE_KIT_SKIP,
@@ -80,7 +80,7 @@ export {
   tryDressGymKit, gymKitBytesForQuality, GYM_KIT_CORE, GYM_KIT_EXTRA,
   tryDressLivingKit, livingKitBytesForQuality, LIVING_KIT_CORE, LIVING_KIT_EXTRA,
   tryDressBackyardKit, backyardKitBytesForQuality, BACKYARD_KIT_CORE, BACKYARD_KIT_EXTRA,
-} from './sim-art-kit.js?v=e2412681c246';
+} from './sim-art-kit.js?v=1bb893322b62';
 
 export const CITY_VIBE_ID = 'city';
 export const LIVING_VIBE_ID = 'living';
@@ -525,10 +525,29 @@ export const VIBES = Object.freeze({
     // parapet (sim-maps.js BANDO_SHADOW).
     shadow: BANDO_SHADOW,
   }),
+  playground: lookVibe({
+    id: 'playground',
+    name: 'Clear Afternoon Playground',
+    tagline: 'A bright outdoor park on a clear afternoon: lookout tower, slides, a pond and its bridge, triple gate stacks, parasols',
+    palette: Object.freeze({
+      void: '#7db3ee', zenith: '#3f7fd8', horizon: '#dcebf8', dusk: '#b5174e',
+      street: '#2e5aac', sidewalk: '#c896e6', lane: '#5aa9e6', laneAlt: '#fbeaa0',
+      facade: '#c8ced8', facadeAlt: '#9c6b42', windowOn: '#5aa9e6', windowAlt: '#c896e6',
+      neonA: '#b5174e', neonB: '#5b2e9e', neonC: '#9cbf2b', mesa: '#ffe066',
+      gateA: '#ff4d1a', gateB: '#3ddc97',
+    }),
+    // The Rig's brand rings: they read against the cobalt ground and the trees.
+    gates: Object.freeze({ style: 'hard-ring', keepBrand: true }),
+    props: Object.freeze(['lookout tower', 'tube slide', 'open slide', 'walkway bridge', 'pond', 'monkey-bar stack', 'stack tower', 'parasols', 'hop bars', 'swing', 'culvert', 'cacti', 'trees']),
+    key: PLAYGROUND_KEY,
+    hdri: 'overcast',
+    // The key's shadow box, world units (sim-maps.js PLAYGROUND_SHADOW).
+    shadow: PLAYGROUND_SHADOW,
+  }),
 });
 
 export const MAP_VIBE_IDS = Object.freeze([
-  'city', 'living', 'garage', 'warehouse', 'backyard', 'office', 'gym', 'trainer', 'room', 'rig', 'house', 'depot', 'bando',
+  'city', 'living', 'garage', 'warehouse', 'backyard', 'office', 'gym', 'trainer', 'room', 'rig', 'house', 'depot', 'bando', 'playground',
 ]);
 
 export function vibeFor(mapId) {

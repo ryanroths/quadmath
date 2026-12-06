@@ -48,6 +48,9 @@ export const MAPS = [
   { id: 'depot', name: 'The Warehouse', class: 'whoop', indoor: true },
   // The Bando: a gutted concrete frame and its courtyard, at the Warehouse's scale.
   { id: 'bando', name: 'The Bando', class: 'whoop', indoor: true },
+  // The Playground: an outdoor whoop park, flown on the Betaflight core only
+  // (the 65 and 75; sim.html mapRefusal).
+  { id: 'playground', name: 'The Playground', class: 'whoop', indoor: false },
   { id: 'city', name: 'City', class: 'open', indoor: false },
   { id: 'living', name: 'Living Room', class: 'whoop', indoor: true },
   { id: 'garage', name: 'Garage', class: 'whoop', indoor: true },
@@ -85,10 +88,10 @@ export function knownMapId(id) {
 
 // The fallback for an unknown or closed map, and the map a fresh pilot
 // launches into when the class names none (CLASS_MAPS). The House, The
-// Warehouse and The Bando are open beside it (Fly and Tracks); the other maps are open with
-// ?dev=1 only (mapOpen).
+// Warehouse, The Bando and The Playground are open beside it (Fly and
+// Tracks); the other maps are open with ?dev=1 only (mapOpen).
 export const DEFAULT_MAP = 'rig';
-export const PUBLIC_MAPS = Object.freeze([DEFAULT_MAP, 'house', 'depot', 'bando']);
+export const PUBLIC_MAPS = Object.freeze([DEFAULT_MAP, 'house', 'depot', 'bando', 'playground']);
 export function mapOpen(mapId, dev) {
   return !!dev || PUBLIC_MAPS.includes(mapId);
 }
@@ -172,6 +175,8 @@ export function freestyleStart(mapId) {
   if (map === 'depot') return { x: -43.225, y: 1.225, z: 5.775, yaw: -Math.PI / 2 };
   // The Bando: the Bando Loop pad, on the roof by the shaft's top, nose south to the first gate (+z).
   if (map === 'bando') return { x: 28.875, y: 37.975, z: -12.25, yaw: -Math.PI };
+  // The Playground: the start pad at the south hedge, nose north to the culvert and the tube (-z).
+  if (map === 'playground') return { x: 0, y: 1.225, z: 43.75, yaw: 0 };
   return { x: 0, y: 1.2, z: 0, yaw: 0 };
 }
 
@@ -328,11 +333,29 @@ export function gateRadius(g) {
   return (g.size || 7) * 0.8;
 }
 
+// A quad's half-width (m) by class, for the square gates: the furthest any
+// part of it (a duct's outer edge, across the diagonal) reaches from its
+// centre, at any yaw. 65: the Air65, 0.065 m motor to motor across the
+// diagonal and 0.0181 m duct radius; 75: the Fractal75, 0.075 m and 0.0226 m.
+// The 85 is a point in the js core (no hull): it takes the 75's.
+export const QUAD_HALF_WIDTH_M = Object.freeze({ 65: 0.0506, 75: 0.0601, 85: 0.0601 });
+
+// The class's half-width in world units (65 for an unknown class).
+export function quadHalfWidth(cls) {
+  return (QUAD_HALF_WIDTH_M[cls] || QUAD_HALF_WIDTH_M[65]) * WS_PER_METRE;
+}
+
 function num(v, fallback) {
   const n = +v;
   return Number.isFinite(n) ? n : fallback;
 }
 
+// A gate is a ring (a sphere of 0.8 x its size is its zone) unless its file
+// says zone 'square': a square frame on the map (the Playground's 28 in
+// frames), passed through its opening, `open` world units a side
+// (squareCrossing). flat: the frame lies flat (it faces up); dir: 1 or -1, the
+// one way through it along its facing (-1 down through a flat one), 0 either.
+// The ring the page draws for it (size) sits inside the frame.
 export function normalizeGate(raw) {
   const g = {
     x: num(raw.x, 0),
@@ -343,6 +366,12 @@ export function normalizeGate(raw) {
     solid: !!raw.solid,
   };
   g.r = gateRadius(g);
+  if (raw.zone === 'square') {
+    g.zone = 'square';
+    g.open = Math.min(20, Math.max(0.1, num(raw.open, g.size * 2)));
+    g.flat = !!raw.flat;
+    g.dir = raw.dir > 0 ? 1 : raw.dir < 0 ? -1 : 0;
+  }
   return g;
 }
 
@@ -457,12 +486,50 @@ export function enteredGate(prev, pos, gate) {
   return insideGate(pos, gate) && !insideGate(prev, gate);
 }
 
-// Pass the next gate, or miss if any other gate is entered.
-export function detectPassOrMiss(prev, pos, gates, nextIndex) {
+// A square gate (normalizeGate): the quad has passed when its step prev→pos
+// crosses the frame's plane inside the opening less its own half-width hw
+// (world units, quadHalfWidth), plus slack (the Worker's sweep). An upright
+// frame faces along ry, as a ring does (normal (sin ry, 0, cos ry)); a flat
+// one faces up. Returns the way it crossed along the facing, 1 or -1, or 0
+// when it did not cross inside the opening. sim-retention.js has a copy.
+export function squareCrossing(prev, pos, g, hw, slack) {
+  const c = Math.cos(g.ry || 0), s = Math.sin(g.ry || 0);
+  const n = g.flat ? [0, 1, 0] : [s, 0, c];
+  const u = [c, 0, -s];
+  const v = g.flat ? [s, 0, c] : [0, 1, 0];
+  const along = (p, a) => (p.x - g.x) * a[0] + (p.y - g.y) * a[1] + (p.z - g.z) * a[2];
+  const d0 = along(prev, n), d1 = along(pos, n);
+  if ((d0 < 0) === (d1 < 0)) return 0;
+  const t = d0 / (d0 - d1);
+  const p = { x: prev.x + (pos.x - prev.x) * t, y: prev.y + (pos.y - prev.y) * t, z: prev.z + (pos.z - prev.z) * t };
+  const half = (g.open || 0) / 2 - (hw || 0) + (slack || 0);
+  if (Math.abs(along(p, u)) > half || Math.abs(along(p, v)) > half) return 0;
+  return d1 > d0 ? 1 : -1;
+}
+
+// Pass the next gate, or miss if any other gate is entered. A square gate
+// counts a crossing of its opening (squareCrossing, hw the quad's
+// half-width): the next one only its own way (dir), and the one just passed
+// never as a miss (the quad leaves it, or is respawned in it, through its
+// plane).
+export function detectPassOrMiss(prev, pos, gates, nextIndex, hw) {
   if (!gates || !gates.length) return { type: 'none' };
-  const n = ((nextIndex % gates.length) + gates.length) % gates.length;
-  for (let i = 0; i < gates.length; i++) {
-    if (!enteredGate(prev, pos, gates[i])) continue;
+  const len = gates.length;
+  const n = ((nextIndex % len) + len) % len;
+  const passed = (n + len - 1) % len;
+  for (let i = 0; i < len; i++) {
+    const g = gates[i];
+    if (g.zone === 'square') {
+      const way = squareCrossing(prev, pos, g, hw, 0);
+      if (!way) continue;
+      if (i === n) {
+        if (g.dir && way !== g.dir) continue;
+        return { type: 'pass', index: i };
+      }
+      if (i === passed) continue;
+      return { type: 'miss', index: i, expected: n, penaltyMs: MISS_PENALTY_MS };
+    }
+    if (!enteredGate(prev, pos, g)) continue;
     if (i === n) return { type: 'pass', index: i };
     return { type: 'miss', index: i, expected: n, penaltyMs: MISS_PENALTY_MS };
   }
@@ -834,7 +901,7 @@ export function makePaceGhost(gates, opts) {
   }
   return {
     v: 1,
-    phys: o.phys != null ? o.phys : 8, // sim-whoop.js PHYSICS_VER (this file has no imports); playback is still kinematic v:1
+    phys: o.phys != null ? o.phys : 9, // sim-whoop.js PHYSICS_VER (this file has no imports); playback is still kinematic v:1
     track: o.track != null ? o.track : 0,
     name: o.name || 'PACE BOT',
     lapTime: Math.round(T * 1000),
@@ -872,6 +939,10 @@ export const BUILTIN_TRACK_FILES = [
   { id: 'depot-loop', file: 'tracks/depot-loop.json', map: 'depot', name: 'Warehouse Loop' },
   { id: 'depot-sprint', file: 'tracks/depot-sprint.json', map: 'depot', name: 'Warehouse Sprint' },
   { id: 'bando-loop-v2', file: 'tracks/bando-loop-v2.json', map: 'bando', name: 'Bando Loop' },
+  // The Playground's (tools/build_playground_tracks.mjs): boards for the 65
+  // and 75 only (sim-retention.js boardClassesFor).
+  { id: 'playground-loop', file: 'tracks/playground-loop.json', map: 'playground', name: 'Playground Loop' },
+  { id: 'playground-sprint', file: 'tracks/playground-sprint.json', map: 'playground', name: 'Playground Sprint' },
   { id: 'city-loop', file: 'tracks/city-loop.json', legacyId: 0, map: 'city', name: 'City Loop' },
   { id: 'city-zigzag', file: 'tracks/city-zigzag.json', legacyId: 1, map: 'city', name: 'Mesa Zigzag' },
   { id: 'city-inside', file: 'tracks/city-inside.json', map: 'city', name: 'Interior Run' },
@@ -918,6 +989,7 @@ export const BUILTIN_SPRINTS = Object.freeze([
   Object.freeze({ id: 'rig-sprint', map: 'rig', loop: 'rig-loop' }),
   Object.freeze({ id: 'house-sprint', map: 'house', loop: 'house-loop' }),
   Object.freeze({ id: 'depot-sprint', map: 'depot', loop: 'depot-loop' }),
+  Object.freeze({ id: 'playground-sprint', map: 'playground', loop: 'playground-loop' }),
 ]);
 
 export function sprintForMap(mapId) {

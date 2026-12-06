@@ -365,6 +365,37 @@ test('corrugated sheet and pallets: drawn in the shader on existing sets, each i
   assert.ok(LOOK.ribs.dark <= 0.4 && LOOK.ribs.depth > 0 && LOOK.ribs.depth <= 1);
 });
 
+test('floor bands: wave bands, a bed and a frame painted in the shader on an existing set, one program', () => {
+  const W = 3.5;
+  const bands = {
+    unit: W, base: 0x2e5aac,
+    bands: [{ c: -4, half: 1.4, a1: 1.6, k1: 1 / 5.5, p1: -4, a2: 0.8, k2: 1 / 2.3, p2: 0, color: 0xc896e6 }],
+    bed: { cx: -12, cz: -9, rx: 5.5, rz: 3.8, color: 0x123a55 }, frame: { x0: -22, z0: -15, x1: 22, z1: 15 }, outer: 0x5d7f3a,
+  };
+  const shelter = { min: [-1, -1, -1], max: [1, 1, 1], fill: 1, ramp: 1, soffit: 3 };
+  const m = lookMaterial(THREE, 'rubber', 0xffffff, { bands });
+  assert.equal(m.customProgramCacheKey(), 'look:bands');
+  assert.equal(lookMaterial(THREE, 'rubber', 0xffffff, { bands, fill: [1, 1, 1], shelter }).customProgramCacheKey(), 'look:bands+fill+shelter');
+  assert.equal(lookMaterial(THREE, 'rubber', 0xffffff, { ribs: { unit: W }, bands }).customProgramCacheKey(), 'look:ribs', 'one pattern a material');
+  assert.equal(m.map, lookTextureSet(THREE, 'rubber_mat').map, 'an existing set');
+  const sh = compiled(m), U = sh.uniforms;
+  assert.match(sh.fragmentShader, /#include <map_fragment>\s*\{\s*vec2 lookP = vLookWorld\.xz \/ lookBandUnit;/, 'after the map, so albedoVar still applies');
+  assert.match(sh.fragmentShader, /float w = max\( fwidth\( d \), 1e-4 \);/, 'each edge box-filtered');
+  assert.equal(U.lookBandUnit.value, W);
+  assert.equal(U.lookBandA.value.length, 4);
+  assert.deepEqual(U.lookBandA.value[0].toArray().map((v) => +v.toFixed(9)), [-4, 1.4, 1.6, +(1 / 5.5).toFixed(9)]);
+  assert.equal(U.lookBandA.value[1].y, 0, 'an unused band is empty');
+  // Colours linear (three's Color from hex), as the lighting is.
+  assert.deepEqual(U.lookBandBase.value.toArray(), new THREE.Color(0x2e5aac).toArray());
+  assert.ok(U.lookBandBase.value.r < 0x2e / 255, 'linear, not sRGB');
+  assert.deepEqual(U.lookBandBed.value.toArray(), [-12, -9, 5.5, 3.8]);
+  assert.deepEqual(U.lookBandFrame.value.toArray(), [-22, -15, 22, 15]);
+  // With shelter too: the world position declared once in each shader.
+  const s2 = compiled(lookMaterial(THREE, 'rubber', 0xffffff, { bands, shelter }));
+  assert.equal(s2.vertexShader.match(/varying vec3 vLookWorld;/g).length, 1);
+  assert.equal(s2.fragmentShader.match(/varying vec3 vLookWorld;/g).length, 1);
+});
+
 test('sun shafts: one additive mesh, the alpha (bloom mask) untouched, no depth, no shadow, kept out of the merge', () => {
   const S = LOOK.shafts;
   assert.ok(Object.isFrozen(S));

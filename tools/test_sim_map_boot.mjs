@@ -23,6 +23,7 @@ import { tmpdir } from 'node:os';
 import { inflateSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { resolveSimBoot, freestyleIdFor, MAPS } from '../sim-tracks.js';
+import { BF_ONLY_MAPS } from '../sim-retention.js';
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 
@@ -222,8 +223,11 @@ const CASES = MAP_IDS.map((map) => ({
   { map: 'gym', track: null, look: 'gymWhoop', q: 'high' },
   { map: 'office', track: null, look: 'officeWhoop', q: 'low' },
 ]);
-// ?core=js, deprecated: every map once.
-const JS_CASES = [...new Set(MAP_IDS)].map((map) => ({
+// ?core=js, deprecated: every map once, but the Betaflight-only ones (sim-retention.js
+// BF_ONLY_MAPS: the Playground), which ?core=js refuses (sim.html mapRefusal; Node:
+// test_sim_playground_class_guard.mjs).
+const JS_MAP_IDS = [...new Set(MAP_IDS)].filter((m) => !BF_ONLY_MAPS.includes(m));
+const JS_CASES = JS_MAP_IDS.map((map) => ({
   map, track: null, look: LOOK[map], q: 'med', core: 'js',
 }));
 // The classes the default core has a plant for, and the quad the OSD names on
@@ -1002,10 +1006,12 @@ test('headless Chrome boots every map on ?core=js (deprecated) without errors or
 const TOUR_GPU = process.env.QM_BOOT_GPU === '1';
 const TOUR_QUALITIES = ['low', 'med', 'high'];
 const TOUR_MAPS = [...new Set(MAP_IDS)];
+// A ?core=js tour skips the Betaflight-only maps (refused there).
+const tourMapsOf = (core) => (core === 'js' ? TOUR_MAPS.filter((m) => !BF_ONLY_MAPS.includes(m)) : TOUR_MAPS);
 const TOURS = ['bf', 'js'].flatMap((core) => TOUR_QUALITIES.map((q, i) => ({
   core, q,
   // Each tour boots a different map with ?map=, so both ways in are covered.
-  first: TOUR_MAPS[(i * 5 + (core === 'js' ? 2 : 0)) % TOUR_MAPS.length],
+  first: tourMapsOf(core)[(i * 5 + (core === 'js' ? 2 : 0)) % tourMapsOf(core).length],
 })));
 // One map of a tour: the pick, its art and look (TOUR_STEP), then the arm and
 // climb (TOUR_FLY). Each in-page step's own waits add up to less than its
@@ -1279,7 +1285,7 @@ async function runTour(base, tour, deadline) {
         if (r.result && r.result.value) break;
       } catch (e) { /* loading */ }
     }
-    const order = [tour.first].concat(TOUR_MAPS.filter((m) => m !== tour.first));
+    const order = [tour.first].concat(tourMapsOf(tour.core).filter((m) => m !== tour.first));
     let stuck = 0;
     for (let i = 0; i < order.length; i++) {
       const map = order[i];

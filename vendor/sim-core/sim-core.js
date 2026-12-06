@@ -101,8 +101,10 @@ export const PLANT_FIELDS = Object.freeze([
   'contactPulse',
   'contactRestitution', 'floorFriction',
   'packDrop', 'packLength', 'packWidth', 'packX',
+  'contactLossSpeed', 'contactCapSpeed', 'contactShare',
+  'wallLossSpeed', 'wallCapSpeed', 'floorFrictionInverted',
 ]);
-const PLANT_LEN = 62;
+const PLANT_LEN = 68;
 const PLANT_COUNT = { ocv: 7, ocvOverDischarge: 3 };
 const PB_WHEELBASE = 2;
 const PB_DUCT_RADIUS = 40;
@@ -113,6 +115,10 @@ const PB_PACK_LENGTH = 59;
 const PB_PACK_WIDTH = 60;
 const PB_PACK_X = 61;
 const PLANT_MODELS = Object.freeze({ rest: 0, physical: 1, parity: 2 });
+
+// The keys configure()'s world takes. A host checks for a key before sending
+// it ('ramps' from v0.10.0): an older sim-core.js has no WORLD_KEYS.
+export const WORLD_KEYS = Object.freeze(['floorZ', 'boxes', 'triggers', 'ramps']);
 const PLANT_DERIVED = Object.freeze([
   'kvRad', 'ktMotor', 'omegaFull', 'ktProp', 'kqProp', 'rWinding', 'jRotor', 'omegaHover', 'dutyHover',
   'ixx', 'iyy', 'izz', 'arm', 'ampsFull',
@@ -259,7 +265,16 @@ export class SimCore {
   //
   // plant: an airframe (airframes/*.json); without one the quad is the M3
   // rest plant. world: { floorZ, boxes: [{ min, max, kind, id }], triggers:
-  // [{ min, max, id }] } in module-frame metres, quantised to micrometres.
+  // [{ min, max, id }], ramps: [{ min: [x, y], max: [x, y], axis, topAtMin,
+  // topAtMax, thick, friction, kind, id }] } in module-frame metres,
+  // quantised to micrometres; any other key is refused (WORLD_KEYS). A ramp:
+  // its footprint, the module axis its slope runs along (0 x, 1 y), the top's
+  // height at the footprint's min and max end along that axis, its vertical
+  // thickness, and the friction on its top (omitted: the airframe's
+  // floorFriction); at most 60 degrees steep. id defaults past the boxes';
+  // a ramp whose id is a box's or another ramp's is refused. Keep a ramp's
+  // underside above floorZ: one on the floor is not solid to a point resting
+  // on the floor (a known limit; nothing refuses it).
   // battery: { soc, vbatFiltered } to start from instead of a full pack.
   configure(opts) {
     const { diff = '', plant, world, battery } = typeof opts === 'string' ? { diff: opts } : (opts || {});
@@ -279,13 +294,55 @@ export class SimCore {
     }
   }
 
-  static #quantiseWorld({ floorZ = 0, boxes = [], triggers = [] }) {
+  static #quantiseWorld(world) {
+    // An unknown key is refused, not dropped: a host sending ramps to a
+    // sim-core without them must hear about it (v0.9.0 dropped them unsaid).
+    for (const k of Object.keys(world)) {
+      if (!WORLD_KEYS.includes(k)) throw new Error(`world key '${k}': this sim-core takes ${WORLD_KEYS.join(', ')}`);
+    }
+    const { floorZ = 0, boxes = [], triggers = [], ramps = [] } = world;
     const box = (b, i) => {
       const v = [...vec3(b.min, `world box ${i} min`), ...vec3(b.max, `world box ${i} max`)].map(um);
       if (v[0] > v[3] || v[1] > v[4] || v[2] > v[5]) throw new Error(`world box ${i}: min must not exceed max`);
       return { um: Int32Array.from(v), kind: int32(b.kind ?? 0, `world box ${i} kind`), id: int32(b.id ?? i, `world box ${i} id`) };
     };
-    return { floorUm: um(floorZ), boxes: boxes.map(box), triggers: triggers.map(box) };
+    const ramp = (r, i) => {
+      const at = `world ramp ${i}`;
+      if (r.axis !== 0 && r.axis !== 1) throw new Error(`${at}: axis must be 0 (module x) or 1 (module y)`);
+      const two = (v, what) => {
+        if (!Array.isArray(v) || v.length !== 2) throw new Error(`${at} ${what} needs 2 numbers`);
+        return v;
+      };
+      const v = [...two(r.min, 'min'), ...two(r.max, 'max'), r.topAtMin, r.topAtMax, r.thick].map(um);
+      if (!(v[0] < v[2] && v[1] < v[3])) throw new Error(`${at}: min must be below max on both axes`);
+      if (!(v[6] > 0)) throw new Error(`${at}: thick must be above 0`);
+      // As world.c sc_world_add_ramp tests it, on the same integers.
+      if (Math.abs(v[5] - v[4]) > Math.sqrt(3) * (v[2 + r.axis] - v[r.axis])) throw new Error(`${at}: steeper than 60 degrees`);
+      let friction = -1;
+      if (r.friction != null) {
+        if (typeof r.friction !== 'number' || !(r.friction >= 0 && r.friction <= 2)) throw new Error(`${at}: friction ${r.friction} is not 0..2`);
+        friction = Math.round(r.friction * 1e6);
+      }
+      return {
+        um: Int32Array.from([...v, friction]), axis: r.axis,
+        kind: int32(r.kind ?? 0, `${at} kind`), id: int32(r.id ?? boxes.length + i, `${at} id`),
+      };
+    };
+    if (!Array.isArray(ramps)) throw new Error('world ramps must be an array');
+    const q = { floorUm: um(floorZ), boxes: boxes.map(box), triggers: triggers.map(box), ramps: ramps.map(ramp) };
+    // A CONTACT event names what it hit by id alone, so a ramp's id (given,
+    // or by default past the boxes') must be no box's and no other ramp's:
+    // the world is refused, not loaded with a contact that names two things.
+    // Box ids among themselves stay as v0.9.0 took them (a world without
+    // ramps skips this).
+    if (q.ramps.length) {
+      const owner = new Map(q.boxes.map((b, i) => [b.id, `world box ${i}`]));
+      q.ramps.forEach((r, i) => {
+        if (owner.has(r.id)) throw new Error(`world ramp ${i}: id ${r.id} is also ${owner.get(r.id)}'s; a ramp's id must be no box's and no other ramp's`);
+        owner.set(r.id, `world ramp ${i}`);
+      });
+    }
+    return q;
   }
 
   // World, then plant (it rests the quad on that floor), on a fresh instance.
@@ -297,6 +354,10 @@ export class SimCore {
       for (const b of this.world.boxes) {
         new Int32Array(e.memory.buffer, p, 6).set(b.um);
         if (e.sc_world_box(p, b.kind, b.id) < 0) throw new Error(`world box ${b.id} refused`);
+      }
+      for (const r of this.world.ramps) {
+        new Int32Array(e.memory.buffer, p, 8).set(r.um);
+        if (e.sc_world_ramp(p, r.axis, r.kind, r.id) < 0) throw new Error(`world ramp ${r.id} refused`);
       }
       for (const t of this.world.triggers) {
         new Int32Array(e.memory.buffer, p, 6).set(t.um);

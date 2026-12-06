@@ -349,6 +349,185 @@ export function stepKeysHover(state, sample) {
   return { state: next, t: next.t };
 }
 
+// ---------- The touchdown latch (Easy mode, touch and the keys, the bf core) ----------
+// sim-core v0.10.0's floor law gives a landing back some of its speed: a
+// touch at 1.3 m/s or more with the thumb still up (the throttle near the
+// hover) went back up 20-45 cm, where v0.9.0 stayed down (owner's rulings,
+// 2026-12-04; notes/physics-v010/easy-b/phone-report.md). On a landing
+// from above, with the thumb under the line (the hover + LATCH_LINE_MARGIN)
+// or no W, the latch holds the core's throttle at 0 until the thumb goes over
+// the line or W is pressed. Only the throttle the core flies: Easy mode's arm
+// and disarm, the stuck check and the turtle read the pilot's own.
+// A landing is from below only: a contact (a contact flag, or a core contact
+// event since the last step: a box top is met and left inside one tick, so
+// its flag can be gone by the next frame) in the last LATCH_CONTACT_MS, the
+// quad coming down at LATCH_DOWN_SPEED or more at some step in the last
+// LATCH_DOWN_MS, the fall stopped now (vz LATCH_ARREST_VZ or more) and
+// within LATCH_CLEARANCE_M of what is under it. A wall or a ceiling met on
+// the way up or across never stops a fall, so it never latches (a latch on
+// every contact dropped a quad 0.6 m off a wall). The thumb over the line or
+// W at a step with no hold in the last LATCH_DOWN_MS drops the contact and
+// the fall so far, the step's own included: a flare (the thumb still up at
+// the touch) is not a landing, even once the thumb comes back down inside
+// the 80 ms. Let go of: the thumb over the line or W (on every input poll,
+// releaseTouchdownLatch). W (sample.hard) spends the landing: W always
+// lifts off. The thumb keeps it: a pixel's wobble over the line for a frame
+// after the touch latches again when it comes back under (a lift-off holds
+// the thumb up past the 80 ms). The support gone: what is under the quad (its
+// height, z - clearance) LATCH_DROP_M lower and the quad that much further
+// over it (off a perch's edge; a long frame's bounce or push-back changes
+// neither). A skim (LATCH_SKIM_MS after the engage, once the rise has ended,
+// still sliding at over LATCH_SKIM_SPEED: a brush of the floor on the way
+// past, not a landing; it flies on).
+export const LATCH_CONTACT_MS = 80;
+export const LATCH_DOWN_MS = 80;
+export const LATCH_DOWN_SPEED = 0.7;       // m/s
+export const LATCH_ARREST_VZ = -0.2;       // m/s
+export const LATCH_CLEARANCE_M = 0.15;
+export const LATCH_DROP_M = 0.05;
+export const LATCH_SKIM_MS = 40;
+export const LATCH_SKIM_VZ = 0.05;         // m/s
+export const LATCH_SKIM_SPEED = 0.3;       // m/s, horizontal
+// The touch line: the hover (touch's own reading, stepTouchHover) and this
+// much throttle over it, so a thumb left a pixel over the hover at the touch
+// still latches. The stick is the same CSS size on every phone (the Size
+// setting, 112 px by default, 72-168): one pixel at the Fractal75's hover is
+// 0.0091 of throttle on 112 px, 0.0141 on 72 px (the touch expo's slope
+// there); the Air65's 0.0068 and 0.0106. Eased landings on v0.10.0's core
+// with the thumb centred on the live hover and 1 px of wobble from the touch
+// until the ease (24: touchdown 1.2-2 m/s, 8 phases; a thumb left within a
+// pixel, or swinging 1 px at 8 Hz), over 20 cm: Fractal75 72 px 9/24 at
+// 0.010, 6/24 at 0.012, 1/24 at 0.014, 0/24 from 0.015; Air65 72 px 4/24 at
+// 0.010, 0/24 from 0.012; 112 px 0/24 from 0.010 on both (4, 16 and 32 ms
+// frames; from 0.015 no landing in any cell missed the latch or flared). The
+// smallest such (ruling 3), so a pixel is under it only while the hover is
+// over ~0.215 on the 72 px stick: the stock Fractal75's fresh pack is 0.232
+// and the sag only raises it; a Tune that hovers lower can want more. The
+// cost: a touch-and-go needs the thumb more than this over the hover (0.020
+// over lifts, 0.015 holds).
+export const LATCH_LINE_MARGIN = 0.015;
+
+// One step a frame, on the frame's state. state: {} to start (and whenever
+// the latch does not apply: disarmed, another input, a turtle).
+// sample: nowMs (sim time, ms), up (the thumb over the line, or W), hard
+// (the keys: W spends the landing), contact (a contact flag set now, or a
+// contact event since the last step), vz (m/s, up), z (the CG's height, m),
+// clearance (m: the CG over what is under it, less a constant), hs
+// (horizontal speed, m/s). With no z the support can't be read: held, it
+// lets go.
+// Returns the next state; latched is the hold.
+export function stepTouchdownLatch(state, sample) {
+  const s = sample || {};
+  const was = state || {};
+  const now = Number.isFinite(s.nowMs) ? s.nowMs : 0;
+  const vz = Number.isFinite(s.vz) ? s.vz : 0;
+  const clear = Number.isFinite(s.clearance) ? s.clearance : Infinity;
+  const support = Number.isFinite(s.z) ? s.z - clear : NaN;
+  const hs = Number.isFinite(s.hs) ? s.hs : 0;
+  const next = {
+    latched: !!was.latched,
+    since: Number.isFinite(was.since) ? was.since : null,
+    decided: !!was.decided,
+    lastContact: Number.isFinite(was.lastContact) ? was.lastContact : -Infinity,
+    downs: Array.isArray(was.downs) ? was.downs.filter((d) => now - d[0] <= LATCH_DOWN_MS) : [],
+    heldAt: Number.isFinite(was.heldAt) ? was.heldAt : null,
+    prevVz: vz,
+    prevClear: clear,
+    prevSupport: support,
+    prevMs: now,
+  };
+  const prevVz = Number.isFinite(was.prevVz) ? was.prevVz : vz;
+  if (!next.latched) next.decided = false;
+  // The thumb over the line, or W: flying, not landing. With no hold in the
+  // last LATCH_DOWN_MS (a flare: the thumb still up at the touch), or on W,
+  // the contact and the fall so far are dropped, this step's fall too (the
+  // next step records only its own vz): the flare does not latch when the
+  // thumb comes back down inside the 80 ms. Just held, on the thumb, they
+  // are kept: back under the line inside the 80 ms, it latches again.
+  if (s.up) {
+    const keep = !s.hard && (next.latched || (next.heldAt != null && now - next.heldAt <= LATCH_DOWN_MS));
+    Object.assign(next, { latched: false, since: null, decided: false, prevVz: null });
+    return keep ? next : Object.assign(next, { lastContact: -Infinity, downs: [] });
+  }
+  if (s.contact) next.lastContact = now;
+  next.downs.push([now, Math.max(-prevVz, -vz)]);
+  if (!next.latched) {
+    let down = 0;
+    for (const d of next.downs) down = Math.max(down, d[1]);
+    if (now - next.lastContact <= LATCH_CONTACT_MS && down >= LATCH_DOWN_SPEED && vz >= LATCH_ARREST_VZ && clear <= LATCH_CLEARANCE_M) {
+      Object.assign(next, { latched: true, since: now, decided: false, heldAt: now });
+    }
+    return next;
+  }
+  // Latched: the support gone. What is under the CG LATCH_DROP_M lower and
+  // the CG that much further over it: off a perch's edge. A long frame (the
+  // core flies up to 250 ms in one) that bounces, meets the floor or is
+  // pushed back up inside it moves the quad, not what is under it. With no
+  // z: let go.
+  const prevSupport = Number.isFinite(was.prevSupport) ? was.prevSupport : NaN;
+  if (!Number.isFinite(support) || !Number.isFinite(prevSupport) ||
+    (prevSupport - support > LATCH_DROP_M && clear - was.prevClear > LATCH_DROP_M)) {
+    return Object.assign(next, { latched: false, since: null, decided: false });
+  }
+  next.heldAt = now;
+  if (!next.decided && now - next.since >= LATCH_SKIM_MS && vz <= LATCH_SKIM_VZ) {
+    next.decided = true;
+    if (hs > LATCH_SKIM_SPEED) return Object.assign(next, { latched: false, since: null, decided: false });
+  }
+  return next;
+}
+
+// The thumb over the line, or W, on an input poll: let go at once (the poll
+// reads the thumb fresh; the frame's step comes later). opts.hard (W, or the
+// latch no longer applies): the landing is spent. The thumb: kept, as at the
+// step (a wobble back under the line inside the 80 ms latches again).
+export function releaseTouchdownLatch(state, opts) {
+  const was = state || {};
+  if (!was.latched) return was;
+  const out = Object.assign({}, was, { latched: false, since: null, decided: false });
+  return opts && opts.hard ? Object.assign(out, { lastContact: -Infinity, downs: [] }) : out;
+}
+
+// Touch's hover reading, for its line: the keys' spring reads its own
+// (stepKeysHover). On every input poll, armed. Read while the thumb holds
+// steady (under TOUCH_HOVER_STEADY a second), the quad upright, clear of
+// everything (over 0.1 m), near a hover (|vz| under 0.5 m/s, thrust-to-weight
+// within 0.1 of 1) and not latched: t/sqrt(twr) (hoverFromTwr), after
+// KEYS_HOVER_SETTLED_S of that, filtered with KEYS_HOVER_TAU. The Fractal75's
+// hover sags over a pack (0.232 at first; its seed 0.23 was under the true
+// hover after about 90 s) and a line on the seed then missed landings.
+// A full pack (the pack's charge, soc, up over TOUCH_HOVER_FULL_SOC since the
+// last poll: a respawn with a new world, a diff loaded, setPlant; none of them
+// pass placeQuadAt's FRESH) drops the reading back to the seed.
+// state: { hover, settledS, prevT, soc }, {} to start; sample: dt (s), t (the
+// thumb), twr, clearance, upZ, vz, latched, seed, soc (0-1).
+export const TOUCH_HOVER_STEADY = 1;       // throttle a second
+export const TOUCH_HOVER_FULL_SOC = 0.02;
+export function stepTouchHover(state, sample) {
+  const s = sample || {};
+  const was = state || {};
+  const dt = Number.isFinite(s.dt) && s.dt > 0 ? s.dt : 0;
+  const seed = Number.isFinite(s.seed) ? s.seed : KEYS_HOVER_SEED_ANY;
+  const t = Number.isFinite(s.t) ? s.t : 0;
+  const soc = Number.isFinite(s.soc) ? s.soc : (Number.isFinite(was.soc) ? was.soc : null);
+  const full = soc != null && Number.isFinite(was.soc) && soc > was.soc + TOUCH_HOVER_FULL_SOC;
+  const next = {
+    hover: !full && Number.isFinite(was.hover) ? was.hover : seed,
+    settledS: full ? 0 : +was.settledS || 0,
+    prevT: t,
+    soc,
+  };
+  const prevT = Number.isFinite(was.prevT) ? was.prevT : t;
+  const est = hoverFromTwr(t, s.twr);
+  const reading = dt > 0 && !s.latched && est != null && s.clearance > 0.1 && s.upZ > 0.9 &&
+    Math.abs(s.vz) < 0.5 && Math.abs(s.twr - 1) < 0.1 && Math.abs(t - prevT) < TOUCH_HOVER_STEADY * dt;
+  next.settledS = reading ? next.settledS + dt : 0;
+  if (reading && next.settledS >= KEYS_HOVER_SETTLED_S - 1e-9) {
+    next.hover = clamp(next.hover + (est - next.hover) * (1 - Math.exp(-dt / KEYS_HOVER_TAU)), KEYS_HOVER_MIN, KEYS_HOVER_MAX);
+  }
+  return next;
+}
+
 export function armHintText(threeDOrOpts, extra) {
   const o = (threeDOrOpts && typeof threeDOrOpts === 'object')
     ? threeDOrOpts

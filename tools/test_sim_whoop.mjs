@@ -197,7 +197,7 @@ test('propwash wobbles on a dive/chop through own wash; drafts grow near walls w
 
 test('ghosts stay v:1 kinematic; phys tag is additive and optional', () => {
   assert.equal(GHOST_FORMAT_V, 1);
-  assert.equal(PHYSICS_VER, 8);
+  assert.equal(PHYSICS_VER, 9);
   assert.equal(PHYS_VER, PHYSICS_VER, 'the Worker accepts what the page tags');
   const samples = [[0, 0, 1, 0, 0, 0, 0, 1], [100, 1, 1, -1, 0, 0, 0, 1]];
   const old = { v: 1, track: 0, name: 'OLD', lapTime: 1000, samples };
@@ -384,8 +384,9 @@ test('The Rig bounces: a wall hit that crashes elsewhere rebounds there', () => 
   assert.deepEqual(hit(6, undefined), hit(6, null));
   // The House, The Warehouse (depot) and The Bando bounce as the Rig, same
   // crash threshold (owner).
-  assert.deepEqual(Object.keys(BOUNCE_MAPS), ['rig', 'house', 'depot', 'bando']);
+  assert.deepEqual(Object.keys(BOUNCE_MAPS), ['rig', 'house', 'depot', 'bando', 'playground']);
   assert.deepEqual(BOUNCE_MAPS.house, BOUNCE_MAPS.rig);
   assert.deepEqual(BOUNCE_MAPS.depot, BOUNCE_MAPS.rig);
   assert.deepEqual(BOUNCE_MAPS.bando, BOUNCE_MAPS.depot);
+  assert.deepEqual(BOUNCE_MAPS.playground, BOUNCE_MAPS.rig);
 });
