@@ -36,7 +36,8 @@ What follows from it:
 
 ## Every site deploy
 
-1. Merge to `main`. Watch **Deploy Pages** to green and note the merge sha.
+1. Merge to `main`. Watch **Deploy Pages** to green and note the merge sha
+   (the next deploy's `prev` in step 4).
 
 2. Probe Fastly until it has this deploy. A random `_probe` query misses
    Cloudflare (its key has the query) and Fastly ignores it, so the answer
@@ -53,7 +54,7 @@ What follows from it:
 
    # sim.html: Cloudflare adds a script to it, so compare the stamps it
    # carries, all of them (one file's stamp moves only when that file does).
-   stamps='[A-Za-z0-9./_-]*\.(js|css)\?v=[0-9a-f]*'
+   stamps='[A-Za-z0-9./_-]*\.(js|css)\?v=[0-9A-Za-z.-]*'
    curl -s "https://quadmath.com/sim.html?_probe=$RANDOM" | grep -oE "$stamps" | sort | md5sum
    git show origin/main:sim.html | grep -oE "$stamps" | sort | md5sum
    ```
@@ -69,17 +70,30 @@ What follows from it:
    changed). That drops any new stamped URL Cloudflare filled with old bytes
    while Fastly was behind.
 
-4. Check the real URLs, as `sim.html` names them, with no probe query: the
-   stamped URLs this deploy changed (`prev` is the last deploy's merge sha).
+4. Check the real URLs, with no probe query: every stamped URL this deploy
+   changed, as `sim.html` and the root modules name them, plus `sim-core.js`
+   on a sim-core release (`sim.html` builds its URL from `SIM_CORE_VERSION`
+   at run time). `prev` is the last deploy's merge sha (its step 1).
 
    ```bash
-   for u in $(git diff "$prev" origin/main -- sim.html | grep '^+' | grep -oE "$stamps" | sort -u); do
-     printf '%s git size %x\n' "$u" "$(git cat-file -s "origin/main:${u%%\?*}")"
-     curl -sI "https://quadmath.com/$u" | grep -iE '^(cf-cache-status|etag|age):'
+   cd "$(git rev-parse --show-toplevel)"
+   : "${prev:?set prev to the merge sha of the last deploy}"
+   stamps='[A-Za-z0-9./_-]*\.(js|css)\?v=[0-9A-Za-z.-]*'
+   us=$(git diff "$prev" origin/main -- sim.html ':(glob)*.js' | grep '^+' | grep -oE "$stamps" | sort -u)
+   if [ -n "$(git diff --name-only "$prev" origin/main -- vendor/sim-core)" ]; then
+     ver=$(git show origin/main:sim.html | grep -oE "SIM_CORE_VERSION='[^']+'" | cut -d"'" -f2)
+     us="$us vendor/sim-core/sim-core.js?v=$ver"
+   fi
+   echo "$(echo $us | wc -w) stamped URLs changed since $prev"
+   for u in $us; do
+     p=${u%%\?*}; p=${p#./}
+     printf '%s git size %x\n' "$u" "$(git cat-file -s "origin/main:$p")"
+     curl -sI "https://quadmath.com/$p?${u#*\?}" | grep -iE '^(cf-cache-status|etag|age):'
    done
    ```
 
-   Each ETag's size is git's.
+   Each ETag's size is git's. A count of 0 on a deploy that changed code
+   means `prev` is wrong.
 
 5. Load the sim in a fresh profile (an incognito window, or a new Chrome
    profile): `https://quadmath.com/sim.html`. In the console: the
