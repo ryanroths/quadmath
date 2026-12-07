@@ -1811,6 +1811,12 @@ test('the arm stall: what was sent on ARM, the flags by name, the way out', () =
   assert.equal(guard[4], 'Or turn off Use my radio switches to arm on throttle');
   const yard = armStallText({ aux: 1, sent: 1000, lo: 1700, hi: 2100, flags: [], yardHold: true }).split('\n');
   assert.equal(yard[3], 'Flip the arm switch off, then on', 'the splash hold says how it lets go');
+  // Betaflight refuses on the throttle: say to lower it.
+  const thr = armStallText({ aux: 1, sent: 2000, lo: 1800, hi: 2100, flags: ['THROTTLE'] }).split('\n');
+  assert.equal(thr[3], 'Lower throttle to arm');
+  // ARM on AUX5 or above: Betaflight's FC block carries AUX1-AUX4 only, so
+  // what was sent reads as unknown, never NaN.
+  assert.equal(armStallText({ aux: 5, sent: null, lo: 1800, hi: 2100, flags: ['ARM_SWITCH'] }).split('\n')[1], 'AUX5 sent ? · arms at 1800-2100');
   // Classic physics: no channel, no flags; its throttle hold.
   assert.equal(armStallText({ aux: null, flags: null, blocked: true }), 'ARM SWITCH ON — NOT ARMED\nLower throttle to arm\nOr turn off Use my radio switches to arm on throttle');
   assert.doesNotMatch(armStallText({}), /Arm on the radio/);

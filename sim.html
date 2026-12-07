@@ -1501,7 +1501,7 @@ import {
   stepKeysHover, keysHoverSeed, KEYS_HINT,
   stepTouchdownLatch, releaseTouchdownLatch, stepTouchHover, LATCH_LINE_MARGIN,
   sticksUnsafe, stepThrottleWatch, controllerArmHelp, armStallText, RADIO_CENTRE_TOL, PAD_CENTRE_TOL,
-} from "./sim-3d.js?v=73d10579a21d";
+} from "./sim-3d.js?v=0c93c4d6075d";
 import {
   WHOOP_KEY, PHYSICS_VER, BOUNCE_MAPS,
   normalizeWhoop, loadWhoop, saveWhoop, whoopScale, whoopGroundK,
@@ -12293,12 +12293,18 @@ let armCalOffer=false;
 // explains itself. A switch read on with the ARM channel sent out of its
 // range (the failing tab of 2026-12-06: arm axis +1, AUX1 1000) is the page's
 // own fault: a toast too. The House's splash hold (yardSt.armHold) sends ARM
-// low on purpose until the switch comes back, and says so here.
+// low on purpose until the switch comes back, and says so here. Only where
+// Betaflight reads the radio's own switch (bfRadio) does the hint and toast
+// change: where the page arms on the switch's edge (the js core, a pad not
+// taken for a radio) ARM is low until the switch rises, and the old hint
+// ("Flip arm switch", controllerArmHelp's reason) is the right one; the
+// console line still comes, with radio false. Chrome's empty poll holds it.
 const ARM_STALL_MS=2000;
 let armStallAt=null,armStall=null;
 function tickArmStall(){
   const sw=switchesOn()&&radioSwitches.arm;
   const gp=pollGp;
+  if(!gp&&gpConnected&&!cs.armed)return;   // Chrome's empty poll: the stall holds as it was (dropPad ends it)
   if(!(sw&&gp&&!cs.armed&&!calib&&!switchWiz&&!bfLoadPending()&&armSwitchValue(gp,sw)>0.5)){armStallAt=null;armStall=null;return;}
   if(armStallAt===null||simClockMs<armStallAt)armStallAt=simClockMs;
   if(simClockMs-armStallAt<ARM_STALL_MS)return;
@@ -12306,7 +12312,7 @@ function tickArmStall(){
   armStall=armStallNow(gp,sw);
   if(!first)return;
   console.warn('QuadMath: arm switch on, not armed after '+(ARM_STALL_MS/1000)+' s: '+JSON.stringify(armStall));
-  if(armStall.outOfRange&&!armStall.yardHold)toast('ARM SWITCH ON, BUT AUX'+armStall.aux+' SENT '+armStall.sent);
+  if(armStall.radio&&armStall.outOfRange&&!armStall.yardHold)toast('ARM SWITCH ON, BUT AUX'+armStall.aux+' SENT '+armStall.sent);
 }
 // What the arm stall reads: the ARM channel as Betaflight has it, its range,
 // the flags, and what the page reads and holds (switches, pad, preset, class).
@@ -12314,13 +12320,17 @@ function armStallNow(gp,sw){
   const bf=core.kind==='bf';
   const r=bf?(core.auxRanges||[]).find(x=>x.box===0)||null:null;
   const fc=bf&&core.sim?core.sim.fc:null;
-  const sent=r&&fc?Math.round(fc.rcData[4+r.ch]):null;
+  const num=(v)=>Number.isFinite(v)?Math.round(v):null;   // fc.rcData carries AUX1-AUX4 only: ARM on AUX5+ reads null, not NaN
+  const sent=r&&fc?num(fc.rcData[4+r.ch]):null;
   const bits=bf?(cs.armingDisableFlags|0):null;
   const two=(v)=>Math.round(Number(v)*100)/100;
   return {
+    // radio: Betaflight reads the radio's own switch (bfRadio); else the page
+    // arms on the switch's edge and holds ARM low until it rises.
+    radio:bfRadio(),
     aux:r?r.ch+1:null,sent,lo:r?r.lo:null,hi:r?r.hi:null,
     outOfRange:!!(r&&sent!=null&&!rangeActive(r,sent)),
-    page:r&&Array.isArray(stick.aux)?Math.round(stick.aux[r.ch]):null,
+    page:r&&Array.isArray(stick.aux)?num(stick.aux[r.ch]):null,
     flags:bf?armingFlagNames(bits):null,flagBits:bits,
     rc:fc?Array.from(fc.rcData).slice(4,8).map(Math.round):null,
     core:core.kind,src:bf?core.auxSource:null,link:bf&&core.link?!!core.link.up:null,yardHold:!!yardSt.armHold,blocked:!bf&&armSwitchBlocked,
@@ -12332,12 +12342,12 @@ function armStallNow(gp,sw){
 // The hint's loud look, with the stall.
 function syncArmStall(){
   const h=document.getElementById('hudArmHint');
-  const on=!!armStall&&!cs.armed;
+  const on=!!armStall&&armStall.radio&&!cs.armed;
   if(h&&h.classList.contains('stall')!==on)h.classList.toggle('stall',on);
 }
 function armHelpNow(){
   armCalOffer=false;
-  if(armStall)return armStallText(armStall);
+  if(armStall&&armStall.radio)return armStallText(armStall);
   if(bfRadio())return 'Arm on the radio (AUX'+(pilotAux('arm')||'?')+')';
   const kind=stickInputKind();
   const base=armHintText({threeD,easy:easyMode(),autoArm:autoArmOn,hasSwitch:hasArmSwitch(liveMap),blocked:armSwitchBlocked,touch:touchThrottleSide(),keys:kind==='keyboard',ready:easyReady,low:throttleSafeToArm(stick.t,threeD)||(kbFromRest&&kind==='keyboard'&&stick.t===kbThrottle)});
