@@ -163,6 +163,19 @@ const PAGE = String.raw`(() => {
       return performance.now() - w0 >= ms && us >= ms * 1000;
     }, ceil || 10000);
   };
+  // fn true, or ms of the bf core's own clock gone by (ceil: a wall cap):
+  // the arm stall is timed on the page's sim clock, which CI's slow frames
+  // put well behind the wall clock.
+  const untilSim = (fn, ms, ceil) => {
+    let b = null, last = 0, us = 0;
+    return until(() => {
+      if (fn()) return true;
+      const nb = s.bfCore();
+      if (nb && nb !== b) { b = nb; last = nb.simTimeUs; }
+      if (b) { us += Math.max(0, b.simTimeUs - last); last = b.simTimeUs; }
+      return us >= ms * 1000;
+    }, ceil || 60000).then(() => !!fn());
+  };
   const plug = (which) => {
     if (!window.__pads.slots.includes(which)) window.__pads.slots[window.__pads.slots.indexOf(null)] = which;
     window.dispatchEvent(new Event('gamepadconnected'));
@@ -242,7 +255,7 @@ const PAGE = String.raw`(() => {
       sim.input = function (ch, ...rest) { const c = Array.from(ch); c[4] = 1000; return sim.__realInput.call(this, c, ...rest); };
     } else if (!on && sim.__realInput) { sim.input = sim.__realInput; delete sim.__realInput; }
   }
-  window.__radio = { s, wait, until, simWait, plug, axis, thr, upZ, landed, state, arm, lift, flip, wizard, holdAux1Low, toasts };
+  window.__radio = { s, wait, until, simWait, untilSim, plug, axis, thr, upZ, landed, state, arm, lift, flip, wizard, holdAux1Low, toasts };
   return true;
 })()`;
 
@@ -458,10 +471,12 @@ test('the 75, the Xbox pad first: Easy mode arms on the throttle, not the switch
       // The switch was on as the radio took AUX over: Betaflight's guard holds
       // it, and after 2 s the hint says so, loud, and the console has it once.
       r = await run(`
-        const stalled = await R.until(() => !!s.armStall(), 8000);
+        const w0 = performance.now(), s0 = s.bfCore().simTimeUs;
+        const stalled = await R.untilSim(() => !!s.armStall(), 3000, 25000);
+        const waited = { wallMs: Math.round(performance.now() - w0), simMs: Math.round((s.bfCore().simTimeUs - s0) / 1000) };
         await R.wait(300);
-        return JSON.stringify({ stalled, st: R.state() });`);
-      console.log('link-up guard: ' + JSON.stringify({ stalled: r.stalled, armed: r.st.armed, flags: r.st.flags, aux1: r.st.aux1, src: r.st.src, hint: r.st.hint, look: r.st.stallLook }));
+        return JSON.stringify({ stalled, waited, st: R.state() });`);
+      console.log('link-up guard: ' + JSON.stringify({ stalled: r.stalled, waited: r.waited, armed: r.st.armed, flags: r.st.flags, aux1: r.st.aux1, src: r.st.src, hint: r.st.hint, look: r.st.stallLook }));
       assert.equal(r.st.src, 'radio', 'the radio drives AUX');
       assert.equal(r.st.armed, false, 'the arm switch on at link-up does not arm');
       assert.ok(r.st.flags & ARM_SWITCH_FLAG, `Betaflight holds it: ARM_SWITCH (flags ${r.st.flags})`);
@@ -499,18 +514,29 @@ test('the 75, the Xbox pad first: Easy mode arms on the throttle, not the switch
         R.axis(4, 1);
         const armed = await R.until(() => s.coreState().armed, 2500);
         const on = R.state();
-        R.axis(0, 1);
-        const upright = await R.until(() => R.upZ() > 0.5, 6000);
-        R.axis(0, 0);
-        await R.simWait(400);
-        const flipped = R.state();
+        return JSON.stringify({ rest, back, armed, on });`);
+      // A second evaluate: the CDP call is capped at 30 s, and CI frames are slow.
+      Object.assign(r, await run(`
+        // Roll till it is past upright, centre, let it settle. A slow frame
+        // can carry it on over onto its back again (seen once locally, under
+        // another session's load): roll again, as a pilot would, up to 3 tries.
+        let upright = false, tries = 0, flipped = null;
+        while (tries < 3) {
+          tries++;
+          R.axis(0, 1);
+          upright = await R.until(() => R.upZ() > 0.5, 6000);
+          R.axis(0, 0);
+          await R.simWait(400);
+          flipped = R.state();
+          if (!upright || flipped.upZ > 0.5) break;
+        }
         R.axis(4, -1);
         const off = await R.until(() => !s.coreState().armed, 2000);
         R.axis(6, -1);
         const flat = await R.until(() => R.landed() && R.upZ() > 0.9, 5000);
         await R.simWait(800);
-        return JSON.stringify({ rest, back, armed, on, upright, flipped, off, flat });`);
-      console.log('turtle: ' + JSON.stringify({ rest: r.rest, upZ: [r.back.upZ, r.flipped.upZ], armed: r.armed, crashFlip: r.on.crashFlip, rc: r.on.rc, flags: r.on.flags, upright: r.upright, off: r.off }));
+        return JSON.stringify({ upright, tries, flipped, off, flat });`));
+      console.log('turtle: ' + JSON.stringify({ rest: r.rest, upZ: [r.back.upZ, r.flipped.upZ], tries: r.tries, armed: r.armed, crashFlip: r.on.crashFlip, rc: r.on.rc, flags: r.on.flags, upright: r.upright, off: r.off }));
       assert.equal(r.rest, true, 'on its back at rest');
       assert.equal(r.armed, true, `on its back, the turtle switch on: armed (flags ${r.on.flags})`);
       assert.equal(r.on.rc[2], 2000, 'the turtle switch reaches FLIP OVER AFTER CRASH on AUX3');
@@ -573,15 +599,20 @@ test('the 75, the TX16S first and the Xbox pad after: the RadioMaster preset, th
       r = await run(`
         R.holdAux1Low(true);
         R.axis(4, 1);
-        const stalled = await R.until(() => !!s.armStall(), 8000);
+        const w0 = performance.now(), s0 = s.bfCore().simTimeUs;
+        const stalled = await R.untilSim(() => !!s.armStall(), 3000, 25000);
+        const waited = { wallMs: Math.round(performance.now() - w0), simMs: Math.round((s.bfCore().simTimeUs - s0) / 1000) };
         await R.wait(300);
-        const st = R.state();
+        return JSON.stringify({ stalled, waited, st: R.state() });`);
+      // Apart (one CDP call is capped at 30 s): the channel back, the switch
+      // cycled, it arms.
+      Object.assign(r, await run(`
         R.holdAux1Low(false);
         R.axis(4, -1);
         await R.simWait(600);
         const cleared = R.state();
-        ${armLiftLand('stalled, st, cleared')}`);
-      console.log('AUX1 held at 1000: ' + JSON.stringify({ stalled: r.stalled, armed: r.st.armed, aux1: r.st.aux1, hint: r.st.hint, toasts: r.st.toasts, line: stallLines[0] }));
+        ${armLiftLand('cleared')}`));
+      console.log('AUX1 held at 1000: ' + JSON.stringify({ stalled: r.stalled, waited: r.waited, armed: r.st.armed, aux1: r.st.aux1, hint: r.st.hint, toasts: r.st.toasts, line: stallLines[0] }));
       assert.equal(r.stalled, true, 'the arm stall readout comes up');
       assert.equal(r.st.armed, false);
       assert.equal(r.st.aux1, 1000);
