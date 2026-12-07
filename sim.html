@@ -743,6 +743,9 @@
   #hudArmHint.show{display:block}
   /* A controller's hint is two lines: what to do, then its live throttle (\n). */
   #hudArmHint{white-space:pre-line}
+  /* The arm switch on and not armed (armStallNow): why, loud, and wider. */
+  #hudArmHint.stall{color:#fff;background:rgba(190,30,20,.92);border-color:#ff7a5c;font-size:13px;font-weight:600}
+  #hudArmSlot:has(#hudArmHint.stall){width:300px;max-width:90vw}
   /* Calibrate, beside the hint when it says why the controller cannot arm. */
   #hudArmCal{position:absolute;right:calc(100% + 6px);bottom:0;pointer-events:auto;width:auto;margin:0;
     padding:4px 10px;font-size:11px;border-radius:10px;white-space:nowrap}
@@ -1497,8 +1500,8 @@ import {
   throttleCollective, armHintText, stepEasyArm, isLanded, EASY_ARM_HOLD_S,
   stepKeysHover, keysHoverSeed, KEYS_HINT,
   stepTouchdownLatch, releaseTouchdownLatch, stepTouchHover, LATCH_LINE_MARGIN,
-  sticksUnsafe, stepThrottleWatch, controllerArmHelp, RADIO_CENTRE_TOL, PAD_CENTRE_TOL,
-} from "./sim-3d.js?v=f79d01ce35ce";
+  sticksUnsafe, stepThrottleWatch, controllerArmHelp, armStallText, RADIO_CENTRE_TOL, PAD_CENTRE_TOL,
+} from "./sim-3d.js?v=73d10579a21d";
 import {
   WHOOP_KEY, PHYSICS_VER, BOUNCE_MAPS,
   normalizeWhoop, loadWhoop, saveWhoop, whoopScale, whoopGroundK,
@@ -12144,10 +12147,12 @@ function loop(now){
     updateSunShadow();updateOSD();updateGates();updateGapHunt();updateGhost();syncLineBanner();updatePortals();updateDust(dt);
     if(feel){
       state.stickT=stick.t;
+      tickArmStall();
       feel.updateHud({stick,battV,battOn:CFG.battSimOn||cs.kind==='bf',mode:cs.flightMode,armed:cs.armed,threeD,thrText:throttleHudText(stick.t,threeD),quad:flyingQuadName(),
         armHint:bfLoadPending()?BF_LOADING_HINT:armHelpNow(),
         flyHint:stickInputKind()==='keyboard'&&keysSpringOn()?KEYS_HINT:''});
       syncArmCal();
+      syncArmStall();
       feel.tickTutorial(state,dt,cs.armed);
       const upZ=bodyUpZ(cs.quaternion);
       const clearanceM=cs.clearance;
@@ -12281,8 +12286,58 @@ guardPageGestures(document);
 // steady at its lowest above the line) with Calibrate offered, or the hint with
 // its live throttle and the line under it (sim-3d.js controllerArmHelp).
 let armCalOffer=false;
+// "Use my radio switches" on, the arm switch read on and still disarmed
+// ARM_STALL_MS of sim time later: the arm hint says why in place of "Arm on
+// the radio" (sim-3d.js armStallText), drawn loud (#hudArmHint.stall), and
+// the console gets the whole state in one line, once, so a pilot's report
+// explains itself. A switch read on with the ARM channel sent out of its
+// range (the failing tab of 2026-12-06: arm axis +1, AUX1 1000) is the page's
+// own fault: a toast too. The House's splash hold (yardSt.armHold) sends ARM
+// low on purpose until the switch comes back, and says so here.
+const ARM_STALL_MS=2000;
+let armStallAt=null,armStall=null;
+function tickArmStall(){
+  const sw=switchesOn()&&radioSwitches.arm;
+  const gp=pollGp;
+  if(!(sw&&gp&&!cs.armed&&!calib&&!switchWiz&&!bfLoadPending()&&armSwitchValue(gp,sw)>0.5)){armStallAt=null;armStall=null;return;}
+  if(armStallAt===null||simClockMs<armStallAt)armStallAt=simClockMs;
+  if(simClockMs-armStallAt<ARM_STALL_MS)return;
+  const first=!armStall;
+  armStall=armStallNow(gp,sw);
+  if(!first)return;
+  console.warn('QuadMath: arm switch on, not armed after '+(ARM_STALL_MS/1000)+' s: '+JSON.stringify(armStall));
+  if(armStall.outOfRange&&!armStall.yardHold)toast('ARM SWITCH ON, BUT AUX'+armStall.aux+' SENT '+armStall.sent);
+}
+// What the arm stall reads: the ARM channel as Betaflight has it, its range,
+// the flags, and what the page reads and holds (switches, pad, preset, class).
+function armStallNow(gp,sw){
+  const bf=core.kind==='bf';
+  const r=bf?(core.auxRanges||[]).find(x=>x.box===0)||null:null;
+  const fc=bf&&core.sim?core.sim.fc:null;
+  const sent=r&&fc?Math.round(fc.rcData[4+r.ch]):null;
+  const bits=bf?(cs.armingDisableFlags|0):null;
+  const two=(v)=>Math.round(Number(v)*100)/100;
+  return {
+    aux:r?r.ch+1:null,sent,lo:r?r.lo:null,hi:r?r.hi:null,
+    outOfRange:!!(r&&sent!=null&&!rangeActive(r,sent)),
+    page:r&&Array.isArray(stick.aux)?Math.round(stick.aux[r.ch]):null,
+    flags:bf?armingFlagNames(bits):null,flagBits:bits,
+    rc:fc?Array.from(fc.rcData).slice(4,8).map(Math.round):null,
+    core:core.kind,src:bf?core.auxSource:null,link:bf&&core.link?!!core.link.up:null,yardHold:!!yardSt.armHold,blocked:!bf&&armSwitchBlocked,
+    sw:{arm:radioSwitches.arm,turtle:radioSwitches.turtle,angle:radioSwitches.angle},
+    armValue:two(armSwitchValue(gp,sw)),pad:gp.index+':'+gp.id,axes:Array.from(gp.axes||[],two),
+    pads:listPads().map(p=>p.index+':'+p.id),preset:radioPreset,cls:droneType,mode:flightMode,map:currentMap,
+  };
+}
+// The hint's loud look, with the stall.
+function syncArmStall(){
+  const h=document.getElementById('hudArmHint');
+  const on=!!armStall&&!cs.armed;
+  if(h&&h.classList.contains('stall')!==on)h.classList.toggle('stall',on);
+}
 function armHelpNow(){
   armCalOffer=false;
+  if(armStall)return armStallText(armStall);
   if(bfRadio())return 'Arm on the radio (AUX'+(pilotAux('arm')||'?')+')';
   const kind=stickInputKind();
   const base=armHintText({threeD,easy:easyMode(),autoArm:autoArmOn,hasSwitch:hasArmSwitch(liveMap),blocked:armSwitchBlocked,touch:touchThrottleSide(),keys:kind==='keyboard',ready:easyReady,low:throttleSafeToArm(stick.t,threeD)||(kbFromRest&&kind==='keyboard'&&stick.t===kbThrottle)});
@@ -12787,6 +12842,8 @@ Object.assign(window._sim,{usingGltf:()=>usingGltf,confirmSaves:()=>looks&&looks
   // it, the throttle before it, the calibration offer, ready; the input pick.
   armHelp:()=>({gate:armGate,why:armGateWhy,pre:Object.assign({},padPre),stuck:thrStuck,watch:Object.assign({},thrWatch),ready:easyReady,cal:armCalOffer,
     choice:feel?feel.loadInputChoice():null,kind:stickInputKind(),aside:[...padsAside]}),
+  // The arm switch on and not armed (tickArmStall): what the hint and the console line say, or null.
+  armStall:()=>armStall?JSON.parse(JSON.stringify(armStall)):null,
   easy:()=>({mode:easyMode(),switches:radioSwitches,wizard:switchWiz?{step:switchWiz.step,picks:switchWiz.picks}:null,flightMode,arm:easyArmState,jsTurtle,crashAt:easyCrashAt,disarmReason:easyDisarmReason,stickHold:turtleStickHold,stuck:{...stuckState},turtleFailed,turtleRetryWait,armSwitchOff:easySwOff}),
   encodeBuild,decodeBuild,BUILD_KEY,ROOM_KEY,COACH_KEY,DAILY_KEY,BOARD_KEY,SKIN_KEY,applyRoomSpec,planRoom,
   encodeDuel,dailyTrackFor,weeklyTrackFor,DUEL_KIND,unlockedSkins,allSkins,loadSecrets,
