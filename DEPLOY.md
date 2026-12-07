@@ -29,7 +29,8 @@ What follows from it:
   browser's own copy.
 - The sim reads the Betaflight core's release off its wasm. If that is not
   the page's `SIM_CORE_VERSION`, it posts no run to any board and tells the
-  pilot to reload in a few minutes (`sim.html` `coreOffBoards`). The console
+  pilot to reload in a few minutes (`sim.html` `coreIsOld`, `coreOffBoards`;
+  a wasm it could not read is no proof, and posts as before). The console
   line `sim-core v0.10.0 (its wasm: plant 68, …)` names the release that
   actually loaded.
 
@@ -42,19 +43,24 @@ What follows from it:
    is Fastly's copy. Wait on the probe, not the clock.
 
    ```bash
-   # A changed file: the ETag's size part must be git's size, in hex.
+   git fetch -q origin main   # origin/main is the merge, not your last fetch
+
+   # A file this deploy changed: the ETag's size part must be git's size, in
+   # hex (git holds text LF, as the Pages build checks it out).
    f=vendor/sim-core/sim-core.wasm
    curl -sI "https://quadmath.com/$f?_probe=$RANDOM" | grep -iE '^(last-modified|etag|x-cache|age):'
    printf 'git size %x\n' "$(git cat-file -s origin/main:$f)"
 
-   # sim.html: Cloudflare adds a script to it, so check a stamp it carries.
-   curl -s "https://quadmath.com/sim.html?_probe=$RANDOM" | grep -o 'sim-3d\.js?v=[0-9a-f]*'
-   git show origin/main:sim.html | grep -o 'sim-3d\.js?v=[0-9a-f]*'
+   # sim.html: Cloudflare adds a script to it, so compare the stamps it
+   # carries, all of them (one file's stamp moves only when that file does).
+   stamps='[A-Za-z0-9./_-]*\.(js|css)\?v=[0-9a-f]*'
+   curl -s "https://quadmath.com/sim.html?_probe=$RANDOM" | grep -oE "$stamps" | sort | md5sum
+   git show origin/main:sim.html | grep -oE "$stamps" | sort | md5sum
    ```
 
    Fresh: `last-modified` is after the deploy and the sizes match (and the
-   two stamps match). Probe a file this deploy changed; repeat every minute
-   or two. If Fastly is still old after about 30 minutes, do **not** purge
+   two stamp sums match). Probe a file this deploy changed; repeat every
+   minute or two. If Fastly is still old after about 30 minutes, do **not** purge
    Cloudflare (it would refill from the old copy): re-run Deploy Pages, then
    probe again.
 
@@ -63,14 +69,17 @@ What follows from it:
    changed). That drops any new stamped URL Cloudflare filled with old bytes
    while Fastly was behind.
 
-4. Check the real URLs, as `sim.html` names them, with no probe query:
+4. Check the real URLs, as `sim.html` names them, with no probe query: the
+   stamped URLs this deploy changed (`prev` is the last deploy's merge sha).
 
    ```bash
-   u=$(git show origin/main:sim.html | grep -o 'sim-3d\.js?v=[0-9a-f]*' | head -1)
-   curl -sI "https://quadmath.com/$u" | grep -iE '^(cf-cache-status|etag|age):'
+   for u in $(git diff "$prev" origin/main -- sim.html | grep '^+' | grep -oE "$stamps" | sort -u); do
+     printf '%s git size %x\n' "$u" "$(git cat-file -s "origin/main:${u%%\?*}")"
+     curl -sI "https://quadmath.com/$u" | grep -iE '^(cf-cache-status|etag|age):'
+   done
    ```
 
-   The ETag size is git's.
+   Each ETag's size is git's.
 
 5. Load the sim in a fresh profile (an incognito window, or a new Chrome
    profile): `https://quadmath.com/sim.html`. In the console: the
