@@ -120,6 +120,11 @@ jobs:
           # Speed units: the OSD's SPD line by language, each option, one width.
           - { suite: page, label: 'speed units', tests: 'tools/test_sim_speed_units.mjs' }
           - { suite: page, label: 'radio detect', tests: 'tools/test_sim_radio_detect.mjs' }
+          # The radio's own switches on the bf core, an Xbox pad beside it: the 65
+          # saved, the 75 through the wizard (Easy mode first, the link-up guard
+          # and its readout, turtle, re-arm), the RadioMaster preset and the arm
+          # stall readout. Three Chrome flights.
+          - { suite: page, label: 'radio arm', tests: 'tools/test_sim_radio_arm.mjs' }
           # Pilot feedback fixes: the quad on the THR/BATT card, a new pack
           # (P, the NEW PACK tap target, the menu), Tune's classic-physics gate
           # flown on bf (bit-identical with each hidden control at both ends),
