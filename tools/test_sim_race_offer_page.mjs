@@ -38,11 +38,23 @@
 //     gates"; T there flies the Rig Loop. T on the loop's pad flies the
 //     sprint again: posted with no card, the place on the lap panel, and its
 //     "Full loop · 17 gates" clear to click (640x360 and 1280x720), which
-//     flies the loop.
+//     flies the loop. The first finish (flown at twice the speed) earns
+//     bronze: BRONZE! and the gap to silver on the card, kept on the
+//     browser, a bronze dot on the pilot's row; the slower second finish
+//     keeps it: BRONZE and its gap to silver on the toast and lap panel.
 //   - Phone, touch, 812x375, the Worker in the test: a fresh visitor taps
 //     RACE on the offer, flies the sprint to its finish, names, taps Post,
 //     sees their row, and taps "Full loop · 17 gates" (44 px or more, clear,
-//     at three sizes): the Rig Loop.
+//     at three sizes): the Rig Loop. On the asking card (NEW BEST), at
+//     812x375 and 667x375, and again with the empty name's line: every form
+//     of the medal line one line, uncut, the card in the top half.
+//   - Phone, touch, 375x812 portrait, the Worker in the test: the sprint's
+//     medal line on the card (the gap to bronze; the card in the top half),
+//     then on the lap panel; flown again at twice the speed, BRONZE! and
+//     the gap to silver on the toast and the lap panel, kept. In each of
+//     the three, every form of the line (sim-sprint-medals.js
+//     sprintMedalShapes), each digit the font's widest, is one line and not
+//     cut, at the page's own text size.
 //   - In the source: no offer for a test's pilot; T is not in SIM_KEYS (a
 //     select keeps its type-ahead; tools/test_sim_keys.mjs) and does nothing
 //     from a select, or armed with no offer up; T and RACE go through
@@ -78,6 +90,9 @@ import {
   BUILTIN_TRACK_FILES, BUILTIN_SPRINTS, sprintForMap, sprintLoopOf, isSprintTrackId, firstTrackForMap, MAPS,
 } from '../sim-tracks.js';
 import { BUILTIN_BOARD_TRACKS } from '../sim-builtin-boards.js';
+import { sprintMedalShapes, sprintMedalLines, SPRINT_MEDALS_KEY } from '../sim-sprint-medals.js';
+// RUN reads the medal store by name: the module's.
+assert.equal(SPRINT_MEDALS_KEY, 'quadmathSimSprintMedals');
 import { buildPath } from './coach_rig_autopilot.mjs';
 import { mapWorld } from './coach_rig_pilot.mjs';
 import { toModule } from '../sim-core-adapter.js';
@@ -303,7 +318,7 @@ const RUN = String.raw`import('/tools/coach_rig_autopilot.mjs').then((A) => {
     let last = performance.now();
     const step = () => {
       if (f.over) return;
-      if (/^(LINE|RUN) \d/.test($('toast').textContent) && +getComputedStyle($('toast')).opacity > 0.05 || s.resultCard().up) { f.toast = $('toast').textContent; R.stop(); return; }
+      if (/^(LINE|RUN) \d/.test($('toast').textContent) && +getComputedStyle($('toast')).opacity > 0.05 || s.resultCard().up) { f.toast = $('toast').textContent; f.toastMedal = text('#toast .toast-medal'); R.stop(); return; }
       if (f.d >= f.total) { f.ran = true; R.stop(); return; }
       const now = performance.now();
       if (f.started) { f.frames++; f.longestMs = Math.max(f.longestMs, now - last); }
@@ -348,8 +363,56 @@ const RUN = String.raw`import('/tools/coach_rig_autopilot.mjs').then((A) => {
       loop: shown($('rcLoop')) ? $('rcLoop').textContent : null, lapLoop: shown($('lapLoop')) ? $('lapLoop').textContent : null,
       toastLoop: shown($('toastLoop')) ? $('toastLoop').textContent : null, toastUp: +getComputedStyle($('toast')).opacity > 0.05,
       lap: $('osdLap').innerText, toast: $('toast').textContent, toasts: R.toasts.slice(-8), gate: $('osdGate').textContent, offer: s.raceOffer(), armed: !!s.coreState().armed,
-      flight: f ? { over: f.over, started: f.started, frames: f.frames, longestMs: Math.round(f.longestMs), d: +f.d.toFixed(1), total: +f.total.toFixed(1), ran: f.ran, toast: f.toast } : null,
-      name: localStorage.getItem('quadmath_pilotName') };
+      flight: f ? { over: f.over, started: f.started, frames: f.frames, longestMs: Math.round(f.longestMs), d: +f.d.toFixed(1), total: +f.total.toFixed(1), ran: f.ran, toast: f.toast, toastMedal: f.toastMedal || null } : null,
+      name: localStorage.getItem('quadmath_pilotName'),
+      medal: s.sprintMedal(), rcMedal: $('rcMedal').textContent, rcTone: tone('#rcMedal'), rcBestText: $('rcBest').textContent, rowDots: document.querySelectorAll('#rcRows .row-medal').length,
+      rowDot: (() => { const q = document.querySelector('#rcRows .row-medal'); return q ? q.className + '|' + q.getAttribute('aria-label') : null; })(),
+      lapMedal: text('#osdLap .lap-medal'), lapTone: tone('#osdLap .lap-medal'), toastMedal: text('#toast .toast-medal'), toastTone: tone('#toast .toast-medal'),
+      cardBox: (() => { const r = $('resultCard').getBoundingClientRect(); return { top: Math.round(r.top), bottom: Math.round(r.bottom), view: innerHeight }; })(),
+      medalStore: localStorage.getItem('quadmathSimSprintMedals') };
+  };
+  const text = (sel) => { const q = document.querySelector(sel); return q ? q.textContent : null; };
+  const tone = (sel) => { const q = document.querySelector(sel + ' [class^="medal-"]'); return q ? q.className : null; };
+  // A sprint's medal line, every form of it (sim-sprint-medals.js
+  // sprintMedalShapes), each digit the widest one in the element's font,
+  // laid out in the page's own element in turn, as sprintMedalHtml puts it:
+  // the lines each takes, and whether it is cut (scrolled, or past the
+  // content edge of the element or of box, the element's block). The
+  // element as it was after.
+  R.medalFit = async (sel, boxSel) => {
+    const M = await import('/sim-sprint-medals.js');
+    await document.fonts.ready;
+    const el = document.querySelector(sel);
+    if (!el || !el.getClientRects().length) return { found: false };
+    const box = boxSel ? document.querySelector(boxSel) : el;
+    const keep = el.innerHTML;
+    const rg = document.createRange();
+    const textRects = () => {
+      const out = [], w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+      for (let n = w.nextNode(); n; n = w.nextNode()) { rg.selectNodeContents(n); for (const r of rg.getClientRects()) if (r.width > 0) out.push(r); }
+      return out;
+    };
+    let digit = '0', dw = -1;
+    for (const d of '0123456789') { el.textContent = d.repeat(12); rg.selectNodeContents(el); const w = rg.getBoundingClientRect().width; if (w > dw) { dw = w; digit = d; } }
+    const cs = getComputedStyle(box), b = box.getBoundingClientRect();
+    const left = b.left + parseFloat(cs.borderLeftWidth) + parseFloat(cs.paddingLeft), right = b.right - parseFloat(cs.borderRightWidth) - parseFloat(cs.paddingRight);
+    const forms = [];
+    for (const form of M.sprintMedalShapes()) {
+      const t = form.replace(/[0-9]/g, digit);
+      const m = /^(BRONZE|SILVER|GOLD)!?/.exec(t);
+      el.textContent = '';
+      if (m) { const sp = document.createElement('span'); sp.className = 'medal-' + 'bsg'['BSG'.indexOf(m[0][0])]; sp.textContent = m[0]; el.append(sp); }
+      const rest = m ? t.slice(m[0].length).trim() : t;
+      if (rest) el.append((m ? ' ' : '') + rest);
+      const rs = textRects();
+      const l = Math.min(...rs.map((r) => r.left)), r = Math.max(...rs.map((r) => r.right));
+      const scrolled = el.clientWidth > 0 && el.scrollWidth > el.clientWidth;
+      forms.push({ text: el.textContent, lines: new Set(rs.map((x) => Math.round(x.top))).size, cut: scrolled || l < left - 0.5 || r > right + 0.5, w: Math.round(r - l), room: Math.round(right - left),
+        bottom: Math.round(box.getBoundingClientRect().bottom) });
+    }
+    el.innerHTML = keep;
+    const fs = getComputedStyle(el);
+    return { found: true, digit, font: fs.fontSize + ' ' + fs.fontWeight + ' ' + fs.fontFamily.split(',')[0], forms, view: [innerWidth, innerHeight] };
   };
   return true;
 })`;
@@ -612,7 +675,8 @@ async function openPage({ mobile, w, h, before, worker: withWorker }) {
     const r = await lb(new Request(LEADERBOARD_URL + '/api/builtin/board?track=' + track + '&class=65', { headers: { Origin: site } }), worker.env);
     return r.status === 200 ? (await r.json()).entries : { status: r.status, body: await r.json() };
   };
-  return { cdp, evaluate, key, tap, click, size, open, until, race, offer, sim, frames, resized, type, run, top, startRace, hoverUntilOffer, flyRace, board, pings, calls, close };
+  const medalFit = async (sel, box) => { await loadRun(); return JSON.parse(await evaluate(`window.__run.medalFit(${JSON.stringify(sel)}, ${JSON.stringify(box || null)}).then(JSON.stringify)`)); };
+  return { cdp, evaluate, key, tap, click, size, open, until, race, offer, sim, frames, resized, type, run, top, medalFit, startRace, hoverUntilOffer, flyRace, board, pings, calls, close };
 }
 
 // A freestyle run flying (sim.html fsRunTick) run out to its time at once:
@@ -788,6 +852,10 @@ test('the test\'s flight of the Rig Sprint: clear of the Rig\'s boxes, and its s
     const pass = lineRunPasses(samples, t);
     assert.ok(pass.start >= 0 && pass.finish >= 0, speed + ' m/s: every gate in order');
     const timeMs = samples[pass.finish][0] - samples[pass.start][0];
+    // Its medal (sim-sprint-medals.js), well clear of each line: none at the
+    // page flight's speed, bronze at twice it (the portrait test earns one).
+    const lines = sprintMedalLines('rig-sprint', 65);
+    assert.ok(speed === SPRINT_SPEED ? timeMs > lines[0] + 2000 : timeMs < lines[0] - 2000 && timeMs > lines[1] + 2000, speed + ' m/s: ' + timeMs + ' ms against ' + lines);
     const ghost = { v: 1, phys: PHYS_VER, track: t.id, name: 'Tester', lapTime: timeMs, samples };
     const r = await normalizeBuiltinSubmit({ track: t.id, trackHash: await builtinTrackHash(t), frameMm: 65, name: 'Tester', timeMs, ghost, token: 'x' }, BUILTIN_BOARD_TRACKS);
     assert.equal(r.ok, true, speed + ' m/s: ' + r.reason);
@@ -1084,6 +1152,14 @@ test('phone, touch: the launch line about tracks; the offer with RACE, clear at 
 // The Rig Sprint's flight (RUN), and the full loop it offers.
 const SPRINT_WPS = () => rigWaypoints(readTrack('rig-sprint'));
 const PILOT_NAME = 'SprintPilot';
+// Every form of the medal line in one of the page's elements (RUN's
+// medalFit): one line, not cut, at the element's own text size.
+const assertMedalFits = (fit, where, size) => {
+  assert.ok(fit.found, where + ': on screen');
+  assert.ok(fit.font.startsWith(size + ' '), where + ': the text at its own size, ' + size + ' (' + fit.font + ')');
+  assert.equal(fit.forms.length, sprintMedalShapes().length, where + ': every form');
+  for (const f of fit.forms) assert.ok(f.lines === 1 && !f.cut, where + ' (' + fit.font + ', digit ' + fit.digit + '): "' + f.text + '" ' + JSON.stringify(f));
+};
 const onLoop = async (P, what) => {
   const r = await P.until(async () => { const x = await P.race(); return x.track === 'rig-loop' ? x : null; }, 10000, what);
   assert.equal(r.map, 'rig');
@@ -1128,12 +1204,19 @@ test('desktop, keyboard, the Worker in the test: a fresh visitor takes the offer
     assert.ok(pad.d < 0.6, 'on its pad: ' + JSON.stringify(pad));
     const toasts = (await P.run()).toasts;
     assert.ok(toasts.some((x) => /^NEW ATTEMPT/.test(x)), 'the toast says so: ' + JSON.stringify(toasts));
-    // The sprint to its finish: the card asks.
-    await P.flyRace(SPRINT_WPS(), space);
+    // The sprint to its finish, at twice the speed: the card asks.
+    await P.flyRace(SPRINT_WPS(), space, 2 * SPRINT_SPEED);
     let s = await P.until(async () => { const x = await P.run(); return x.card.up && x.card.asking ? x : null; }, 10000, 'the result card');
     assert.equal(s.card.kind, 'builtin');
     assert.equal(s.title, 'Rig Sprint');
     assert.equal(s.splits.split(' / ').length, 4, 'four gate splits: ' + s.splits);
+    // Faster than bronze (20 s): BRONZE! and the gap to silver on the card,
+    // the bronze kept on this browser.
+    assert.ok(s.medal && s.medal.id === 'rig-sprint' && s.medal.cls === 65 && s.medal.rank === 1 && s.medal.isNew, 'bronze: ' + JSON.stringify(s.medal));
+    assert.match(s.rcMedal, /^BRONZE! \d+\.\d\d TO SILVER$/, 'the card: ' + s.rcMedal);
+    assert.equal(s.rcMedal, s.medal.word + ' ' + s.medal.rest);
+    assert.equal(s.rcTone, 'medal-b', 'BRONZE in bronze');
+    assert.deepEqual(JSON.parse(s.medalStore), { v: 1, medals: { 's.rig-sprint.65': { r: 1, p: 9 } } }, 'kept: ' + s.medalStore);
     assert.equal(s.focus, 'rcName');
     assert.equal(s.loop, null, 'no full loop while it asks for the name');
     await P.type(PILOT_NAME);
@@ -1141,6 +1224,9 @@ test('desktop, keyboard, the Worker in the test: a fresh visitor takes the offer
     s = await P.until(async () => { const x = await P.run(); return x.card.posted ? x : null; }, 15000, 'posted');
     assert.match(s.place, /^#1 of 1 · Rig Sprint · 65 mm$/, s.place);
     assert.equal(s.me.length, 1, 'the pilot\'s row lit: ' + JSON.stringify(s.rows));
+    assert.equal(s.rowDots, 1, 'the row\'s bronze dot');
+    assert.equal(s.rowDot, 'row-medal b|bronze');
+    assert.match(s.me[0], new RegExp('^1 ' + PILOT_NAME + '\\d\\d:\\d\\d\\.\\d\\d$'), 'the row\'s text as it was: ' + s.me[0]);
     assert.equal(s.loop, 'Full loop · 17 gates', 'the full loop on the board');
     assert.deepEqual((await P.board('rig-sprint')).map((x) => x.name), [PILOT_NAME], 'on the sprint\'s board');
     assert.deepEqual(await P.board('rig-loop'), [], 'not the loop\'s');
@@ -1157,12 +1243,18 @@ test('desktop, keyboard, the Worker in the test: a fresh visitor takes the offer
     // small view), and once it has gone the lap panel's is clear.
     s = await P.run();
     assert.equal(s.flight.toast.startsWith('LINE '), true, 'the finish toast: ' + s.flight.toast);
+    // Slower: the bronze held, the gap from this run to silver.
+    assert.ok(s.medal.rank === 0 && s.medal.shown === 1 && !s.medal.isNew, JSON.stringify(s.medal));
+    assert.match(s.flight.toastMedal || '', /^BRONZE \d+\.\d\d TO SILVER$/, 'the toast\'s medal line: ' + s.flight.toast);
+    assert.equal(s.flight.toastMedal, 'BRONZE ' + s.medal.rest);
     if (s.toastUp) {
       assert.equal(s.toastLoop, 'Full loop · 17 gates', 'the toast offers the full loop');
       const top = await P.top('toastLoop');
       assert.ok(top.found && top.hit, "the toast's full loop clear: " + JSON.stringify(top));
     }
     s = await P.until(async () => { const x = await P.run(); return /ONLINE #1 OF 1/.test(x.lap) && x.lapLoop && !x.toastUp ? x : null; }, 15000, 'the place and the full loop on the lap panel, the toast gone');
+    assert.equal(s.lapMedal, 'BRONZE ' + s.medal.rest, 'the lap panel\'s medal line: ' + s.lap);
+    assert.deepEqual(JSON.parse(s.medalStore), { v: 1, medals: { 's.rig-sprint.65': { r: 1, p: 9 } } }, 'not lowered');
     assert.equal(s.cards, 1, 'no second card');
     assert.equal(s.lapLoop, 'Full loop · 17 gates');
     for (const [where, check] of [['640x360', () => P.top('lapLoop')], ['1280x720', () => at1280(() => P.top('lapLoop'))]]) {
@@ -1195,6 +1287,29 @@ test('phone, touch, 812x375, the Worker in the test: a fresh visitor taps RACE, 
     await P.flyRace(SPRINT_WPS(), arm);
     let s = await P.until(async () => { const x = await P.run(); return x.card.up && x.card.asking ? x : null; }, 10000, 'the result card');
     assert.equal(s.title, 'Rig Sprint');
+    assert.match(s.rcMedal, /^\d+\.\d\d TO BRONZE$/, 'the card\'s medal line: ' + s.rcMedal);
+    // The medal line on the card, every form, here and at 667x375, with NEW
+    // BEST (a first finish) and then with the empty name's line: one line,
+    // not cut, the card in the top half (the keyboard has the bottom).
+    const cardFits = async (why) => {
+      for (const [W, H] of [[812, 375], [667, 375]]) {
+        await P.size(W, H);
+        await sleep(300);
+        await P.frames();
+        const fit = await P.medalFit('#rcMedal', '#resultCard');
+        assertMedalFits(fit, `${W}x${H} the card${why ? ', the name\'s line' : ''}`, '12px');
+        const low = Math.max(...fit.forms.map((f) => f.bottom));
+        assert.ok(low <= H / 2, `${W}x${H}${why ? ', the name\'s line' : ''}: the card in the top half with every medal line, bottom ${low} ` + JSON.stringify(fit.forms.find((f) => f.bottom === low)));
+      }
+      await P.size(812, 375);
+      await sleep(300);
+      await P.frames();
+    };
+    assert.equal((await P.run()).rcBestText, 'NEW BEST', 'a first finish: NEW BEST on the head');
+    await cardFits(false);
+    await P.tap('#rcPost');
+    assert.ok((await P.until(async () => { const x = await P.run(); return x.why ? x : null; }, 5000, 'the empty name\'s line')).card.asking);
+    await cardFits(true);
     await P.tap('#rcName');
     await P.type(PILOT_NAME);
     await P.tap('#rcPost');
@@ -1218,6 +1333,55 @@ test('phone, touch, 812x375, the Worker in the test: a fresh visitor taps RACE, 
     const named = P.pings.filter((p) => p.body.event === 'name');
     assert.equal(named.length, 1, 'the name ping, once');
     assert.equal(named[0].body.input, 'touch');
+  } finally { await P.close(); }
+});
+
+test('phone, touch, 375x812 portrait, the Worker in the test: the sprint\'s medal line on the card, the lap panel and the finish toast, a bronze held from before; every form of it one line, uncut, at the page\'s text size', { timeout: 10 * 60 * 1000 }, async (t) => {
+  if (process.env.SKIP_CHROME_BOOT === '1') { t.skip('SKIP_CHROME_BOOT'); return; }
+  const P = await openPage({ mobile: true, w: 375, h: 812, worker: true });
+  try {
+    await P.open();
+    await P.tap('#menuFly');
+    await sleep(700);
+    await P.tap('#menuLayer .fly-map.on');
+    await P.until(async () => !(await P.evaluate(`document.body.classList.contains('menu-open')`)), 10000, 'flying');
+    await P.until(() => P.evaluate(`window._sim.map() === 'rig'`), 10000, 'The Rig');
+    const arm = () => P.tap('#touchArm');
+    const fly = async (v) => {
+      await P.evaluate(`(window._sim.flyPickedTrack('rig', 'rig-sprint'), true)`);
+      await P.until(async () => { const x = await P.race(); return x.track === 'rig-sprint' && !x.armed; }, 10000, 'the sprint, on its pad');
+      return P.flyRace(SPRINT_WPS(), arm, v);
+    };
+    // A fresh visitor's finish, slower than bronze: the card asks, the gap
+    // to bronze under the time, the card in the top half.
+    await fly();
+    let s = await P.until(async () => { const x = await P.run(); return x.card.up && x.card.asking ? x : null; }, 10000, 'the result card');
+    assert.equal(s.title, 'Rig Sprint');
+    assert.ok(s.medal && s.medal.rank === 0 && s.medal.shown === 0, 'no medal: ' + JSON.stringify(s.medal));
+    assert.match(s.rcMedal, /^\d+\.\d\d TO BRONZE$/, 'the card: ' + s.rcMedal);
+    assert.ok(s.cardBox.bottom <= s.cardBox.view / 2, 'the card in the top half, its medal line too: ' + JSON.stringify(s.cardBox));
+    const fit = await P.medalFit('#rcMedal', '#resultCard');
+    assertMedalFits(fit, 'the card', '12px');
+    assert.ok(fit.forms.every((f) => f.bottom <= 812 / 2), 'the card in the top half with every medal line: ' + JSON.stringify(fit.forms.map((f) => f.bottom)));
+    assert.equal(s.medalStore, null, 'no medal: nothing kept');
+    // Later: the lap panel has it.
+    await P.tap('#rcLater');
+    s = await P.until(async () => { const x = await P.run(); return !x.card.up && x.lapMedal ? x : null; }, 10000, 'the lap panel\'s medal line');
+    assert.equal(s.lapMedal, s.medal.rest, 'the lap panel: ' + s.lap);
+    assertMedalFits(await P.medalFit('#osdLap .lap-medal', '#osdLap'), 'the lap panel', '11px');
+    // The sprint again, at twice the speed, faster than bronze: no card
+    // (later), BRONZE! and the gap to silver on the toast and the lap panel,
+    // the bronze kept on this browser.
+    s = await fly(2 * SPRINT_SPEED);
+    assert.match(s.flight.toastMedal || '', /^BRONZE! \d+\.\d\d TO SILVER$/, 'the toast: ' + s.flight.toast);
+    assertMedalFits(await P.medalFit('#toast .toast-medal'), 'the finish toast', '13px');
+    s = await P.until(async () => { const x = await P.run(); return x.lapMedal && /^BRONZE/.test(x.lapMedal) ? x : null; }, 10000, 'the lap panel, bronze');
+    assert.ok(s.medal.rank === 1 && s.medal.isNew, JSON.stringify(s.medal));
+    assert.equal(s.flight.toastMedal, 'BRONZE! ' + s.medal.rest);
+    assert.equal(s.lapMedal, 'BRONZE! ' + s.medal.rest);
+    assert.equal(s.lapTone, 'medal-b', 'BRONZE in bronze');
+    assert.equal(s.cards, 1, 'no second card');
+    assert.deepEqual(JSON.parse(s.medalStore), { v: 1, medals: { 's.rig-sprint.65': { r: 1, p: 9 } } }, 'kept: ' + s.medalStore);
   } finally { await P.close(); }
 });
 

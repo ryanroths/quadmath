@@ -384,6 +384,24 @@
   #rcBoard .board-row.me span{color:var(--orange)}
   #rcBoard .board-gap{margin:2px 6px;font-size:11px;color:var(--dim)}
   body.result-ask #touchLayer,body.result-ask #raceOffer,body.result-ask #menuBtn,body.result-ask #gear{visibility:hidden}
+  /* A sprint's medal line (sprintMedalHtml): the medal word in its colour,
+     the coach's (.coach-medal). One line at 375 px: the wording is short,
+     the text keeps the panel's size (tools/test_sim_race_offer_page.mjs).
+     On the card it leads the splits' line, which gives way (cut at its
+     edge, as on a phone already): not the head's, where with a long title
+     and NEW BEST it wraps on a landscape phone and the asking card leaves
+     the top half. A board row's dot is the medal that row's time earns. */
+  .medal-b{color:#d08a4a}
+  .medal-s{color:#d5d8e0}
+  .medal-g{color:#f0c14b}
+  #resultCard .rc-sub{display:flex;align-items:baseline;gap:10px;margin-top:4px}
+  #resultCard .rc-sub .rc-splits{flex:1 1 0;min-width:0;margin-top:0}
+  #rcMedal{flex:none;font-size:12px;font-weight:700;color:var(--txt)}
+  #rcMedal:empty{display:none}
+  #rcBoard .row-medal{display:inline-block;width:8px;height:8px;margin-right:6px;border-radius:50%;vertical-align:1px}
+  #rcBoard .row-medal.b{background:#d08a4a}
+  #rcBoard .row-medal.s{background:#d5d8e0}
+  #rcBoard .row-medal.g{background:#f0c14b}
   /* The finished run's Replay and SHARE under its result (updateLapOSD). The HUD takes no clicks; these do. */
   #osdLap .lap-actions{display:block;margin-top:6px}
   #osdLap .lap-note{display:block;margin-top:4px}
@@ -953,7 +971,7 @@ document.addEventListener('click',function(e){
 </div>
 <div id="resultCard" hidden role="dialog" aria-modal="true" aria-labelledby="rcTitle">
   <div class="rc-head"><span id="rcTitle"></span><span id="rcTime"></span><span id="rcBest"></span></div>
-  <span class="rc-splits" id="rcSplits"></span>
+  <div class="rc-sub"><span id="rcMedal"></span><span class="rc-splits" id="rcSplits"></span></div>
   <div id="rcAsk">
     <label for="rcName">Name for the board</label>
     <input type="text" id="rcName" maxlength="16" placeholder="PILOT" autocomplete="nickname" autocapitalize="off" spellcheck="false" enterkeyhint="send">
@@ -1607,6 +1625,7 @@ import {
 } from "./sim-secrets.js?v=aa9477516095";
 import {hasHunt,huntTitle,makeHunt,huntStep,huntTick,huntReset,huntSave,huntCounts,huntComplete,huntList,
   fmtHuntTime,huntShareText,GAP_HUNT_KEY} from "./sim-gap-hunt.js?v=f800e513989a";
+import {finishSprintMedal,sprintMedalLines,sprintMedalRank,SPRINT_MEDAL_NAMES} from "./sim-sprint-medals.js?v=75858570ac15";
 window._simBooted=true; // tells the watchdog above the module actually executed
 // GLTFLoader is imported dynamically, and only after the first painted frame:
 // kicking the CDN + ~40 GLBs on boot contended with first paint on phones.
@@ -1734,6 +1753,10 @@ let resultAsk=null;
 // taken by finishRun once its toast is up.
 let finishAsk=null;
 let lastFinishView=null;
+// The last counted sprint finish's medal line (sim-sprint-medals.js
+// finishSprintMedal: {id, cls, view, word, tone, rest}), or null: under its
+// result on the lap panel, in the finish toast and on the card.
+let lastSprintMedal=null;
 // Why the last finish is not on its board (noteBoardRefusal), for the lap
 // panel's line under the result until the next run starts: {id, text}.
 let boardNote=null;
@@ -2762,6 +2785,13 @@ function finishRun(){
     const gt=loadGhostTotal(id);
     if(!gt||total<gt)commitGhost(id,total);
   }
+  // A sprint's medal: this run against its class's lines, kept when it
+  // raises the one held (never lowered), from runs on PHYS_VER 9 on. Only a
+  // counted run, as for the best; posted or not (the medal is this browser's).
+  // Not one respawned at a gate, which its board refuses (on a sprint R is
+  // a new attempt, so none is).
+  lastSprintMedal=counted&&!runRespawned&&line&&isSprintTrackId(activeTrackId)?
+    finishSprintMedal(localStore(),String(activeTrackId),classId(currentBuild&&currentBuild.frameMm),total,PHYS_VER):null;
   finishAsk=null;
   const extra=counted?noteRetentionFinish(id,total,rec,submitRec,fullRec):(testPilotUsed?'TEST PILOT · NOT SENT':(threeD?'3D — NOT COUNTED':''));
   const label=line?'LINE':'RUN';
@@ -2780,15 +2810,17 @@ function finishRun(){
   const buttons=(lastRunReplayRec&&lastRunReplayRec.length>1?'<button type="button" id="toastReplay">Replay</button>':'')+
     (lastRunLine?'<button type="button" id="toastShare">SHARE</button>':'')+
     (loop?'<button type="button" id="toastLoop">'+escapeHtml(fullLoopLabel(loop))+'</button>':'');
-  toast(escapeHtml(head)+(splits?'<span class="toast-splits">'+escapeHtml(splits)+'</span>':'')+(buttons?buttons:''),{html:true,ms:buttons?5200:1500});
+  // The medal line under the splits, as on the lap panel.
+  const medal=lastSprintMedal?'<span class="toast-splits toast-medal">'+sprintMedalHtml(lastSprintMedal)+'</span>':'';
+  toast(escapeHtml(head)+(splits?'<span class="toast-splits">'+escapeHtml(splits)+'</span>':'')+medal+(buttons?buttons:''),{html:true,ms:buttons?5200:1500});
   // What the card shows if a named pilot's post comes back refused for the
   // name (afterAutoPost): the board's answer arrives after this frame.
-  lastFinishView={id:String(id),total,best,splits};
+  lastFinishView={id:String(id),total,best,splits,medal:lastSprintMedal};
   // No pilot name, and a board the run would go on: the result card asks.
   if(finishAsk){
     const ask=finishAsk;
     finishAsk=null;
-    openResultAsk(ask,{total,best,splits});
+    openResultAsk(ask,{total,best,splits,medal:lastSprintMedal});
   }
 }
 function liveTrackIds(){
@@ -7165,10 +7197,24 @@ function lineHudHtml(id, now){
   }
   if(missTotal)html+='<br>MISS +'+(missTotal*missPenaltyMs()/1000).toFixed(1)+'s';
   html+='<br>PB '+(pb?fmtLap(pb):'--:--.--');
+  // A sprint's medal and the gap to the next (finishRun's lastSprintMedal).
+  const md=lastSprintMedal;
+  if(!runActive&&lastRunTotal[id]&&md&&md.id===String(activeTrackId)&&md.cls===classId(currentBuild&&currentBuild.frameMm))
+    html+='<br><span class="lap-medal">'+sprintMedalHtml(md)+'</span>';
   // A built-in race's place on its board, once posted or read (maybeSubmitBuiltin).
   if(!runActive&&lastRunTotal[id])html+=builtinPlaceHtml(activeTrackId);
   if(dailyLineLive)html='<span class="daily-badge">DAILY</span> '+html;
   return html;
+}
+// localStorage, or null where reading it throws (a blocked or sandboxed
+// page): sim-sprint-medals.js reads null as no medals and saves nothing.
+function localStore(){try{return window.localStorage;}catch(e){return null;}}
+// A sprint's medal line (finishSprintMedal's parts): the medal word in its
+// colour, then the gap to the next, e.g. BRONZE! 11.50 TO SILVER.
+function sprintMedalHtml(md){
+  if(!md)return '';
+  const word=md.word?'<span class="medal-'+md.tone+'">'+escapeHtml(md.word)+'</span>':'';
+  return word+(word&&md.rest?' ':'')+escapeHtml(md.rest||'');
 }
 // Replay and SHARE for the run whose result is on the panel: the last one
 // finished, on this track. They stay until the next run starts (the finish
@@ -10856,6 +10902,8 @@ async function openResultAsk(run,view,why){
   rcEl('rcTitle').textContent=trackLabel(run.id);
   rcEl('rcTime').textContent=fmtLap(view.total);
   rcEl('rcBest').textContent=view.best?'NEW BEST':'';
+  // A sprint's medal line (lastFinishView.medal), or nothing.
+  rcEl('rcMedal').innerHTML=sprintMedalHtml(view.medal);
   rcEl('rcSplits').textContent=view.splits||'';
   rcEl('rcAsk').hidden=false;
   rcEl('rcBoard').hidden=true;
@@ -10941,13 +10989,25 @@ function showResultBoard(run,j,reason){
     const n=innerHeight<500?5:10;
     const wrap=document.createElement('div');
     wrap.className='board-list';
+    // A sprint's rows: a dot before each time, the medal that time earns.
+    const medalLines=run.kind==='custom'?null:sprintMedalLines(run.id,cls);
     const row=(r,i)=>{
       const d=document.createElement('div');
       d.className='board-row'+(pilotNameKey(r.name)===me?' me':'');
       const b=document.createElement('b');
       b.textContent=(i+1)+' '+sanitizePilotName(r.name);
       const s=document.createElement('span');
-      s.textContent=fmtMs(r.timeMs||r.time_ms);
+      const ms=r.timeMs||r.time_ms;
+      s.textContent=fmtMs(ms);
+      // Rounded to the ms first, as fmtMs reads it.
+      const m=medalLines?sprintMedalRank(medalLines,Math.round(+ms)):0;
+      if(m){
+        const dot=document.createElement('i');
+        dot.className='row-medal '+'bsg'[m-1];
+        dot.setAttribute('role','img');
+        dot.setAttribute('aria-label',SPRINT_MEDAL_NAMES[m].toLowerCase());
+        s.prepend(dot);
+      }
       d.append(b,s);
       return d;
     };
@@ -12649,7 +12709,10 @@ Object.assign(window._sim,{raceOffer:()=>({airMs:raceOffer.airMs,shows:raceOffer
 Object.assign(window._sim,{resultCard:()=>({up:!!(resultCardEl&&!resultCardEl.hidden),asking:!!resultAsk,kind:resultAsk?resultAsk.run.kind:null,
   posted:!!(rcEl('rcBoard')&&!rcEl('rcBoard').hidden),paused:simPaused(),later:nameLater(),respawned:runRespawned,notAsked:resultNotAsked}),
   builtinBoardTrack:(id)=>{const t=builtinBoardTrack(id);return t?t.id:null;},
-  builtinPlace:(id)=>{const t=builtinBoardTrack(id);return t?builtinPlaces.get(t.id+'|'+classId(currentBuild&&currentBuild.frameMm))||null:null;}});
+  builtinPlace:(id)=>{const t=builtinBoardTrack(id);return t?builtinPlaces.get(t.id+'|'+classId(currentBuild&&currentBuild.frameMm))||null:null;},
+  // The last counted sprint finish's medal (finishSprintMedal), or null.
+  sprintMedal:()=>lastSprintMedal?{id:lastSprintMedal.id,cls:lastSprintMedal.cls,rank:lastSprintMedal.view.rank,
+    shown:lastSprintMedal.view.shown,isNew:lastSprintMedal.view.isNew,word:lastSprintMedal.word,rest:lastSprintMedal.rest}:null});
 // The page is built on City. Land on the boot map now, not when the tracks
 // fetch below lets applyQueryBoot run, so the launch screen never shows a
 // closed map first; applyQueryBoot then adds only what the boot needs.
