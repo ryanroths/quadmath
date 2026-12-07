@@ -1,10 +1,24 @@
-// Headless Chrome, the bf core and a fake TX16S on "use my radio switches" (a
-// fresh profile but for that: tools/test_sim_easy_mode.mjs flies the default):
-// arm on AUX1 and lift off. An Xbox pad is plugged in too and is seen first, alone (a
-// lone pad is remembered as the pilot's, ryflyGamepadId); the radio must still
-// be the pad the page flies, now and after a reload, with its AUX channels
-// going to Betaflight. And the look's textures upload with no GL error (a
-// texture first sent as its 1x1 placeholder took no second size).
+// Headless Chrome, the bf core and a fake TX16S on "use my radio switches",
+// with an Xbox pad plugged in beside it (one was, through every report of
+// 2026-12-06 that the switches never armed).
+//
+// 1. The 65 with the switches already saved (a fresh profile but for that:
+//    tools/test_sim_easy_mode.mjs flies the default), the Xbox pad seen first,
+//    alone (a lone pad is remembered as the pilot's, ryflyGamepadId): the
+//    radio must still be the pad the page flies, now and after a reload, with
+//    its AUX channels going to Betaflight; arm on AUX1 and lift off. And the
+//    look's textures upload with no GL error (a texture first sent as its 1x1
+//    placeholder took no second size).
+// 2. The 75 on a fresh profile, the Xbox pad first: Easy mode arms on the
+//    throttle and not on the switch; the wizard on the owner's layout (arm
+//    axis 4, turtle 6, angle 5); the arm switch on as the switches come on
+//    meets Betaflight's guard and the hint says why (sim.html armStallNow);
+//    cycled, it arms, lifts, lands; on its back the turtle switch flips it;
+//    then it re-arms and flies.
+// 3. The 75 on a fresh profile, the TX16S first and the Xbox pad after it,
+//    the RadioMaster preset picked: the wizard, arm, lift, land. Then the
+//    failing tab's state (arm axis +1, AUX1 1000 at Betaflight) is on screen
+//    and in one console line; cycled once the channel is back, it arms.
 // Requires Chrome (CHROME, as tools/test_sim_map_boot.mjs).
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -19,6 +33,13 @@ import { SWITCHES_PREFIX, sanitizeId } from '../sim-touch.js';
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 const TX_ID = 'RM TX16S Joystick (Vendor: 1209 Product: 4f54)';
+const XBOX_ID = 'Xbox One Game Controller (STANDARD GAMEPAD)';
+// The owner's TX16S at rest, its switches off: EdgeTX AETR (roll, pitch,
+// throttle, yaw), then AUX1..AUX4 on axes 4..7.
+const TX_REST = [0, 0, -1, 0, -1, -1, -1, -1];
+// What the wizard saves for the owner's layout: ARM on AUX1, turtle on AUX3, angle on AUX2.
+const OWNER_SWITCHES = { on: true, arm: { i: 4, sign: 1 }, turtle: { i: 6, sign: 1 }, angle: { i: 5, sign: 1 } };
+const ARM_SWITCH_FLAG = 1 << 25;   // sim-core-adapter.js ARMING_FLAGS: the switch on as the link came up
 
 function resolveChrome() {
   const names = [process.env.CHROME, 'google-chrome', 'google-chrome-stable', 'chromium-browser', 'chromium', 'chrome'].filter(Boolean);
@@ -87,41 +108,84 @@ function killTree(child) {
   else { try { child.kill('SIGKILL'); } catch (e) { /* ignore */ } }
 }
 
-// Before the page's scripts: navigator.getGamepads() with an Xbox pad at
-// index 0 and the TX16S at index 1, as the owner's PC enumerates them (ids
-// as Chrome reports them). window.__pads says which the page can see and the
-// TX16S axes (EdgeTX AETR: roll, pitch, throttle, yaw, then AUX1..AUX4); both
-// live in sessionStorage, so a reload keeps them.
-const FAKE_PADS = String.raw`(() => {
-  try { localStorage.setItem(${JSON.stringify(SWITCHES_PREFIX + sanitizeId(TX_ID))}, JSON.stringify({ on: true, arm: { i: 4, sign: 1 }, turtle: { i: 6, sign: 1 }, angle: { i: 5, sign: 1 } })); } catch (e) { /* about:blank */ }
+// Before the page's scripts: navigator.getGamepads() with the pads plugged in
+// so far, each at the index it took when it came (the first free one, as
+// Chrome hands them out), ids as Chrome reports them. window.__pads holds
+// them and the TX16S axes; it lives in sessionStorage, so a reload keeps it.
+// seed: localStorage set once, before the first page load (a reload keeps
+// what the page made of it).
+const fakePads = (seed) => String.raw`(() => {
+  try {
+    if (!sessionStorage.getItem('__seeded')) {
+      const seed = ${JSON.stringify(seed || {})};
+      for (const k of Object.keys(seed)) localStorage.setItem(k, seed[k]);
+      sessionStorage.setItem('__seeded', '1');
+    }
+  } catch (e) { /* about:blank */ }
   const KEY = '__fakePads';
   let saved = null;
   try { saved = JSON.parse(sessionStorage.getItem(KEY)); } catch (e) { /* none */ }
-  const pads = window.__pads = saved || { xbox: false, tx: false, axes: [0, 0, -1, 0, -1, -1, -1, -1] };
-  const xbox = () => ({ id: 'Xbox One Game Controller (STANDARD GAMEPAD)', index: 0, mapping: 'standard', connected: true,
-    timestamp: performance.now(), axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, () => ({ pressed: false, touched: false, value: 0 })) });
-  const tx = () => ({ id: ${JSON.stringify(TX_ID)}, index: 1, mapping: '', connected: true,
-    timestamp: performance.now(), axes: pads.axes.slice(), buttons: Array.from({ length: 24 }, () => ({ pressed: false, touched: false, value: 0 })) });
+  const pads = window.__pads = saved || { slots: [null, null, null, null], axes: ${JSON.stringify(TX_REST)} };
+  const btns = (n) => Array.from({ length: n }, () => ({ pressed: false, touched: false, value: 0 }));
+  const make = (which, index) => which === 'xbox'
+    ? { id: ${JSON.stringify(XBOX_ID)}, index, mapping: 'standard', connected: true, timestamp: performance.now(), axes: [0, 0, 0, 0], buttons: btns(17) }
+    : { id: ${JSON.stringify(TX_ID)}, index, mapping: '', connected: true, timestamp: performance.now(), axes: pads.axes.slice(), buttons: btns(24) };
   Object.defineProperty(Navigator.prototype, 'getGamepads', {
     configurable: true,
     value() {
       try { sessionStorage.setItem(KEY, JSON.stringify(pads)); } catch (e) { /* ignore */ }
-      return [pads.xbox ? xbox() : null, pads.tx ? tx() : null, null, null];
+      return pads.slots.map((w, i) => (w ? make(w, i) : null));
     },
   });
 })()`;
 
-// In the page: plug a pad in (it shows in getGamepads, then the event), set
-// a TX16S axis, and the state the test checks.
+// In the page: plug a pad in (it shows in getGamepads, then the event), set a
+// TX16S axis, the state the tests check, waits on the sim's own clock, and
+// the quad put on its back.
 const PAGE = String.raw`(() => {
   const s = window._sim;
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
-  const plug = (which) => { window.__pads[which] = true; window.dispatchEvent(new Event('gamepadconnected')); };
+  const until = async (fn, ms) => {
+    const t0 = performance.now();
+    while (performance.now() - t0 < ms) { if (fn()) return true; await wait(8); }
+    return !!fn();
+  };
+  // A wait of ms on the wall clock and as much again on the bf core's own
+  // clock: where frames are slow, a wall wait alone is much less of the
+  // page's time (tools/test_sim_easy_mode.mjs simWait).
+  const simWait = (ms, ceil) => {
+    const w0 = performance.now();
+    let b = null, last = 0, us = 0;
+    return until(() => {
+      const nb = s.bfCore();
+      if (nb && nb !== b) { b = nb; last = nb.simTimeUs; }
+      if (b) { us += Math.max(0, b.simTimeUs - last); last = b.simTimeUs; }
+      return performance.now() - w0 >= ms && us >= ms * 1000;
+    }, ceil || 10000);
+  };
+  const plug = (which) => {
+    if (!window.__pads.slots.includes(which)) window.__pads.slots[window.__pads.slots.indexOf(null)] = which;
+    window.dispatchEvent(new Event('gamepadconnected'));
+  };
   const axis = (i, v) => { window.__pads.axes[i] = v; };
+  const thr = (t) => axis(2, t * 2 - 1);
+  const upZ = () => { const q = s.coreState().quaternion; return 1 - 2 * (q.x * q.x + q.y * q.y); };
+  const speed = () => { const v = s.coreState().velocity; return Math.hypot(v.x, v.y, v.z); };
+  const landed = () => s.coreState().clearance <= 0.04 && speed() < 0.5;
+  const tEl = document.getElementById('toast');
+  const toasts = [];
+  new MutationObserver(() => { const x = tEl.textContent; if (x && toasts[toasts.length - 1] !== x) toasts.push(x); })
+    .observe(tEl, { childList: true, characterData: true, subtree: true });
   function state() {
-    const c = s.coreState(), fc = s.bfCore().sim.fc;
-    return { armed: c.armed, flags: c.armingDisableFlags, z: c.position.z, aux1: Math.round(fc.rcData[4]),
-      pad: document.getElementById('radioInfo').textContent, input: document.getElementById('osdTR').textContent };
+    const c = s.coreState(), b = s.bfCore(), fc = b.sim.fc, e = s.easy();
+    const hint = document.getElementById('hudArmHint');
+    const arm = b.auxRanges.find((r) => r.box === 0);
+    return { armed: !!c.armed, flags: c.armingDisableFlags, z: +c.position.z.toFixed(3), upZ: +upZ().toFixed(3), aux1: Math.round(fc.rcData[4]),
+      rc: Array.from(fc.rcData).slice(4, 8).map(Math.round), src: b.auxSource, crashFlip: !!fc.crashFlip, easy: e.mode, switches: e.switches,
+      wizard: e.wizard, cls: document.getElementById('droneType').value, armRange: arm ? arm.ch + 1 + ':' + arm.lo + '-' + arm.hi : null,
+      pad: document.getElementById('radioInfo').textContent, input: document.getElementById('osdTR').textContent,
+      hint: hint.classList.contains('show') ? hint.textContent : '', stallLook: hint.classList.contains('stall'), stall: s.armStall(),
+      toasts: toasts.slice(-6) };
   }
   // Throttle low, AUX1 high: armed within 2 s, or the state as it is.
   async function arm() {
@@ -143,55 +207,96 @@ const PAGE = String.raw`(() => {
     await wait(400);
     return { up, after: state() };
   }
-  window.__radio = { wait, plug, axis, state, arm, lift };
+  // On its back at rest where it stands, and time for Betaflight's estimate
+  // to settle on it disarmed (tools/test_sim_easy_mode.mjs flip).
+  async function flip() {
+    const c = s.coreState(), half = 88 * Math.PI / 180;
+    s.bfCore().teleport({ x: c.position.x, y: c.position.y, z: c.position.z + 0.03 }, { x: Math.sin(half), y: 0, z: 0, w: Math.cos(half) });
+    await wait(550);
+    const rest = await until(() => upZ() < -0.5 && s.coreState().clearance <= 0.04 && speed() < 0.3, 4000);
+    await simWait(1200);
+    return rest;
+  }
+  // "Use my radio switches" ticked, and the wizard's three switches flipped,
+  // each as its step comes up: [axis, to] or null to skip it.
+  async function wizard(steps) {
+    const cb = document.querySelector('#panel .cb-radio-switches');
+    const was = cb.checked;
+    cb.click();
+    const open = await until(() => document.getElementById('calibStep').textContent !== '' && !!s.easy().wizard, 10000);
+    const took = [];
+    for (let k = 0; k < steps.length; k++) {
+      if (steps[k]) axis(steps[k][0], steps[k][1]);
+      else document.getElementById('calibSkip').click();
+      took.push(await until(() => !s.easy().wizard || s.easy().wizard.step > k, 3000));
+    }
+    const done = await until(() => !s.easy().wizard && !document.getElementById('calib').classList.contains('show'), 3000);
+    return { was, open, took, done };
+  }
+  // Every channel the page hands Betaflight with AUX1 at 1000 (on), or as
+  // the page sends it (off): the failing tab's AUX1 with the switch on.
+  function holdAux1Low(on) {
+    const sim = s.bfCore().sim;
+    if (on && !sim.__realInput) {
+      sim.__realInput = sim.input;
+      sim.input = function (ch, ...rest) { const c = Array.from(ch); c[4] = 1000; return sim.__realInput.call(this, c, ...rest); };
+    } else if (!on && sim.__realInput) { sim.input = sim.__realInput; delete sim.__realInput; }
+  }
+  window.__radio = { s, wait, until, simWait, plug, axis, thr, upZ, landed, state, arm, lift, flip, wizard, holdAux1Low, toasts };
   return true;
 })()`;
 
-test('the bf core: a fake TX16S on its switches, with an Xbox pad seen first, arms on AUX1 and lifts off, before and after a reload; the look textures upload with no GL error', { timeout: 5 * 60 * 1000 }, async (t) => {
-  if (process.env.SKIP_CHROME_BOOT === '1') {
-    t.skip('SKIP_CHROME_BOOT');
-    return;
-  }
-  const { server, port } = await serveRoot();
+// One Chrome on a fresh profile with the fake pads: opts.seed (localStorage
+// before the first load). flow gets run(js) (an async body with R = the page
+// helpers, returning JSON), reload(), and the console's arm-stall lines.
+async function withChrome(port, opts, flow) {
   const profile = mkdtempSync(join(tmpdir(), 'qm-radio-'));
-  const debugPort = 9300 + (process.pid % 300);
   const child = spawnBrowser(resolveChrome(), [
     '--headless=new', '--no-sandbox', '--disable-gpu-sandbox', '--disable-dev-shm-usage', '--ignore-gpu-blocklist',
     '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--enable-webgl', '--hide-scrollbars',
     '--mute-audio', '--no-first-run', '--no-default-browser-check', '--disable-extensions', '--disable-component-update',
-    '--disable-background-networking', '--disable-sync', '--window-size=640,360',
-    `--remote-debugging-port=${debugPort}`, `--user-data-dir=${profile}`, 'about:blank',
+    '--disable-background-networking', '--disable-sync', '--window-size=960,540',
+    '--remote-debugging-port=0', `--user-data-dir=${profile}`, 'about:blank',
   ], { stdio: ['ignore', 'ignore', 'pipe'] });
   let stderr = '';
   child.stderr.on('data', (d) => { stderr += d.toString(); });
   let ws = null;
   const glErrors = [];
+  const stallLines = [];
   try {
+    let debugPort = 0;
+    for (let i = 0; i < 600 && !debugPort; i++) {
+      await sleep(100);
+      try { debugPort = +readFileSync(join(profile, 'DevToolsActivePort'), 'utf8').split('\n')[0]; } catch (e) { /* not yet */ }
+    }
+    assert.ok(debugPort, 'no DevTools port\n' + stderr.slice(-400));
     let page = null;
-    for (let i = 0; i < 100 && !page; i++) {
-      await sleep(200);
-      try {
-        const pages = await (await fetch(`http://127.0.0.1:${debugPort}/json/list`)).json();
-        page = pages.find((p) => p.type === 'page' && p.webSocketDebuggerUrl);
-      } catch (e) { /* Chrome is still coming up */ }
+    for (let i = 0; i < 300 && !page; i++) {
+      await sleep(100);
+      try { page = (await (await fetch(`http://127.0.0.1:${debugPort}/json/list`)).json()).find((p) => p.type === 'page' && p.webSocketDebuggerUrl); } catch (e) { /* coming up */ }
     }
     assert.ok(page, 'no CDP page\n' + stderr.slice(-400));
     ws = new WebSocket(page.webSocketDebuggerUrl);
     await new Promise((res, rej) => { ws.onopen = res; ws.onerror = () => rej(new Error('ws')); });
     ws.addEventListener('message', (msg) => {
-      const o = JSON.parse(typeof msg.data === 'string' ? msg.data : msg.data.toString());
+      let o;
+      try { o = JSON.parse(typeof msg.data === 'string' ? msg.data : msg.data.toString()); } catch (e) { return; }
       if (o.method === 'Log.entryAdded' && /GL_INVALID|Texture is immutable|overflows texture/.test(o.params.entry.text)) glErrors.push(o.params.entry.text);
+      if (o.method === 'Runtime.consoleAPICalled' && o.params.type === 'warning') {
+        const text = o.params.args.map((a) => (a.value !== undefined ? String(a.value) : '')).join(' ');
+        if (/arm switch on, not armed/.test(text)) stallLines.push(text);
+      }
     });
     await cdp(ws, 'Runtime.enable');
     await cdp(ws, 'Log.enable');
     await cdp(ws, 'Page.enable');
-    await cdp(ws, 'Page.addScriptToEvaluateOnNewDocument', { source: FAKE_PADS });
+    await cdp(ws, 'Page.addScriptToEvaluateOnNewDocument', { source: fakePads(opts.seed) });
     const boot = async () => {
       let ready = false;
-      for (let i = 0; i < 160 && !ready; i++) {
+      for (let i = 0; i < 240 && !ready; i++) {
         await sleep(250);
         try {
-          ready = await evaluate(ws, `!!(window._sim && window._sim.core && window._sim.core() === 'bf' && window._sim.looks && window._sim.looks.fps && window._sim.looks.fps.ready)`);
+          ready = await evaluate(ws, `!!(window._sim && window._sim.core && window._sim.core() === 'bf' && window._sim.armStall && window._sim.looks && window._sim.looks.fps && window._sim.looks.fps.ready)`);
         } catch (e) { /* the page is still loading */ }
       }
       assert.ok(ready, 'the bf core flies');
@@ -208,49 +313,291 @@ test('the bf core: a fake TX16S on its switches, with an Xbox pad seen first, ar
       })()`);
       await evaluate(ws, PAGE);
     };
-    const run = async (js) => JSON.parse(await evaluate(ws, `(async () => { const R = window.__radio; ${js} })()`));
     await cdp(ws, 'Page.navigate', { url: `http://127.0.0.1:${port}/sim.html?quality=low` });
     await boot();
-
-    // The Xbox pad wakes first, alone; then the TX16S.
-    let r = await run(`
-      R.plug('xbox');
-      await R.wait(600);
-      const xboxAlone = R.state().pad;
-      R.plug('tx');
-      await R.wait(1200);
-      return JSON.stringify({ xboxAlone, remembered: localStorage.getItem('ryflyGamepadId'), withRadio: R.state() });`);
-    console.log('plug: ' + JSON.stringify(r));
-    assert.match(r.withRadio.pad, /TX16S/, `the TX16S is the pad the page flies, not the Xbox pad (${r.withRadio.pad})`);
-    assert.match(r.withRadio.input, /RADIO/, `the OSD says RADIO (${r.withRadio.input})`);
-
-    for (const pass of ['fresh profile', 'after a reload']) {
-      if (pass === 'after a reload') {
-        await cdp(ws, 'Page.reload', {});
-        await boot();
-        r = await run(`window.dispatchEvent(new Event('gamepadconnected')); await R.wait(1200); return JSON.stringify(R.state());`);
-        console.log('reload: ' + JSON.stringify(r));
-        assert.match(r.pad, /TX16S/, `after a reload, both pads plugged in: still the TX16S (${r.pad})`);
-        assert.match(r.input, /RADIO/, `after a reload, the OSD says RADIO (${r.input})`);
-      }
-      r = await run(`return JSON.stringify(await R.arm());`);
-      console.log(pass + ' arm: ' + JSON.stringify(r));
-      assert.equal(r.before.aux1, 1000, `${pass}: AUX1 low reaches Betaflight (${r.before.aux1})`);
-      assert.equal(r.after.aux1, 2000, `${pass}: AUX1 high reaches Betaflight (${r.after.aux1})`);
-      assert.equal(r.after.armed, true, `${pass}: armed on AUX1 (flags ${r.after.flags})`);
-      r = await run(`return JSON.stringify(await R.lift());`);
-      console.log(pass + ' lift: ' + JSON.stringify(r));
-      assert.ok(r.up.z > 0.5, `${pass}: lifts off at 60 % throttle (z ${r.up.z.toFixed(2)} m)`);
-      assert.equal(r.after.armed, false, `${pass}: AUX1 low disarms`);
-    }
-    assert.deepEqual(glErrors, [], 'no GL errors (the look textures)');
+    const run = async (js) => JSON.parse(await evaluate(ws, `(async () => { const R = window.__radio, s = R.s; ${js} })()`));
+    const reload = async () => { await cdp(ws, 'Page.reload', {}); await boot(); };
+    await flow({ run, reload, stallLines, glErrors });
   } finally {
     try { if (ws) ws.close(); } catch (e) { /* ignore */ }
     killTree(child);
     await Promise.race([new Promise((res) => child.once('exit', res)), sleep(3000)]);
-    await new Promise((res) => server.close(res));
     for (let i = 0; i < 10; i++) {
       try { rmSync(profile, { recursive: true, force: true }); break; } catch (e) { await sleep(500); }
     }
+  }
+}
+
+// Arm on the switch already flipped low: AUX1 high, armed within 2.5 s of the
+// sim's time, AUX1 2000 at Betaflight. Then 60 % throttle 1.5 s: off the
+// ground; throttle down to a landing, still armed; the switch low disarms.
+// extra: more of the snippet's own consts to return beside them.
+const armLiftLand = (extra = '') => `
+  R.axis(4, 1);
+  const armed = await R.until(() => s.coreState().armed, 2500) || await R.simWait(2500).then(() => s.coreState().armed);
+  const on = R.state();
+  R.thr(0.6);
+  await R.simWait(1500);
+  const up = R.state();
+  R.thr(0);
+  const down = await R.until(() => R.landed(), 8000);
+  await R.simWait(300);
+  const landed = R.state();
+  R.axis(4, -1);
+  const off = await R.until(() => !s.coreState().armed, 2000);
+  return JSON.stringify({ armed, on, up, down, landed, off, after: R.state()${extra ? ', ' + extra : ''} });`;
+
+function checkArmLiftLand(r, what) {
+  assert.equal(r.armed, true, `${what}: armed on the switch (flags ${r.on.flags}, AUX1 ${r.on.aux1}, stall ${JSON.stringify(r.on.stall)})`);
+  assert.equal(r.on.aux1, 2000, `${what}: AUX1 high reaches Betaflight`);
+  assert.ok(r.up.z > 0.5, `${what}: lifts off at 60 % throttle (z ${r.up.z} m)`);
+  assert.equal(r.down, true, `${what}: lands with the throttle down`);
+  assert.equal(r.landed.armed, true, `${what}: still armed on the ground (the switch disarms, not the landing)`);
+  assert.equal(r.off, true, `${what}: the switch low disarms`);
+}
+
+test('the bf core: a fake TX16S on its switches, with an Xbox pad seen first, arms on AUX1 and lifts off, before and after a reload; the look textures upload with no GL error', { timeout: 5 * 60 * 1000 }, async (t) => {
+  if (process.env.SKIP_CHROME_BOOT === '1') { t.skip('SKIP_CHROME_BOOT'); return; }
+  const { server, port } = await serveRoot();
+  try {
+    await withChrome(port, { seed: { [SWITCHES_PREFIX + sanitizeId(TX_ID)]: JSON.stringify(OWNER_SWITCHES) } }, async ({ run, reload, glErrors }) => {
+      // The Xbox pad wakes first, alone; then the TX16S.
+      let r = await run(`
+        R.plug('xbox');
+        await R.wait(600);
+        const xboxAlone = R.state().pad;
+        R.plug('tx');
+        await R.wait(1200);
+        return JSON.stringify({ xboxAlone, remembered: localStorage.getItem('ryflyGamepadId'), withRadio: R.state() });`);
+      console.log('plug: ' + JSON.stringify(r));
+      assert.match(r.withRadio.pad, /TX16S/, `the TX16S is the pad the page flies, not the Xbox pad (${r.withRadio.pad})`);
+      assert.match(r.withRadio.input, /RADIO/, `the OSD says RADIO (${r.withRadio.input})`);
+
+      for (const pass of ['fresh profile', 'after a reload']) {
+        if (pass === 'after a reload') {
+          await reload();
+          r = await run(`window.dispatchEvent(new Event('gamepadconnected')); await R.wait(1200); return JSON.stringify(R.state());`);
+          console.log('reload: ' + JSON.stringify(r));
+          assert.match(r.pad, /TX16S/, `after a reload, both pads plugged in: still the TX16S (${r.pad})`);
+          assert.match(r.input, /RADIO/, `after a reload, the OSD says RADIO (${r.input})`);
+        }
+        r = await run(`return JSON.stringify(await R.arm());`);
+        console.log(pass + ' arm: ' + JSON.stringify(r));
+        assert.equal(r.before.aux1, 1000, `${pass}: AUX1 low reaches Betaflight (${r.before.aux1})`);
+        assert.equal(r.after.aux1, 2000, `${pass}: AUX1 high reaches Betaflight (${r.after.aux1})`);
+        assert.equal(r.after.armed, true, `${pass}: armed on AUX1 (flags ${r.after.flags}, stall ${JSON.stringify(r.after.stall)})`);
+        r = await run(`return JSON.stringify(await R.lift());`);
+        console.log(pass + ' lift: ' + JSON.stringify(r));
+        assert.ok(r.up.z > 0.5, `${pass}: lifts off at 60 % throttle (z ${r.up.z.toFixed(2)} m)`);
+        assert.equal(r.after.armed, false, `${pass}: AUX1 low disarms`);
+      }
+      assert.deepEqual(glErrors, [], 'no GL errors (the look textures)');
+    });
+  } finally {
+    await new Promise((res) => server.close(res));
+  }
+});
+
+test('the 75, the Xbox pad first: Easy mode arms on the throttle, not the switch; the wizard on arm 4, turtle 6, angle 5; the switch on at link-up waits for a cycle and says why; arm, lift, land, turtle, re-arm', { timeout: 6 * 60 * 1000 }, async (t) => {
+  if (process.env.SKIP_CHROME_BOOT === '1') { t.skip('SKIP_CHROME_BOOT'); return; }
+  const { server, port } = await serveRoot();
+  try {
+    await withChrome(port, { seed: { ryflyDroneType: 'whoop75' } }, async ({ run, stallLines }) => {
+      let r = await run(`
+        R.plug('xbox');
+        await R.wait(600);
+        R.plug('tx');
+        await R.wait(1200);
+        return JSON.stringify(R.state());`);
+      console.log('75, Xbox first: ' + JSON.stringify({ pad: r.pad, cls: r.cls, arm: r.armRange, easy: r.easy, src: r.src }));
+      assert.match(r.pad, /TX16S/, `the TX16S flies, not the Xbox pad (${r.pad})`);
+      assert.equal(r.cls, 'whoop75', 'the 75');
+      assert.equal(r.armRange, '1:1800-2100', 'the Fractal75 diff: ARM on AUX1, 1800-2100');
+      assert.equal(r.easy, true, 'a fresh profile is in Easy mode');
+
+      // Easy mode: the arm switch on arms nothing (the page drives AUX1);
+      // throttle down a second, then up, arms; down on the ground disarms.
+      r = await run(`
+        R.axis(4, 1);
+        R.thr(0);
+        await R.simWait(1500);
+        const sw = R.state();
+        R.axis(4, -1);
+        const held = await R.until(() => (+(s.easy().arm || {}).lowS || 0) >= 1, 12000);
+        R.thr(0.6);
+        const armed = await R.until(() => s.coreState().armed, 2500);
+        await R.simWait(1200);
+        const up = R.state();
+        R.thr(0);
+        const off = await R.until(() => !s.coreState().armed, 10000);
+        return JSON.stringify({ sw, held, armed, up, off });`);
+      console.log('Easy: ' + JSON.stringify({ sw: [r.sw.armed, r.sw.aux1, r.sw.src, r.sw.hint], held: r.held, armed: r.armed, z: r.up.z, off: r.off }));
+      assert.equal(r.sw.armed, false, 'Easy mode: the arm switch does not arm');
+      assert.equal(r.sw.aux1, 1000, 'Easy mode: the page holds AUX1 low');
+      assert.equal(r.sw.src, 'page', 'Easy mode: the page drives AUX');
+      assert.equal(r.sw.stall, null, 'Easy mode: no arm stall readout (the switches are off)');
+      assert.equal(r.held, true, 'the throttle held down a second');
+      assert.equal(r.armed, true, 'Easy mode: the throttle arms');
+      assert.ok(r.up.z > 0.3, `Easy mode: it flies (z ${r.up.z} m)`);
+      assert.equal(r.off, true, 'Easy mode: landed with the throttle down, it disarms');
+
+      // The wizard on the owner's layout. The arm switch stays on after it.
+      r = await run(`
+        await R.simWait(600);
+        const w = await R.wizard([[4, 1], [6, 1], [5, 1]]);
+        R.axis(6, -1);
+        return JSON.stringify({ w, saved: JSON.parse(localStorage.getItem(${JSON.stringify(SWITCHES_PREFIX + sanitizeId(TX_ID))})), st: R.state() });`);
+      console.log('wizard: ' + JSON.stringify({ w: r.w, saved: r.saved, easy: r.st.easy }));
+      assert.equal(r.w.was, false, 'the switches start off');
+      assert.equal(r.w.open, true, 'the wizard opens');
+      assert.deepEqual(r.w.took, [true, true, true], 'each switch taken as it is flipped');
+      assert.equal(r.w.done, true, 'the wizard closes');
+      assert.deepEqual(r.saved, OWNER_SWITCHES, 'saved: ARM axis 4, turtle 6, angle 5, each high');
+      assert.equal(r.st.easy, false, 'off Easy mode');
+
+      // The switch was on as the radio took AUX over: Betaflight's guard holds
+      // it, and after 2 s the hint says so, loud, and the console has it once.
+      r = await run(`
+        const stalled = await R.until(() => !!s.armStall(), 8000);
+        await R.wait(300);
+        return JSON.stringify({ stalled, st: R.state() });`);
+      console.log('link-up guard: ' + JSON.stringify({ stalled: r.stalled, armed: r.st.armed, flags: r.st.flags, aux1: r.st.aux1, src: r.st.src, hint: r.st.hint, look: r.st.stallLook }));
+      assert.equal(r.st.src, 'radio', 'the radio drives AUX');
+      assert.equal(r.st.armed, false, 'the arm switch on at link-up does not arm');
+      assert.ok(r.st.flags & ARM_SWITCH_FLAG, `Betaflight holds it: ARM_SWITCH (flags ${r.st.flags})`);
+      assert.equal(r.stalled, true, 'the arm stall readout comes up');
+      assert.equal(r.st.stall.aux, 1, 'ARM on AUX1');
+      assert.equal(r.st.stall.sent, 2000, 'AUX1 2000 sent');
+      assert.equal(r.st.stall.outOfRange, false, 'in the arm range: not the page\'s fault');
+      assert.ok(r.st.stall.flags.includes('ARM_SWITCH'));
+      assert.match(r.st.hint, /^ARM SWITCH ON — NOT ARMED\nAUX1 sent 2000 · arms at 1800-2100\nBetaflight: .*ARM_SWITCH.*\nFlip the arm switch off, then on\nOr turn off Use my radio switches to arm on throttle$/, 'the hint says why');
+      assert.doesNotMatch(r.st.hint, /Arm on the radio/);
+      assert.equal(r.st.stallLook, true, 'drawn loud');
+      assert.ok(!r.st.toasts.some((x) => /SENT/.test(x)), 'no page-fault toast for Betaflight\'s own guard');
+      assert.equal(stallLines.length, 1, 'one console line');
+      assert.match(stallLines[0], /"sent":2000.*"flags":\[[^\]]*"ARM_SWITCH"/);
+      assert.match(stallLines[0], /"armValue":1,.*"pad":"1:RM TX16S/, 'the line says what the page reads');
+
+      // Off, then on: armed, up, down, disarmed.
+      r = await run(`
+        R.axis(4, -1);
+        await R.simWait(600);
+        const cleared = R.state();
+        ${armLiftLand('cleared')}`);
+      console.log('cycled: ' + JSON.stringify({ cleared: [r.cleared.flags, r.cleared.hint, r.cleared.stall], armed: r.armed, flags: r.on.flags, z: r.up.z, landed: r.landed.z }));
+      assert.equal(r.cleared.stall, null, 'the switch off clears the readout');
+      assert.equal(r.cleared.stallLook, false);
+      assert.equal(r.cleared.flags & ARM_SWITCH_FLAG, 0, 'and Betaflight\'s guard');
+      checkArmLiftLand(r, 'cycled');
+
+      // On its back: the turtle switch on, armed, a full roll stick flips it.
+      r = await run(`
+        const rest = await R.flip();
+        const back = R.state();
+        R.axis(6, 1);
+        await R.simWait(300);
+        R.axis(4, 1);
+        const armed = await R.until(() => s.coreState().armed, 2500);
+        const on = R.state();
+        R.axis(0, 1);
+        const upright = await R.until(() => R.upZ() > 0.5, 6000);
+        R.axis(0, 0);
+        await R.simWait(400);
+        const flipped = R.state();
+        R.axis(4, -1);
+        const off = await R.until(() => !s.coreState().armed, 2000);
+        R.axis(6, -1);
+        const flat = await R.until(() => R.landed() && R.upZ() > 0.9, 5000);
+        await R.simWait(800);
+        return JSON.stringify({ rest, back, armed, on, upright, flipped, off, flat });`);
+      console.log('turtle: ' + JSON.stringify({ rest: r.rest, upZ: [r.back.upZ, r.flipped.upZ], armed: r.armed, crashFlip: r.on.crashFlip, rc: r.on.rc, flags: r.on.flags, upright: r.upright, off: r.off }));
+      assert.equal(r.rest, true, 'on its back at rest');
+      assert.equal(r.armed, true, `on its back, the turtle switch on: armed (flags ${r.on.flags})`);
+      assert.equal(r.on.rc[2], 2000, 'the turtle switch reaches FLIP OVER AFTER CRASH on AUX3');
+      assert.equal(r.on.crashFlip, true, 'Betaflight is in crash flip');
+      assert.equal(r.upright, true, 'a full roll stick turns it over');
+      assert.equal(r.off, true, 'the arm switch low disarms');
+      assert.equal(r.flat, true, 'it comes to rest flat, the right way up');
+
+      // Re-armed with the turtle switch off: it flies again.
+      r = await run(armLiftLand());
+      console.log('re-arm: ' + JSON.stringify({ armed: r.armed, flags: r.on.flags, crashFlip: r.on.crashFlip, z: r.up.z }));
+      assert.equal(r.on.crashFlip, false, 'out of crash flip');
+      checkArmLiftLand(r, 're-armed after the turtle');
+      assert.equal(stallLines.length, 1, 'no more arm stall lines: every arm took');
+    });
+  } finally {
+    await new Promise((res) => server.close(res));
+  }
+});
+
+test('the 75, the TX16S first and the Xbox pad after: the RadioMaster preset, the wizard, arm, lift, land; arm axis +1 with AUX1 1000 at Betaflight is on screen and in the console', { timeout: 6 * 60 * 1000 }, async (t) => {
+  if (process.env.SKIP_CHROME_BOOT === '1') { t.skip('SKIP_CHROME_BOOT'); return; }
+  const { server, port } = await serveRoot();
+  try {
+    await withChrome(port, { seed: { ryflyDroneType: 'whoop75' } }, async ({ run, stallLines }) => {
+      let r = await run(`
+        R.plug('tx');
+        await R.wait(1200);
+        R.plug('xbox');
+        await R.wait(1200);
+        const sel = document.getElementById('radioPreset');
+        sel.value = 'radiomaster';
+        sel.dispatchEvent(new Event('change'));
+        await R.wait(400);
+        return JSON.stringify({ st: R.state(), preset: sel.value, pads: navigator.getGamepads().map((p) => p && p.index + ':' + p.id.slice(0, 12)) });`);
+      console.log('75, TX16S first: ' + JSON.stringify({ pads: r.pads, pad: r.st.pad, cls: r.st.cls, preset: r.preset }));
+      assert.deepEqual(r.pads.slice(0, 2), ['0:RM TX16S Joy', '1:Xbox One Gam'], 'the TX16S took index 0, the Xbox pad 1');
+      assert.match(r.st.pad, /TX16S/, `the Xbox pad plugged in after it does not take over (${r.st.pad})`);
+      assert.equal(r.st.cls, 'whoop75');
+      assert.equal(r.preset, 'radiomaster');
+
+      r = await run(`
+        await R.simWait(600);
+        const w = await R.wizard([[4, 1], [6, 1], [5, 1]]);
+        R.axis(6, -1);
+        R.axis(4, -1);
+        await R.simWait(800);
+        return JSON.stringify({ w, saved: JSON.parse(localStorage.getItem(${JSON.stringify(SWITCHES_PREFIX + sanitizeId(TX_ID))})), st: R.state() });`);
+      console.log('wizard: ' + JSON.stringify({ w: r.w, saved: r.saved, src: r.st.src }));
+      assert.deepEqual(r.w.took, [true, true, true], 'each switch taken as it is flipped');
+      assert.deepEqual(r.saved, OWNER_SWITCHES, 'saved: ARM axis 4, turtle 6, angle 5, each high');
+      assert.equal(r.st.src, 'radio');
+
+      r = await run(armLiftLand());
+      console.log('preset: ' + JSON.stringify({ armed: r.armed, flags: r.on.flags, z: r.up.z, landed: r.landed.z }));
+      checkArmLiftLand(r, 'the RadioMaster preset');
+
+      // The failing tab: the switch on, AUX1 1000 at Betaflight. On screen,
+      // loud, with a toast (the page's own fault), and one console line.
+      r = await run(`
+        R.holdAux1Low(true);
+        R.axis(4, 1);
+        const stalled = await R.until(() => !!s.armStall(), 8000);
+        await R.wait(300);
+        const st = R.state();
+        R.holdAux1Low(false);
+        R.axis(4, -1);
+        await R.simWait(600);
+        const cleared = R.state();
+        ${armLiftLand('stalled, st, cleared')}`);
+      console.log('AUX1 held at 1000: ' + JSON.stringify({ stalled: r.stalled, armed: r.st.armed, aux1: r.st.aux1, hint: r.st.hint, toasts: r.st.toasts, line: stallLines[0] }));
+      assert.equal(r.stalled, true, 'the arm stall readout comes up');
+      assert.equal(r.st.armed, false);
+      assert.equal(r.st.aux1, 1000);
+      assert.equal(r.st.stall.sent, 1000, 'what Betaflight has on AUX1');
+      assert.equal(r.st.stall.page, 2000, 'what the page meant to send');
+      assert.equal(r.st.stall.outOfRange, true);
+      assert.equal(r.st.stall.armValue, 1, 'the arm axis reads +1');
+      assert.match(r.st.hint, /^ARM SWITCH ON — NOT ARMED\nAUX1 sent 1000 · arms at 1800-2100\nBetaflight: no arming flag\nOr turn off Use my radio switches to arm on throttle$/, 'the hint says why');
+      assert.equal(r.st.stallLook, true, 'drawn loud');
+      assert.ok(r.st.toasts.includes('ARM SWITCH ON, BUT AUX1 SENT 1000'), `a toast (${JSON.stringify(r.st.toasts)})`);
+      assert.equal(stallLines.length, 1, 'one console line');
+      assert.match(stallLines[0], /"aux":1,"sent":1000,"lo":1800,"hi":2100,"outOfRange":true,"page":2000/);
+      assert.equal(r.cleared.stall, null, 'gone with the switch off');
+      checkArmLiftLand(r, 'AUX1 back, the switch cycled');
+    });
+  } finally {
+    await new Promise((res) => server.close(res));
   }
 });
