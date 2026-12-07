@@ -1055,11 +1055,13 @@ test('sim.html: the console names the core\'s own release, and another release\'
   assert.ok(!html.includes("console.info('sim-core '+SIM_CORE_VERSION"), 'not the page\'s constant');
   assert.ok(html.includes("console.info(coreReadAs(bf.release,bf.shape)+': '+c.quad"), 'the load line reads the core');
   assert.ok(html.includes("const oldCore=coreIsOld(bf.release,bf.shape);\n      if(oldCore)noteCoreMismatch(bf.release||'unknown');"));
-  // Told after the takeover's own toast (one toast element: the last call
-  // wins), and when the class changed while it loaded.
-  const told = html.indexOf("      if(oldCore)tellCoreMismatch(true);\n    });");
-  assert.ok(told > html.indexOf("toast(jsArmed?BF_TOOK_OVER_TOAST:"), 'after the takeover toast');
-  assert.ok(html.includes("if(!bfWanted()||droneType!==type){if(oldCore)tellCoreMismatch(true);return;}"));
+  // Told after the takeover's own toasts, its 0 ms one included (one toast
+  // element: the last call wins), and when the class changed while it loaded.
+  assert.match(fn('tellCoreMismatchLast'), /^function tellCoreMismatchLast\(\)\{setTimeout\(\(\)=>tellCoreMismatch\(true\),0\);\}/);
+  assert.match(fn('bfSayTookOver'), /setTimeout\([^]*,0\)/, 'the takeover\'s own deferred toast, on a 0 ms timer too: ours is set after it');
+  const told = html.indexOf("      if(oldCore)tellCoreMismatchLast();\n    });");
+  assert.ok(told > html.indexOf("if(jsArmed)bfSayTookOver();"), 'after the takeover toasts');
+  assert.ok(html.includes("if(!bfWanted()||droneType!==type){if(oldCore)tellCoreMismatchLast();return;}"));
   assert.match(fn('coreOffBoards'), /if\(coreLocalBuild\(\)\)return true;\n\s*if\(coreMismatch\)\{tellCoreMismatch\(\);return true;\}/);
   assert.match(fn('tellCoreMismatch'), /RELOAD IN A FEW MINUTES; RUNS DON\\'T POST TILL THEN/);
   // The finish card asks no name for a run no board takes.
@@ -1099,5 +1101,7 @@ test('sim.html: the console names the core\'s own release, and another release\'
   assert.equal(toasts.length, 3);
   // A core that failed to configure says which release it read as; another
   // release's gets the update message, not the classic-physics one.
-  assert.ok(html.includes("const stale=rel!==null&&coreIsOld(rel,e.coreShape);\n    if(stale){noteCoreMismatch(rel);tellCoreMismatch(true);}\n    // Arming waited for it (bfLoadPending): say it is free now, on classic physics.\n    else if(droneType===type)toast('BETAFLIGHT DID NOT LOAD"));
+  assert.ok(html.includes("const stale=rel!==null&&coreIsOld(rel,e.coreShape);\n    if(stale)noteCoreMismatch(rel);\n    // Arming waited for it (bfLoadPending): say it is free now, on classic physics.\n    else if(droneType===type)toast('BETAFLIGHT DID NOT LOAD"));
+  // Told after a Playground refusal's toast (sayRefused, a 0 ms timer).
+  assert.ok(html.includes("    if(no){refusedToClassMap(currentMap,activeTrackId,no);resetQuad();}\n    // Another release's core: that outranks the refusal's toast.\n    if(stale)tellCoreMismatchLast();\n  });"));
 });

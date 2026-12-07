@@ -11615,6 +11615,9 @@ function tellCoreMismatch(force){
   coreMismatchToldAt=now;
   toast('SIM UPDATED — THIS TAB GOT THE OLD CORE ('+coreMismatch+'). RELOAD IN A FEW MINUTES; RUNS DON\'T POST TILL THEN',{ms:9000});
 }
+// After the load's own toasts, theirs on a 0 ms timer included (bfSayTookOver,
+// sayRefused): one toast element, so the last one is what the pilot sees.
+function tellCoreMismatchLast(){setTimeout(()=>tellCoreMismatch(true),0);}
 // No run goes to any board: a local core build, or another release's core.
 function coreOffBoards(){
   if(coreLocalBuild())return true;
@@ -11887,7 +11890,7 @@ function selectCore(){
       if(oldCore)noteCoreMismatch(bf.release||'unknown');
       console.info(coreReadAs(bf.release,bf.shape)+': '+c.quad+', '+c.diff+' ('+r.applied+' lines applied, '+r.rejected+' refused, '+r.errors+' not in the sim target'+bfOverrideNote(r)+'; '+bfConfigNote(bf)+'); tune shown: '+bfTuneId(type)+'; '+bfWorldNote()+'; the Build\'s cells and mAh are not used (the plant is the '+c.quad+')');
       // The class can change while the wasm loads: this core waits for it.
-      if(!bfWanted()||droneType!==type){if(oldCore)tellCoreMismatch(true);return;}
+      if(!bfWanted()||droneType!==type){if(oldCore)tellCoreMismatchLast();return;}
       const jsArmed=core.kind==='js'&&!!qp.armed;
       bfCore=bf;
       bfAudio(b);
@@ -11911,8 +11914,8 @@ function selectCore(){
       toast(jsArmed?BF_TOOK_OVER_TOAST:bfArmHeld===type?'BETAFLIGHT READY — ARM AGAIN':'BETAFLIGHT CORE — '+c.quad.toUpperCase());
       if(jsArmed)bfSayTookOver();
       if(bfArmHeld===type)bfArmHeld='';
-      // Another release's core: that outranks the takeover's toast.
-      if(oldCore)tellCoreMismatch(true);
+      // Another release's core: that outranks the takeover's toasts.
+      if(oldCore)tellCoreMismatchLast();
     });
   }).catch(e=>{
     b.failed=true;
@@ -11921,7 +11924,7 @@ function selectCore(){
     const rel=e&&typeof e==='object'&&'coreRelease' in e?(e.coreRelease||'unknown'):null;
     console.warn('sim-core: the bf core for the '+c.quad+' did not load ('+(e&&e.message||e)+')'+(rel?'; '+coreReadAs(rel,e.coreShape):'')+'; flying the js core');
     const stale=rel!==null&&coreIsOld(rel,e.coreShape);
-    if(stale){noteCoreMismatch(rel);tellCoreMismatch(true);}
+    if(stale)noteCoreMismatch(rel);
     // Arming waited for it (bfLoadPending): say it is free now, on classic physics.
     else if(droneType===type)toast('BETAFLIGHT DID NOT LOAD — FLYING CLASSIC PHYSICS',{ms:3500});
     if(bfArmHeld===type)bfArmHeld='';
@@ -11930,6 +11933,8 @@ function selectCore(){
     syncClassGuardUI();
     const no=droneType===type?mapRefusal(currentMap):'';
     if(no){refusedToClassMap(currentMap,activeTrackId,no);resetQuad();}
+    // Another release's core: that outranks the refusal's toast.
+    if(stale)tellCoreMismatchLast();
   });
 }
 // ---------- Input poll: every 4 ms, stamped in sim time ----------
