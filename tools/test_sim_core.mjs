@@ -14,6 +14,7 @@ import * as THREE from '../vendor/three.module.min.js';
 import {
   WS, toScene, toModule, boxToModule, InputClock, bfChannels, createBfCore, createJsCore, armingFlagNames, contactPlant,
   auxRanges, pageAux, radioAux, rangeActive, AUX_CHANNELS, FLIP_STICK,
+  SIM_CORE_RELEASES, wasmShape, coreReleaseOf,
 } from '../sim-core-adapter.js';
 import { SimCore } from '../vendor/sim-core/sim-core.js';
 import { BOUNCE_MAPS } from '../sim-whoop.js';
@@ -993,4 +994,90 @@ test('contactPlant scales only the crash threshold for a bounce map; setPlant re
     assert.ok(b.vx < 0, 'bounced back at ' + v);
   }
   assert.equal((await hit(rig, 12)).crashed, true);
+});
+
+// A wasm that says only its block lengths, as a sim-core release's does
+// (sc_plant_len, sc_fc_len, sc_state_len), and sc_world_ramp if ramps: an
+// old release's shape without its 270 KB.
+function shapeWasm({ plant, fc, state, ramps }) {
+  const leb = (n) => { const out = []; for (;;) { const b = n & 0x7f; n >>= 7; const done = (n === 0 && !(b & 0x40)) || (n === -1 && (b & 0x40)); out.push(done ? b : b | 0x80); if (done) return out; } };
+  const fns = [['sc_plant_len', plant], ['sc_fc_len', fc], ['sc_state_len', state]];
+  if (ramps) fns.push(['sc_world_ramp', 0]);
+  const section = (id, body) => [id, ...leb(body.length), ...body];
+  const name = (s) => [...leb(s.length), ...Buffer.from(s)];
+  const bytes = [0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00,
+    ...section(1, [1, 0x60, 0, 1, 0x7f]),
+    ...section(3, [fns.length, ...fns.map(() => 0)]),
+    ...section(7, [fns.length, ...fns.flatMap(([n], i) => [...name(n), 0x00, i])]),
+    ...section(10, [fns.length, ...fns.flatMap(([, v]) => { const body = [0, 0x41, ...leb(v), 0x0b]; return [body.length, ...body]; })])];
+  return new WebAssembly.Module(Uint8Array.from(bytes));
+}
+
+test('the bf core reads its own release off its wasm, not the page\'s SIM_CORE_VERSION', async () => {
+  const vendored = readFileSync('vendor/sim-core/VERSION', 'utf8').trim();
+  const shape = wasmShape(new WebAssembly.Module(readFileSync('vendor/sim-core/sim-core.wasm')));
+  assert.equal(coreReleaseOf(shape), vendored, `the vendored wasm (${JSON.stringify(shape)}) reads as the vendored VERSION: a release whose wasm reads as an older one's needs its own row (SIM_CORE_RELEASES) and a way to tell it apart`);
+  const keys = SIM_CORE_RELEASES.map((r) => [r.plant, r.fc, r.state, r.ramps].join());
+  assert.equal(new Set(keys).size, keys.length, 'no two releases read alike');
+  assert.equal(SIM_CORE_RELEASES[0].v, vendored, 'the newest row first: the vendored release');
+  // The last release's whole core under this page (the hazard of 2026-12-07:
+  // it loads and flies, silently) reads as itself.
+  assert.equal(coreReleaseOf(wasmShape(shapeWasm({ plant: 62, fc: 58, state: 45, ramps: false }))), 'v0.9.0');
+  assert.equal(coreReleaseOf(wasmShape(shapeWasm({ plant: 68, fc: 58, state: 45, ramps: true }))), 'v0.10.0');
+  assert.equal(coreReleaseOf(wasmShape(shapeWasm({ plant: 68, fc: 58, state: 45, ramps: false }))), null, 'a shape no release has');
+  assert.equal(wasmShape(null), null);
+  assert.equal(wasmShape(shapeWasm({ plant: 1, fc: 2, state: 3 })).plant, 1);
+  // On the core, and on the error when another release's wasm beside this
+  // page's files fails to configure.
+  const core = await ownerCore();
+  assert.equal(core.release, vendored);
+  assert.deepEqual(core.shape, shape);
+  class OldCore {
+    static async load() { return new OldCore(); }
+    constructor() { this.module = shapeWasm({ plant: 62, fc: 58, state: 45 }); }
+    configure() { throw new Error('plant block 62 doubles, sim-core.js has 68'); }
+  }
+  await assert.rejects(createBfCore({ SimCore: OldCore, wasm: null, airframe: {}, diff: '', world: {} }),
+    (err) => err.coreRelease === 'v0.9.0' && err.coreShape.plant === 62 && /plant block 62/.test(err.message));
+});
+
+test('sim.html: the console names the core\'s own release, and another release\'s core posts to no board and says to reload', () => {
+  const html = readFileSync('sim.html', 'utf8').replace(/\r\n/g, '\n');
+  // A function's source, to its closing brace (one-liners included).
+  const fn = (name) => {
+    const i = html.indexOf('function ' + name + '(');
+    assert.ok(i > 0, name);
+    let k = html.indexOf('{', i), depth = 0;
+    for (; k < html.length; k++) { if (html[k] === '{') depth++; else if (html[k] === '}' && --depth === 0) break; }
+    return html.slice(i, k + 1) + '\n';
+  };
+  assert.ok(!html.includes("console.info('sim-core '+SIM_CORE_VERSION"), 'not the page\'s constant');
+  assert.ok(html.includes("console.info(coreReadAs(bf.release,bf.shape)+': '+c.quad"), 'the load line reads the core');
+  assert.ok(html.includes("if(bf.release!==SIM_CORE_VERSION)noteCoreMismatch(bf.release||'unknown');"));
+  assert.match(fn('coreOffBoards'), /if\(coreLocalBuild\(\)\)return true;\n\s*if\(coreMismatch\)\{tellCoreMismatch\(\);return true;\}/);
+  assert.match(fn('tellCoreMismatch'), /RELOAD IN A FEW MINUTES; RUNS DON\\'T POST TILL THEN/);
+  // In the page's terms (the functions as they are, a stand-in clock and toast).
+  const toasts = [];
+  const page = new Function('SIM_CORE_VERSION', 'toast', 'performance', 'console',
+    `let coreMismatch=null;let coreMismatchToldAt=-Infinity;${fn('coreLocalBuild')}${fn('noteCoreMismatch')}${fn('tellCoreMismatch')}${fn('coreOffBoards')}${fn('coreReadAs')}
+     return {coreOffBoards,noteCoreMismatch,coreReadAs};`);
+  let now = 0;
+  const p = page('v0.10.0', (m) => toasts.push(m), { now: () => now }, { warn() {} });
+  assert.equal(p.coreOffBoards(), false, 'this page\'s core posts');
+  p.noteCoreMismatch('v0.9.0');
+  assert.equal(p.coreOffBoards(), true, 'another release\'s does not');
+  assert.equal(toasts.length, 1);
+  assert.match(toasts[0], /OLD CORE \(v0\.9\.0\)\. RELOAD IN A FEW MINUTES/);
+  now = 25000;
+  p.coreOffBoards();
+  assert.equal(toasts.length, 2, 'a refused post says it again, at most every 20 s');
+  assert.equal(p.coreReadAs('v0.9.0', { plant: 62, fc: 58, state: 45, ramps: false }), 'sim-core v0.9.0 (its wasm: plant 62, fc 58, state 45), the page is v0.10.0');
+  assert.equal(p.coreReadAs('v0.10.0', { plant: 68, fc: 58, state: 45, ramps: true }), 'sim-core v0.10.0 (its wasm: plant 68, fc 58, state 45, ramps)');
+  const local = page('v0.10.0-3-g0a1b2c3', (m) => toasts.push(m), { now: () => now }, { warn() {} });
+  local.noteCoreMismatch('v0.10.0');
+  assert.equal(toasts.length, 2, 'a local build says nothing (it posts nothing anyway)');
+  assert.equal(local.coreOffBoards(), true);
+  // A core that failed to configure says which release it read as; another
+  // release's gets the update message, not the classic-physics one.
+  assert.ok(html.includes("const stale=rel!==null&&rel!==SIM_CORE_VERSION&&!coreLocalBuild();\n    if(stale)noteCoreMismatch(rel);\n    // Arming waited for it (bfLoadPending): say it is free now, on classic physics.\n    else if(droneType===type)toast('BETAFLIGHT DID NOT LOAD"));
 });

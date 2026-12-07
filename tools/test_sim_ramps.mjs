@@ -204,9 +204,11 @@ test('a local core build (not a release) posts no run to any board', () => {
   assert.equal(local(vendored), !/^v\d+\.\d+\.\d+$/.test(vendored));
   assert.ok(html.includes(`const SIM_CORE_VERSION='${vendored}';`), 'SIM_CORE_VERSION is the vendored VERSION');
   const fnSrc = (name) => { const i = html.indexOf(`async function ${name}(`); return html.slice(i, html.indexOf('\n}', i)); };
+  // coreOffBoards: a local build, or another release's core (tools/test_sim_core.mjs).
+  assert.match(html, /function coreOffBoards\(\)\{\n\s*if\(coreLocalBuild\(\)\)return true;/);
   for (const name of ['maybeSubmitOnline', 'maybeSubmitDailyLine', 'maybeSubmitTrackBoard', 'maybeSubmitBuiltin']) {
     const body = fnSrc(name);
-    const guard = body.indexOf('if(coreLocalBuild())return');
+    const guard = body.indexOf('if(coreOffBoards())return');
     assert.ok(guard > 0, `${name} is guarded`);
     assert.ok(guard < body.indexOf('leaderboardUrl') || body.indexOf('leaderboardUrl') < 0 || guard < body.indexOf('fetch'), `${name}: before anything is sent`);
   }

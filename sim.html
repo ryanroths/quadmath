@@ -1485,7 +1485,7 @@ import {
   WS as CORE_WS, TICK_US, SAMPLE_US, toScene, toModule, boxToModule, coreWorld, coreRampOf, emptyState,
   createJsCore, createBfCore, contactPlant, armingFlagNames, switchAux, rangeActive,
   BF_CLASS_TUNES, bfClassDiff,
-} from "./sim-core-adapter.js?v=e7dd97e5e067";
+} from "./sim-core-adapter.js?v=ea9df4873302";
 import {LINE_URL_MAX,LINE_ID_RE,lineForLink,lineLink,lineFromHash,decodeLineCode,lineBannerText} from "./sim-share.js?v=c7b112319e28";
 import {pilotNameProblem,pilotNameKey} from "./sim-pilot-names.js?v=265d8504aeef";
 import {openRoom,createRoom,roomsUrl,normalizeRoomCode,roomPilotName,POSE_HZ,ROOM_MAX} from "./sim-ghost-rooms.js?v=11abf898ae0b";
@@ -10650,7 +10650,7 @@ function queueBuilderBoard(){
 // or null: not sent, or no answer.
 async function maybeSubmitTrackBoard(id,total,rec){
   if(testPilotUsed||runRespawned)return null;
-  if(coreLocalBuild())return null;
+  if(coreOffBoards())return null;
   const track=customBoardTrack(id);
   if(!track||!rec||rec.length<2||!onlineBoardsEnabled(leaderboardUrl()))return null;
   const body={
@@ -10687,7 +10687,7 @@ async function maybeSubmitTrackBoard(id,total,rec){
 async function maybeSubmitOnline(id, total, rec, opts){
   const quiet=!!(opts&&opts.quiet);
   if(testPilotUsed)return null;
-  if(coreLocalBuild())return null;
+  if(coreOffBoards())return null;
   const url=leaderboardUrl();
   if(!onlineBoardsEnabled(url)||!rec||!rec.length)return null;
   if(!onlineNameOk())return null;
@@ -10719,7 +10719,7 @@ async function maybeSubmitOnline(id, total, rec, opts){
 }
 async function maybeSubmitDailyLine(challenge, total, rec, splits){
   if(testPilotUsed)return;
-  if(coreLocalBuild())return;
+  if(coreOffBoards())return;
   const url=leaderboardUrl();
   if(!onlineBoardsEnabled(url)||!rec||!rec.length||!challenge)return;
   if(!onlineNameOk())return;
@@ -10799,7 +10799,7 @@ function builtinPlaceHtml(id){
 // opts.post: posted whatever this session sent before (the card's Post).
 async function maybeSubmitBuiltin(id,total,rec,opts){
   if(testPilotUsed||runRespawned)return null;
-  if(coreLocalBuild())return null;
+  if(coreOffBoards())return null;
   const t=builtinBoardTrack(id);
   if(!t||!onlineBoardsEnabled(leaderboardUrl()))return null;
   const body=await builtinBody(id,total,rec);
@@ -11586,6 +11586,37 @@ const SIM_CORE_VERSION='v0.10.0';
 // it posts no run to any board (maybeSubmit*). Only a plain release tag
 // (v0.10.0) posts: any other shape (-dirty, -rc1, a describe) is local.
 function coreLocalBuild(){return !/^v\d+\.\d+\.\d+$/.test(SIM_CORE_VERSION);}
+// The release the bf core's own wasm reads as (sim-core-adapter.js
+// coreReleaseOf; 'unknown' for none), when it is not SIM_CORE_VERSION: a
+// cache handed this page another release's core, whole or in part. Its runs
+// are not the boards' physics, so none posts (coreOffBoards), and the pilot
+// is told to reload once the new files reach them. null: this page's core.
+let coreMismatch=null;
+let coreMismatchToldAt=-Infinity;
+function noteCoreMismatch(release){
+  if(coreLocalBuild())return;   // a local build posts nothing anyway, and reads as the release it came from
+  if(!coreMismatch)console.warn('sim-core: this page is '+SIM_CORE_VERSION+' but its Betaflight core reads as '+release+' (a cache served another release); no run posts to a board until a reload gets '+SIM_CORE_VERSION);
+  coreMismatch=release;
+  tellCoreMismatch();
+}
+// The update message, at most every 20 s (a refused post says it again).
+function tellCoreMismatch(){
+  const now=performance.now();
+  if(!coreMismatch||now-coreMismatchToldAt<20000)return;
+  coreMismatchToldAt=now;
+  toast('SIM UPDATED — THIS TAB GOT THE OLD CORE ('+coreMismatch+'). RELOAD IN A FEW MINUTES; RUNS DON\'T POST TILL THEN',{ms:9000});
+}
+// No run goes to any board: a local core build, or another release's core.
+function coreOffBoards(){
+  if(coreLocalBuild())return true;
+  if(coreMismatch){tellCoreMismatch();return true;}
+  return false;
+}
+// What the console says the bf core is: its own release, as its wasm reads.
+function coreReadAs(release,shape){
+  return 'sim-core '+(release||'unknown')+(shape?' (its wasm: plant '+shape.plant+', fc '+shape.fc+', state '+shape.state+(shape.ramps?', ramps':'')+')':' (its wasm did not say)')+
+    (release===SIM_CORE_VERSION?'':', the page is '+SIM_CORE_VERSION);
+}
 // Per class: its core once made (bfCore is the flying class's), the airframe
 // and diff as fetched, the CLI text the core last configured with, the map
 // whose contact profile its plant carries ('' = none), the world last sent to
@@ -11840,7 +11871,9 @@ function selectCore(){
       b.diffLoaded=bfDiff(type);
       b.plantMap=plantMap;
       b.core=bf;
-      console.info('sim-core '+SIM_CORE_VERSION+': '+c.quad+', '+c.diff+' ('+r.applied+' lines applied, '+r.rejected+' refused, '+r.errors+' not in the sim target'+bfOverrideNote(r)+'; '+bfConfigNote(bf)+'); tune shown: '+bfTuneId(type)+'; '+bfWorldNote()+'; the Build\'s cells and mAh are not used (the plant is the '+c.quad+')');
+      // Another release's core (a cache): no board takes its runs, and the pilot is told.
+      if(bf.release!==SIM_CORE_VERSION)noteCoreMismatch(bf.release||'unknown');
+      console.info(coreReadAs(bf.release,bf.shape)+': '+c.quad+', '+c.diff+' ('+r.applied+' lines applied, '+r.rejected+' refused, '+r.errors+' not in the sim target'+bfOverrideNote(r)+'; '+bfConfigNote(bf)+'); tune shown: '+bfTuneId(type)+'; '+bfWorldNote()+'; the Build\'s cells and mAh are not used (the plant is the '+c.quad+')');
       // The class can change while the wasm loads: this core waits for it.
       if(!bfWanted()||droneType!==type)return;
       const jsArmed=core.kind==='js'&&!!qp.armed;
@@ -11869,9 +11902,14 @@ function selectCore(){
     });
   }).catch(e=>{
     b.failed=true;
-    console.warn('sim-core: the bf core for the '+c.quad+' did not load ('+(e&&e.message||e)+'); flying the js core');
+    // The wasm read before it failed (sim-core-adapter.js createBfCore): another
+    // release's core beside this page's files fails here, and says which.
+    const rel=e&&typeof e==='object'&&'coreRelease' in e?(e.coreRelease||'unknown'):null;
+    console.warn('sim-core: the bf core for the '+c.quad+' did not load ('+(e&&e.message||e)+')'+(rel?'; '+coreReadAs(rel,e.coreShape):'')+'; flying the js core');
+    const stale=rel!==null&&rel!==SIM_CORE_VERSION&&!coreLocalBuild();
+    if(stale)noteCoreMismatch(rel);
     // Arming waited for it (bfLoadPending): say it is free now, on classic physics.
-    if(droneType===type)toast('BETAFLIGHT DID NOT LOAD — FLYING CLASSIC PHYSICS',{ms:3500});
+    else if(droneType===type)toast('BETAFLIGHT DID NOT LOAD — FLYING CLASSIC PHYSICS',{ms:3500});
     if(bfArmHeld===type)bfArmHeld='';
     // The Playground needs it (mapRefusal): greyed for this class now, and a
     // pilot on it goes to the class's own map.
