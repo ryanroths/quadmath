@@ -517,9 +517,10 @@ test('the 75, the Xbox pad first: Easy mode arms on the throttle, not the switch
         return JSON.stringify({ rest, back, armed, on });`);
       // A second evaluate: the CDP call is capped at 30 s, and CI frames are slow.
       Object.assign(r, await run(`
-        // Roll till it is past upright, centre, let it settle. A slow frame
-        // can carry it on over onto its back again (seen once locally, under
-        // another session's load): roll again, as a pilot would, up to 3 tries.
+        // Roll till it is past upright, centre, let it settle. The flip can
+        // carry it on over onto its back again (2 of 4 local runs on
+        // 2026-12-07, one of them on a quiet machine): roll again, as a pilot
+        // would, up to 3 tries. The log says how many it took.
         let upright = false, tries = 0, flipped = null;
         while (tries < 3) {
           tries++;
