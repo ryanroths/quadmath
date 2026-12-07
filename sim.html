@@ -10392,7 +10392,9 @@ function ghostPayloadOf(id, samples, timeMs){
 function noteRetentionFinish(id, total, rec, submitRec, fullRec){
   let extra='';
   let held=false; // a test pilot's run, kept off the online boards
-  const offBoards=runOffBoards();
+  // Another release's core (coreMismatch) is kept off them the same way.
+  const offBoards=runOffBoards()||!!coreMismatch;
+  const offWhy=coreMismatch?'OLD CORE, RELOAD':'PHYS MISMATCH';
   if(isDailyTrackId(id)){
     const recd=recordDailyFinish(loadDaily(), { utc: utcDateId(), timeMs: total, trackId: id });
     saveDaily(recd.progress);
@@ -10405,7 +10407,7 @@ function noteRetentionFinish(id, total, rec, submitRec, fullRec){
     // show as a 65 placing on the Daily Line card and lend its splits to later
     // submits.
     if(String(id)===String(today.trackId)&&offBoards){
-      extra=(extra?extra+' · ':'')+'PHYS MISMATCH';
+      extra=(extra?extra+' · ':'')+offWhy;
     }else if(String(id)===String(today.trackId)){
       const recd=recordDailyLineFinish(loadDailyLine(), {
         utc: today.date, timeMs: total, trackId: today.trackId,
@@ -10418,7 +10420,7 @@ function noteRetentionFinish(id, total, rec, submitRec, fullRec){
     }
   }
   if(isWeeklyTrackId(id)&&offBoards){
-    extra=(extra?extra+' · ':'')+'PHYS MISMATCH';
+    extra=(extra?extra+' · ':'')+offWhy;
   }else if(isWeeklyTrackId(id)){
     const board=recordLocalBoard(loadBoard(), {
       week: utcWeekId(), frameMm: currentBuild&&currentBuild.frameMm, name: currentPilotName(),
@@ -10440,6 +10442,7 @@ function noteRetentionFinish(id, total, rec, submitRec, fullRec){
     else if(!runRespawned)maybeSubmitBuiltin(id, total, fullRec||submitRec||rec).then((j)=>afterAutoPost({kind:'builtin',id:String(id),total,rec:fullRec||submitRec||rec},j));
   }
   if(held)extra=(extra?extra+' · ':'')+'TEST PILOT · NOT SENT';
+  if(coreMismatch&&!extra.includes(offWhy)&&(builtinBoardTrack(id)||isCustomBoardTrackId(id)))extra=(extra?extra+' · ':'')+offWhy;
   // R in the run (runRespawned): the ghost jumps, so the run stays here.
   const boardRace=!offBoards&&(builtinBoardTrack(id)||isWeeklyTrackId(id)||customBoardTrack(id));
   if(boardRace&&!held&&runRespawned&&!isWeeklyTrackId(id))extra=(extra?extra+' · ':'')+'R USED · NOT ON THE BOARD';
@@ -10854,6 +10857,7 @@ function nameWhyText(why){
 }
 // The run the card asks about, checked as its board would check it.
 async function boardRunCheck(run){
+  if(coreMismatch)return {ok:false,reason:'OLD CORE, RELOAD'};
   try{
     const frameMm=classId(currentBuild&&currentBuild.frameMm);
     const ghost=ghostPayloadOf(run.id,run.rec,run.total);
@@ -11591,18 +11595,23 @@ function coreLocalBuild(){return !/^v\d+\.\d+\.\d+$/.test(SIM_CORE_VERSION);}
 // cache handed this page another release's core, whole or in part. Its runs
 // are not the boards' physics, so none posts (coreOffBoards), and the pilot
 // is told to reload once the new files reach them. null: this page's core.
+// Only a wasm that was read counts (coreIsOld): one that could not be read
+// (no shape: an adapter from before this check, or no memory for the
+// throwaway instance) is no proof of another release, and posts as before.
 let coreMismatch=null;
 let coreMismatchToldAt=-Infinity;
+function coreIsOld(release,shape){return !!shape&&release!==SIM_CORE_VERSION&&!coreLocalBuild();}
+// Note it (the console once); the caller tells the pilot (tellCoreMismatch)
+// after its own toasts, so the message is not replaced in the same tick.
 function noteCoreMismatch(release){
-  if(coreLocalBuild())return;   // a local build posts nothing anyway, and reads as the release it came from
   if(!coreMismatch)console.warn('sim-core: this page is '+SIM_CORE_VERSION+' but its Betaflight core reads as '+release+' (a cache served another release); no run posts to a board until a reload gets '+SIM_CORE_VERSION);
   coreMismatch=release;
-  tellCoreMismatch();
 }
-// The update message, at most every 20 s (a refused post says it again).
-function tellCoreMismatch(){
+// The update message: at once for a core just loaded (force), else at most
+// every 20 s (a refused post says it again).
+function tellCoreMismatch(force){
   const now=performance.now();
-  if(!coreMismatch||now-coreMismatchToldAt<20000)return;
+  if(!coreMismatch||(!force&&now-coreMismatchToldAt<20000))return;
   coreMismatchToldAt=now;
   toast('SIM UPDATED — THIS TAB GOT THE OLD CORE ('+coreMismatch+'). RELOAD IN A FEW MINUTES; RUNS DON\'T POST TILL THEN',{ms:9000});
 }
@@ -11614,7 +11623,8 @@ function coreOffBoards(){
 }
 // What the console says the bf core is: its own release, as its wasm reads.
 function coreReadAs(release,shape){
-  return 'sim-core '+(release||'unknown')+(shape?' (its wasm: plant '+shape.plant+', fc '+shape.fc+', state '+shape.state+(shape.ramps?', ramps':'')+')':' (its wasm did not say)')+
+  if(!shape)return 'sim-core (its wasm was not read; the page is '+SIM_CORE_VERSION+')';
+  return 'sim-core '+(release||'unknown')+' (its wasm: plant '+shape.plant+', fc '+shape.fc+', state '+shape.state+(shape.ramps?', ramps':'')+')'+
     (release===SIM_CORE_VERSION?'':', the page is '+SIM_CORE_VERSION);
 }
 // Per class: its core once made (bfCore is the flying class's), the airframe
@@ -11871,11 +11881,13 @@ function selectCore(){
       b.diffLoaded=bfDiff(type);
       b.plantMap=plantMap;
       b.core=bf;
-      // Another release's core (a cache): no board takes its runs, and the pilot is told.
-      if(bf.release!==SIM_CORE_VERSION)noteCoreMismatch(bf.release||'unknown');
+      // Another release's core (a cache): no board takes its runs, and the
+      // pilot is told, after the takeover's own toast (below).
+      const oldCore=coreIsOld(bf.release,bf.shape);
+      if(oldCore)noteCoreMismatch(bf.release||'unknown');
       console.info(coreReadAs(bf.release,bf.shape)+': '+c.quad+', '+c.diff+' ('+r.applied+' lines applied, '+r.rejected+' refused, '+r.errors+' not in the sim target'+bfOverrideNote(r)+'; '+bfConfigNote(bf)+'); tune shown: '+bfTuneId(type)+'; '+bfWorldNote()+'; the Build\'s cells and mAh are not used (the plant is the '+c.quad+')');
       // The class can change while the wasm loads: this core waits for it.
-      if(!bfWanted()||droneType!==type)return;
+      if(!bfWanted()||droneType!==type){if(oldCore)tellCoreMismatch(true);return;}
       const jsArmed=core.kind==='js'&&!!qp.armed;
       bfCore=bf;
       bfAudio(b);
@@ -11899,6 +11911,8 @@ function selectCore(){
       toast(jsArmed?BF_TOOK_OVER_TOAST:bfArmHeld===type?'BETAFLIGHT READY — ARM AGAIN':'BETAFLIGHT CORE — '+c.quad.toUpperCase());
       if(jsArmed)bfSayTookOver();
       if(bfArmHeld===type)bfArmHeld='';
+      // Another release's core: that outranks the takeover's toast.
+      if(oldCore)tellCoreMismatch(true);
     });
   }).catch(e=>{
     b.failed=true;
@@ -11906,8 +11920,8 @@ function selectCore(){
     // release's core beside this page's files fails here, and says which.
     const rel=e&&typeof e==='object'&&'coreRelease' in e?(e.coreRelease||'unknown'):null;
     console.warn('sim-core: the bf core for the '+c.quad+' did not load ('+(e&&e.message||e)+')'+(rel?'; '+coreReadAs(rel,e.coreShape):'')+'; flying the js core');
-    const stale=rel!==null&&rel!==SIM_CORE_VERSION&&!coreLocalBuild();
-    if(stale)noteCoreMismatch(rel);
+    const stale=rel!==null&&coreIsOld(rel,e.coreShape);
+    if(stale){noteCoreMismatch(rel);tellCoreMismatch(true);}
     // Arming waited for it (bfLoadPending): say it is free now, on classic physics.
     else if(droneType===type)toast('BETAFLIGHT DID NOT LOAD — FLYING CLASSIC PHYSICS',{ms:3500});
     if(bfArmHeld===type)bfArmHeld='';
