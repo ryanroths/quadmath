@@ -1231,10 +1231,10 @@ test('a Physics-changed finish says why on every race: not on the board on a boa
   assert.ok(fn.length > 0 && fn.length < 8000, 'noteRetentionFinish: ' + fn.length);
   const today = ret.utcDateId();
   const dailyId = ret.dailyIdFor(today);
-  const fly = ({ id, physWhy = '', board = false, daily = null }) => {
+  const fly = ({ id, physWhy = '', board = false, daily = null, oldCore = null }) => {
     const out = { refused: [], saved: null };
     let stored = daily;
-    const api = new Function('ret', 'out', 'physWhyIn', 'boardIn', 'loadStored',
+    const api = new Function('ret', 'out', 'physWhyIn', 'boardIn', 'loadStored', 'coreMismatch',
       `let boardNote=null;const activeTrackId=${JSON.stringify(id)};
 const runOffBoards=()=>false,runPhysSay=()=>physWhyIn,classId=(f)=>f,currentBuild={frameMm:85};
 const isDailyTrackId=ret.isDailyTrackId,recordDailyFinish=ret.recordDailyFinish,utcDateId=ret.utcDateId;
@@ -1244,7 +1244,7 @@ const builtinBoardTrack=()=>boardIn,testPilotUsed=false,runRespawned=false,activ
 const noteBoardRefusal=(i,r)=>out.refused.push([i,r]);
 ${fn}
 const extra=noteRetentionFinish(${JSON.stringify(id)},23450,[],null,null);
-return {extra,boardNote};`)(ret, out, physWhy, board, () => stored);
+return {extra,boardNote};`)(ret, out, physWhy, board, () => stored, oldCore);
     return { ...api, ...out };
   };
   const WHY = 'PHYSICS CHANGED: DRAG · RESET PHYSICS IN TUNE';
@@ -1269,6 +1269,10 @@ return {extra,boardNote};`)(ret, out, physWhy, board, () => stored);
   const d1 = fly({ id: dailyId, physWhy: WHY, daily: kept });
   assert.equal(d1.saved.bestByDay[today], 30000, 'a faster changed-Physics time does not replace it');
   assert.equal(d1.saved.playsByDay[today], 2);
+  // Another release's core in this tab as well (#418): its reload first, then the Physics.
+  const both = fly({ id: 'rig-loop', physWhy: WHY, board: true, oldCore: 'v0.9.0' });
+  assert.equal(both.extra, 'OLD CORE, RELOAD · ' + WHY);
+  assert.deepEqual(both.refused, [['rig-loop', WHY]]);
   // On default Physics, as before: the day's best taken, no note.
   const ok = fly({ id: dailyId, daily: kept });
   assert.equal(ok.extra, 'STREAK 1');
