@@ -174,7 +174,7 @@ const PAGE = String.raw`(() => {
       if (nb && nb !== b) { b = nb; last = nb.simTimeUs; }
       if (b) { us += Math.max(0, b.simTimeUs - last); last = b.simTimeUs; }
       return us >= ms * 1000;
-    }, ceil || 60000).then(() => !!fn());
+    }, ceil || 20000).then(() => !!fn());
   };
   const plug = (which) => {
     if (!window.__pads.slots.includes(which)) window.__pads.slots[window.__pads.slots.indexOf(null)] = which;
@@ -200,24 +200,26 @@ const PAGE = String.raw`(() => {
       hint: hint.classList.contains('show') ? hint.textContent : '', stallLook: hint.classList.contains('stall'), stall: s.armStall(),
       toasts: toasts.slice(-6) };
   }
-  // Throttle low, AUX1 high: armed within 2 s, or the state as it is.
+  // Throttle low, AUX1 high: armed within 2 s of the sim's time, or the
+  // state as it is. Every wait here is on the sim's clock too: CI's frames
+  // give it a quarter to a third of the wall clock.
   async function arm() {
     axis(2, -1); axis(4, -1);
-    await wait(800);
+    await simWait(800);
     const before = state();
     axis(4, 1);
-    for (let i = 0; i < 20 && !s.coreState().armed; i++) await wait(100);
+    await untilSim(() => s.coreState().armed, 2000, 12000);
     return { before, after: state() };
   }
   // 60 % throttle for 1.5 s, then the height; throttle down and disarm.
   async function lift() {
     axis(2, 0.2);
-    await wait(1500);
+    await simWait(1500);
     const up = state();
     axis(2, -1);
-    await wait(1200);
+    await simWait(1200);
     axis(4, -1);
-    await wait(400);
+    await simWait(400);
     return { up, after: state() };
   }
   // On its back at rest where it stands, and time for Betaflight's estimate
@@ -344,21 +346,30 @@ async function withChrome(port, opts, flow) {
 // Arm on the switch already flipped low: AUX1 high, armed within 2.5 s of the
 // sim's time, AUX1 2000 at Betaflight. Then 60 % throttle 1.5 s: off the
 // ground; throttle down to a landing, still armed; the switch low disarms.
-// extra: more of the snippet's own consts to return beside them.
-const armLiftLand = (extra = '') => `
-  R.axis(4, 1);
-  const armed = await R.until(() => s.coreState().armed, 2500) || await R.simWait(2500).then(() => s.coreState().armed);
-  const on = R.state();
-  R.thr(0.6);
-  await R.simWait(1500);
-  const up = R.state();
-  R.thr(0);
-  const down = await R.until(() => R.landed(), 8000);
-  await R.simWait(300);
-  const landed = R.state();
-  R.axis(4, -1);
-  const off = await R.until(() => !s.coreState().armed, 2000);
-  return JSON.stringify({ armed, on, up, down, landed, off, after: R.state()${extra ? ', ' + extra : ''} });`;
+// The waits run on the sim's clock: CI's frames give it a quarter to a third
+// of the wall clock (the stall waits on 2d5d4e4: 2.25 s of sim in 6.8-9.1 s).
+// Two evaluates, up and down, so neither nears the 30 s CDP cap there.
+// before: a snippet run first, in the first evaluate; extra: its consts to
+// return beside the rest.
+async function armLiftLand(run, before = '', extra = '') {
+  const up = await run(`${before}
+    R.axis(4, 1);
+    const armed = await R.untilSim(() => s.coreState().armed, 2500, 12000);
+    const on = R.state();
+    R.thr(0.6);
+    await R.simWait(1500);
+    const up = R.state();
+    R.thr(0);
+    return JSON.stringify({ armed, on, up${extra ? ', ' + extra : ''} });`);
+  const down = await run(`
+    const down = await R.untilSim(() => R.landed(), 4000, 16000);
+    await R.simWait(300);
+    const landed = R.state();
+    R.axis(4, -1);
+    const off = await R.untilSim(() => !s.coreState().armed, 1000, 6000);
+    return JSON.stringify({ down, landed, off, after: R.state() });`);
+  return { ...up, ...down };
+}
 
 function checkArmLiftLand(r, what) {
   assert.equal(r.armed, true, `${what}: armed on the switch (flags ${r.on.flags}, AUX1 ${r.on.aux1}, stall ${JSON.stringify(r.on.stall)})`);
@@ -438,12 +449,15 @@ test('the 75, the Xbox pad first: Easy mode arms on the throttle, not the switch
         R.axis(4, -1);
         const held = await R.until(() => (+(s.easy().arm || {}).lowS || 0) >= 1, 12000);
         R.thr(0.6);
-        const armed = await R.until(() => s.coreState().armed, 2500);
+        const armed = await R.untilSim(() => s.coreState().armed, 2500, 12000);
+        return JSON.stringify({ sw, held, armed });`);
+      // Apart (one CDP call is capped at 30 s): up, then down to a disarm.
+      Object.assign(r, await run(`
         await R.simWait(1200);
         const up = R.state();
         R.thr(0);
-        const off = await R.until(() => !s.coreState().armed, 10000);
-        return JSON.stringify({ sw, held, armed, up, off });`);
+        const off = await R.untilSim(() => !s.coreState().armed, 6000, 24000);
+        return JSON.stringify({ up, off });`));
       console.log('Easy: ' + JSON.stringify({ sw: [r.sw.armed, r.sw.aux1, r.sw.src, r.sw.hint], held: r.held, armed: r.armed, z: r.up.z, off: r.off }));
       assert.equal(r.sw.armed, false, 'Easy mode: the arm switch does not arm');
       assert.equal(r.sw.aux1, 1000, 'Easy mode: the page holds AUX1 low');
@@ -472,7 +486,7 @@ test('the 75, the Xbox pad first: Easy mode arms on the throttle, not the switch
       // it, and after 2 s the hint says so, loud, and the console has it once.
       r = await run(`
         const w0 = performance.now(), s0 = s.bfCore().simTimeUs;
-        const stalled = await R.untilSim(() => !!s.armStall(), 3000, 25000);
+        const stalled = await R.untilSim(() => !!s.armStall(), 3000, 20000);
         const waited = { wallMs: Math.round(performance.now() - w0), simMs: Math.round((s.bfCore().simTimeUs - s0) / 1000) };
         await R.wait(300);
         return JSON.stringify({ stalled, waited, st: R.state() });`);
@@ -494,11 +508,10 @@ test('the 75, the Xbox pad first: Easy mode arms on the throttle, not the switch
       assert.match(stallLines[0], /"armValue":1,.*"pad":"1:RM TX16S/, 'the line says what the page reads');
 
       // Off, then on: armed, up, down, disarmed.
-      r = await run(`
+      r = await armLiftLand(run, `
         R.axis(4, -1);
         await R.simWait(600);
-        const cleared = R.state();
-        ${armLiftLand('cleared')}`);
+        const cleared = R.state();`, 'cleared');
       console.log('cycled: ' + JSON.stringify({ cleared: [r.cleared.flags, r.cleared.hint, r.cleared.stall], armed: r.armed, flags: r.on.flags, z: r.up.z, landed: r.landed.z }));
       assert.equal(r.cleared.stall, null, 'the switch off clears the readout');
       assert.equal(r.cleared.stallLook, false);
@@ -512,42 +525,51 @@ test('the 75, the Xbox pad first: Easy mode arms on the throttle, not the switch
         R.axis(6, 1);
         await R.simWait(300);
         R.axis(4, 1);
-        const armed = await R.until(() => s.coreState().armed, 2500);
+        const armed = await R.untilSim(() => s.coreState().armed, 2500, 12000);
         const on = R.state();
         return JSON.stringify({ rest, back, armed, on });`);
-      // A second evaluate: the CDP call is capped at 30 s, and CI frames are slow.
-      Object.assign(r, await run(`
-        // Roll till it is past upright, centre, let it settle. The flip can
-        // carry it on over onto its back again (2 of 4 local runs on
-        // 2026-12-07, one of them on a quiet machine): roll again, as a pilot
-        // would, up to 3 tries. The log says how many it took.
-        let upright = false, tries = 0, flipped = null;
-        while (tries < 3) {
-          tries++;
-          R.axis(0, 1);
-          upright = await R.until(() => R.upZ() > 0.5, 6000);
-          R.axis(0, 0);
-          await R.simWait(400);
-          flipped = R.state();
-          if (!upright || flipped.upZ > 0.5) break;
-        }
-        R.axis(4, -1);
-        const off = await R.until(() => !s.coreState().armed, 2000);
-        R.axis(6, -1);
-        const flat = await R.until(() => R.landed() && R.upZ() > 0.9, 5000);
-        await R.simWait(800);
-        return JSON.stringify({ upright, tries, flipped, off, flat });`));
-      console.log('turtle: ' + JSON.stringify({ rest: r.rest, upZ: [r.back.upZ, r.flipped.upZ], tries: r.tries, armed: r.armed, crashFlip: r.on.crashFlip, rc: r.on.rc, flags: r.on.flags, upright: r.upright, off: r.off }));
+      console.log('turtle, on its back: ' + JSON.stringify({ rest: r.rest, upZ: r.back.upZ, armed: r.armed, crashFlip: r.on.crashFlip, rc: r.on.rc, flags: r.on.flags }));
       assert.equal(r.rest, true, 'on its back at rest');
       assert.equal(r.armed, true, `on its back, the turtle switch on: armed (flags ${r.on.flags})`);
       assert.equal(r.on.rc[2], 2000, 'the turtle switch reaches FLIP OVER AFTER CRASH on AUX3');
       assert.equal(r.on.crashFlip, true, 'Betaflight is in crash flip');
-      assert.equal(r.upright, true, 'a full roll stick turns it over');
+
+      // Roll the short way till it is past upright, centre, let it land and
+      // settle. On its back the 75 rests tilted (up-Z -0.909): roll right is
+      // the long way over, about 205°, and at full stick it often carries on
+      // onto its back again (1 to 3 of 5 rolls locally, 2026-12-07; in a Node
+      // sweep on the bf core, up to 7 of 8 at 84 ms frames). Rolled left, the
+      // short way, it did not in any case of that sweep. If it ever does, roll
+      // again, as a pilot would, up to 8 tries, one evaluate each (a CDP call
+      // is capped at 30 s, and CI frames are slow).
+      const rolls = [];
+      for (let k = 0; k < 8; k++) {
+        const roll = await run(`
+          R.axis(0, -1);
+          const over = await R.untilSim(() => R.upZ() > 0.5, 3000, 12000);
+          R.axis(0, 0);
+          await R.untilSim(() => R.landed(), 1500, 8000);
+          await R.simWait(300);
+          return JSON.stringify({ over, upZ: +R.upZ().toFixed(3) });`);
+        rolls.push(roll);
+        if (!roll.over || roll.upZ > 0.5) break;
+      }
+      console.log('turtle, rolls: ' + JSON.stringify(rolls));
+      assert.ok(rolls.some((x) => x.over), `a full roll stick turns it over (${JSON.stringify(rolls)})`);
+
+      r = await run(`
+        R.axis(4, -1);
+        const off = await R.untilSim(() => !s.coreState().armed, 1000, 6000);
+        R.axis(6, -1);
+        const flat = await R.untilSim(() => R.landed() && R.upZ() > 0.9, 3000, 16000);
+        await R.simWait(800);
+        return JSON.stringify({ off, flat, st: R.state() });`);
+      console.log('turtle, after: ' + JSON.stringify({ off: r.off, flat: r.flat, upZ: r.st.upZ, tries: rolls.length }));
       assert.equal(r.off, true, 'the arm switch low disarms');
-      assert.equal(r.flat, true, 'it comes to rest flat, the right way up');
+      assert.equal(r.flat, true, `it comes to rest flat, the right way up (each roll's up-Z: ${JSON.stringify(rolls.map((x) => x.upZ))})`);
 
       // Re-armed with the turtle switch off: it flies again.
-      r = await run(armLiftLand());
+      r = await armLiftLand(run);
       console.log('re-arm: ' + JSON.stringify({ armed: r.armed, flags: r.on.flags, crashFlip: r.on.crashFlip, z: r.up.z }));
       assert.equal(r.on.crashFlip, false, 'out of crash flip');
       checkArmLiftLand(r, 're-armed after the turtle');
@@ -591,7 +613,7 @@ test('the 75, the TX16S first and the Xbox pad after: the RadioMaster preset, th
       assert.deepEqual(r.saved, OWNER_SWITCHES, 'saved: ARM axis 4, turtle 6, angle 5, each high');
       assert.equal(r.st.src, 'radio');
 
-      r = await run(armLiftLand());
+      r = await armLiftLand(run);
       console.log('preset: ' + JSON.stringify({ armed: r.armed, flags: r.on.flags, z: r.up.z, landed: r.landed.z }));
       checkArmLiftLand(r, 'the RadioMaster preset');
 
@@ -601,18 +623,10 @@ test('the 75, the TX16S first and the Xbox pad after: the RadioMaster preset, th
         R.holdAux1Low(true);
         R.axis(4, 1);
         const w0 = performance.now(), s0 = s.bfCore().simTimeUs;
-        const stalled = await R.untilSim(() => !!s.armStall(), 3000, 25000);
+        const stalled = await R.untilSim(() => !!s.armStall(), 3000, 20000);
         const waited = { wallMs: Math.round(performance.now() - w0), simMs: Math.round((s.bfCore().simTimeUs - s0) / 1000) };
         await R.wait(300);
         return JSON.stringify({ stalled, waited, st: R.state() });`);
-      // Apart (one CDP call is capped at 30 s): the channel back, the switch
-      // cycled, it arms.
-      Object.assign(r, await run(`
-        R.holdAux1Low(false);
-        R.axis(4, -1);
-        await R.simWait(600);
-        const cleared = R.state();
-        ${armLiftLand('cleared')}`));
       console.log('AUX1 held at 1000: ' + JSON.stringify({ stalled: r.stalled, waited: r.waited, armed: r.st.armed, aux1: r.st.aux1, hint: r.st.hint, toasts: r.st.toasts, line: stallLines[0] }));
       assert.equal(r.stalled, true, 'the arm stall readout comes up');
       assert.equal(r.st.armed, false);
@@ -626,8 +640,17 @@ test('the 75, the TX16S first and the Xbox pad after: the RadioMaster preset, th
       assert.ok(r.st.toasts.includes('ARM SWITCH ON, BUT AUX1 SENT 1000'), `a toast (${JSON.stringify(r.st.toasts)})`);
       assert.equal(stallLines.length, 1, 'one console line');
       assert.match(stallLines[0], /"aux":1,"sent":1000,"lo":1800,"hi":2100,"outOfRange":true,"page":2000/);
+
+      // The channel back, the switch cycled: it arms.
+      r = await armLiftLand(run, `
+        R.holdAux1Low(false);
+        R.axis(4, -1);
+        await R.simWait(600);
+        const cleared = R.state();`, 'cleared');
+      console.log('AUX1 back: ' + JSON.stringify({ cleared: [r.cleared.flags, r.cleared.hint, r.cleared.stall], armed: r.armed, flags: r.on.flags, z: r.up.z, landed: r.landed.z }));
       assert.equal(r.cleared.stall, null, 'gone with the switch off');
       checkArmLiftLand(r, 'AUX1 back, the switch cycled');
+      assert.equal(stallLines.length, 1, 'no more arm stall lines: the arm took');
     });
   } finally {
     await new Promise((res) => server.close(res));
