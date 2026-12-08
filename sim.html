@@ -1333,7 +1333,7 @@ document.addEventListener('click',function(e){
   <div class="row"><label>Indoor drafts</label><input type="checkbox" id="cbDraft" style="accent-color:var(--orange)"></div>
   <div class="row"><label style="padding-left:14px">↳ Drafts</label><span class="val" id="v_draft"></span></div>
   <input type="range" id="s_draft" min="0" max="2" step="0.05" value="0.55" title="Light turbulence near walls. Stronger on small indoor whoops.">
-  <p class="build-note">An 85 run flown with any of these off its default stays off the boards; the result says which.</p>
+  <p class="build-note">An 85 run flown with any of these off its default stays off the boards and sets no best; the result says which.</p>
   <button type="button" id="btnPhysReset">RESET PHYSICS</button>
   </div>
 
@@ -8796,9 +8796,12 @@ function applyDroneType(){
 // recording go, nothing is filed), so no run is flown as two quads. A result
 // card still asking to post the last run closes too: its post reads the class
 // flying when Post is pressed. Whether a run was ended.
+// A class switch that ended a run says so: in its own toast, and in the
+// Betaflight takeover's (bfSayTookOver), which replaces it on the next task.
+let runEndedSayUntil=0;
 function classSwitchEndsRun(){
   const was=runActive;
-  if(runActive)leaveRace();
+  if(runActive){leaveRace();runEndedSayUntil=performance.now()+1000;}
   closeResultCard();
   return was;
 }
@@ -10400,7 +10403,16 @@ function noteRetentionFinish(id, total, rec, submitRec, fullRec){
   // switched, as its Post reads the class flying.
   const cls=classId(currentBuild&&currentBuild.frameMm);
   if(isDailyTrackId(id)){
-    const recd=recordDailyFinish(loadDaily(), { utc: utcDateId(), timeMs: total, trackId: id });
+    const day=utcDateId();
+    const was=loadDaily();
+    const prevBest=was.bestByDay[day];
+    const recd=recordDailyFinish(was, { utc: day, timeMs: total, trackId: id });
+    // Physics off its defaults (physWhy): the day still counts for the
+    // streak, but its time is not the day's best (as for the local best).
+    if(physWhy&&recd.counted!==false){
+      if(prevBest)recd.progress.bestByDay[day]=prevBest;
+      else delete recd.progress.bestByDay[day];
+    }
     saveDaily(recd.progress);
     extra=recd.counted===false?'DAILY SKIPPED':'STREAK '+recd.streak;
     applyActiveSkin();
@@ -10447,11 +10459,13 @@ function noteRetentionFinish(id, total, rec, submitRec, fullRec){
   }
   if(held)extra=(extra?extra+' · ':'')+'TEST PILOT · NOT SENT';
   if(coreMismatch&&!extra.includes(offWhy)&&(builtinBoardTrack(id)||isCustomBoardTrackId(id)))extra=(extra?extra+' · ':'')+offWhy;
-  // Physics off its defaults on a board's race: said in the toast (once) and
-  // on the lap panel (noteBoardRefusal).
-  if(physWhy&&(builtinBoardTrack(id)||customBoardTrack(id)||isWeeklyTrackId(id)||(dailyLineLive&&String(id)===String(dailyLineFor(utcDateId()).trackId)))){
+  // Physics off its defaults: said in the toast (once) on every race, and on
+  // the lap panel: on a board's race as not on the board (noteBoardRefusal),
+  // anywhere else as no best (finishRun keeps none).
+  if(physWhy){
     if(extra.indexOf(physWhy)<0)extra=(extra?extra+' · ':'')+physWhy;
-    noteBoardRefusal(id,physWhy);
+    if(builtinBoardTrack(id)||customBoardTrack(id)||isWeeklyTrackId(id)||(dailyLineLive&&String(id)===String(dailyLineFor(utcDateId()).trackId)))noteBoardRefusal(id,physWhy);
+    else boardNote={id:String(activeTrackId),text:'NO BEST · '+physWhy}; // the lap panel's id (a legacy track's stats key is its index)
   }
   // R in the run (runRespawned): the ghost jumps, so the run stays here.
   const boardRace=!offBoards&&(builtinBoardTrack(id)||isWeeklyTrackId(id)||customBoardTrack(id));
@@ -11671,7 +11685,7 @@ const BF_LOADING_TOAST='BETAFLIGHT IS LOADING — ARM IN A MOMENT';
 const BF_LOADING_HINT='Betaflight is loading… arm in a moment';
 const BF_TOOK_OVER_TOAST='SWITCHED TO BETAFLIGHT — DISARMED, ARM AGAIN';
 // Said last: a class switch toasts its class after selectCore returns.
-function bfSayTookOver(){setTimeout(()=>toast(BF_TOOK_OVER_TOAST,{ms:3000}),0);}
+function bfSayTookOver(){setTimeout(()=>toast(BF_TOOK_OVER_TOAST+(performance.now()<runEndedSayUntil?' · RUN ENDED':''),{ms:3000}),0);}
 let bfArmHeld=''; // the class the pilot tried to arm while its core loaded: that takeover says it is ready
 // The class whose core bfCore is (the class picker can be ahead of it
 // mid-switch).

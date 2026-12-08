@@ -1207,7 +1207,7 @@ test('an 85 run with Physics off its defaults: latched from the start and every 
   assert.ok(fin.includes('}else if(counted && !physOff){'), 'no ghost');
   assert.ok(fin.includes('lastSprintMedal=counted&&!physOff&&!runRespawned&&line&&'), 'no medal');
   const finish = html.slice(html.indexOf('function noteRetentionFinish'), html.indexOf('async function maybeSubmitOnline'));
-  assert.ok(finish.includes("if(physWhy&&(builtinBoardTrack(id)||customBoardTrack(id)||isWeeklyTrackId(id)||(dailyLineLive&&String(id)===String(dailyLineFor(utcDateId()).trackId)))){\n    if(extra.indexOf(physWhy)<0)extra=(extra?extra+' · ':'')+physWhy;\n    noteBoardRefusal(id,physWhy);\n  }"), 'said in the toast and on the lap panel');
+  assert.ok(finish.includes("if(physWhy){\n    if(extra.indexOf(physWhy)<0)extra=(extra?extra+' · ':'')+physWhy;"), 'said in the toast on every race');
   assert.ok(finish.includes('const cls=classId(currentBuild&&currentBuild.frameMm);'));
   assert.equal((finish.match(/,cls\},j\)\);/g) || []).length, 3, 'each auto-post carries the class it was flown as');
   assert.ok(finish.includes(':(submitRec||rec),cls};'), 'and the card\'s ask');
@@ -1216,4 +1216,80 @@ test('an 85 run with Physics off its defaults: latched from the start and every 
     ask.includes("if(run.cls!=null&&run.cls!==classId(currentBuild&&currentBuild.frameMm)){resultNotAsked='CLASS SWITCHED';return false;}"), 'not asked once the class has switched');
   const body = html.slice(html.indexOf('async function builtinBody('), html.indexOf('async function builtinCheck('));
   assert.ok(body.indexOf('const frameMm=classId(currentBuild&&currentBuild.frameMm),build=currentBuild;') < body.indexOf('await builtinHashOf(t)'), 'the class read before the hash\'s wait');
+});
+
+test('a Physics-changed finish says why on every race: not on the board on a board race, no best elsewhere; the Daily keeps its streak but not the time', async () => {
+  const html = readFileSync('sim.html', 'utf8').replace(/\r\n/g, '\n');
+  const ret = await import('../sim-retention.js');
+  const fn = html.slice(html.indexOf('function noteRetentionFinish('), html.indexOf('// ---------- Custom track boards'));
+  assert.ok(fn.length > 0 && fn.length < 8000, 'noteRetentionFinish: ' + fn.length);
+  const today = ret.utcDateId();
+  const dailyId = ret.dailyIdFor(today);
+  const fly = ({ id, physWhy = '', board = false, daily = null }) => {
+    const out = { refused: [], saved: null };
+    let stored = daily;
+    const api = new Function('ret', 'out', 'physWhyIn', 'boardIn', 'loadStored',
+      `let boardNote=null;const activeTrackId=${JSON.stringify(id)};
+const runOffBoards=()=>false,runPhysText=()=>physWhyIn,classId=(f)=>f,currentBuild={frameMm:85};
+const isDailyTrackId=ret.isDailyTrackId,recordDailyFinish=ret.recordDailyFinish,utcDateId=ret.utcDateId;
+const loadDaily=()=>ret.normalizeDaily(loadStored()),saveDaily=(p)=>{out.saved=p;},applyActiveSkin=()=>{};
+const dailyLineLive=false,isWeeklyTrackId=()=>false,isCustomBoardTrackId=()=>false,customBoardTrack=()=>null;
+const builtinBoardTrack=()=>boardIn,testPilotUsed=false,runRespawned=false,activeDuel=null;
+const noteBoardRefusal=(i,r)=>out.refused.push([i,r]);
+${fn}
+const extra=noteRetentionFinish(${JSON.stringify(id)},23450,[],null,null);
+return {extra,boardNote};`)(ret, out, physWhy, board, () => stored);
+    return { ...api, ...out };
+  };
+  const WHY = 'PHYSICS CHANGED: DRAG';
+  // A built-in board's race: the toast and the lap panel's not-on-the-board note.
+  const b = fly({ id: 'rig-loop', physWhy: WHY, board: true });
+  assert.equal(b.extra, WHY);
+  assert.deepEqual(b.refused, [['rig-loop', WHY]]);
+  assert.equal(b.boardNote, null);
+  // A race with no board (a small builder track, a closed map): the toast and a no-best note.
+  const n = fly({ id: 'custom-x', physWhy: WHY });
+  assert.equal(n.extra, WHY);
+  assert.deepEqual(n.refused, []);
+  assert.deepEqual(n.boardNote, { id: 'custom-x', text: 'NO BEST · ' + WHY });
+  // The Daily: the streak counts the day, the day's best stays as it was.
+  const d0 = fly({ id: dailyId, physWhy: WHY });
+  assert.equal(d0.extra, 'STREAK 1 · ' + WHY);
+  assert.equal(d0.saved.streak, 1);
+  assert.equal(d0.saved.playsByDay[today], 1);
+  assert.equal(d0.saved.bestByDay[today], undefined, 'no best today from it');
+  assert.deepEqual(d0.boardNote, { id: dailyId, text: 'NO BEST · ' + WHY });
+  const kept = { streak: 1, bestStreak: 1, lastUtc: today, bestByDay: { [today]: 30000 }, playsByDay: { [today]: 1 } };
+  const d1 = fly({ id: dailyId, physWhy: WHY, daily: kept });
+  assert.equal(d1.saved.bestByDay[today], 30000, 'a faster changed-Physics time does not replace it');
+  assert.equal(d1.saved.playsByDay[today], 2);
+  // On default Physics, as before: the day's best taken, no note.
+  const ok = fly({ id: dailyId, daily: kept });
+  assert.equal(ok.extra, 'STREAK 1');
+  assert.equal(ok.saved.bestByDay[today], 23450);
+  assert.equal(ok.boardNote, null);
+});
+
+test('a class switch that ends a run: the Betaflight takeover toast, which replaces the class toast, says so too', async () => {
+  const html = readFileSync('sim.html', 'utf8').replace(/\r\n/g, '\n');
+  const sw = html.slice(html.indexOf('let runEndedSayUntil=0;'), html.indexOf('// A class the map refuses (mapRefusal'));
+  const say = html.slice(html.indexOf('function bfSayTookOver(){'), html.indexOf('\n', html.indexOf('function bfSayTookOver(){')));
+  assert.ok(sw.includes('function classSwitchEndsRun(){') && say.length > 0);
+  const toasts = [];
+  const api = new Function('toasts', `const BF_TOOK_OVER_TOAST='TOOK OVER';let runActive=true;
+const leaveRace=()=>{runActive=false;},closeResultCard=()=>{},toast=(t)=>toasts.push(t);
+${sw}
+${say}
+return {classSwitchEndsRun,bfSayTookOver,until:()=>runEndedSayUntil,clear:()=>{runEndedSayUntil=0;}};`)(toasts);
+  assert.equal(api.classSwitchEndsRun(), true);
+  assert.ok(api.until() > performance.now(), 'a moment to say it in');
+  api.bfSayTookOver();
+  await new Promise((r) => setTimeout(r, 5));
+  assert.deepEqual(toasts, ['TOOK OVER · RUN ENDED']);
+  // No run ended: the takeover toast as before.
+  assert.equal(api.classSwitchEndsRun(), false);
+  api.clear();
+  api.bfSayTookOver();
+  await new Promise((r) => setTimeout(r, 5));
+  assert.deepEqual(toasts, ['TOOK OVER · RUN ENDED', 'TOOK OVER']);
 });
