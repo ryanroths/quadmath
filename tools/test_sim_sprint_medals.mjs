@@ -279,8 +279,8 @@ test('sim.html: a counted line run on a sprint earns it; the lap panel, toast an
   const html = read('sim.html').replace(/\r\n/g, '\n');
   const fr = html.slice(html.indexOf('function finishRun(){'), html.indexOf('function liveTrackIds(){'));
   assert.match(fr, /const counted=runCountsForBoards\(threeD\)&&!testPilotUsed;/, 'counted: as for the local best');
-  assert.match(fr, /lastSprintMedal=counted&&!runRespawned&&line&&isSprintTrackId\(activeTrackId\)\?\n\s*finishSprintMedal\(localStore\(\),String\(activeTrackId\),classId\(currentBuild&&currentBuild\.frameMm\),total,PHYS_VER\):null;/,
-    'only a counted line run on a sprint, not respawned at a gate, this physics, this class');
+  assert.match(fr, /lastSprintMedal=counted&&!physOff&&!runRespawned&&line&&isSprintTrackId\(activeTrackId\)\?\n\s*finishSprintMedal\(localStore\(\),String\(activeTrackId\),classId\(currentBuild&&currentBuild\.frameMm\),total,PHYS_VER\):null;/,
+    'only a counted line run on a sprint, not respawned at a gate, not flown with Physics changed, this physics, this class');
   assert.ok(fr.indexOf('lastSprintMedal=') < fr.indexOf('toast(escapeHtml(head)'), 'before the toast');
   assert.match(fr, /toast\(escapeHtml\(head\)\+\(splits\?[^\n]*\)\+medal\+\(buttons\?buttons:''\)/, 'the toast has it under the splits');
   assert.match(fr, /lastFinishView=\{id:String\(id\),total,best,splits,medal:lastSprintMedal\};/, 'a refused name\'s card has it');

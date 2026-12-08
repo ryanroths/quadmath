@@ -1107,3 +1107,113 @@ test('sim.html: the console names the core\'s own release, and another release\'
   // Told after a Playground refusal's toast (sayRefused, a 0 ms timer).
   assert.ok(html.includes("    if(no){refusedToClassMap(currentMap,activeTrackId,no);resetQuad();}\n    // Another release's core: that outranks the refusal's toast.\n    if(stale)tellCoreMismatchLast();\n  });"));
 });
+
+// An 85 run flown with any of Tune's Physics controls off its default stays
+// off the boards (PHYS_CHECKS, latched per run in runPhysMask), and RESET
+// PHYSICS puts every one of them back.
+test('the Physics check: what flies against the defaults, a strength only where its switch is on; RESET PHYSICS clears it', async () => {
+  const html = readFileSync('sim.html', 'utf8').replace(/\r\n/g, '\n');
+  const { normalizeWhoop } = await import('../sim-whoop.js');
+  const { FLOATINESS_DEFAULT } = await import('../quadphysics.js');
+  const checks = html.slice(html.indexOf('const PHYS_DEFAULTS={'), html.indexOf('// Park whichever core flies on the js core'));
+  const reset = html.slice(html.indexOf('function resetPhysics(){'), html.indexOf("document.getElementById('btnPhysReset')"));
+  assert.ok(checks.length > 0 && checks.length < 5000, 'the checks: ' + checks.length);
+  assert.ok(reset.length > 0 && reset.length < 2000, 'resetPhysics: ' + reset.length);
+  const markup = (id) => html.match(new RegExp(`<input type="range" id="${id}"[^>]* value="([^"]+)"`))[1];
+  const fl = { value: '', dispatchEvent() { qp.floatiness = Math.max(0, Math.min(1, parseFloat(this.value))); } };
+  const doc = { getElementById: (id) => (id === 's_float' ? fl : { defaultValue: markup(id) }) };
+  const qp = { floatiness: FLOATINESS_DEFAULT };
+  const CFG = { drag: 0.63, massG: 48, spoolTau: 0.015, gravMult: 3.5, thrCurve: 1, battSimOn: true, sagAffectsThrust: true };
+  const SLIDER = { drag: 'drag', mass: 'massG', spool: 'spoolTau', grav: 'gravMult', thc: 'thrCurve' };
+  const toasts = [];
+  const api = new Function('document', 'normalizeWhoop', 'FLOATINESS_DEFAULT', 'qp', 'CFG', 'SLIDER', 'toasts',
+    `let runPhysMask=0,threeD=false,physBase={drag:0.63,massG:48,spoolTau:0.015},whoopSettings=normalizeWhoop();
+let battCharge=0.5,battV=3.7;const BATT_FULL=4.35;
+const setSlider=(id,v)=>{CFG[SLIDER[id]]=v;};
+const syncWhoopUI=()=>{},applyWhoopToQp=()=>{},toast=(t)=>toasts.push(t);
+${checks}
+${reset}
+return {physOffMask,runPhysText,resetPhysics,PHYS_CHECKS,
+  latch:()=>{runPhysMask|=physOffMask();},clear:()=>{runPhysMask=0;},
+  whoop:()=>whoopSettings,set3d:(v)=>{threeD=v;},setBase:(b)=>{physBase=b;},batt:()=>[battCharge,battV]};`)(doc, normalizeWhoop, FLOATINESS_DEFAULT, qp, CFG, SLIDER, toasts);
+  const why = () => { api.clear(); api.latch(); return api.runPhysText(); };
+  assert.equal(api.physOffMask(), 0, 'the class as it boots: nothing off');
+  assert.equal(why(), '');
+  CFG.drag = 0.4;
+  assert.equal(why(), 'PHYSICS CHANGED: DRAG');
+  qp.floatiness = 0.6;
+  assert.equal(why(), 'PHYSICS CHANGED: FLOATINESS +1', 'the first named, then how many more');
+  // A strength counts only where its switch is on; the switch itself counts.
+  api.resetPhysics();
+  assert.equal(api.physOffMask(), 0, 'RESET PHYSICS: nothing off');
+  assert.deepEqual(toasts, ['PHYSICS RESET']);
+  const w = api.whoop();
+  w.ground = false;
+  assert.equal(why(), 'PHYSICS CHANGED: GROUND EFFECT');
+  w.ground = true; w.groundStr = 1.5;
+  assert.equal(why(), 'PHYSICS CHANGED: GROUND EFFECT');
+  w.groundStr = 1; w.wash = true; w.washStr = 0;
+  assert.equal(why(), '', 'propwash on at no strength flies as off');
+  w.washStr = 0.05;
+  assert.equal(why(), 'PHYSICS CHANGED: PROPWASH');
+  w.wash = false; w.draftStr = 2;
+  assert.equal(why(), '', 'drafts off: their strength does not fly');
+  w.draft = true;
+  assert.equal(why(), 'PHYSICS CHANGED: DRAFTS');
+  w.draft = false; w.draftStr = 0.55; w.bounceStr = 1.2;
+  assert.equal(why(), 'PHYSICS CHANGED: DUCT BOUNCE');
+  w.bounce = false; w.bounceStr = 0.75;
+  assert.equal(why(), 'PHYSICS CHANGED: DUCT BOUNCE', 'bounce off');
+  w.bounce = true; w.crashSpeed = 14;
+  assert.equal(why(), 'PHYSICS CHANGED: CRASH SPEED', 'a crash speed saved before #189 (14) is off the default (9)');
+  w.crashSpeed = 9;
+  CFG.battSimOn = false; w.sagStr = 2;
+  assert.equal(why(), 'PHYSICS CHANGED: BATTERY SIM', 'sag does not count with the battery off');
+  CFG.battSimOn = true;
+  assert.equal(why(), 'PHYSICS CHANGED: SAG');
+  CFG.gravMult = 2; CFG.thrCurve = 1.4; CFG.massG = 60; CFG.spoolTau = 0.03;
+  assert.equal(why(), 'PHYSICS CHANGED: MASS +4');
+  // The run keeps what was off at any point (runPhysMask), not just at the finish.
+  CFG.battSimOn = false;
+  api.clear(); api.latch();
+  api.resetPhysics();
+  assert.equal(api.physOffMask(), 0, 'RESET PHYSICS puts every checked control back');
+  assert.equal(api.runPhysText(), 'PHYSICS CHANGED: MASS +4', 'a run flown with them off stays off');
+  assert.deepEqual(api.batt(), [1, 4.35], 'the battery switched back on: a full pack, as its checkbox does');
+  // 3D for any part of the run; RESET PHYSICS leaves 3D to its own switch.
+  api.set3d(true);
+  assert.equal(why(), 'PHYSICS CHANGED: 3D');
+  api.resetPhysics();
+  assert.equal(why(), 'PHYSICS CHANGED: 3D');
+  api.set3d(false);
+  // Before the class has set its own (physBase null): Drag, Mass and Motor Response are not judged.
+  api.setBase(null); CFG.drag = 0.1;
+  assert.equal(why(), '');
+  // The defaults the check reads are the markup's.
+  assert.equal(markup('s_grav'), '3.5');
+  assert.equal(markup('s_thc'), '1.0');
+  assert.equal(api.PHYS_CHECKS.length, 14);
+  assert.ok(api.PHYS_CHECKS.length <= 31, 'one bit each in a 32-bit mask');
+});
+
+test('an 85 run with Physics off its defaults: latched from the start and every tick, off every board with the reason, no best, ghost or medal; a card is not asked after a class switch', () => {
+  const html = readFileSync('sim.html', 'utf8').replace(/\r\n/g, '\n');
+  const start = html.slice(html.indexOf('function startRun(){'), html.indexOf('function startRun(){') + 120);
+  assert.ok(start.includes("runSawJs=core.kind==='js';\n  runPhysMask=core.kind==='js'?physOffMask():0;"), 'set at the start, on the js core only');
+  assert.ok(html.includes("if(runActive&&core.kind==='js')runSawJs=true;\n  if(runActive&&core.kind==='js')runPhysMask|=physOffMask();"), 'and on every tick');
+  const fin = html.slice(html.indexOf('function finishRun(){'), html.indexOf('function liveTrackIds(){'));
+  assert.ok(fin.includes('const physOff=counted&&!runOffBoards()&&!!runPhysText();'));
+  assert.ok(fin.includes('if(counted && !physOff && (!bestRunMs[id]||total<bestRunMs[id])){'), 'no best');
+  assert.ok(fin.includes('}else if(counted && !physOff){'), 'no ghost');
+  assert.ok(fin.includes('lastSprintMedal=counted&&!physOff&&!runRespawned&&line&&'), 'no medal');
+  const finish = html.slice(html.indexOf('function noteRetentionFinish'), html.indexOf('async function maybeSubmitOnline'));
+  assert.ok(finish.includes("if(physWhy&&(builtinBoardTrack(id)||customBoardTrack(id)||isWeeklyTrackId(id)||(dailyLineLive&&String(id)===String(dailyLineFor(utcDateId()).trackId)))){\n    if(extra.indexOf(physWhy)<0)extra=(extra?extra+' · ':'')+physWhy;\n    noteBoardRefusal(id,physWhy);\n  }"), 'said in the toast and on the lap panel');
+  assert.ok(finish.includes('const cls=classId(currentBuild&&currentBuild.frameMm);'));
+  assert.equal((finish.match(/,cls\},j\)\);/g) || []).length, 3, 'each auto-post carries the class it was flown as');
+  assert.ok(finish.includes(':(submitRec||rec),cls};'), 'and the card\'s ask');
+  const ask = html.slice(html.indexOf('async function openResultAsk('), html.indexOf('function closeResultCard('));
+  assert.ok(ask.includes("if(seq!==resultAskSeq)return false;\n  // Flown as another class") &&
+    ask.includes("if(run.cls!=null&&run.cls!==classId(currentBuild&&currentBuild.frameMm)){resultNotAsked='CLASS SWITCHED';return false;}"), 'not asked once the class has switched');
+  const body = html.slice(html.indexOf('async function builtinBody('), html.indexOf('async function builtinCheck('));
+  assert.ok(body.indexOf('const frameMm=classId(currentBuild&&currentBuild.frameMm),build=currentBuild;') < body.indexOf('await builtinHashOf(t)'), 'the class read before the hash\'s wait');
+});

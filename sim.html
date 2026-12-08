@@ -2748,7 +2748,12 @@ function finishRun(){
   // A test pilot's run (testPilotUsed) counts nowhere: no local best, board
   // or Daily, nothing sent; it is still shown and can be replayed.
   const counted=runCountsForBoards(threeD)&&!testPilotUsed;
-  if(counted && (!bestRunMs[id]||total<bestRunMs[id])){
+  // An 85 run flown with Physics off its defaults (runPhysText): off the
+  // boards (noteRetentionFinish says why) and no best, ghost or medal here
+  // either, so a time on other physics never stands as the pilot's, nor holds
+  // back a later run's post (a board post skips a run slower than the best).
+  const physOff=counted&&!runOffBoards()&&!!runPhysText();
+  if(counted && !physOff && (!bestRunMs[id]||total<bestRunMs[id])){
     bestRunMs[id]=total;
     try{localStorage.setItem(bestRunStorageKey(id),String(total));}catch(e){}
     if(line){
@@ -2758,7 +2763,7 @@ function finishRun(){
     commitGhost(id,total);
     lapFlashUntil=performance.now()+2500;
     best=true;
-  }else if(counted){
+  }else if(counted && !physOff){
     // The best time may predate the versioned ghost slot (an older clock):
     // keep the fastest sim-time run there.
     const gt=loadGhostTotal(id);
@@ -2769,7 +2774,7 @@ function finishRun(){
   // counted run, as for the best; posted or not (the medal is this browser's).
   // Not one respawned at a gate, which its board refuses (on a sprint R is
   // a new attempt, so none is).
-  lastSprintMedal=counted&&!runRespawned&&line&&isSprintTrackId(activeTrackId)?
+  lastSprintMedal=counted&&!physOff&&!runRespawned&&line&&isSprintTrackId(activeTrackId)?
     finishSprintMedal(localStore(),String(activeTrackId),classId(currentBuild&&currentBuild.frameMm),total,PHYS_VER):null;
   finishAsk=null;
   const extra=counted?noteRetentionFinish(id,total,rec,submitRec,fullRec):(testPilotUsed?'TEST PILOT · NOT SENT':(threeD?'3D — NOT COUNTED':''));
@@ -10390,6 +10395,10 @@ function noteRetentionFinish(id, total, rec, submitRec, fullRec){
   const physWhy=runOffBoards()?'':runPhysText();
   const offBoards=runOffBoards()||!!coreMismatch||!!physWhy;
   const offWhy=coreMismatch?'OLD CORE, RELOAD':(physWhy||'PHYS MISMATCH');
+  // The class the run was flown as: a card asking about it later (a name
+  // refused after the post, openResultAsk) is not asked once the class has
+  // switched, as its Post reads the class flying.
+  const cls=classId(currentBuild&&currentBuild.frameMm);
   if(isDailyTrackId(id)){
     const recd=recordDailyFinish(loadDaily(), { utc: utcDateId(), timeMs: total, trackId: id });
     saveDaily(recd.progress);
@@ -10424,17 +10433,17 @@ function noteRetentionFinish(id, total, rec, submitRec, fullRec){
     saveBoard(board);
     extra=(extra?extra+' · ':'')+'LOCAL BOARD';
     if(testPilotUsed)held=true;
-    else maybeSubmitOnline(id, total, submitRec||rec).then((j)=>afterAutoPost({kind:'weekly',id:String(id),total,rec:submitRec||rec},j));
+    else maybeSubmitOnline(id, total, submitRec||rec).then((j)=>afterAutoPost({kind:'weekly',id:String(id),total,rec:submitRec||rec,cls},j));
   }
   // A builder track (not a built-in course, a daily or a weekly): its own board.
   if(isCustomBoardTrackId(id)&&!offBoards){
     if(testPilotUsed)held=true;
-    else maybeSubmitTrackBoard(id, total, submitRec||rec).then((j)=>afterAutoPost({kind:'custom',id:String(id),total,rec:submitRec||rec},j));
+    else maybeSubmitTrackBoard(id, total, submitRec||rec).then((j)=>afterAutoPost({kind:'custom',id:String(id),total,rec:submitRec||rec,cls},j));
   }
   // A built-in race on a public map (the maps' loops): its own board.
   if(builtinBoardTrack(id)&&!offBoards){
     if(testPilotUsed)held=true;
-    else if(!runRespawned)maybeSubmitBuiltin(id, total, fullRec||submitRec||rec).then((j)=>afterAutoPost({kind:'builtin',id:String(id),total,rec:fullRec||submitRec||rec},j));
+    else if(!runRespawned)maybeSubmitBuiltin(id, total, fullRec||submitRec||rec).then((j)=>afterAutoPost({kind:'builtin',id:String(id),total,rec:fullRec||submitRec||rec,cls},j));
   }
   if(held)extra=(extra?extra+' · ':'')+'TEST PILOT · NOT SENT';
   if(coreMismatch&&!extra.includes(offWhy)&&(builtinBoardTrack(id)||isCustomBoardTrackId(id)))extra=(extra?extra+' · ':'')+offWhy;
@@ -10451,7 +10460,7 @@ function noteRetentionFinish(id, total, rec, submitRec, fullRec){
   // instead of a note, unless Not now this tab session.
   else if(boardRace&&!held&&!onlineNameOk()&&!nameLater()&&onlineBoardsEnabled(leaderboardUrl())){
     const kind=builtinBoardTrack(id)?'builtin':(isWeeklyTrackId(id)?'weekly':'custom');
-    finishAsk={kind,id:String(id),total,rec:kind==='builtin'?(fullRec||submitRec||rec):(submitRec||rec)};
+    finishAsk={kind,id:String(id),total,rec:kind==='builtin'?(fullRec||submitRec||rec):(submitRec||rec),cls};
   }
   if(activeDuel&&rivalGhost&&rivalMatches(rivalGhost.track,id)){
     const r=duelResult(total, rivalGhost.lapTime);
@@ -10774,10 +10783,12 @@ function builtinHashOf(t){
 async function builtinBody(id,total,rec){
   const t=builtinBoardTrack(id);
   if(!t||!rec||rec.length<2)return null;
+  // The class as the run finished, read before the hash's wait.
+  const frameMm=classId(currentBuild&&currentBuild.frameMm),build=currentBuild;
   const trackHash=await builtinHashOf(t);
   if(!trackHash)return null;
-  return {track:t.id,trackHash,frameMm:classId(currentBuild&&currentBuild.frameMm),name:currentPilotName(),timeMs:total,
-    ghost:ghostPayloadOf(id,rec,total),build:currentBuild,token:''};
+  return {track:t.id,trackHash,frameMm,name:currentPilotName(),timeMs:total,
+    ghost:ghostPayloadOf(id,rec,total),build,token:''};
 }
 async function builtinCheck(body){
   if(!body)return {ok:false,reason:'NO RUN'};
@@ -10900,6 +10911,9 @@ async function openResultAsk(run,view,why){
   const seq=++resultAskSeq;
   const ok=await boardRunCheck(run);
   if(seq!==resultAskSeq)return false;
+  // Flown as another class than the one flying now (a class switch while its
+  // post was out): not asked, its Post would file it as this class.
+  if(run.cls!=null&&run.cls!==classId(currentBuild&&currentBuild.frameMm)){resultNotAsked='CLASS SWITCHED';return false;}
   resultNotAsked=ok.ok?'':String(ok.reason||'');
   if(!ok.ok){console.warn('result card: not asked, '+ok.reason);noteBoardRefusal(run.id,ok.reason);return false;}
   if(runActive||resultAsk||(!why&&onlineNameOk())||nameLater()||!resultCardEl)return false;
@@ -11809,7 +11823,8 @@ function runOffBoards(){return (runSawJs||core.kind==='js')&&BF_FRAMES.has(class
 // (runPhysText). What flies is checked: Drag, Mass and Motor Response against
 // the class's own (physBase), the rest against the page's defaults (the
 // markup's, sim-whoop.js DEFAULT_WHOOP, FLOATINESS_DEFAULT); a strength only
-// where its switch is on. 3D is not here: a 3D run is not counted at all.
+// where its switch is on. 3D too: a run finished in 3D is not counted at all
+// (runCountsForBoards), and one in 3D for any part of it is caught here.
 const PHYS_DEFAULTS={
   whoop:normalizeWhoop(),
   grav:parseFloat(document.getElementById('s_grav').defaultValue),
@@ -11830,6 +11845,7 @@ const PHYS_CHECKS=[
   ['GROUND EFFECT',()=>physNumOff(whoopSettings.ground?whoopSettings.groundStr:0,PHYS_DEFAULTS.whoop.ground?PHYS_DEFAULTS.whoop.groundStr:0)],
   ['PROPWASH',()=>physNumOff(whoopSettings.wash?whoopSettings.washStr:0,PHYS_DEFAULTS.whoop.wash?PHYS_DEFAULTS.whoop.washStr:0)],
   ['DRAFTS',()=>physNumOff(whoopSettings.draft?whoopSettings.draftStr:0,PHYS_DEFAULTS.whoop.draft?PHYS_DEFAULTS.whoop.draftStr:0)],
+  ['3D',()=>!!threeD],
 ];
 // The checks off their default now, one bit each.
 function physOffMask(){
