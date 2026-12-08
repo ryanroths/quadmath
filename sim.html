@@ -4753,16 +4753,17 @@ const fsRun={landMs:0,acro:false,map:'',build:null,core:'',shown:null,geoMap:'',
 // 2026-12-08): once Tune has held the flight in the air on touch sticks
 // (watchTuneHold), neither the 60 s freestyle run (fsRunTick) nor a gate run
 // at its gate 0 (updateGates) begins until the quad has been down
-// (FS_READY_LAND_MS on the ground, or disarmed, as after a run's time) and
-// is up again. Said where one would have begun.
+// (FS_READY_LAND_MS on the ground, or disarmed there: a disarm in the air,
+// armed again, is no landing) and is up again. Said where one would have
+// begun.
 const HELD_START_TOAST='LAND TO START A RUN';
 const heldStart={on:false,landMs:0,said:false};
-function holdStartFlying(){if(cs.armed&&inTheAir()){heldStart.on=true;heldStart.landMs=0;heldStart.said=false;}}
+function holdStartFlying(){if(inTheAir()){heldStart.on=true;heldStart.landMs=0;heldStart.said=false;}}
 // Each step of the core (stepCore), before the gates and the runs read it.
 function tickHeldStart(ms){
   if(!heldStart.on)return;
-  if(!cs.armed)heldStart.landMs=FS_READY_LAND_MS;
-  else if(inTheAir())heldStart.landMs=0;
+  if(inTheAir())heldStart.landMs=0;
+  else if(!cs.armed)heldStart.landMs=FS_READY_LAND_MS;
   else heldStart.landMs+=ms;
   if(heldStart.landMs>=FS_READY_LAND_MS)heldStart.on=false;
 }

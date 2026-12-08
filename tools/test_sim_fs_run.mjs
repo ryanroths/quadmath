@@ -282,16 +282,21 @@ test('sim.html: held in the air (Tune on touch sticks), no 60 s run begins until
   p.page.air = true; steps(16);
   assert.equal(p.tricks.runState(), 'running', 'up again: a run');
   assert.deepEqual(p.toasts, ['LAND TO START A RUN'], 'said once only');
-  // A disarm is down at once (as after a run's time).
+  // A disarm in the air is no landing (armed again up there: still held);
+  // disarmed on the ground is down at once.
   p = pageRun();
   p.holdStartFlying();
   p.page.cs = { armed: false }; p.tickHeldStart(16);
-  assert.equal(p.heldStart.on, false, 'a disarm: down');
-  // Held on the ground, or disarmed in the air: nothing held.
-  for (const [what, set] of [['on the ground', (q) => { q.page.air = false; }], ['disarmed', (q) => { q.page.cs = { armed: false }; }]]) {
-    p = pageRun(); set(p); p.holdStartFlying();
-    assert.equal(p.heldStart.on, false, what);
-  }
+  assert.equal(p.heldStart.on, true, 'disarmed in the air: still held');
+  p.page.cs = { armed: true }; p.tickHeldStart(16); p.fsRunTick(16);
+  assert.equal(p.tricks.runState(), 'idle', 'armed again in the air: no run');
+  p.page.cs = { armed: false }; p.page.air = false; p.tickHeldStart(16);
+  assert.equal(p.heldStart.on, false, 'disarmed on the ground: down');
+  // Held on the ground: nothing held. Held in the air disarmed: held.
+  p = pageRun(); p.page.air = false; p.holdStartFlying();
+  assert.equal(p.heldStart.on, false, 'on the ground');
+  p = pageRun(); p.page.cs = { armed: false }; p.holdStartFlying();
+  assert.equal(p.heldStart.on, true, 'in the air, disarmed (falling): held');
   p = pageRun(); p.page.air = false; p.holdStartFlying(); p.page.air = true; p.fsRunTick(16);
   assert.equal(p.tricks.runState(), 'running', 'held on the ground: its takeoff a run');
   // Each new hold says it again.

@@ -1380,7 +1380,9 @@ test('phone, touch, 812x375, the Worker in the test, a named pilot: TUNE mid-spr
     const c0 = s.clock, d0 = s.flight.d;
     await sleep(600);
     s = await P.run();
-    assert.ok(s.card.paused && s.clock === c0 && s.flight.d === d0 && s.armed, 'CLOSE: still held, the path where it was: ' + JSON.stringify(s));
+    assert.ok(s.card.paused && s.armed, 'CLOSE: still held, armed: ' + JSON.stringify(s));
+    assert.equal(s.clock, c0, 'CLOSE: the sim clock still');
+    assert.equal(s.flight.d, d0, 'CLOSE: the path where it was');
     // A thumb on the throttle stick (Mode 2: the left), and off again.
     const thr = JSON.parse(await P.evaluate(`JSON.stringify((() => { const b = document.querySelector('#touchLayer [data-stick="L"]').getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2, mode: window._touch.settings.mode }; })())`));
     assert.equal(thr.mode, 2);
