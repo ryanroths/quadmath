@@ -10394,8 +10394,9 @@ function noteRetentionFinish(id, total, rec, submitRec, fullRec){
   let held=false; // a test pilot's run, kept off the online boards
   // Off the boards: a bf class flown on the js core (runOffBoards), another
   // release's core in this tab (coreMismatch, said first), or an 85 run flown
-  // with Physics off its defaults (runPhysText), which says why.
-  const physWhy=runOffBoards()?'':runPhysText();
+  // with Physics off its defaults (runPhysSay), which says why and what puts
+  // it right.
+  const physWhy=runOffBoards()?'':runPhysSay();
   const offBoards=runOffBoards()||!!coreMismatch||!!physWhy;
   const offWhy=coreMismatch?'OLD CORE, RELOAD':(physWhy||'PHYS MISMATCH');
   // The class the run was flown as: a card asking about it later (a name
@@ -11871,6 +11872,14 @@ function physOffMask(){
 function runPhysText(){
   const names=PHYS_CHECKS.filter((c,i)=>runPhysMask&(1<<i)).map(c=>c[0]);
   return names.length?'PHYSICS CHANGED: '+names[0]+(names.length>1?' +'+(names.length-1):''):'';
+}
+// The finish's words (noteRetentionFinish): the reason, and the button that
+// puts it right, RESET PHYSICS in Tune, when the run had anything it resets
+// (everything checked but 3D, which it leaves alone).
+const PHYS_3D_BIT=1<<PHYS_CHECKS.findIndex(c=>c[0]==='3D');
+function runPhysSay(){
+  const t=runPhysText();
+  return t&&(runPhysMask&~PHYS_3D_BIT)?t+' · RESET PHYSICS IN TUNE':t;
 }
 // Park whichever core flies on the js core, where the quad stands.
 function bfPark(){

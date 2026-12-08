@@ -897,8 +897,8 @@ test('a js-core run on a bf class (the 65, the 75) stays off the boards (PHYS MI
   const finish = html.slice(html.indexOf('function noteRetentionFinish'), html.indexOf('async function maybeSubmitOnline'));
   // Off the boards: runOffBoards (PHYS MISMATCH), another release's core
   // (coreMismatch, OLD CORE), or an 85 run flown with Physics off its
-  // defaults (runPhysText says which).
-  assert.ok(finish.includes("const physWhy=runOffBoards()?'':runPhysText();\n  const offBoards=runOffBoards()||!!coreMismatch||!!physWhy;\n  const offWhy=coreMismatch?'OLD CORE, RELOAD':(physWhy||'PHYS MISMATCH');"));
+  // defaults (runPhysSay says which, and RESET PHYSICS).
+  assert.ok(finish.includes("const physWhy=runOffBoards()?'':runPhysSay();\n  const offBoards=runOffBoards()||!!coreMismatch||!!physWhy;\n  const offWhy=coreMismatch?'OLD CORE, RELOAD':(physWhy||'PHYS MISMATCH');"));
   // Weekly: neither the local board nor the online submit.
   assert.ok(finish.includes("if(isWeeklyTrackId(id)&&offBoards){\n    extra=(extra?extra+' · ':'')+offWhy;\n  }else if(isWeeklyTrackId(id)){"));
   assert.ok(finish.indexOf('if(isWeeklyTrackId(id)&&offBoards)') < finish.indexOf('recordLocalBoard('));
@@ -1133,7 +1133,7 @@ const setSlider=(id,v)=>{CFG[SLIDER[id]]=v;};
 const syncWhoopUI=()=>{},applyWhoopToQp=()=>{},toast=(t)=>toasts.push(t);
 ${checks}
 ${reset}
-return {physOffMask,runPhysText,resetPhysics,PHYS_CHECKS,
+return {physOffMask,runPhysText,runPhysSay,resetPhysics,PHYS_CHECKS,
   latch:()=>{runPhysMask|=physOffMask();},clear:()=>{runPhysMask=0;},
   whoop:()=>whoopSettings,set3d:(v)=>{threeD=v;},setBase:(b)=>{physBase=b;},batt:()=>[battCharge,battV]};`)(doc, normalizeWhoop, FLOATINESS_DEFAULT, qp, CFG, SLIDER, toasts);
   const why = () => { api.clear(); api.latch(); return api.runPhysText(); };
@@ -1179,12 +1179,18 @@ return {physOffMask,runPhysText,resetPhysics,PHYS_CHECKS,
   api.resetPhysics();
   assert.equal(api.physOffMask(), 0, 'RESET PHYSICS puts every checked control back');
   assert.equal(api.runPhysText(), 'PHYSICS CHANGED: MASS +4', 'a run flown with them off stays off');
+  assert.equal(api.runPhysSay(), 'PHYSICS CHANGED: MASS +4 · RESET PHYSICS IN TUNE', 'the finish names the button that puts it right');
   assert.deepEqual(api.batt(), [1, 4.35], 'the battery switched back on: a full pack, as its checkbox does');
   // 3D for any part of the run; RESET PHYSICS leaves 3D to its own switch.
   api.set3d(true);
   assert.equal(why(), 'PHYSICS CHANGED: 3D');
+  assert.equal(api.runPhysSay(), 'PHYSICS CHANGED: 3D', 'not pointed at RESET PHYSICS, which leaves 3D alone');
   api.resetPhysics();
   assert.equal(why(), 'PHYSICS CHANGED: 3D');
+  CFG.drag = 0.4;
+  assert.equal(why(), 'PHYSICS CHANGED: DRAG +1');
+  assert.equal(api.runPhysSay(), 'PHYSICS CHANGED: DRAG +1 · RESET PHYSICS IN TUNE', 'with anything it resets, it is named');
+  api.resetPhysics();
   api.set3d(false);
   // Before the class has set its own (physBase null): Drag, Mass and Motor Response are not judged.
   api.setBase(null); CFG.drag = 0.1;
@@ -1230,7 +1236,7 @@ test('a Physics-changed finish says why on every race: not on the board on a boa
     let stored = daily;
     const api = new Function('ret', 'out', 'physWhyIn', 'boardIn', 'loadStored',
       `let boardNote=null;const activeTrackId=${JSON.stringify(id)};
-const runOffBoards=()=>false,runPhysText=()=>physWhyIn,classId=(f)=>f,currentBuild={frameMm:85};
+const runOffBoards=()=>false,runPhysSay=()=>physWhyIn,classId=(f)=>f,currentBuild={frameMm:85};
 const isDailyTrackId=ret.isDailyTrackId,recordDailyFinish=ret.recordDailyFinish,utcDateId=ret.utcDateId;
 const loadDaily=()=>ret.normalizeDaily(loadStored()),saveDaily=(p)=>{out.saved=p;},applyActiveSkin=()=>{};
 const dailyLineLive=false,isWeeklyTrackId=()=>false,isCustomBoardTrackId=()=>false,customBoardTrack=()=>null;
@@ -1241,7 +1247,7 @@ const extra=noteRetentionFinish(${JSON.stringify(id)},23450,[],null,null);
 return {extra,boardNote};`)(ret, out, physWhy, board, () => stored);
     return { ...api, ...out };
   };
-  const WHY = 'PHYSICS CHANGED: DRAG';
+  const WHY = 'PHYSICS CHANGED: DRAG · RESET PHYSICS IN TUNE';
   // A built-in board's race: the toast and the lap panel's not-on-the-board note.
   const b = fly({ id: 'rig-loop', physWhy: WHY, board: true });
   assert.equal(b.extra, WHY);
