@@ -668,7 +668,8 @@
      beside it); room for a notch, and at the foot for the fixed footer
      (z-index 45, over the panel) and the home indicator, so the last line
      scrolls clear of them. TUNE and MENU keep their look and take a tap
-     44 px tall, from the screen's top edge. */
+     from the screen's top edge (19 px up: #hudBtns' 12, the button's 6 px
+     margin, its border). */
   @media (pointer:coarse){
     #panel button,#panel select{min-height:44px}
     #panel input[type=checkbox]{width:24px;height:24px}
@@ -677,7 +678,7 @@
       padding-bottom:calc(var(--hud-floor) + 16px)}
     #panel h2{scroll-margin-top:calc(58px + env(safe-area-inset-top, 0px))}
     #gear,#menuBtn{position:relative}
-    #gear::after,#menuBtn::after{content:'';position:absolute;inset:-12px -2px 0}
+    #gear::after,#menuBtn::after{content:'';position:absolute;inset:-19px -2px 0}
   }
   @media (max-width:559px),(max-height:500px){
     #startMenu:has(#menuLayer.show) .menu-card{display:none}
@@ -7562,10 +7563,11 @@ function archivedToRig(){
 // opening it (Esc, MENU, a picker) shows the in-flight menu. Home goes back.
 let leftLaunch=false;
 // Tune opened from the launch card (menuTune): closing it (CLOSE, Tab, Esc)
-// brings the card back, as Home does, until the pilot arms or a duel picks
-// the track. Any open or close of the menu ends the trip; it holds only
-// while Tune is still open (a test, or startFreestyle, may close it bare).
-let tuneFromLaunch=false;
+// brings the card back, as Home does, until the pilot arms there (a quad
+// armed before Home, held, does not count) or a duel picks the track. Any
+// open or close of the menu ends the trip; it holds only while Tune is
+// still open (a test, or startFreestyle, may close it bare).
+let tuneFromLaunch=false,tuneLaunchArmed=false;
 function toggleStartMenu(force){
   const el=document.getElementById('startMenu');
   const cur=looks?looks.menuOpen:el.classList.contains('open');
@@ -8300,7 +8302,7 @@ function wireLooksUI(){
   if(panelFree)panelFree.onclick=()=>startFreestyle(currentMap);
   document.getElementById('menuTune').onclick=()=>{
     const launch=document.body.classList.contains('menu-open')&&!document.getElementById('startMenu').classList.contains('in-flight');
-    hideMenuLayer();toggleStartMenu(false);tuneFromLaunch=launch;panel.classList.add('open');syncBuildUI();
+    hideMenuLayer();toggleStartMenu(false);tuneFromLaunch=launch;tuneLaunchArmed=coreArmed();panel.classList.add('open');syncBuildUI();
   };
   document.getElementById('menuTracks').onclick=()=>openTrackPicker();
   const btnDaily=document.getElementById('menuDaily');
@@ -12108,7 +12110,19 @@ function flyTestPilot(){
     if(c)core.input({r:+c.r||0,p:+c.p||0,y:+c.y||0,t:+c.t||0},core.simTimeUs);
   }catch(e){testPilotError=String(e&&e.stack||e);testPilot=null;}
 }
+// Under a held Tune (tuneHolds) the poll stops, as under the menu, but Tune's
+// Radio still answers as it did: a pad there is watched and picked (that ends
+// the hold: touch goes off), and the device list stays live.
+function watchPadsHeld(){
+  padTracker.see(navigator.getGamepads&&navigator.getGamepads(),performance.now());
+  if(performance.now()-padLookAt<=500)return;
+  padLookAt=performance.now();
+  if(listPads().length)pickGamepad();
+  else noteRadioIssue();
+  fillDeviceUI();
+}
 function pollInput(){
+  if(tuneHolds())watchPadsHeld();
   if(simPaused()){lastPollUs=null;return;}
   const tUs=core.stamp(performance.now());
   if(tUs===null)return;
@@ -12307,7 +12321,7 @@ function loop(now){
   let dt=(now-last)/1000;last=now;dt=Math.min(dt,.05);
   countReadyWatch();
   if(classBackdrop&&coreArmed())classBackdrop=null; // armed: this map is the pilot's now (followClassMap)
-  if(tuneFromLaunch&&coreArmed())tuneFromLaunch=false; // armed under the launch card's Tune: closing it flies on
+  if(tuneFromLaunch){const a=coreArmed();if(a&&!tuneLaunchArmed)tuneFromLaunch=false;tuneLaunchArmed=a;} // armed under the launch card's Tune: closing it flies on
   if(looks)looks.tick(now);
   try{
     if(currentMap==='city')tickCityArt(cityWorld,now);
