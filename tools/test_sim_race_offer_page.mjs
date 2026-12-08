@@ -1397,15 +1397,21 @@ test('phone, touch, 812x375, the Worker in the test, a named pilot: TUNE mid-spr
     await sleep(1500);
     assert.equal(P.calls.filter((c) => c.call === SUBMIT).length, 0, 'nothing posted: ' + JSON.stringify(P.calls));
     assert.deepEqual(await kept(), { best: null, medals: null, medal: null, line: null }, 'no best, no medal, no line');
-    // R, the sprint again, slowly, and TUNE in the air before its gate 0 (no
-    // run yet): no run begins from that held, lined-up flying start.
+    // R, then up over the pad, short of gate 0, no run, and TUNE there: no
+    // run begins from that held flying start. (RUN's flight starts on its
+    // path at gate 0, through it: the hover holds the quad short of it.)
     await P.key('r', 'KeyR', 82);
     await P.until(async () => { const x = await P.race(); return !x.armed && !/LINE/.test(x.gate) ? x : null; }, 10000, 'R: a new attempt');
     const n0 = await P.evaluate('window.__run.toasts.length');
     const since = async () => JSON.parse(await P.evaluate(`JSON.stringify(window.__run.toasts.slice(${n0}))`));
-    await P.startRace(SPRINT_WPS(), arm, 0.15);
-    const up = await P.sim();
-    assert.ok(up.armed && up.air && up.clr > 0.1, 'up, before gate 0: ' + JSON.stringify(up));
+    await P.evaluate('(window.__run.hover(1.0), true)');
+    for (let i = 0; i < 3 && !(await P.sim()).armed; i++) {
+      await arm();
+      const t0 = Date.now();
+      while (Date.now() - t0 < 5000 && !(await P.sim()).armed) await sleep(100);
+    }
+    const up = await P.until(async () => { const x = await P.sim(); return x.armed && x.air && x.clr > 0.5 ? x : null; }, 10000, 'up over the pad');
+    assert.ok(!/LINE/.test((await P.race()).gate), 'no run yet: ' + JSON.stringify(up));
     await P.tap('#gear');
     s = await P.until(async () => { const x = await P.run(); return x.card.paused ? x : null; }, 5000, 'Tune holds');
     assert.ok(!/LINE/.test(s.gate), 'held before gate 0: ' + JSON.stringify(s));
@@ -1417,6 +1423,8 @@ test('phone, touch, 812x375, the Worker in the test, a named pilot: TUNE mid-spr
     await P.cdp('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: thr.x, y: thr.y, id: 3 }] });
     await P.until(async () => { const x = await P.run(); return !x.card.paused && x.clock > c1 + 200 ? x : null; }, 8000, 'flying on');
     await P.cdp('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    // On, still in the air, along the line through gate 0.
+    await P.evaluate(`(window.__run.start(${JSON.stringify(SPRINT_WPS())}, 0.3), true)`);
     await P.until(async () => (await since()).includes('LAND TO START A RUN') ? true : null, 30000, 'gate 0 passed from the held start: said');
     await sleep(1000);
     s = await P.run();
