@@ -1,8 +1,8 @@
 # Sim deep links for QuadMath guides
 
-W1 “Your build” is in the sim only. **Do not edit guide HTML in this PR.** Paste the snippet below into a guide when you want a “Try it in the sim” button.
+The sim's quad is a class: Tune's Quad buttons (65mm, 75mm, 85mm), each flying its own default build. The Your build card and its presets are gone. **Do not edit guide HTML in this PR.** Paste the snippet below into a guide when you want a “Try it in the sim” button.
 
-Values are **approximate**. Build codes set mass / thrust / spool / pack sag. They do not overwrite a pasted Betaflight CLI dump (PIDs still come from Tune). URL `?preset=` / `?rates=` set rates only — never PIDs.
+Values are **approximate**. A build code now picks only its class (from its frame): the sim flies that class's own build. It does not overwrite a pasted Betaflight CLI dump (PIDs still come from Tune). URL `?preset=` / `?rates=` set rates only — never PIDs.
 
 Boot apply order: map/track → build → mode → **preset → rates** → drill. Precedence is `rates=` > `preset=` > saved `ryflyRates`. Query rates are **session-only** (not written to localStorage). Neither overwrites `?build=`. PIDs never come from the URL.
 
@@ -20,7 +20,7 @@ Swap from the pairing table. Two-link pages (analog vs HDZero, Air vs Meteor, 65
 | Param | What |
 | --- | --- |
 | `map` | `rig` (The Rig, the launch map), `house` (The House), `depot` (The Warehouse), `bando` (The Bando), `playground` (The Playground: the 65 and 75 on the Betaflight core only). `city` `living` `garage` `warehouse` `office` `gym` `trainer` `room` `backyard` open only with `dev=1`; without it the link lands on The Rig (free flight). |
-| `build` | Share code. Named presets (`QB1.air65`) or full `QB1.65-23000-31x3-1s300-27`. Physics only. |
+| `build` | Class only: `QB1.whoop65`, `QB1.whoop75_1s`, `QB1.whoop85_2s`. Older codes (`QB1.air65`, `QB1.meteor75pro`, full `QB1.65-23000-31x3-1s300-27`) still open, as their frame's class. |
 | `track` | Course id (`rig-loop`, `house-loop`, `depot-loop`, `bando-loop-v2` (the retired `bando-loop` opens it), `playground-loop`, `playground-sprint`; with `dev=1`: `living-sofa`, `office-cubicles`, `gym-court`, `trainer-figure8`, `city-loop`, `0` / `1` for legacy city). |
 | `mode` | `angle` (default for newcomers), `horizon`, or `acro`. |
 | `preset` | Rate preset id: `whoopBeginner` `whoopRace` `freestyle` `ryanActual`. |
@@ -28,9 +28,11 @@ Swap from the pairing table. Two-link pages (analog vs HDZero, Air vs Meteor, 65
 | `3d` | `1` enables Betaflight-style 3D (reversible motors, acro). Center throttle is zero thrust. 3D runs are not counted on boards. |
 | `drill` | W4 Coach id (`hover-hold`, `yaw-spin`, `straight-line`, `gate-pass`, `doorway-pass`, `split-s`, `power-loop`). Bronze on the previous drill unlocks the next. |
 
-Copy a live rates URL from Tune → COPY RATES LINK (next to IMPORT CLI). Copy a build-only URL from Tune → Your build → COPY BUILD LINK. Both add `&dev=1` themselves when the map you are flying needs it (any map but the open ones, The Rig, The House, The Warehouse, The Bando and The Playground, except a Daily, weekly or room-practice course).
+Copy a live rates URL from Tune → COPY RATES LINK (next to IMPORT CLI). It adds `&dev=1` itself when the map you are flying needs it (any map but the open ones, The Rig, The House, The Warehouse, The Bando and The Playground, except a Daily, weekly or room-practice course).
 
 ## Preset codes
+
+Every code below opens as its frame's class (the 65, the 75 or the 85), flying that class's own build; the hardware column is what the code used to fly.
 
 | Code | Approx. hardware | Notes |
 | --- | --- | --- |

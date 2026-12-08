@@ -560,8 +560,8 @@
   /* Tune's rates, a set per core: the js core's (.rates-js) and, on the bf
      core (body.bf-core), Betaflight's (.rates-bf). */
   body.bf-core .rates-js,body:not(.bf-core) .rates-bf{display:none!important}
-  /* Tune's classic-physics controls (Your build's numbers, Physics, Whoop
-     feel): the js core's only; on the bf core a note in their place. */
+  /* Tune's classic-physics controls (Physics, Whoop feel): the js core's
+     only; on the bf core a note in their place. */
   body.bf-core .phys-js,body:not(.bf-core) .phys-bf{display:none!important}
   .menu-layer{pointer-events:auto;margin-left:0;width:min(360px,90vw);padding:22px 20px;
     max-height:calc(100dvh - 32px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
@@ -583,6 +583,15 @@
   .input-pick{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0 4px}
   .menu-layer .input-pick button{flex:1 1 0;margin-top:0;min-width:7em}
   .input-pick button[aria-pressed="true"]{border-color:var(--orange);color:var(--orange)}
+  /* Tune's and the in-flight menu's Quad: 65mm, 75mm, 85mm in a row, the
+     class flying filled; a class this map refuses greyed (a press says why). */
+  .class-pick{display:flex;gap:6px;margin:0 0 8px}
+  .class-pick button,.menu-layer .class-pick button{flex:1 1 0;margin-top:0}
+  .class-pick button[aria-pressed="true"]{background:var(--orange);color:var(--bg);border-color:var(--orange)}
+  /* Hover (and a phone's tap, which keeps it) is no fill here: only the
+     class flying is filled. */
+  .class-pick button:not([aria-pressed="true"]):hover{background:transparent;color:var(--orange);border-color:var(--orange)}
+  .class-pick button.refused{opacity:.4}
   body.menu-open #firstFlight,body.builder-on #firstFlight,body.calibrating #firstFlight{display:none}
   body.menu-open #legend,body.menu-open #audioHint,body.menu-open #gear,body.menu-open #menuBtn,body.menu-open #fpsHud,
     body.menu-open .osd,body.menu-open #feelHud,body.menu-open #feelTutorial,body.menu-open #coachHud,
@@ -772,9 +781,6 @@
   #feelTutMsg{font-size:14px;font-weight:600;margin-bottom:8px}
   #feelTutorial button{width:auto;display:inline-block;margin:4px 6px}
   button.primary{background:var(--orange);color:#140802;border-color:var(--orange)}
-  /* W1 Your build — isolated from M1/M2 chrome */
-  #buildPreset,#buildFrame,#buildProp,#buildBlades,#buildCells{width:100%;margin-bottom:8px;background:rgba(8,9,12,.55);
-    color:var(--txt);border:1px solid var(--line);border-radius:10px;padding:7px 8px;font-family:inherit}
   .build-note{font-size:11px;color:var(--dim);line-height:1.45;margin:0 0 8px}
   /* Music credits under Audio (CC BY 4.0): each track's credit line, then its licence line. */
   .music-credits{margin:10px 0 0}
@@ -784,8 +790,6 @@
   .music-credits li span:first-child{color:var(--txt)}
   .music-credits a{color:inherit;overflow-wrap:anywhere}
   .music-credits a:hover{color:var(--orange)}
-  #buildCode{width:100%;min-height:44px;background:rgba(8,9,12,.55);border:1px solid var(--line);color:var(--txt);
-    font-family:'JetBrains Mono',ui-monospace,monospace;font-size:11px;padding:8px;border-radius:10px;margin-bottom:8px}
   /* W4 Coach — same glass card as How-to / tutorial, isolated from race chrome */
   #coachHud{position:fixed;top:56px;left:50%;transform:translateX(-50%);z-index:13;display:none;
     width:min(440px,92vw);padding:14px 16px;background:var(--glass);border:1px solid var(--line);
@@ -929,7 +933,7 @@ document.addEventListener('click',function(e){
     <button class="menu-flight" id="menuCoach">Coach</button>
     <button class="menu-flight" id="menuBuilder">Track builder</button>
     <button class="menu-flight dev-only" id="menuRoom">Your room</button>
-    <button class="menu-flight" id="menuBuild">Your build</button>
+    <button class="menu-flight" id="menuQuad">Quad</button>
     <button class="menu-flight" id="menuReplay">Replay</button>
     <button class="menu-flight" id="menuShare" disabled>Finish a run to share</button>
     <button class="menu-flight" id="menuGhostCodes">Ghost / Duel codes</button>
@@ -1099,6 +1103,18 @@ document.addEventListener('click',function(e){
   <button type="button" id="panelClose" title="Close Tune (Tab or Esc)">✕ CLOSE</button>
   <h1>QUADMATH SIM</h1>
   <div class="sub">Angle on keyboard and touch, acro on a radio or gamepad. Throttle down, then up to fly · 1/2/3 mode · H HUD · touch sticks on phones</div>
+
+  <!-- The class: three buttons on the Drone type path (pickClass, droneSel.onchange),
+       the class flying pressed (syncBuildUI). #droneType stays, hidden, as the
+       state the path and the page tests read. -->
+  <h2>Quad</h2>
+  <div class="class-pick" role="group" aria-label="Quad">
+    <button type="button" data-class="whoop65" aria-pressed="false">65mm</button>
+    <button type="button" data-class="whoop75" aria-pressed="false">75mm</button>
+    <button type="button" data-class="whoop85" aria-pressed="false">85mm</button>
+  </div>
+  <p class="build-note">65mm and 75mm fly Betaflight. 85mm flies classic physics.</p>
+  <select id="droneType" hidden aria-hidden="true" tabindex="-1"></select>
 
   <h2>Radio</h2>
   <div class="kbd" id="radioInfo">no gamepad detected</div>
@@ -1271,53 +1287,7 @@ document.addEventListener('click',function(e){
     </ul>
   </div>
 
-  <h2>Your build</h2>
-  <!-- Classic physics only (.phys-js, hidden on the bf core, which flies its
-       class's own airframe; .phys-bf says so there): every control below
-       that does not reach the bf core (tools/test_sim_pilot_fixes_page.mjs flies
-       each at both ends on bf and finds the flight unchanged). -->
-  <p class="build-note phys-js">Approximate whoop physics — not a thrust-stand log. Feeds mass, inertia, thrust, spool, and battery sag. Betaflight CLI paste still sets rates/filters only.</p>
-  <p class="build-note phys-bf">Betaflight flies the class's own measured airframe, the Air65 or the Fractal75: Preset and Frame pick the class. KV, prop, blades, cells, mAh and AUW are classic physics only (the 85).</p>
-  <div class="row"><label>Preset</label></div>
-  <select id="buildPreset"></select>
-  <div class="row"><label>Frame</label></div>
-  <select id="buildFrame">
-    <option value="65">65mm</option>
-    <option value="75">75mm</option>
-    <option value="85">85mm</option>
-  </select>
-  <div class="phys-js">
-  <div class="row"><label>Motor KV</label><span class="val" id="v_buildKv"></span></div>
-  <input type="range" id="s_buildKv" min="8000" max="40000" step="500" value="23000">
-  <div class="row"><label>Prop</label></div>
-  <select id="buildProp">
-    <option value="31">31mm</option>
-    <option value="40">40mm</option>
-    <option value="51">51mm (2")</option>
-  </select>
-  <div class="row"><label>Blades</label></div>
-  <select id="buildBlades">
-    <option value="2">2</option>
-    <option value="3">3</option>
-    <option value="4">4</option>
-  </select>
-  <div class="row"><label>Cells</label></div>
-  <select id="buildCells">
-    <option value="1">1S</option>
-    <option value="2">2S</option>
-  </select>
-  <div class="row"><label>Battery mAh</label><span class="val" id="v_buildMah"></span></div>
-  <input type="range" id="s_buildMah" min="200" max="680" step="10" value="300">
-  <div class="row"><label>AUW (g)</label><span class="val" id="v_buildAuw"></span></div>
-  <input type="range" id="s_buildAuw" min="18" max="80" step="0.1" value="27">
-  <p class="build-note" id="buildHint">Values are approximate.</p>
-  </div>
-  <textarea id="buildCode" rows="2" readonly spellcheck="false"></textarea>
-  <button type="button" id="btnBuildShare">COPY BUILD LINK</button>
-
   <h2>Physics</h2>
-  <div class="row"><label>Drone type</label></div>
-  <select id="droneType"></select>
   <div class="row rates-js"><label>Rate preset</label></div>
   <select id="ratePreset" class="rates-js"></select>
   <div class="row"><label>Auto-arm</label><input type="checkbox" id="cbAutoArm" checked style="accent-color:var(--orange)" title="Arm by raising the throttle after holding it at the bottom for a second. Off when an arm switch is mapped. Space still toggles."></div>
@@ -1342,8 +1312,8 @@ document.addEventListener('click',function(e){
   <div class="row"><label>Battery Simulation</label><input type="checkbox" id="cbBattSim" checked style="accent-color:var(--orange)"></div>
   <div class="row"><label style="padding-left:14px">↳ Sag affects thrust</label><input type="checkbox" id="cbSagThrust" checked style="accent-color:var(--orange)"></div>
   <div class="row"><label style="padding-left:14px">↳ Sag amount</label><span class="val" id="v_sag"></span></div>
-  <input type="range" id="s_sag" min="0" max="2" step="0.05" value="1" title="How hard the pack sags under load. Tied to Your-build cells/mAh.">
-  <p class="build-note">Whoop feel — duct bounce, wash, cushion, drafts. Strength follows Your build (frame / KV / AUW). Defaults are 65mm indoor.</p>
+  <input type="range" id="s_sag" min="0" max="2" step="0.05" value="1" title="How hard the pack sags under load. Tied to the class's cells and mAh.">
+  <p class="build-note">Whoop feel — duct bounce, wash, cushion, drafts. Strength follows the class (frame, motor, weight). Defaults are 65mm indoor.</p>
   <div class="row"><label>Duct bounce</label><input type="checkbox" id="cbBounce" checked style="accent-color:var(--orange)"></div>
   <div class="row"><label style="padding-left:14px">↳ Bounce</label><span class="val" id="v_bounce"></span></div>
   <input type="range" id="s_bounce" min="0" max="1.5" step="0.05" value="0.75" title="Foam-duct rebound. Crash only above the impact slider.">
@@ -1363,6 +1333,8 @@ document.addEventListener('click',function(e){
   <div class="row"><label>Indoor drafts</label><input type="checkbox" id="cbDraft" style="accent-color:var(--orange)"></div>
   <div class="row"><label style="padding-left:14px">↳ Drafts</label><span class="val" id="v_draft"></span></div>
   <input type="range" id="s_draft" min="0" max="2" step="0.05" value="0.55" title="Light turbulence near walls. Stronger on small indoor whoops.">
+  <p class="build-note">An 85 run flown with any of these off its default stays off the boards; the result says which.</p>
+  <button type="button" id="btnPhysReset">RESET PHYSICS</button>
   </div>
 
   <h2 id="ghostHead">Ghost Sharing</h2>
@@ -1584,9 +1556,9 @@ import {
   bfThrFieldValue, loadBfThrottle, saveBfThrottle, SETPOINT_LIMIT,
 } from "./sim-rates.js?v=8abad00cccab";
 import {
-  BUILD_KEY, BUILD_PREFIX, BUILD_PRESETS, DEFAULT_BUILD,
+  BUILD_KEY, BUILD_PREFIX, DEFAULT_BUILD,
   normalizeBuild, encodeBuild, decodeBuild, physicsFromBuild, batteryFromBuild,
-  loadBuild, saveBuild, buildDeepLink, matchPresetId, classDefault,
+  loadBuild, saveBuild, classDefault,
 } from "./sim-build.js?v=1dedc1c1fd57";
 import {
   COACH_KEY, createCoach, drillById, roomDoorway,
@@ -2696,6 +2668,9 @@ function simNowMs(){return simClockMs;}
 // Whether the js core flew any part of this run: set at the start and on any
 // tick (stepCore); runOffBoards judges it against the board the run lands on.
 let runSawJs=false;
+// The Physics checks a js-core run flew off their default (physOffMask): set
+// at the start and on any tick, as runSawJs; runPhysText says them.
+let runPhysMask=0;
 // F flips (flipKey) this run, a sim assist: kept with the run's result
 // (lastRunSimFlips) and shown with it. No board rule for assists: a run with
 // one counts as any other.
@@ -2707,6 +2682,7 @@ const lastRunSimFlips={};
 let runRespawned=false;
 function startRun(){
   runSawJs=core.kind==='js';
+  runPhysMask=core.kind==='js'?physOffMask():0;
   runSimFlips=0;
   runRespawned=false;
   boardNote=null;
@@ -5558,9 +5534,9 @@ function updateMotorSound(live){
   motorGainMaster.gain.setTargetAtTime(vol,t,0.08);
 }
 // The sim's own letter and number keys. A focused <select> takes a letter as
-// type-ahead too: Your build's Preset keeps focus after a pick, and M there
-// jumped it between Mobula6 HDZero (65) and Meteor75 Pro II (85), switching
-// the class as it muted. On a select these keys do only their own job; any
+// type-ahead too: a select keeps focus after a pick, and M there once jumped
+// a build preset list between a 65 and an 85, switching the class as it
+// muted. On a select these keys do only their own job; any
 // other letter still picks an option. With Ctrl, Cmd or Alt held there is
 // no type-ahead, so the browser's shortcuts (Ctrl+R, Ctrl+F, ...) go through.
 const SIM_KEYS=new Set(['w','a','s','d','1','2','3','h','r','p','m','n','f','g','v','c','l','k']);
@@ -7909,7 +7885,7 @@ function openBoardsCard(){
   const online=onlineBoardsEnabled(url);
   const cls=classId(currentBuild&&currentBuild.frameMm);
   showMenuLayer('<h2>Weekly boards</h2>'+
-    '<p>'+week+' · class <b style="color:var(--txt)">'+cls+'mm</b> from Your build. Online times and this browser\'s are listed apart.</p>'+
+    '<p>'+week+' · class <b style="color:var(--txt)">'+cls+'mm</b>, the quad flying. Online times and this browser\'s are listed apart.</p>'+
     '<p class="daily-meta">Course: '+escapeHtml(t.name)+' · '+escapeHtml(t.map)+(t.parts?' · '+t.parts.map(escapeHtml).join(' › '):'')+'</p>'+
     '<div id="boardBody"></div>'+
     (online?'<button type="button" id="boardRefresh">Refresh online</button>':'')+
@@ -8285,8 +8261,8 @@ function wireLooksUI(){
   if(btnCoach)btnCoach.onclick=()=>openCoachPicker();
   const btnRoom=document.getElementById('menuRoom');
   if(btnRoom)btnRoom.onclick=()=>openTrackPicker('room');
-  const btnBuild=document.getElementById('menuBuild');
-  if(btnBuild)btnBuild.onclick=()=>openBuildPicker();
+  const btnQuad=document.getElementById('menuQuad');
+  if(btnQuad)btnQuad.onclick=()=>openQuadPicker();
   const btnWhoop=document.getElementById('menuWhoop');
   if(btnWhoop)btnWhoop.onclick=()=>openWhoopCard();
   const btnBuilder=document.getElementById('menuBuilder');
@@ -8605,6 +8581,26 @@ document.getElementById('btnArmDetect').onclick=()=>{
   el.addEventListener(ev,()=>{persistWhoopFromUI();syncWhoopUI();});
 });
 syncWhoopUI();
+// RESET PHYSICS: every control the Physics check reads (PHYS_CHECKS) back to
+// its default, each through its own handler: Floatiness, the class's own
+// Drag, Mass and Motor Response (physBase), Gravity and Throttle Curve (the
+// markup's), and Battery and Whoop feel (DEFAULT_WHOOP). 3D and rates stay.
+function resetPhysics(){
+  const f=document.getElementById('s_float');
+  if(f){f.value=FLOATINESS_DEFAULT;f.dispatchEvent(new Event('input'));}
+  if(physBase){setSlider('drag',physBase.drag);setSlider('mass',physBase.massG);setSlider('spool',physBase.spoolTau);}
+  setSlider('grav',PHYS_DEFAULTS.grav);
+  setSlider('thc',PHYS_DEFAULTS.thc);
+  const battWas=CFG.battSimOn;
+  whoopSettings=normalizeWhoop();
+  CFG.battSimOn=whoopSettings.batt;
+  CFG.sagAffectsThrust=whoopSettings.sagThrust;
+  if(battWas!==CFG.battSimOn){battCharge=1;battV=BATT_FULL;}
+  syncWhoopUI();
+  applyWhoopToQp();
+  toast('PHYSICS RESET');
+}
+document.getElementById('btnPhysReset').addEventListener('click',e=>{e.preventDefault();resetPhysics();});
 // drone-type presets — applied by driving the physics sliders through their
 // bind handlers so CFG, labels and max-rate readout all update in one path.
 // Masses are now REAL AUW (grams) and thrust is absolute (maxThrustN, Newtons),
@@ -8622,6 +8618,16 @@ const DRONE_TYPES={
 let droneType='whoop65';
 try{droneType=localStorage.getItem('ryflyDroneType')||'whoop65';}catch(e){}
 if(!DRONE_TYPES[droneType])droneType='whoop65';
+// A saved build (quadmathSimBuild, from a class pick or the retired build
+// card) names the class, as it always did; the class flies its own
+// default build (the boot block below). With no saved build the saved class
+// (ryflyDroneType) stands, its own build with it: a 75 or 85 saved before
+// builds were saved no longer flies and files as the 65's build.
+{
+  const savedBuild=loadBuild();
+  const t=savedBuild&&Object.keys(DRONE_TYPES).find(k=>DRONE_TYPES[k].frame===savedBuild.frameMm);
+  if(t)droneType=t;
+}
 // The class's own map (sim-tracks.js classDefaultMap): the 65 the Rig, the 75
 // and 85 The Warehouse. A pilot with nothing saved
 // (savedSelection null) boots there and Fly marks it; an explicit ?map= or
@@ -8658,7 +8664,7 @@ function refusalShort(msg){return msg===PG_NEEDS_65_75?'Needs the 65 or 75':'Nee
 // show it once (the pending one is replaced); a later ask shows it again (a
 // boot asks twice: its own map, then the query's, which resets the quad).
 // The 85's carries FLY THE 75 (flyThe75) when the 75 can fly the map and the
-// flying class can't (not a 65 or 75 refused an 85 build or Drone type).
+// flying class can't (not a 65 or 75 refused the 85).
 let refusedTarget=null,refusedTimer=0,refusedLanded=null;
 function sayRefused(mapId,trackId,msg){
   refusedTarget={map:mapId,track:trackId==null?null:trackId};
@@ -8702,11 +8708,14 @@ function flyThe75(){
   if(t.track==null||t.track==='freestyle'||isFreestyleTrackId(t.track))return startFreestyle(t.map);
   return flyPickedTrack(t.map,t.track);
 }
-// Drone type's classes the map refuses (mapRefusal): greyed. Found by id: a
-// setMap before droneSel's line has run would find that const uninitialised.
+// Drone type's classes the map refuses (mapRefusal): greyed, and the Quad
+// buttons with them (syncBuildUI). Found by id: a setMap before droneSel's
+// line has run would find that const uninitialised.
 function syncClassGuardUI(){
   const sel=document.getElementById('droneType');
-  if(sel)for(const o of sel.options)o.disabled=!!mapRefusal(currentMap,o.value);
+  if(!sel||!sel.options.length)return;
+  for(const o of sel.options)o.disabled=!!mapRefusal(currentMap,o.value);
+  syncBuildUI();
 }
 // The saved selection, or null when the pilot has none (loadSelected() alone
 // answers the Rig then).
@@ -8715,8 +8724,8 @@ function savedSelection(){return hasSelected()?loadSelected():null;}
 // nothing saved), until the pilot flies: a session (sessionLive), an arm (the
 // frame loop clears it) or any other map or track (followClassMap).
 let classBackdrop=null;
-// A class switch before the first flight (Tune's Drone type, or Your build's
-// preset or frame) moves that backdrop to the new class's map, unsaved, the
+// A class switch before the first flight (Tune's or the menu's Quad
+// buttons) moves that backdrop to the new class's map, unsaved, the
 // quad on its pad. A pilot who chose a map, or is flying, stays put.
 function followClassMap(){
   if(!classBackdrop||sessionLive||coreArmed())return;
@@ -8755,6 +8764,10 @@ document.getElementById('s_cam').addEventListener('input',()=>{
   saveCamDeg(camSaved);
   try{localStorage.removeItem('ryflyCamCustom');}catch(e){}
 });
+// The class's own Drag, Mass and Motor Response, as the class last set them
+// (applyDroneType, applyBuild): the defaults the Physics check holds a run
+// to (physOffMask) and RESET PHYSICS puts back.
+let physBase=null;
 // A class switch sets the class's physics, spool and camera; never the rates.
 function applyDroneType(){
   const d=DRONE_TYPES[droneType];
@@ -8771,21 +8784,48 @@ function applyDroneType(){
     if(d.cam!=null)setSlider('cam',camSaved!=null?camSaved:d.cam); // a saved angle beats the class default
     applyCfgToQp();                                    // slider values win over the preset's mass/tau
     refreshTwr();                                      // update the derived thrust:weight readout
+    physBase={drag:CFG.drag,massG:CFG.massG,spoolTau:CFG.spoolTau};
   }finally{applyingType=false;}
 }
+// A class switch mid-run ends the run (leaveRace: the clock, splits and ghost
+// recording go, nothing is filed), so no run is flown as two quads. A result
+// card still asking to post the last run closes too: its post reads the class
+// flying when Post is pressed. Whether a run was ended.
+function classSwitchEndsRun(){
+  const was=runActive;
+  if(runActive)leaveRace();
+  closeResultCard();
+  return was;
+}
 // A class the map refuses (mapRefusal: the 85 on the Playground): refused,
-// the picker put back.
+// the picker put back. The class flying already: nothing to do.
 droneSel.onchange=()=>{
   const no=mapRefusal(currentMap,droneSel.value);
-  if(no){droneSel.value=droneType;sayRefused(currentMap,activeTrackId,no);return;}
+  if(no){droneSel.value=droneType;sayRefused(currentMap,activeTrackId,no);syncBuildUI();return;}
+  if(droneSel.value===droneType)return;
+  const ended=classSwitchEndsRun();
   droneType=droneSel.value;
   try{localStorage.setItem('ryflyDroneType',droneType);}catch(e){}
   applyDroneType();
   applyBuild(classDefault(DRONE_TYPES[droneType].frame),{save:true,announce:false});
-  toast(DRONE_TYPES[droneType].label.toUpperCase());
+  toast(DRONE_TYPES[droneType].label.toUpperCase()+(ended?' · RUN ENDED':''));
   selectCore();
   followClassMap();
 };
+// Tune's and the in-flight menu's Quad buttons (data-class): the Drone type
+// path above, as a pick of #droneType. Whether the class asked for flies.
+function pickClass(type){
+  if(DRONE_TYPES[type]&&type!==droneType){droneSel.value=type;droneSel.onchange();}
+  syncBuildUI();
+  return droneType===type;
+}
+function wireClassPick(root){
+  if(!root)return;
+  for(const b of root.querySelectorAll('.class-pick [data-class]')){
+    b.addEventListener('click',e=>{e.preventDefault();b.blur();pickClass(b.dataset.class);});
+  }
+}
+wireClassPick(document.getElementById('panel'));
 // Rate-family selector. Switching CONVERTS the pilot's rates through
 // convertAxisFamily rather than resetting them, so a pilot who pasted a CLI
 // dump does not lose it by touching this dropdown; the converted rates are
@@ -8806,10 +8846,11 @@ if(rateTypeSel){
 applyDroneType(); // restore persisted type on load
 updateRadioInfo();
 
-// ---------- W1 Your build (new key quadmathSimBuild only) ----------
+// ---------- The class's build (key quadmathSimBuild) ----------
+// Each class flies its own default build (sim-build.js classDefault): Tune's
+// Quad buttons and Drone type apply it, a boot applies the saved class's.
 let currentBuild=normalizeBuild(DEFAULT_BUILD);
 let bootCoreSelected=false;
-let syncingBuildUI=false;
 function applyPackFromBuild(b){
   const pack=batteryFromBuild(b);
   BATT_FULL=pack.full;BATT_EMPTY=pack.empty;BATT_WARN=pack.warn;BATT_CRIT=pack.crit;
@@ -8821,36 +8862,29 @@ function shareTrackParam(){
   if(t&&t.id)return t.id;
   return activeTrackId;
 }
+// The Quad buttons (Tune's, the in-flight menu's): the class flying pressed;
+// a class this map refuses (mapRefusal) greyed, its reason on hover, still
+// pressable so the press says why (droneSel.onchange). mapRefusal reads
+// BF_CLASSES, set further down the page: a sync before that line has run
+// (the boot's applyBuild) greys nothing, and setMap's syncClassGuardUI greys
+// them once the boot's map lands.
 function syncBuildUI(){
-  const b=currentBuild;
-  syncingBuildUI=true;
-  try{
-    const preset=document.getElementById('buildPreset');
-    if(preset)preset.value=matchPresetId(b);
-    const setv=(id,v)=>{const el=document.getElementById(id);if(el)el.value=v;};
-    setv('buildFrame',String(b.frameMm));
-    setv('s_buildKv',b.kv);
-    setv('buildProp',String(b.propMm));
-    setv('buildBlades',String(b.blades));
-    setv('buildCells',String(b.cells));
-    setv('s_buildMah',b.mah);
-    setv('s_buildAuw',b.auwG);
-    const kv=document.getElementById('v_buildKv');if(kv)kv.textContent=b.kv+' KV';
-    const mah=document.getElementById('v_buildMah');if(mah)mah.textContent=b.mah+' mAh';
-    const auw=document.getElementById('v_buildAuw');if(auw)auw.textContent=b.auwG+' g';
-    const hint=document.getElementById('buildHint');
-    const p=BUILD_PRESETS[matchPresetId(b)];
-    if(hint)hint.textContent=p?('Approximate. '+(p.note||'')):'Approximate custom whoop. Not a thrust-stand log.';
-    const code=document.getElementById('buildCode');
-    if(code)code.value=buildDeepLink({origin:location.origin,build:b,track:shareTrackParam(),mode:qp.flightMode||'angle',threeD,dev:linkNeedsDev(currentMap,shareTrackParam())});
-  }finally{syncingBuildUI=false;}
+  for(const b of document.querySelectorAll('.class-pick [data-class]')){
+    const t=b.dataset.class;
+    let no='';
+    try{no=DRONE_TYPES[t]?mapRefusal(currentMap,t):'';}catch(e){no='';}
+    b.setAttribute('aria-pressed',String(t===droneType));
+    b.classList.toggle('refused',!!no);
+    if(no){b.setAttribute('aria-disabled','true');b.title=refusalShort(no);}
+    else{b.removeAttribute('aria-disabled');b.removeAttribute('title');}
+  }
 }
 function applyBuild(raw,opts){
   const o=opts||{};
-  // A pilot's class change (Drone type, Your build's preset or frame) to a
-  // class this map refuses (mapRefusal) is refused before anything is set
-  // or saved. A boot's (o.boot: the saved build, ?build=) applies, and the
-  // map gives way after (applyQueryBoot).
+  // A pilot's class change (Drone type, the Quad buttons) to a class this
+  // map refuses (mapRefusal) is refused before anything is set or saved. A
+  // boot's (o.boot: the saved class, ?build=) applies, and the map gives way
+  // after (applyQueryBoot).
   if(!o.boot){
     const no=mapRefusal(currentMap,physicsFromBuild(normalizeBuild(raw)).droneType);
     if(no){sayRefused(currentMap,activeTrackId,no);syncBuildUI();return null;}
@@ -8867,6 +8901,7 @@ function applyBuild(raw,opts){
     setSlider('drag',phys.drag);
     setSlider('mass',phys.massG);
     setSlider('spool',phys.spoolTau);
+    physBase={drag:CFG.drag,massG:CFG.massG,spoolTau:CFG.spoolTau};
     applyCfgToQp();
     refreshTwr();
     const prevType=droneType;
@@ -8885,77 +8920,31 @@ function applyBuild(raw,opts){
   syncBuildUI();
   applyCanopyLayout();
   if(typeof applyWhoopToQp==='function')applyWhoopToQp();
-  if(o.announce!==false)toast(phys.label.toUpperCase()+' ≈');
+  if(o.announce!==false)toast(DRONE_TYPES[droneType].label.toUpperCase());
   if(typeof selectCore==='function'&&bootCoreSelected)selectCore();
   return phys;
 }
-function readBuildForm(){
-  return normalizeBuild({
-    frameMm:+document.getElementById('buildFrame').value,
-    kv:+document.getElementById('s_buildKv').value,
-    propMm:+document.getElementById('buildProp').value,
-    blades:+document.getElementById('buildBlades').value,
-    cells:+document.getElementById('buildCells').value,
-    mah:+document.getElementById('s_buildMah').value,
-    auwG:+document.getElementById('s_buildAuw').value,
-  });
-}
-function wireBuildUI(){
-  const sel=document.getElementById('buildPreset');
-  if(sel&&!sel.options.length){
-    const blank=document.createElement('option');blank.value='';blank.textContent='Custom';
-    sel.appendChild(blank);
-    for(const p of Object.values(BUILD_PRESETS)){
-      const o=document.createElement('option');o.value=p.id;o.textContent=p.label+(p.approx?' ≈':'');
-      sel.appendChild(o);
-    }
-  }
-  if(sel)sel.onchange=()=>{if(!sel.value)return;applyBuild(BUILD_PRESETS[sel.value]);followClassMap();};
-  ['buildFrame','buildProp','buildBlades','buildCells','s_buildKv','s_buildMah','s_buildAuw'].forEach(id=>{
-    const el=document.getElementById(id);
-    if(!el)return;
-    el.addEventListener('input',()=>{
-      if(syncingBuildUI)return;
-      applyBuild(readBuildForm());
-      followClassMap();
-    });
-  });
-  const share=document.getElementById('btnBuildShare');
-  if(share)share.onclick=async()=>{
-    syncBuildUI();
-    const code=document.getElementById('buildCode').value;
-    try{await navigator.clipboard.writeText(code);toast('BUILD LINK COPIED');}
-    catch(e){document.getElementById('buildCode').select();toast('COPY THE LINK IN THE BOX');}
-  };
-}
-// An 85 build's row says classic physics, as the Drone type picker does: the
-// 85 flies the js core until sim-core has its plant.
-function openBuildPicker(){
-  const layer=document.getElementById('menuLayer');
-  const rows=Object.values(BUILD_PRESETS).map(p=>{
-    const on=matchPresetId(currentBuild)===p.id?'on':'';
-    return '<button type="button" class="'+on+'" data-bid="'+p.id+'"><span>'+p.label+(p.approx?' ≈':'')+'</span><span class="best">'+p.frameMm+'mm '+p.cells+'S'+(p.frameMm===85?' · classic physics':'')+'</span></button>';
-  }).join('');
-  showMenuLayer('<h2>Your build</h2><p>Approximate whoop physics. Named presets use bench AUW where noted. Customize in Tune.<span class="dev-only"> Paint colors and canopy with Paint whoop.</span></p>'+
-    '<div class="track-list">'+rows+'</div>'+
-    '<button type="button" id="buildOpenWhoop" class="dev-only">Paint whoop</button>'+
-    '<button type="button" id="buildOpenTune">Customize in Tune</button>'+
+// The in-flight menu's Quad: the three classes, as Tune's.
+function openQuadPicker(){
+  const btn=(t,txt)=>'<button type="button" data-class="'+t+'" aria-pressed="false">'+txt+'</button>';
+  showMenuLayer('<h2>Quad</h2><p>65mm and 75mm fly Betaflight. 85mm flies classic physics. A switch mid-run ends the run.<span class="dev-only"> Paint colors and canopy with Paint whoop.</span></p>'+
+    '<div class="class-pick" role="group" aria-label="Quad">'+btn('whoop65','65mm')+btn('whoop75','75mm')+btn('whoop85','85mm')+'</div>'+
+    '<button type="button" id="quadOpenWhoop" class="dev-only">Paint whoop</button>'+
     '<button type="button" id="layerClose">Close</button>');
-  if(layer)layer.classList.add('wide');
-  document.querySelectorAll('#menuLayer [data-bid]').forEach(b=>{
-    b.onclick=()=>{applyBuild(BUILD_PRESETS[b.dataset.bid]);hideMenuLayer();followClassMap();};
-  });
-  const paint=document.getElementById('buildOpenWhoop');
+  for(const b of document.querySelectorAll('#menuLayer .class-pick [data-class]')){
+    b.addEventListener('click',e=>{e.preventDefault();if(pickClass(b.dataset.class))hideMenuLayer();});
+  }
+  syncBuildUI();
+  const paint=document.getElementById('quadOpenWhoop');
   if(paint)paint.onclick=()=>openWhoopCard();
-  const tune=document.getElementById('buildOpenTune');
-  if(tune)tune.onclick=()=>{hideMenuLayer();toggleStartMenu(false);panel.classList.add('open');syncBuildUI();};
   document.getElementById('layerClose').onclick=hideMenuLayer;
 }
+// The boot's class flies its default build (the class read above): a saved
+// build or a saved 75 or 85. A pilot with neither, the 65, keeps the build
+// and Physics values the page boots with, as before.
 {
-  const saved=loadBuild();
-  if(saved) applyBuild(saved,{save:false,announce:false,boot:true});
-  else { syncBuildUI(); applyWhoopToQp(); }
-  wireBuildUI();
+  if(loadBuild()||droneType!=='whoop65')applyBuild(classDefault(DRONE_TYPES[droneType].frame),{save:false,announce:false,boot:true});
+  else{syncBuildUI();applyWhoopToQp();}
   const gearBtn=document.getElementById('gear');
   if(gearBtn){
     const prev=gearBtn.onclick;
@@ -10395,9 +10384,12 @@ function ghostPayloadOf(id, samples, timeMs){
 function noteRetentionFinish(id, total, rec, submitRec, fullRec){
   let extra='';
   let held=false; // a test pilot's run, kept off the online boards
-  // Another release's core (coreMismatch) is kept off them the same way.
-  const offBoards=runOffBoards()||!!coreMismatch;
-  const offWhy=coreMismatch?'OLD CORE, RELOAD':'PHYS MISMATCH';
+  // Off the boards: a bf class flown on the js core (runOffBoards), another
+  // release's core in this tab (coreMismatch, said first), or an 85 run flown
+  // with Physics off its defaults (runPhysText), which says why.
+  const physWhy=runOffBoards()?'':runPhysText();
+  const offBoards=runOffBoards()||!!coreMismatch||!!physWhy;
+  const offWhy=coreMismatch?'OLD CORE, RELOAD':(physWhy||'PHYS MISMATCH');
   if(isDailyTrackId(id)){
     const recd=recordDailyFinish(loadDaily(), { utc: utcDateId(), timeMs: total, trackId: id });
     saveDaily(recd.progress);
@@ -10446,6 +10438,12 @@ function noteRetentionFinish(id, total, rec, submitRec, fullRec){
   }
   if(held)extra=(extra?extra+' · ':'')+'TEST PILOT · NOT SENT';
   if(coreMismatch&&!extra.includes(offWhy)&&(builtinBoardTrack(id)||isCustomBoardTrackId(id)))extra=(extra?extra+' · ':'')+offWhy;
+  // Physics off its defaults on a board's race: said in the toast (once) and
+  // on the lap panel (noteBoardRefusal).
+  if(physWhy&&(builtinBoardTrack(id)||customBoardTrack(id)||isWeeklyTrackId(id)||(dailyLineLive&&String(id)===String(dailyLineFor(utcDateId()).trackId)))){
+    if(extra.indexOf(physWhy)<0)extra=(extra?extra+' · ':'')+physWhy;
+    noteBoardRefusal(id,physWhy);
+  }
   // R in the run (runRespawned): the ghost jumps, so the run stays here.
   const boardRace=!offBoards&&(builtinBoardTrack(id)||isWeeklyTrackId(id)||customBoardTrack(id));
   if(boardRace&&!held&&runRespawned&&!isWeeklyTrackId(id))extra=(extra?extra+' · ':'')+'R USED · NOT ON THE BOARD';
@@ -10607,7 +10605,7 @@ function openTrackBoardCard(track){
   const id=ensureTrackStats(t.id);
   const mine=bestRunMs[id]?[{name:currentPilotName(),timeMs:bestRunMs[id]}]:[];
   showMenuLayer('<h2>'+escapeHtml(t.name)+'</h2>'+
-    '<p>Class <b style="color:var(--txt)">'+trackBoardClass()+'mm</b> from Your build. Everyone who flies this track\'s gates, from its link or its code.</p>'+
+    '<p>Class <b style="color:var(--txt)">'+trackBoardClass()+'mm</b>, the quad flying. Everyone who flies this track\'s gates, from its link or its code.</p>'+
     '<div id="trackBoardBody"></div>'+
     '<button type="button" id="layerClose">Close</button>');
   document.getElementById('layerClose').onclick=hideMenuLayer;
@@ -11544,6 +11542,7 @@ function stepCore(frameMs,now){
   tickRaceOffer(simClockMs-simAtMs);
   fsRunTick(simClockMs-simAtMs);
   if(runActive&&core.kind==='js')runSawJs=true;
+  if(runActive&&core.kind==='js')runPhysMask|=physOffMask();
   armFxWatch();
   bfArmWatch();
   bfWorldWatch(now);
@@ -11740,8 +11739,8 @@ function curHeading(){
   const fx=-2*(q.x*q.z+q.w*q.y),fz=-(1-2*(q.x*q.x+q.y*q.y));
   return Math.atan2(-fx,-fz)||0.0001; // placeQuadAt ignores an exact 0
 }
-// The battery the OSD warns on follows the flying core's pack: the Build's on
-// the js core, the airframe's (1S on the Air65 and the Fractal75) on the bf core.
+// The battery the OSD warns on follows the flying core's pack: the class
+// build's on the js core, the airframe's (1S on the Air65 and the Fractal75) on the bf core.
 function syncPackForCore(){
   if(core.kind==='bf')applyPackFromBuild({...currentBuild,cells:core.cells});
   else applyPackFromBuild(currentBuild);
@@ -11798,12 +11797,51 @@ function bfWanted(){return CORE_KIND==='bf'&&!!BF_CLASSES[droneType];}
 function syncCoreUI(){document.body.classList.toggle('bf-core',core.kind==='bf');}
 // The 65 and 75 boards hold Betaflight runs. A run the js core flew any part
 // of (runSawJs) that lands on one of them (the board class comes from the
-// build: a bf class under ?core=js or after a failed bf load, or a class
-// switch mid-run) is not that physics: it stays off
-// the boards and the Daily Line, local and online, refused as the Worker
-// refuses another physics version. The 85 boards are js boards: not affected.
+// build: a bf class under ?core=js or after a failed bf load) is not that
+// physics: it stays off the boards and the Daily Line, local and online,
+// refused as the Worker refuses another physics version. A class switch
+// mid-run ends the run (classSwitchEndsRun). The 85 boards are js boards:
+// held to the Physics check below instead.
 const BF_FRAMES=new Set(Object.keys(BF_CLASSES).map(t=>DRONE_TYPES[t].frame));
 function runOffBoards(){return (runSawJs||core.kind==='js')&&BF_FRAMES.has(classId(currentBuild&&currentBuild.frameMm));}
+// An 85 run (the js core's) flown with any of Tune's Physics controls off its
+// default stays off the boards in the same way, and the result says which
+// (runPhysText). What flies is checked: Drag, Mass and Motor Response against
+// the class's own (physBase), the rest against the page's defaults (the
+// markup's, sim-whoop.js DEFAULT_WHOOP, FLOATINESS_DEFAULT); a strength only
+// where its switch is on. 3D is not here: a 3D run is not counted at all.
+const PHYS_DEFAULTS={
+  whoop:normalizeWhoop(),
+  grav:parseFloat(document.getElementById('s_grav').defaultValue),
+  thc:parseFloat(document.getElementById('s_thc').defaultValue),
+};
+function physNumOff(a,b){return !(Math.abs(a-b)<=1e-6);}
+const PHYS_CHECKS=[
+  ['FLOATINESS',()=>physNumOff(qp.floatiness,FLOATINESS_DEFAULT)],
+  ['DRAG',()=>!!physBase&&physNumOff(CFG.drag,physBase.drag)],
+  ['MASS',()=>!!physBase&&physNumOff(CFG.massG,physBase.massG)],
+  ['MOTOR RESPONSE',()=>!!physBase&&physNumOff(CFG.spoolTau,physBase.spoolTau)],
+  ['GRAVITY',()=>physNumOff(CFG.gravMult,PHYS_DEFAULTS.grav)],
+  ['THROTTLE CURVE',()=>physNumOff(CFG.thrCurve,PHYS_DEFAULTS.thc)],
+  ['BATTERY SIM',()=>!!CFG.battSimOn!==PHYS_DEFAULTS.whoop.batt],
+  ['SAG',()=>!!CFG.battSimOn&&(!!CFG.sagAffectsThrust!==PHYS_DEFAULTS.whoop.sagThrust||physNumOff(whoopSettings.sagStr,PHYS_DEFAULTS.whoop.sagStr))],
+  ['DUCT BOUNCE',()=>whoopSettings.bounce!==PHYS_DEFAULTS.whoop.bounce||(whoopSettings.bounce&&physNumOff(whoopSettings.bounceStr,PHYS_DEFAULTS.whoop.bounceStr))],
+  ['CRASH SPEED',()=>physNumOff(whoopSettings.crashSpeed,PHYS_DEFAULTS.whoop.crashSpeed)],
+  ['GROUND EFFECT',()=>physNumOff(whoopSettings.ground?whoopSettings.groundStr:0,PHYS_DEFAULTS.whoop.ground?PHYS_DEFAULTS.whoop.groundStr:0)],
+  ['PROPWASH',()=>physNumOff(whoopSettings.wash?whoopSettings.washStr:0,PHYS_DEFAULTS.whoop.wash?PHYS_DEFAULTS.whoop.washStr:0)],
+  ['DRAFTS',()=>physNumOff(whoopSettings.draft?whoopSettings.draftStr:0,PHYS_DEFAULTS.whoop.draft?PHYS_DEFAULTS.whoop.draftStr:0)],
+];
+// The checks off their default now, one bit each.
+function physOffMask(){
+  let m=0;
+  for(let i=0;i<PHYS_CHECKS.length;i++)if(PHYS_CHECKS[i][1]())m|=1<<i;
+  return m;
+}
+// The run's reason (runPhysMask: any off at its start or on any tick), or ''.
+function runPhysText(){
+  const names=PHYS_CHECKS.filter((c,i)=>runPhysMask&(1<<i)).map(c=>c[0]);
+  return names.length?'PHYSICS CHANGED: '+names[0]+(names.length>1?' +'+(names.length-1):''):'';
+}
 // Park whichever core flies on the js core, where the quad stands.
 function bfPark(){
   if(core.kind!=='bf')return;
@@ -11891,7 +11929,7 @@ function selectCore(){
       // pilot is told, after the takeover's own toast (below).
       const oldCore=coreIsOld(bf.release,bf.shape);
       if(oldCore)noteCoreMismatch(bf.release||'unknown');
-      console.info(coreReadAs(bf.release,bf.shape)+': '+c.quad+', '+c.diff+' ('+r.applied+' lines applied, '+r.rejected+' refused, '+r.errors+' not in the sim target'+bfOverrideNote(r)+'; '+bfConfigNote(bf)+'); tune shown: '+bfTuneId(type)+'; '+bfWorldNote()+'; the Build\'s cells and mAh are not used (the plant is the '+c.quad+')');
+      console.info(coreReadAs(bf.release,bf.shape)+': '+c.quad+', '+c.diff+' ('+r.applied+' lines applied, '+r.rejected+' refused, '+r.errors+' not in the sim target'+bfOverrideNote(r)+'; '+bfConfigNote(bf)+'); tune shown: '+bfTuneId(type)+'; '+bfWorldNote()+'; the class build\'s cells and mAh are not used (the plant is the '+c.quad+')');
       // The class can change while the wasm loads: this core waits for it.
       if(!bfWanted()||droneType!==type){if(oldCore)tellCoreMismatchLast();return;}
       const jsArmed=core.kind==='js'&&!!qp.armed;
@@ -12693,7 +12731,9 @@ function applyQueryBoot(){
   }
   const buildRaw=q.get('build');
   if(buildRaw){
-    const decoded=decodeBuild(buildRaw);
+    // An old build link (QB1.): its class, flown on the class's own build.
+    const decodedBuild=decodeBuild(buildRaw);
+    const decoded=decodedBuild?classDefault(decodedBuild.frameMm):null;
     if(decoded) applyBuild(decoded,{save:false,announce:true,boot:true});
     // A class the boot map refuses (mapRefusal): the class's own map, unsaved.
     // A boot map refused for the saved class that the link's build can fly

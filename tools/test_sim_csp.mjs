@@ -387,7 +387,7 @@ async function flows(d, label, { core, share, menus, record }) {
       };
       window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
       await T.wait(400);
-      for (const id of ['menuTracks', 'menuCoach', 'menuBuild', 'menuGhostCodes', 'menuGhostRoom', 'menuDaily', 'menuDailyLine', 'menuBoards', 'menuTune', 'menuControls', 'menuHowTo', 'menuWhoop', 'menuFreestyleMap']) {
+      for (const id of ['menuTracks', 'menuCoach', 'menuQuad', 'menuGhostCodes', 'menuGhostRoom', 'menuDaily', 'menuDailyLine', 'menuBoards', 'menuTune', 'menuControls', 'menuHowTo', 'menuWhoop', 'menuFreestyleMap']) {
         const b = T.$(id);
         if (!b) { out.push({ id, missing: true }); continue; }
         b.click();
@@ -408,7 +408,7 @@ async function flows(d, label, { core, share, menus, record }) {
       return JSON.stringify(out);`);
     say('menus: ' + opened.map((m) => m.id + ':' + (m.h2 || (m.panel ? 'panel' : '') || (m.builder ? 'builder' : '') || (m.replay ? 'replay' : '') || m.track)).join(', '));
     const by = Object.fromEntries(opened.map((m) => [m.id, m]));
-    const cards = { menuTracks: 'Tracks', menuCoach: 'Coach', menuBuild: 'Your build', menuGhostRoom: 'Room', menuDaily: 'Daily whoop',
+    const cards = { menuTracks: 'Tracks', menuCoach: 'Coach', menuQuad: 'Quad', menuGhostRoom: 'Room', menuDaily: 'Daily whoop',
       menuDailyLine: 'Daily Line', menuBoards: 'Weekly boards', menuControls: 'Controls', menuHowTo: 'How to', menuWhoop: 'Whoop' };
     for (const [id, h2] of Object.entries(cards)) assert.equal(by[id] && by[id].h2, h2, label + ': ' + id + ' opens its card: ' + JSON.stringify(by[id]));
     for (const id of ['menuTune', 'menuGhostCodes']) assert.equal(by[id] && by[id].panel, true, label + ': ' + id + ' opens Tune: ' + JSON.stringify(by[id]));

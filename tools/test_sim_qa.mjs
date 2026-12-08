@@ -44,7 +44,7 @@ test('every guide link in SIM-LINKS.md lands on its own map (dev maps carry &dev
   }
 });
 
-test('COPY RATES LINK / COPY BUILD LINK add &dev=1 exactly when the link would otherwise land on The Rig', () => {
+test('COPY RATES LINK adds &dev=1 exactly when the link would otherwise land on The Rig', () => {
   for (const m of MAPS) {
     const tracks = [freestyleIdFor(m.id), ...files.filter((t) => t.map === m.id).map((t) => t.id)];
     for (const track of tracks) {
@@ -55,8 +55,8 @@ test('COPY RATES LINK / COPY BUILD LINK add &dev=1 exactly when the link would o
   // Generated session courses open on their own map without the flag.
   assert.equal(linkNeedsDev('garage', 'daily-2026-11-02'), false);
   assert.equal(linkNeedsDev('room', 'room-practice'), false);
-  // Both copy buttons pass it.
-  assert.equal((simSrc.match(/dev:linkNeedsDev\(currentMap,shareTrackParam\(\)\)/g) || []).length, 2);
+  // The copy button passes it (COPY BUILD LINK went with Your build).
+  assert.equal((simSrc.match(/dev:linkNeedsDev\(currentMap,shareTrackParam\(\)\)/g) || []).length, 1);
 });
 
 test('findTrack(null) does not match Sofa Slalom via String(null)', () => {

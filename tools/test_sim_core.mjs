@@ -895,8 +895,10 @@ test('a js-core run on a bf class (the 65, the 75) stays off the boards (PHYS MI
   assert.ok(start.includes("runSawJs=core.kind==='js';"));
   assert.ok(html.includes("if(runActive&&core.kind==='js')runSawJs=true;"));
   const finish = html.slice(html.indexOf('function noteRetentionFinish'), html.indexOf('async function maybeSubmitOnline'));
-  assert.ok(finish.includes('const offBoards=runOffBoards()||!!coreMismatch;'));
-  assert.ok(finish.includes("const offWhy=coreMismatch?'OLD CORE, RELOAD':'PHYS MISMATCH';"));
+  // Off the boards: runOffBoards (PHYS MISMATCH), another release's core
+  // (coreMismatch, OLD CORE), or an 85 run flown with Physics off its
+  // defaults (runPhysText says which).
+  assert.ok(finish.includes("const physWhy=runOffBoards()?'':runPhysText();\n  const offBoards=runOffBoards()||!!coreMismatch||!!physWhy;\n  const offWhy=coreMismatch?'OLD CORE, RELOAD':(physWhy||'PHYS MISMATCH');"));
   // Weekly: neither the local board nor the online submit.
   assert.ok(finish.includes("if(isWeeklyTrackId(id)&&offBoards){\n    extra=(extra?extra+' · ':'')+offWhy;\n  }else if(isWeeklyTrackId(id)){"));
   assert.ok(finish.indexOf('if(isWeeklyTrackId(id)&&offBoards)') < finish.indexOf('recordLocalBoard('));
