@@ -745,6 +745,16 @@ const PAGE = String.raw`(() => {
   // as a pilot does; a hold the page never counts still fails at the ceiling.
   const lowS = () => { const e = s.easy && s.easy().arm; return e ? +e.lowS || 0 : 0; };
   const held = (sec, ms) => until(() => lowS() >= sec, ms || 12000);
+  // Until fn() holds or ms of the sim's own time has run (simClockMs: the
+  // ticks either core has run since load; it stands still while the sim is
+  // paused), with ceil ms of wall time as a ceiling. For a wait on something
+  // the sim does (arm, disarm, a channel reaching Betaflight): where frames are
+  // slow (a CI runner) a fixed wall time can be a quarter of the sim's time or
+  // less, and the page only steps the sim in frames.
+  const untilSim = (fn, ms, ceil) => {
+    const c0 = s.simClockMs();
+    return until(() => fn() || s.simClockMs() - c0 >= ms, ceil || 20000).then(() => !!fn());
+  };
   // A wait of ms on the wall clock and as much again on the bf core's own
   // clock (simTimeUs). The core steps only inside frames, so where frames are
   // slow a fixed wall time can be much less of the page's time; a wait on both
@@ -955,7 +965,7 @@ const PAGE = String.raw`(() => {
     requestAnimationFrame(f);
     return () => { on = false; return out; };
   }
-  window.__easy = { s, wait, until, axis, thr, upZ, tickUp, lowS, held, simWait, speed, landed, settled, fc, menus, state, flip, drop, spots, restOn, recover, frames, framesUntil, box, unbox, watch };
+  window.__easy = { s, wait, until, untilSim, axis, thr, upZ, tickUp, lowS, held, simWait, speed, landed, settled, fc, menus, state, flip, drop, spots, restOn, recover, frames, framesUntil, box, unbox, watch };
   return true;
 })()`;
 
@@ -1098,9 +1108,9 @@ test('Easy mode in Chrome', { timeout: 10 * 60 * 1000 }, async (t) => {
           const before = E.state();
           E.thr(0.6);
           const t0 = performance.now();
-          const armed = await E.until(() => E.s.coreState().armed, 1500);
+          const armed = await E.untilSim(() => E.s.coreState().armed, 1500);
           const armMs = performance.now() - t0;
-          await E.wait(900);
+          await E.simWait(900);
           return JSON.stringify({ held, before, armed, armMs, after: E.state() });`);
         console.log('arm: ' + JSON.stringify({ armMs: r.armMs, z: r.after.z, flags: r.after.flags }));
         assert.equal(r.held, true, 'the page held the throttle down a second');
@@ -1135,7 +1145,7 @@ test('Easy mode in Chrome', { timeout: 10 * 60 * 1000 }, async (t) => {
           E.thr(0);
           const held = await E.held(E.lowS() + ${HOLD_S});
           E.thr(0.2);
-          const armed = await E.until(() => E.s.coreState().armed, 1500);
+          const armed = await E.untilSim(() => E.s.coreState().armed, 1500);
           await E.wait(200);
           E.drop();
           const off = await E.until(() => !E.s.coreState().armed, 6000);
@@ -1266,8 +1276,8 @@ test('Easy mode in Chrome', { timeout: 10 * 60 * 1000 }, async (t) => {
           E.thr(0);
           const downHeld = await E.simWait(800);
           E.axis(7, 1);
-          const armed = await E.until(() => E.s.coreState().armed, 2500);
-          await E.wait(100);
+          const armed = await E.untilSim(() => E.s.coreState().armed, 2500);
+          await E.simWait(100);
           const on = E.state();
           E.axis(7, -1);
           const offHeld = await E.simWait(600);
@@ -1284,15 +1294,15 @@ test('Easy mode in Chrome', { timeout: 10 * 60 * 1000 }, async (t) => {
         // A skipped angle stays the Controls toggle; the turtle switch is on the diff's AUX3.
         r = await js(`
           E.axis(4, -1);
-          await E.wait(100);
+          await E.untilSim(() => Math.round(E.fc().rcData[6]) === 2000, 500);
           const turtleOn = E.state().rc[2];
           E.axis(4, 1);
           const cb = document.querySelector('#panel .cb-angle-mode');
           cb.click();
-          await E.wait(250);
+          await E.untilSim(() => E.s.coreState().flightMode === 'angle', 1000);
           const st = E.state();
           cb.click();
-          await E.wait(150);
+          await E.untilSim(() => E.s.coreState().flightMode === 'acro', 1000);
           return JSON.stringify({ turtleOn, disabled: cb.disabled, st, back: E.state().mode });`);
         assert.equal(r.turtleOn, 2000, 'the turtle switch reaches FLIP on the diff\'s AUX3');
         assert.equal(r.disabled, false, 'the angle toggle is live');
@@ -1331,7 +1341,7 @@ test('Easy mode in Chrome', { timeout: 10 * 60 * 1000 }, async (t) => {
           const held = await E.held(${HOLD_S});
           const st = E.state();
           E.thr(0.5);
-          const armed = await E.until(() => E.s.coreState().armed, 1500);
+          const armed = await E.untilSim(() => E.s.coreState().armed, 1500);
           E.thr(0);
           return JSON.stringify({ held, st, armed, saved: JSON.parse(localStorage.getItem(${JSON.stringify(KEY_TX)})) });`);
         assert.equal(r.st.easy, true);
@@ -1346,13 +1356,13 @@ test('Easy mode in Chrome', { timeout: 10 * 60 * 1000 }, async (t) => {
         // above), the throttle arms.
         r = await js(`
           E.thr(0.25);
-          if (!E.s.coreState().armed) { E.thr(0); await E.held(${HOLD_S}); E.thr(0.5); await E.until(() => E.s.coreState().armed, 1500); E.thr(0.25); }
+          if (!E.s.coreState().armed) { E.thr(0); await E.held(${HOLD_S}); E.thr(0.5); await E.untilSim(() => E.s.coreState().armed, 1500); E.thr(0.25); }
           E.axis(7, 1);
           await E.simWait(300);
           const before = E.s.coreState().armed;
           const w = E.watch();
           E.axis(7, 0);   // a 3-position switch's middle: out of its arm position
-          const off = await E.until(() => !E.s.coreState().armed, 1500);
+          const off = await E.untilSim(() => !E.s.coreState().armed, 1500);
           const latched = E.s.easy().armSwitchOff;
           E.axis(7, -1);
           E.thr(0);
@@ -1364,10 +1374,10 @@ test('Easy mode in Chrome', { timeout: 10 * 60 * 1000 }, async (t) => {
           E.axis(7, 1);
           const held2 = await E.held(${HOLD_S});
           E.thr(0.5);
-          const again = await E.until(() => E.s.coreState().armed, 1500);
+          const again = await E.untilSim(() => E.s.coreState().armed, 1500);
           E.thr(0.25);
           E.axis(7, -1);
-          const offAgain = await E.until(() => !E.s.coreState().armed, 1500);
+          const offAgain = await E.untilSim(() => !E.s.coreState().armed, 1500);
           E.thr(0);
           return JSON.stringify({ before, off, latched, held, blocked, held2, again, offAgain, ...w() });`);
         console.log('the arm switch in Easy mode: ' + JSON.stringify(r));
@@ -1535,7 +1545,7 @@ test('Easy mode in Chrome', { timeout: 10 * 60 * 1000 }, async (t) => {
           const aux1 = E.state();
           E.axis(4, -1);
           E.thr(0.6);
-          const armed = await E.until(() => E.s.coreState().armed, 1500);
+          const armed = await E.untilSim(() => E.s.coreState().armed, 1500);
           E.thr(0);
           return JSON.stringify({ held, saw, aux1, armed });`);
         assert.equal(r.held, true, 'the page held the throttle down a second');
@@ -1575,7 +1585,7 @@ test('Easy mode in Chrome', { timeout: 10 * 60 * 1000 }, async (t) => {
           E.thr(0);
           const held = await E.held(${HOLD_S});
           E.thr(0.62);
-          const armed = await E.until(() => E.s.coreState().armed, 1000);
+          const armed = await E.untilSim(() => E.s.coreState().armed, 1000);
           await E.wait(700);
           const up = E.state();
           E.thr(0);
@@ -1660,15 +1670,25 @@ test('Easy mode in Chrome', { timeout: 10 * 60 * 1000 }, async (t) => {
               assert.ok(Math.hypot(r.pos.x - spot.x, r.pos.y - spot.y) < 1.0 && Math.abs(r.pos.z - spot.z) < 0.3, `${name}: where it lay, no respawn (${JSON.stringify(r.pos)})`);
               assert.equal(r.map, 'rig', `${name}: same map`);
             }
-            // And it flies from there, in the same session.
+            // And it flies from there, in the same session; then it lands
+            // and is disarmed before the next rests (on the sim clock). Each
+            // rest is of a quad put down at rest, never one dropped armed out
+            // of a climb: armed at idle on its side it skids, and from the
+            // slab's middle it can reach the edge (0.78 m) and fall. Before
+            // sim-core v0.10.0 Betaflight's runaway-takeoff check disarmed it
+            // within 0.2 s; v0.10.0's floor bounces that side landing, the
+            // check never holds its 75 ms, and only Easy mode's crash disarm
+            // was left to catch it, which CI's slow frames can step past.
             const f = await js(`
               E.thr(0.6);
               await E.wait(500);
               const z = E.s.coreState().position.z;
               E.thr(0);
-              await E.wait(300);
-              return JSON.stringify({ z, armed: E.s.coreState().armed });`);
+              const down = await E.untilSim(() => E.landed() && !E.s.coreState().armed, 4000);
+              return JSON.stringify({ z, down, armed: E.s.coreState().armed, reason: E.s.easy().disarmReason });`);
+            console.log(`${core} off ${surface}: ` + JSON.stringify(f));
             assert.ok(f.z > spot.z + 0.2, `${core} flies off ${surface} (z ${f.z.toFixed(2)})`);
+            assert.equal(f.down, true, `${core} lands and is disarmed after flying off ${surface} (${f.reason})`);
           }
         });
       });
@@ -1682,7 +1702,7 @@ test('Easy mode in Chrome', { timeout: 10 * 60 * 1000 }, async (t) => {
         assert.equal(r, true, 'the page held the throttle down a second');
         await key('rawKeyDown', 'w', 'KeyW', 87);
         await key('keyDown', 'w', 'KeyW', 87);
-        r = await js(`const a = await E.until(() => E.s.coreState().armed, 2000); return JSON.stringify({ a, st: E.state() });`);
+        r = await js(`const a = await E.untilSim(() => E.s.coreState().armed, 2000); return JSON.stringify({ a, st: E.state() });`);
         await key('keyUp', 'w', 'KeyW', 87);
         console.log('kb bf: ' + JSON.stringify({ armed: r.a, flags: r.st.flags, mode: r.st.mode }));
         assert.equal(r.a, true, `W arms (flags ${r.st.flags})`);
@@ -1755,7 +1775,7 @@ test('Easy mode in Chrome', { timeout: 10 * 60 * 1000 }, async (t) => {
         assert.equal(r, true, 'js keyboard: the page held the throttle down a second');
         await key('rawKeyDown', 'w', 'KeyW', 87);
         await key('keyDown', 'w', 'KeyW', 87);
-        r = await js(`return JSON.stringify({ armed: await E.until(() => E.s.coreState().armed, 2000), mode: E.s.coreState().flightMode });`);
+        r = await js(`return JSON.stringify({ armed: await E.untilSim(() => E.s.coreState().armed, 2000), mode: E.s.coreState().flightMode });`);
         await key('keyUp', 'w', 'KeyW', 87);
         assert.deepEqual(r, { armed: true, mode: 'angle' }, 'js keyboard: W arms, in Angle');
         await key('keyDown', 's', 'KeyS', 83);
@@ -1782,7 +1802,7 @@ test('Easy mode in Chrome', { timeout: 10 * 60 * 1000 }, async (t) => {
         // A spring pad: left stick up is throttle (axis 1, up is -1).
         r = await js(`
           E.axis(1, -0.7);
-          const a = await E.until(() => E.s.coreState().armed, 2000);
+          const a = await E.untilSim(() => E.s.coreState().armed, 2000);
           E.axis(1, 0);
           return JSON.stringify({ a, st: E.state() });`);
         console.log('gamepad bf: ' + JSON.stringify({ armed: r.a, source: r.st.source, flags: r.st.flags, mode: r.st.mode }));
@@ -1815,7 +1835,7 @@ test('Easy mode in Chrome', { timeout: 10 * 60 * 1000 }, async (t) => {
         r = await js(`
           const stick = window.__touchStick;
           stick.t = 0.6;
-          const a = await E.until(() => E.s.coreState().armed, 2000);
+          const a = await E.untilSim(() => E.s.coreState().armed, 2000);
           stick.t = 0;
           return JSON.stringify({ a, mode: E.s.coreState().flightMode });`);
         assert.deepEqual(r, { a: true, mode: 'angle' }, 'touch: throttle up arms, in Angle');
@@ -2345,7 +2365,7 @@ test('Easy mode in Chrome', { timeout: 10 * 60 * 1000 }, async (t) => {
         assert.equal(r.flying, true);
         assert.equal(r.armed, false, 'not armed from the launch screen');
         await space();
-        r = await js(`const armed = await E.until(() => E.s.coreState().armed, 1500); return JSON.stringify({ armed, flags: E.s.coreState().armingDisableFlags });`);
+        r = await js(`const armed = await E.untilSim(() => E.s.coreState().armed, 1500); return JSON.stringify({ armed, flags: E.s.coreState().armingDisableFlags });`);
         assert.equal(r.armed, true, `flying, Space arms (flags ${r.flags})`);
         // The menu up (Esc): Space disarms. The menu pauses the flight, so the
         // page's ARM switch goes off at once and Betaflight takes it on its
@@ -2359,7 +2379,7 @@ test('Easy mode in Chrome', { timeout: 10 * 60 * 1000 }, async (t) => {
         assert.equal(r.sw, false, 'with the menu up, Space turns the ARM switch off');
         await esc();
         r = await js(`const flying = await E.until(() => !document.body.classList.contains('menu-open'), 1500);
-          const off = await E.until(() => !(${armedNow}), 1500); await E.wait(500);
+          const off = await E.untilSim(() => !(${armedNow}), 1500); await E.simWait(500);
           return JSON.stringify({ flying, off, still: !(${armedNow}) });`);
         assert.equal(r.flying, true);
         assert.equal(r.off, true, 'disarmed as the menu closes');

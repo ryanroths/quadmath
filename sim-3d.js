@@ -655,3 +655,21 @@ export function controllerArmHelp(h) {
   if (o.stuck) return { text: 'Throttle stays at ' + throttlePct(o.t) + ' — needs under 5%', cal: true, why: 'stuck' };
   return { text: (o.base || '') + '\n' + throttleReadout(o.t), cal: false, why: null };
 }
+
+// "Use my radio switches" on, the arm switch read on, and still disarmed a
+// while later (sim.html armStallNow): the arm hint says why, in place of "Arm
+// on the radio". d: aux (the ARM channel, 1-based; null when the config has
+// none), sent (what Betaflight has on it), lo and hi (where it arms), flags
+// (Betaflight's arming-disable flag names; null off the bf core), yardHold
+// (the House's splash holds ARM low until the switch comes back), blocked
+// (classic physics holds the arm for the throttle).
+export function armStallText(d) {
+  const o = d || {};
+  const lines = ['ARM SWITCH ON — NOT ARMED'];
+  if (o.aux) lines.push('AUX' + o.aux + ' sent ' + (o.sent == null ? '?' : o.sent) + (o.lo != null ? ' · arms at ' + o.lo + '-' + o.hi : ''));
+  if (Array.isArray(o.flags)) lines.push('Betaflight: ' + (o.flags.length ? o.flags.join(' ') : 'no arming flag'));
+  if (o.blocked || (Array.isArray(o.flags) && o.flags.includes('THROTTLE'))) lines.push('Lower throttle to arm');
+  if (o.yardHold || (Array.isArray(o.flags) && o.flags.includes('ARM_SWITCH'))) lines.push('Flip the arm switch off, then on');
+  lines.push('Or turn off Use my radio switches to arm on throttle');
+  return lines.join('\n');
+}

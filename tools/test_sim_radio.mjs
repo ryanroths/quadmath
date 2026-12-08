@@ -24,7 +24,7 @@ import {
 } from '../sim-touch.js';
 import { bfRatesDefaultId } from '../sim-rates.js';
 import { QuadPhysics, PRESETS } from '../quadphysics.js';
-import { throttleCollective, armHintText, stepAutoArm } from '../sim-3d.js';
+import { throttleCollective, armHintText, stepAutoArm, armStallText } from '../sim-3d.js';
 import { stickDots } from '../sim-feel.js';
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
@@ -1796,4 +1796,28 @@ test('calibration overlay: what it shows for a device that sends nothing, too fe
   run4([0, 0, 0, 0], 4 * CALIB_QUIET_S + 1);
   v = calibView(four, g4([0, 0, 0, 0]), { noDataMs: 0 });
   assert.equal(v.missing && v.missing.name, 'Throttle', 'the throttle is missing');
+});
+
+// "Use my radio switches", the arm switch on, still disarmed (sim.html
+// armStallNow): the hint says what Betaflight has on ARM's channel, its
+// flags by name and the way out, never "Arm on the radio" again. The failing
+// tab of 2026-12-06 (arm axis +1, AUX1 1000, no flags) reads as such.
+test('the arm stall: what was sent on ARM, the flags by name, the way out', () => {
+  const failing = armStallText({ aux: 1, sent: 1000, lo: 1800, hi: 2100, flags: [] });
+  assert.equal(failing, 'ARM SWITCH ON — NOT ARMED\nAUX1 sent 1000 · arms at 1800-2100\nBetaflight: no arming flag\nOr turn off Use my radio switches to arm on throttle');
+  const guard = armStallText({ aux: 1, sent: 2000, lo: 1800, hi: 2100, flags: ['NOT_DISARMED', 'ARM_SWITCH'] }).split('\n');
+  assert.equal(guard[2], 'Betaflight: NOT_DISARMED ARM_SWITCH');
+  assert.equal(guard[3], 'Flip the arm switch off, then on', 'the switch was on at link-up: cycle it');
+  assert.equal(guard[4], 'Or turn off Use my radio switches to arm on throttle');
+  const yard = armStallText({ aux: 1, sent: 1000, lo: 1700, hi: 2100, flags: [], yardHold: true }).split('\n');
+  assert.equal(yard[3], 'Flip the arm switch off, then on', 'the splash hold says how it lets go');
+  // Betaflight refuses on the throttle: say to lower it.
+  const thr = armStallText({ aux: 1, sent: 2000, lo: 1800, hi: 2100, flags: ['THROTTLE'] }).split('\n');
+  assert.equal(thr[3], 'Lower throttle to arm');
+  // ARM on AUX5 or above: Betaflight's FC block carries AUX1-AUX4 only, so
+  // what was sent reads as unknown, never NaN.
+  assert.equal(armStallText({ aux: 5, sent: null, lo: 1800, hi: 2100, flags: ['ARM_SWITCH'] }).split('\n')[1], 'AUX5 sent ? · arms at 1800-2100');
+  // Classic physics: no channel, no flags; its throttle hold.
+  assert.equal(armStallText({ aux: null, flags: null, blocked: true }), 'ARM SWITCH ON — NOT ARMED\nLower throttle to arm\nOr turn off Use my radio switches to arm on throttle');
+  assert.doesNotMatch(armStallText({}), /Arm on the radio/);
 });
