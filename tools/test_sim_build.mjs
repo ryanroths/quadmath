@@ -139,14 +139,14 @@ test('no build flies a retired freestyle class; a 2.5"/5" frame is no build', ()
   }
 });
 
-// Picking a build of another class (Your build, Tune's preset or frame, a
-// ?build= link, a saved build at boot) loads that class's stock PIDs and its
-// camera angle (a saved angle beats it), as the Drone type picker does; the
-// Chrome check is in test_sim_rates_page.mjs.
+// Applying a build of another class (a ?build= link or a saved build at boot,
+// both as the class's own default build) loads that class's stock PIDs and
+// its camera angle (a saved angle beats it), as the Drone type picker does;
+// the Chrome check is in test_sim_rates_page.mjs.
 // The Mass slider spans the build's AUW range, whoops only.
 test('sim.html: a build of another class loads its PIDs; Mass spans the build AUW range', () => {
   const html = src.replace(/\r\n/g, '\n');
-  const apply = html.slice(html.indexOf('function applyBuild('), html.indexOf('function readBuildForm('));
+  const apply = html.slice(html.indexOf('function applyBuild('), html.indexOf('function openQuadPicker('));
   assert.ok(apply.includes('const prevType=droneType;'), 'applyBuild keeps the class it came from');
   const change = apply.slice(apply.indexOf('if(droneType!==prevType){'), apply.indexOf('}finally{'));
   assert.ok(change.includes('qp.setTune(STOCK_TUNES[t.preset]||STOCK_TUNES.whoop65);'),
@@ -169,8 +169,14 @@ test('classDefault maps 65/75/85', () => {
 
 test('sim.html wires the picker and URL params without touching old keys as writers for build', () => {
   assert.ok(src.includes('sim-build.js'), 'must import sim-build.js');
-  assert.ok(src.includes('id="menuBuild"') || src.includes("menuBuild"), 'start-menu Your build');
-  assert.ok(src.includes('Your build'), 'Tune/start copy');
+  // Your build is gone: the class is three buttons, in Tune and the in-flight menu.
+  assert.ok(src.includes('<button class="menu-flight" id="menuQuad">Quad</button>'), 'in-flight menu Quad');
+  for (const [t, mm] of [['whoop65', 65], ['whoop75', 75], ['whoop85', 85]]) {
+    assert.ok(src.includes(`<button type="button" data-class="${t}" aria-pressed="false">${mm}mm</button>`), 'Tune ' + mm + 'mm');
+  }
+  for (const gone of ['id="menuBuild"', 'id="buildPreset"', 'id="buildFrame"', 'id="s_buildKv"', 'id="buildCode"', 'id="btnBuildShare"', 'function openBuildPicker', 'function wireBuildUI', 'BUILD_PRESETS', 'Your build']) {
+    assert.ok(!src.includes(gone), gone + ' is gone');
+  }
   assert.ok(src.includes('q.get(\'build\')') || src.includes('q.get("build")') || src.includes("q.get('build')"));
   assert.ok(src.includes('cliPaste') && src.includes('btnCliImport'), 'CLI paste still present');
   assert.ok(src.includes('btnRatesShare') && src.includes('COPY RATES LINK'), 'Tune rates share');
@@ -184,4 +190,5 @@ test('sim.html wires the picker and URL params without touching old keys as writ
   assert.ok(boot.includes('syncBuildUI()'));
   assert.ok(src.includes('shareTrackParam()'));
   assert.ok(boot.includes("applyBuild(decoded,{save:false,announce:true,boot:true})"), '?build= must not overwrite saved build');
+  assert.ok(boot.includes('const decoded=decodedBuild?classDefault(decodedBuild.frameMm):null;'), 'an old build link flies its class own build');
 });

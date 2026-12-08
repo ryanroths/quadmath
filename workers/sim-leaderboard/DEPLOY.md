@@ -136,7 +136,7 @@ Reload. Start menu → **Boards**: the card lists **Online · top 20** and
 **This browser** apart, and the online list loads (or says "No online times
 yet.") with no `ONLINE UNAVAILABLE` toast on **Refresh online** (and no
 `[CSP]` warning in the console). A finish on this week's course, one pass
-from gate 0 to the last gate (class 65 / 75 / 85 from Your build), submits. Pilot name is `quadmath_pilotName`. The per-browser claim token
+from gate 0 to the last gate (class 65 / 75 / 85, Tune's Quad), submits. Pilot name is `quadmath_pilotName`. The per-browser claim token
 is `quadmathSimPilotToken`.
 
 ## Checks

@@ -8,10 +8,10 @@
 //     reshuffle: N never restarts the track that just played.
 //   - In headless Chrome, with real key presses: M toggles the mute with the
 //     page focused and with every <select> focused, and changes no select and
-//     no class (Your build's Preset used to take M as type-ahead and jump
-//     between the Mobula6, a 65, and the Meteor75 Pro, an 85); Ctrl+M on a
-//     select is not cancelled; a letter the sim does not use still picks an
-//     option. N plays a different track on every press, across a reshuffle.
+//     no class (a build preset list once took M as type-ahead and jumped
+//     between a 65 and an 85); Ctrl+M on a select is not cancelled; T on a
+//     select starts no race. N plays a different track on every press,
+//     across a reshuffle.
 // Requires Chrome (CHROME, as tools/test_sim_map_boot.mjs).
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -177,7 +177,6 @@ function killTree(child) {
 const STATE = `JSON.stringify({
   focus: document.activeElement ? document.activeElement.id || document.activeElement.tagName : null,
   selects: Object.fromEntries([...document.querySelectorAll('select')].map((s) => [s.id, s.value])),
-  frame: document.getElementById('buildFrame').value,
   drone: document.getElementById('droneType').value,
   muted: window._sim.audio.muted,
   music: window._sim.music(),
@@ -224,12 +223,8 @@ test('keys in Chrome: M mutes from the page and from every select, never the cla
     assert.ok(ready, 'the page booted');
     const state = async () => JSON.parse(await evaluate(ws, STATE));
 
-    // The Preset on the Mobula6, as a pilot who picked it: M there used to
-    // jump to the Meteor75 Pro (an 85) and back.
-    await evaluate(ws, `(() => { const s = document.getElementById('buildPreset'); s.value = 'mobula6'; s.dispatchEvent(new Event('change')); return true; })()`);
-    await sleep(300);
     const ids = JSON.parse(await evaluate(ws, `JSON.stringify([...document.querySelectorAll('select')].map((s) => s.id))`));
-    assert.ok(ids.includes('buildPreset') && ids.includes('droneType') && ids.includes('buildFrame'), 'the class selects are on the page');
+    assert.ok(ids.includes('droneType') && ids.includes('camTiltPreset'), 'the selects are on the page');
     let focused = 0;
     for (const id of [null, ...ids]) {
       const on = await evaluate(ws, `(() => {
@@ -244,7 +239,6 @@ test('keys in Chrome: M mutes from the page and from every select, never the cla
       const once = await state();
       assert.equal(once.muted, !before.muted, `M on ${where} toggles the mute`);
       assert.deepEqual(once.selects, before.selects, `M on ${where} changes no select`);
-      assert.equal(once.frame, before.frame, `M on ${where} keeps the frame`);
       assert.equal(once.drone, before.drone, `M on ${where} keeps the drone type`);
       await press(ws, 'm', 77);
       const twice = await state();
@@ -256,7 +250,7 @@ test('keys in Chrome: M mutes from the page and from every select, never the cla
     // On a select, M's default (type-ahead) is cancelled; Ctrl+M's is not, so
     // a browser shortcut (Ctrl+R, Ctrl+F, ...) still works there. A listener
     // added now runs after the sim's own.
-    await evaluate(ws, `(() => { window.__prevented = []; addEventListener('keydown', (e) => window.__prevented.push(e.defaultPrevented)); document.getElementById('buildPreset').focus(); return true; })()`);
+    await evaluate(ws, `(() => { window.__prevented = []; addEventListener('keydown', (e) => window.__prevented.push(e.defaultPrevented)); document.getElementById('camTiltPreset').focus(); return true; })()`);
     const pre = await state();
     await press(ws, 'm', 77);
     await press(ws, 'm', 77, 2);
@@ -282,16 +276,16 @@ test('keys in Chrome: M mutes from the page and from every select, never the cla
       last = now;
     }
 
-    // T, the race key elsewhere, keeps its type-ahead on a select: the
-    // TreeTopper 75 on the Preset, and no race (disarmed, T would fly the
-    // map's race anywhere else).
+    // T, the race key elsewhere, is the select's on a select: no race
+    // (disarmed, T would fly the map's race anywhere else), and no option of
+    // the Cam tilt starts with T, so nothing changes.
     assert.match(await evaluate(ws, `String(window._sim.track())`), /freestyle/, 'free flight before T');
-    await evaluate(ws, `document.getElementById('buildPreset').focus(), true`);
+    await evaluate(ws, `document.getElementById('camTiltPreset').focus(), true`);
+    const preT = await state();
     await press(ws, 't', 84);
     const tree = await state();
-    assert.equal(tree.selects.buildPreset, 'treetopper75', 'T on the Preset picks the TreeTopper');
-    assert.equal(tree.frame, '75', 'and its frame');
-    // The 75 may move to its class's map; it is still free flight, no race.
+    assert.deepEqual(tree.selects, preT.selects, 'T on the Cam tilt changes no select');
+    assert.equal(tree.drone, preT.drone, 'nor the class');
     assert.match(await evaluate(ws, `String(window._sim.track())`), /freestyle/, 'and T starts no race');
   } finally {
     try { if (ws) ws.close(); } catch (e) { /* ignore */ }

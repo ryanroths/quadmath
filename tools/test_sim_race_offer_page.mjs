@@ -1041,7 +1041,7 @@ test('desktop, the 85 on classic physics: the offer for the Warehouse at 30 s; T
   const P = await openPage({ mobile: false, w: 640, h: 360 });
   try {
     await P.open();
-    // The 85 (Your build's drone type), before the first flight: classic
+    // The 85 (Tune's Quad, its Drone type path), before the first flight: classic
     // physics (the js core), its class's map The Warehouse. Then the keyboard
     // on the first-run prompt, which flies the class's map.
     await P.evaluate(`(() => { const sel = document.getElementById('droneType'); sel.value = 'whoop85'; sel.dispatchEvent(new Event('change')); return true; })()`);

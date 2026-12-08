@@ -36,15 +36,13 @@ const LOADING_HINT = 'Betaflight is loading… arm in a moment';
 const READY_TOAST = 'BETAFLIGHT READY — ARM AGAIN';
 const TOOK_OVER = 'SWITCHED TO BETAFLIGHT — DISARMED, ARM AGAIN';
 const FAILED = 'BETAFLIGHT DID NOT LOAD — FLYING CLASSIC PHYSICS';
-// Tune's controls the bf core never reads: each at one end, then the other.
-// The build's first: each of its inputs applies the build again, which sets
-// Drag, Mass and Motor Response from it, so those are set after (and every
-// value is read back before the flight).
+// Tune's controls the bf core never reads: each at one end, then the other
+// (every value is read back before the flight).
 const DEAD = {
-  min: { s_buildKv: 8000, buildProp: '31', buildBlades: '2', buildCells: '1', s_buildMah: 200, s_buildAuw: 18,
+  min: {
     cbBounce: false, s_bounce: 0, s_crash: 6, cbGround: false, s_ground: 0, cbWash: false, s_wash: 'off', cbDraft: false, s_draft: 0,
     cbBattSim: false, cbSagThrust: false, s_sag: 0, s_float: 0, s_drag: 0.05, s_mass: 15, s_spool: 0.008, s_grav: 1, s_thc: 0.4 },
-  max: { s_buildKv: 40000, buildProp: '51', buildBlades: '4', buildCells: '2', s_buildMah: 680, s_buildAuw: 80,
+  max: {
     cbBounce: true, s_bounce: 1.5, s_crash: 28, cbGround: true, s_ground: 2, cbWash: true, s_wash: 'high', cbDraft: true, s_draft: 2,
     cbBattSim: true, cbSagThrust: true, s_sag: 2, s_float: 1, s_drag: 0.8, s_mass: 90, s_spool: 0.15, s_grav: 5, s_thc: 2.6 },
 };
@@ -82,11 +80,12 @@ test('sim.html: the quad on the card, a new pack for both cores, the classic-phy
     }
     blocks.push(html.slice(at, i));
   }
-  assert.equal(blocks.length, 2, 'two classic-only blocks: Your build\'s numbers, and Physics');
+  assert.equal(blocks.length, 1, 'one classic-only block: Physics');
   const blockText = blocks.join('\n');
   for (const id of Object.keys(DEAD.min).concat(['s_twr', 'cb3d'])) assert.ok(blockText.includes(`id="${id}"`), id + ' is classic physics only');
-  for (const id of ['cbAutoArm', 'droneType', 'buildFrame', 'buildPreset']) assert.ok(!blockText.includes(`id="${id}"`), id + ' stays on bf');
-  assert.equal((html.match(/class="build-note phys-bf"/g) || []).length, 2);
+  for (const id of ['cbAutoArm', 'droneType']) assert.ok(!blockText.includes(`id="${id}"`), id + ' stays on bf');
+  assert.ok(blockText.includes('id="btnPhysReset"'), 'RESET PHYSICS with them');
+  assert.equal((html.match(/class="build-note phys-bf"/g) || []).length, 1);
   // Arming while Betaflight loads: one predicate, plain words.
   assert.ok(html.includes("if(bfLoadPending()){bfArmHeld=droneType;toast(BF_LOADING_TOAST,{ms:2400});return false;}"));
   assert.ok(html.includes("bfLoadPending()?'LOADING BETAFLIGHT':"), 'the won\'t-arm line');
@@ -443,8 +442,8 @@ test('desktop, keyboard: the quad on the card, a held Betaflight load, a new pac
     // The classic-physics gate on bf: hidden, its note shown.
     await open(b, port, { seed: KEYS });
     const gate = await run(b, 'await P.wait(500); return JSON.stringify(P.snap());');
-    assert.deepEqual(gate.physJs, [false, false, false], 'every classic-only block is hidden on bf');
-    assert.deepEqual(gate.physBf, [true, true], 'its note in their place');
+    assert.deepEqual(gate.physJs, [false], 'the classic-only block is hidden on bf');
+    assert.deepEqual(gate.physBf, [true], 'its note in its place');
     // The flight: the same samples flown twice are bit-identical; with every
     // dead control at one end, then the other, still bit-identical.
     const ab = await run(b, `const out = {};
@@ -562,8 +561,8 @@ test('desktop, keyboard: the quad on the card, a held Betaflight load, a new pac
       return JSON.stringify([a, low, P.snap()]);`);
     assert.equal(c85[0].core, 'js');
     assert.equal(c85[0].quad, '85 CLASSIC', JSON.stringify(c85[0]));
-    assert.deepEqual(c85[0].physJs, [true, true, true], 'the 85 shows the classic controls');
-    assert.deepEqual(c85[0].physBf, [false, false]);
+    assert.deepEqual(c85[0].physJs, [true], 'the 85 shows the classic controls');
+    assert.deepEqual(c85[0].physBf, [false]);
     assert.equal(c85[1].hint, 'P = new pack', 'the 85 runs low: ' + JSON.stringify(c85[1]));
     assert.ok(c85[2].charge > 0.99 && c85[2].v > 4.1, 'P on the js core: a new pack: ' + JSON.stringify(c85[2]));
     assert.equal(c85[2].hint, null, JSON.stringify(c85[2]));
@@ -698,8 +697,8 @@ for (const [w, h] of [[844, 390], [667, 375], [390, 844]]) {
         assert.ok(x.fs >= 16, x.id + ' is 16 px on a phone: ' + x.fs);
         assert.ok(x.r.l >= tune.panel.l - 0.5 && x.r.r <= tune.panel.r + 0.5, x.id + ' fits the panel: ' + JSON.stringify([x.r, tune.panel]));
       }
-      assert.deepEqual(tune.physJs, [false, false, false]);
-      assert.deepEqual(tune.physBf, [true, true]);
+      assert.deepEqual(tune.physJs, [false]);
+      assert.deepEqual(tune.physBf, [true]);
       // The first-flight card on touch says how to get a new pack.
       await open(b, port, { seed: { ryflyDroneType: 'whoop65', quadmathSimFirstFlight: 'keys,keyboard,controller' } });
       const ffTouch = await run(b, `s.tryArm();

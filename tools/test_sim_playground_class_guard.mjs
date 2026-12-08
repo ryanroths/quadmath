@@ -117,6 +117,7 @@ function refuser({ type = 'whoop85', core = 'bf', failed = [], map = 'rig', swit
       () => calls.push('resetQuad'), doc, calls, switchTo],
     `let droneType=${JSON.stringify(type)},currentMap=${JSON.stringify(map)},rivalGhost=null,activeLine=null;
 const droneSel={value:droneType,onchange(){calls.push(['onchange',droneSel.value]);if(SWITCH)droneType=droneSel.value;else droneSel.value=droneType;}};
+let buildSyncs=0;function syncBuildUI(){buildSyncs++;}
 ${GUARD_SRC}
 ${line(/\nlet refusedTarget=[^\n]*\n/)}
 ${pick('sayRefused')}
@@ -127,7 +128,7 @@ ${pick('flyThe75')}
 ${pick('syncClassGuardUI')}
 return {sayRefused,unsayRefused,refusedToClassMap,flyThe75,syncClassGuardUI,mapRefusal,PG_NEEDS_BF_CORE,PG_BF_FAILED,
   type:()=>droneType,target:()=>refusedTarget,landed:()=>refusedLanded,setCurrentMap:(m)=>{currentMap=m;},
-  setRival:(g)=>{rivalGhost=g;},activeLine:()=>activeLine};`);
+  setRival:(g)=>{rivalGhost=g;},activeLine:()=>activeLine,buildSyncs:()=>buildSyncs};`);
   const flush = () => { const f = timers.splice(0); f.forEach((x) => x.f()); return f.length; };
   return { api, calls, timers, flush, sel };
 }
@@ -174,7 +175,7 @@ test('sayRefused: said last (after the asker\'s own toasts), once per turn, agai
   f75.api.sayRefused(PG, null, RYAN_85);
   f75.flush();
   assert.deepEqual(f75.calls, [['toast', RYAN_85, { ms: 4500 }]], 'the 75 failed to load: no button that would refuse it too');
-  // A 65 or 75 refused the 85 (Your build, Drone type): they fly the map already, no button.
+  // A 65 or 75 refused the 85 (the Quad buttons, Drone type): they fly the map already, no button.
   for (const type of ['whoop65', 'whoop75']) {
     const own = refuser({ type, map: PG });
     own.api.sayRefused(PG, 'playground-loop', RYAN_85);
@@ -258,6 +259,13 @@ test('Drone type greys what the map refuses: the 85 on the Playground; nothing e
   const js = refuser({ type: 'whoop65', map: PG, core: 'js' });
   js.api.syncClassGuardUI();
   assert.deepEqual(js.sel.options.map((o) => o.disabled), [true, true, true]);
+  // The Quad buttons with it (syncBuildUI), once #droneType has its options:
+  // before that, mapRefusal's own consts may not be set yet.
+  assert.equal(r.api.buildSyncs(), 2, 'the Quad buttons follow each time');
+  const early = refuser({ type: 'whoop65', map: PG });
+  early.sel.options.length = 0;
+  early.api.syncClassGuardUI();
+  assert.equal(early.api.buildSyncs(), 0, 'not before the picker has its classes');
   // Run at the end of every setMap; found by id (setMap may run before droneSel's line).
   assert.match(pick('setMap'), /roomCheckPlace\(\);\n {2}syncClassGuardUI\(\);\n\}\n$/);
   assert.ok(!pick('syncClassGuardUI').includes('droneSel'));
@@ -278,27 +286,80 @@ test('setMap: the one choke point; a refused map goes to the class\'s own map be
   assert.equal(head('nowhere', null), 'through', 'an unknown map falls through to setMap\'s own fallback');
 });
 
-test('Drone type: a class the map refuses is refused and the picker put back; anywhere else it changes as before', () => {
+test('Drone type: a class the map refuses is refused and the picker put back; anywhere else it changes as before; a switch mid-run ends the run', () => {
   const start = html.indexOf('droneSel.onchange=()=>{');
   const body = html.slice(start, html.indexOf('\n};\n', start) + 3);
-  const pickType = (map, from, to) => {
+  const pickType = (map, from, to, running = false) => {
     const calls = [];
     const g = guard({ type: from });
-    const api = run(['mapRefusal', 'sayRefused', 'applyDroneType', 'applyBuild', 'classDefault', 'DRONE_TYPES', 'toast', 'selectCore', 'followClassMap', 'localStorage', 'calls'],
+    const api = run(['mapRefusal', 'sayRefused', 'applyDroneType', 'applyBuild', 'classDefault', 'DRONE_TYPES', 'toast', 'selectCore', 'followClassMap', 'localStorage',
+      'syncBuildUI', 'classSwitchEndsRun', 'calls'],
       [g.mapRefusal, (m, t, no) => calls.push(['sayRefused', m, t, no]), () => calls.push('applyDroneType'), () => calls.push('applyBuild'), (f) => ({ frameMm: f }),
-        { whoop65: { label: 'A', frame: 65 }, whoop75: { label: 'B', frame: 75 }, whoop85: { label: 'C', frame: 85 } }, () => calls.push('toast'),
-        () => calls.push('selectCore'), () => calls.push('followClassMap'), { setItem: (k, v) => calls.push(['save', v]) }, calls],
+        { whoop65: { label: 'A', frame: 65 }, whoop75: { label: 'B', frame: 75 }, whoop85: { label: 'C', frame: 85 } }, (t) => calls.push(['toast', t]),
+        () => calls.push('selectCore'), () => calls.push('followClassMap'), { setItem: (k, v) => calls.push(['save', v]) },
+        () => calls.push('syncBuildUI'), () => { calls.push('classSwitchEndsRun'); return running; }, calls],
       `let droneType=${JSON.stringify(from)};const currentMap=${JSON.stringify(map)},activeTrackId='t1';const droneSel={value:${JSON.stringify(to)}};
 ${body}
 droneSel.onchange();return {droneType,value:droneSel.value};`);
     return { ...api, calls };
   };
   const no = pickType(PG, 'whoop65', 'whoop85');
-  assert.deepEqual(no, { droneType: 'whoop65', value: 'whoop65', calls: [['sayRefused', PG, 't1', RYAN_85]] }, 'nothing set, nothing saved');
+  assert.deepEqual(no, { droneType: 'whoop65', value: 'whoop65', calls: [['sayRefused', PG, 't1', RYAN_85], 'syncBuildUI'] }, 'nothing set, nothing saved, the buttons put back');
   const ok = pickType(PG, 'whoop65', 'whoop75');
   assert.equal(ok.droneType, 'whoop75');
-  assert.deepEqual(ok.calls, [['save', 'whoop75'], 'applyDroneType', 'applyBuild', 'toast', 'selectCore', 'followClassMap']);
+  assert.deepEqual(ok.calls, ['classSwitchEndsRun', ['save', 'whoop75'], 'applyDroneType', 'applyBuild', ['toast', 'B'], 'selectCore', 'followClassMap']);
   assert.equal(pickType('depot', 'whoop65', 'whoop85').droneType, 'whoop85', 'the 85 anywhere else');
+  // A run in progress: ended before the class changes, and the toast says so.
+  const mid = pickType('depot', 'whoop65', 'whoop75', true);
+  assert.deepEqual(mid.calls.slice(0, 2), ['classSwitchEndsRun', ['save', 'whoop75']], 'the run ends first');
+  assert.deepEqual(mid.calls.find((c) => c[0] === 'toast'), ['toast', 'B · RUN ENDED']);
+  // The class flying already: nothing (no run ended, nothing re-applied).
+  assert.deepEqual(pickType('depot', 'whoop75', 'whoop75', true), { droneType: 'whoop75', value: 'whoop75', calls: [] });
+});
+
+test('classSwitchEndsRun: a run in progress is left (leaveRace) and a result card still asking closes; says whether a run ended', () => {
+  const end = (running) => {
+    const calls = [];
+    const api = run(['leaveRace', 'closeResultCard', 'calls'], [() => calls.push('leaveRace'), () => calls.push('closeResultCard'), calls],
+      `let runActive=${running};
+${pick('classSwitchEndsRun')}
+return {was:classSwitchEndsRun()};`);
+    return { ...api, calls };
+  };
+  assert.deepEqual(end(true), { was: true, calls: ['leaveRace', 'closeResultCard'] });
+  assert.deepEqual(end(false), { was: false, calls: ['closeResultCard'] });
+});
+
+test('the Quad buttons: the class flying pressed, a refused class greyed with its reason, still pressable; a press takes the Drone type path', () => {
+  const g = guard({ type: 'whoop65' });
+  const mk = (t) => {
+    const attrs = { 'data-class': t };
+    const cls = new Set();
+    return { dataset: { class: t }, title: '', attrs, cls,
+      setAttribute(k, v) { attrs[k] = String(v); }, removeAttribute(k) { delete attrs[k]; if (k === 'title') this.title = ''; },
+      classList: { toggle(c, on) { if (on) cls.add(c); else cls.delete(c); } } };
+  };
+  const buttons = ['whoop65', 'whoop75', 'whoop85'].map(mk);
+  const doc = { querySelectorAll: (q) => (q === '.class-pick [data-class]' ? buttons : []) };
+  const sync = (map, type) => run(['mapRefusal', 'refusalShort', 'DRONE_TYPES', 'document'],
+    [g.mapRefusal, (m) => 'short:' + m, { whoop65: {}, whoop75: {}, whoop85: {} }, doc],
+    `let droneType=${JSON.stringify(type)};const currentMap=${JSON.stringify(map)};
+${pick('syncBuildUI')}
+syncBuildUI();return true;`);
+  sync(PG, 'whoop75');
+  assert.deepEqual(buttons.map((b) => b.attrs['aria-pressed']), ['false', 'true', 'false']);
+  assert.deepEqual(buttons.map((b) => b.cls.has('refused')), [false, false, true]);
+  assert.equal(buttons[2].attrs['aria-disabled'], 'true');
+  assert.equal(buttons[2].title, 'short:' + RYAN_85);
+  sync('depot', 'whoop85');
+  assert.deepEqual(buttons.map((b) => b.attrs['aria-pressed']), ['false', 'false', 'true']);
+  assert.deepEqual(buttons.map((b) => b.cls.has('refused')), [false, false, false]);
+  assert.equal(buttons[2].attrs['aria-disabled'], undefined);
+  // A press: #droneType's own change (pickClass), never a second path.
+  const pc = pick('pickClass');
+  assert.ok(pc.includes('if(DRONE_TYPES[type]&&type!==droneType){droneSel.value=type;droneSel.onchange();}'));
+  assert.ok(html.includes("b.addEventListener('click',e=>{e.preventDefault();b.blur();pickClass(b.dataset.class);});"), 'Tune\'s');
+  assert.ok(pick('openQuadPicker').includes("b.addEventListener('click',e=>{e.preventDefault();if(pickClass(b.dataset.class))hideMenuLayer();});"), 'the menu\'s');
 });
 
 test('applyBuild: a pilot\'s class change the map refuses is refused before anything is set or saved; a boot\'s applies (the map gives way after)', () => {
@@ -322,7 +383,7 @@ return {r,currentBuild};`);
   const boot = apply(PG, 'whoop65', { frameMm: 85 }, { save: false, boot: true });
   assert.deepEqual([boot.r, boot.currentBuild, boot.calls], ['past', { frameMm: 85 }, []], 'a boot\'s build applies');
   // The boot's two: the saved build and ?build=, then the boot map gives way.
-  assert.ok(html.includes('  if(saved) applyBuild(saved,{save:false,announce:false,boot:true});\n'));
+  assert.ok(html.includes("  if(loadBuild()||droneType!=='whoop65')applyBuild(classDefault(DRONE_TYPES[droneType].frame),{save:false,announce:false,boot:true});\n"));
   assert.ok(html.includes('    if(decoded) applyBuild(decoded,{save:false,announce:true,boot:true});\n' +
     '    // A class the boot map refuses (mapRefusal): the class\'s own map, unsaved.\n' +
     '    // A boot map refused for the saved class that the link\'s build can fly\n' +
@@ -330,7 +391,7 @@ return {r,currentBuild};`);
     '    // unsaved, the refusal unsaid.\n' +
     '    const no=decoded?mapRefusal(currentMap):\'\';\n' +
     '    if(no){refusedToClassMap(currentMap,activeTrackId,no);resetQuad();}\n'));
-  assert.equal(html.split('applyBuild(').length - 1, 7, 'applyBuild\'s callers: the definition and six calls, only the boot\'s two with boot:true');
+  assert.equal(html.split('applyBuild(').length - 1, 4, 'applyBuild\'s callers: the definition and three calls (Drone type, the boot, ?build=), only the boot\'s two with boot:true');
   assert.equal(html.split('boot:true}').length - 1, 2);
 });
 
