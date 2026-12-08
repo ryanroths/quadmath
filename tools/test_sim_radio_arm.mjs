@@ -570,10 +570,12 @@ test('the 75, the Xbox pad first: Easy mode arms on the throttle, not the switch
       assert.equal(r.flat, true, `it comes to rest flat, the right way up (each roll's up-Z: ${JSON.stringify(rolls.map((x) => x.upZ))})`);
 
       // Re-armed with the turtle switch off: it flies again, a short hop.
-      // After the turtle rolled left, the 1.5 s climb stopped short in 5 of
-      // 6 runs (z 7.3-8.0 against 8.95-8.98 in every run that rolled right,
-      // 2026-12-07; cause not known), and once it tumbled down from z 7
-      // with no landing to judge. The hop goes straight up and down.
+      // The roll left leaves it 6-27 cm along, under a roof truss of the
+      // depot (its bottom chord 7.3 m up, sim-maps.js depotBoxes), which the
+      // spawn is just clear of: from there the 1.5 s climb stopped at the
+      // truss, z 7.3-8.0 against 8.95-8.98, in 5 of 6 runs, and once it sat
+      // on the chord, fell off, and read as landed up there. The hop stays
+      // well under it.
       const from = (await run(`return JSON.stringify(R.state());`));
       r = await armLiftLand(run, '', '', 600);
       console.log('re-arm: ' + JSON.stringify({ armed: r.armed, flags: r.on.flags, crashFlip: r.on.crashFlip, from: [from.x, from.y, from.upZ], up: [r.up.x, r.up.y, r.up.z, r.up.upZ], down: r.down, landed: [r.landed.x, r.landed.y, r.landed.z, r.landed.clr, r.landed.v, r.landed.upZ] }));
