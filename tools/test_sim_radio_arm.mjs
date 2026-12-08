@@ -519,7 +519,7 @@ test('the 75, the Xbox pad first: Easy mode arms on the throttle, not the switch
       assert.equal(r.cleared.flags & ARM_SWITCH_FLAG, 0, 'and Betaflight\'s guard');
       checkArmLiftLand(r, 'cycled');
 
-      // On its back: the turtle switch on, armed, a full roll stick flips it.
+      // On its back: the turtle switch on, armed, the roll stick flips it.
       r = await run(`
         const rest = await R.flip();
         const back = R.state();
@@ -535,28 +535,31 @@ test('the 75, the Xbox pad first: Easy mode arms on the throttle, not the switch
       assert.equal(r.on.rc[2], 2000, 'the turtle switch reaches FLIP OVER AFTER CRASH on AUX3');
       assert.equal(r.on.crashFlip, true, 'Betaflight is in crash flip');
 
-      // Roll the short way till it is past upright, centre, let it land and
-      // settle. On its back the 75 rests tilted (up-Z -0.909): roll right is
-      // the long way over, about 205°, and at full stick it often carries on
-      // onto its back again (1 to 3 of 5 rolls locally, 2026-12-07; in a Node
-      // sweep on the bf core, up to 7 of 8 at 84 ms frames). Rolled left, the
-      // short way, it did not in any case of that sweep. If it ever does, roll
-      // again, as a pilot would, up to 8 tries, one evaluate each (a CDP call
-      // is capped at 30 s, and CI frames are slow).
+      // Roll left, the short way, at 0.7 of full stick till it is past upright,
+      // centre, let it land and settle. On its back the 75 rests tilted
+      // (up-Z -0.909). At full stick, rolled the long way (right) and let go
+      // late, as CI's slow frames do, it carries on over onto its back again:
+      // 2 of 4 local runs, 2026-12-07; issue #419 has the Node sweep
+      // (tools/flip75_probe.mjs). At 0.7 it never did, either way, at any
+      // frame step to 100 ms. The page's own turtles hold 0.7 too
+      // (sim-core-adapter.js FLIP_STICK). If it ever does, roll again, as a
+      // pilot would, up to 8 tries, one evaluate each (a CDP call is capped
+      // at 30 s, and CI frames are slow).
       const rolls = [];
       for (let k = 0; k < 8; k++) {
         const roll = await run(`
-          R.axis(0, -1);
+          R.axis(0, -0.7);
           const over = await R.untilSim(() => R.upZ() > 0.5, 3000, 12000);
+          const rc = Math.round(s.bfCore().sim.fc.rcData[0]);
           R.axis(0, 0);
           await R.untilSim(() => R.landed(), 1500, 8000);
           await R.simWait(300);
-          return JSON.stringify({ over, upZ: +R.upZ().toFixed(3) });`);
+          return JSON.stringify({ over, rc, upZ: +R.upZ().toFixed(3) });`);
         rolls.push(roll);
         if (!roll.over || roll.upZ > 0.5) break;
       }
       console.log('turtle, rolls: ' + JSON.stringify(rolls));
-      assert.ok(rolls.some((x) => x.over), `a full roll stick turns it over (${JSON.stringify(rolls)})`);
+      assert.ok(rolls.some((x) => x.over), `a 0.7 roll stick turns it over (${JSON.stringify(rolls)})`);
 
       r = await run(`
         R.axis(4, -1);
