@@ -1343,7 +1343,7 @@ test('phone, touch, 812x375, the Worker in the test: a fresh visitor taps RACE, 
   } finally { await P.close(); }
 });
 
-test('phone, touch, 812x375, the Worker in the test, a named pilot: TUNE mid-sprint ends the run (RUN ENDED · TUNE OPENED); after CLOSE the flight waits for a thumb on the throttle (TOUCH THROTTLE TO FLY), flies the rest of the line and posts nothing, keeps no best and no medal; R and a clean sprint post once', { timeout: 10 * 60 * 1000 }, async (t) => {
+test('phone, touch, 812x375, the Worker in the test, a named pilot: TUNE mid-sprint ends the run (RUN ENDED · TUNE OPENED); after CLOSE the flight waits for a thumb on the throttle (TOUCH THROTTLE TO FLY), flies the rest of the line and posts nothing, keeps no best and no medal; TUNE before gate 0 (no run yet): no run from that held flying start (LAND TO START A RUN); R and a clean sprint post once', { timeout: 10 * 60 * 1000 }, async (t) => {
   if (process.env.SKIP_CHROME_BOOT === '1') { t.skip('SKIP_CHROME_BOOT'); return; }
   const P = await openPage({ mobile: true, w: 812, h: 375, worker: true });
   const SUBMIT = 'POST /api/builtin/submit';
@@ -1369,10 +1369,15 @@ test('phone, touch, 812x375, the Worker in the test, a named pilot: TUNE mid-spr
     await P.until(() => P.evaluate(`Math.abs(document.getElementById('panel').getBoundingClientRect().right - innerWidth) < 1`), 3000, 'Tune in place');
     await P.frames();
     assert.ok(s.toasts.includes('RUN ENDED · TUNE OPENED'), 'said: ' + JSON.stringify(s.toasts));
-    const d0 = s.flight.d;
+    const held = await P.run();
+    assert.ok(held.clock === s.clock && held.flight.d === s.flight.d, 'held: the clock and the path still: ' + JSON.stringify([s.clock, s.flight.d, held.clock, held.flight.d]));
     await P.tap('#panelClose');
     s = await P.until(async () => { const x = await P.run(); return x.toast === 'TOUCH THROTTLE TO FLY' && x.toastUp ? x : null; }, 5000, 'the thumb wait said');
-    const c0 = s.clock;
+    // The path read again once the wait holds: the first frame after CLOSE,
+    // if the page's 4 ms poll has not yet seen the close, lets this test's
+    // flight (__preFrame, before the page's frame) catch up the frame it lags
+    // the sim clock by; the clock itself does not move.
+    const c0 = s.clock, d0 = s.flight.d;
     await sleep(600);
     s = await P.run();
     assert.ok(s.card.paused && s.clock === c0 && s.flight.d === d0 && s.armed, 'CLOSE: still held, the path where it was: ' + JSON.stringify(s));
@@ -1390,6 +1395,33 @@ test('phone, touch, 812x375, the Worker in the test, a named pilot: TUNE mid-spr
     await sleep(1500);
     assert.equal(P.calls.filter((c) => c.call === SUBMIT).length, 0, 'nothing posted: ' + JSON.stringify(P.calls));
     assert.deepEqual(await kept(), { best: null, medals: null, medal: null, line: null }, 'no best, no medal, no line');
+    // R, the sprint again, slowly, and TUNE in the air before its gate 0 (no
+    // run yet): no run begins from that held, lined-up flying start.
+    await P.key('r', 'KeyR', 82);
+    await P.until(async () => { const x = await P.race(); return !x.armed && !/LINE/.test(x.gate) ? x : null; }, 10000, 'R: a new attempt');
+    const n0 = await P.evaluate('window.__run.toasts.length');
+    const since = async () => JSON.parse(await P.evaluate(`JSON.stringify(window.__run.toasts.slice(${n0}))`));
+    await P.startRace(SPRINT_WPS(), arm, 0.15);
+    const up = await P.sim();
+    assert.ok(up.armed && up.air && up.clr > 0.1, 'up, before gate 0: ' + JSON.stringify(up));
+    await P.tap('#gear');
+    s = await P.until(async () => { const x = await P.run(); return x.card.paused ? x : null; }, 5000, 'Tune holds');
+    assert.ok(!/LINE/.test(s.gate), 'held before gate 0: ' + JSON.stringify(s));
+    await P.until(() => P.evaluate(`Math.abs(document.getElementById('panel').getBoundingClientRect().right - innerWidth) < 1`), 3000, 'Tune in place');
+    await P.frames();
+    await P.tap('#panelClose');
+    s = await P.until(async () => { const x = await P.run(); return x.toast === 'TOUCH THROTTLE TO FLY' && x.toastUp ? x : null; }, 5000, 'the thumb wait said');
+    const c1 = s.clock;
+    await P.cdp('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: thr.x, y: thr.y, id: 3 }] });
+    await P.until(async () => { const x = await P.run(); return !x.card.paused && x.clock > c1 + 200 ? x : null; }, 8000, 'flying on');
+    await P.cdp('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await P.until(async () => (await since()).includes('LAND TO START A RUN') ? true : null, 30000, 'gate 0 passed from the held start: said');
+    await sleep(1000);
+    s = await P.run();
+    const said = await since();
+    assert.ok(!/LINE/.test(s.gate) && !said.includes('LINE START') && !said.includes('RUN ENDED · TUNE OPENED'), 'no run begun, none to end: ' + JSON.stringify({ gate: s.gate, said }));
+    await P.evaluate('(window.__run.stop(), true)');
+    assert.equal(P.calls.filter((c) => c.call === SUBMIT).length, 0, 'nothing posted');
     // The control: R, a clean sprint, posted once, kept.
     await P.key('r', 'KeyR', 82);
     r = await P.until(async () => { const x = await P.race(); return !x.armed && !/LINE/.test(x.gate) ? x : null; }, 10000, 'R: a new attempt');

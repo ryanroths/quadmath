@@ -2896,7 +2896,10 @@ function updateGates(){
   if(isLineTrackId(activeTrackId)){
     const act=afterLinePass(passed,list.length,runActive);
     nextGateIndex=act.nextIndex;
-    if(act.start){
+    if(act.start&&heldStart.on){ // not from a held flying start (heldStart): gate 0 again, once down
+      nextGateIndex=0;
+      sayHeldStart(false);
+    }else if(act.start){
       startRun();
       toast('LINE START');
     }else if(act.finish){
@@ -2906,7 +2909,10 @@ function updateGates(){
     }
   }else{
     nextGateIndex=(nextGateIndex+1)%list.length; // wraps at THIS track's length
-    if(passed===0&&!runActive){ // gate 0 with no run active → start a fresh run
+    if(passed===0&&!runActive&&heldStart.on){ // not from a held flying start (heldStart): gate 0 again, once down
+      nextGateIndex=0;
+      sayHeldStart(false);
+    }else if(passed===0&&!runActive){ // gate 0 with no run active → start a fresh run
       startRun();
       toast('RUN START — LAP 1/'+RUN_LAPS);
     }else if(nextGateIndex===0&&runActive){ // wrapped a full sequence → a run lap completed
@@ -4743,6 +4749,26 @@ function newPack(){
 // waits on the pilot, and the race offer waits for the run (tickRaceOffer).
 const FS_READY_LAND_MS=500;
 const fsRun={landMs:0,acro:false,map:'',build:null,core:'',shown:null,geoMap:'',geo:'',info:''};
+// No timed run begins from a held, lined-up flying start (rulings
+// 2026-12-08): once Tune has held the flight in the air on touch sticks
+// (watchTuneHold), neither the 60 s freestyle run (fsRunTick) nor a gate run
+// at its gate 0 (updateGates) begins until the quad has been down
+// (FS_READY_LAND_MS on the ground, or disarmed, as after a run's time) and
+// is up again. Said where one would have begun.
+const HELD_START_TOAST='LAND TO START A RUN';
+const heldStart={on:false,landMs:0,said:false};
+function holdStartFlying(){if(cs.armed&&inTheAir()){heldStart.on=true;heldStart.landMs=0;heldStart.said=false;}}
+// Each step of the core (stepCore), before the gates and the runs read it.
+function tickHeldStart(ms){
+  if(!heldStart.on)return;
+  if(!cs.armed)heldStart.landMs=FS_READY_LAND_MS;
+  else if(inTheAir())heldStart.landMs=0;
+  else heldStart.landMs+=ms;
+  if(heldStart.landMs>=FS_READY_LAND_MS)heldStart.on=false;
+}
+// Once a hold for the freestyle run (it would begin every step); a gate run
+// says it at each gate 0 passed.
+function sayHeldStart(once){if(once&&heldStart.said)return;heldStart.said=true;toast(HELD_START_TOAST);}
 function fsGeo(){
   if(fsRun.geoMap!==currentMap){fsRun.geoMap=currentMap;fsRun.geo=geoHash(colliders);}
   return fsRun.geo;
@@ -4768,9 +4794,12 @@ function fsRunTick(ms){
     else fsRun.landMs+=ms;
     if(fsRun.landMs>=FS_READY_LAND_MS)tricks.runReady();
   }else if(cs.armed&&inTheAir()&&!threeD&&!replayOn&&!builderOn){
-    const mode=fsMode();
-    fsRun.acro=mode!=='angle';fsRun.map=currentMap;fsRun.build=currentBuild;fsRun.core=core.kind;fsRun.landMs=0;
-    tricks.beginRun(fsKey(mode));
+    if(heldStart.on)sayHeldStart(true); // not from a held flying start: down first
+    else{
+      const mode=fsMode();
+      fsRun.acro=mode!=='angle';fsRun.map=currentMap;fsRun.build=currentBuild;fsRun.core=core.kind;fsRun.landMs=0;
+      tricks.beginRun(fsKey(mode));
+    }
   }
   fsRunShow();
   if(tricks.runState()==='idle'){
@@ -11515,7 +11544,8 @@ function simPaused(){return replayOn||tuneThumbWait||(looks&&looks.menuOpen)||bu
 // Tune held on touch sticks during a timed run (a race, the sprint, a Daily,
 // the 60 s freestyle run) ends that run: no post, no best. Its clock is the
 // sim clock, so a hold would be a free line-up before every gate, unseen by
-// the Worker's replay. Free flight is only held.
+// the Worker's replay. Free flight is only held. Held in the air, no run
+// then begins until the quad has been down (heldStart).
 const TUNE_ENDS_RUN_TOAST='RUN ENDED · TUNE OPENED';
 function timedRunLive(){return runActive||!!(tricks&&tricks.runState()==='running');}
 // Whether a run was ended. A freestyle run past its 60 s is over already:
@@ -11551,6 +11581,7 @@ function dropThumbWaitToast(){
 function watchTuneHold(){
   const held=tuneHolds();
   if(held&&timedRunLive())endTimedRun(!tunePanelWas);
+  if(held&&!tuneHeldWas)holdStartFlying(); // no run then begins from where it holds (heldStart)
   tunePanelWas=stickPanelEl.classList.contains('open');
   if(tuneHeldWas&&!held&&waitArmed()&&stickInputKind()==='touch')tuneThumbWait=true;
   tuneHeldWas=held;
@@ -11680,6 +11711,7 @@ function stepCore(frameMs,now){
   syncStateFromCore();
   tdLatchFrame();
   countFlight(simClockMs-simAtMs);
+  tickHeldStart(simClockMs-simAtMs);
   tickRaceOffer(simClockMs-simAtMs);
   fsRunTick(simClockMs-simAtMs);
   if(runActive&&core.kind==='js')runSawJs=true;
