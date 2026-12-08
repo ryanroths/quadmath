@@ -165,12 +165,16 @@ test('Tune on touch sticks holds the flight; the launch card\'s Tune is a round 
   // gamepad) is a pause, as the menu is; nothing arms under it, the keyboard
   // offer (Enter's switch disarms) waits, the sticks and touch bar take no touch.
   has("function tuneHolds(){return stickPanelEl.classList.contains('open')&&stickInputKind()==='touch';}", 'touch sticks only');
+  has('function simPaused(){return replayOn||tuneThumbWait||(looks&&looks.menuOpen)||', 'the thumb wait after it, a pause');
   has('||(feel&&feel.promptOpen)||tuneHolds()||!!resultAsk;}', 'a pause');
   // The race and lap clocks read the sim clock, so the hold stops them too.
   has('function simNowMs(){return simClockMs;}', 'race time is sim time');
   has("  if(tuneHolds()){toast('CLOSE TUNE TO ARM');return false;}\n", 'no arming under it');
-  has("&&!document.body.classList.contains('menu-open')&&!tuneHolds()&&", 'no keyboard offer under it');
-  has('body.touch-on:has(#panel.open) #touchLayer .vstick,body.touch-on:has(#panel.open) #touchBtns{pointer-events:none}', 'sticks drawn, not live');
+  has("&&!document.body.classList.contains('menu-open')&&!tuneHolds()&&!tuneThumbWait&&", 'no keyboard offer under it or in the thumb wait');
+  has('  body.touch-on:has(#panel.open) #touchBtns{pointer-events:none}\n', 'ARM, ANGLE, RESPAWN take no touch under it');
+  assert.ok(!html.includes('#panel.open) #touchLayer .vstick'), 'the sticks stay live under it: a thumb put back on the throttle there counts');
+  // Held or in the thumb wait, Space (toggleArm) does nothing: no mid-air disarm.
+  has("  if(e.code==='Space'&&touchCtl&&touchCtl.enabled&&!gpConnected&&!replayOn&&(tuneHolds()||tuneThumbWait)){e.preventDefault();return;}\n", 'no Space');
   // The round trip: every close but the menu's own goes through closeTune.
   has("document.getElementById('panelClose').onclick=closeTune;", 'CLOSE');
   // Tab and TUNE open Tune with no trip (only the launch card's Tune is one).
@@ -182,7 +186,9 @@ test('Tune on touch sticks holds the flight; the launch card\'s Tune is a round 
   has("hideMenuLayer();toggleStartMenu(false);tuneFromLaunch=launch;tuneLaunchArmed=coreArmed();panel.classList.add('open');syncBuildUI();", 'set after the menu closes');
   has("  if(tuneFromLaunch){const a=coreArmed();if(a&&!tuneLaunchArmed)tuneFromLaunch=false;tuneLaunchArmed=a;}", 'armed there: over (not a quad armed before Home)');
   // Held, Tune's Radio still finds a pad (the hold ends as touch goes off).
-  has('function pollInput(){\n  if(tuneHolds())watchPadsHeld();\n  if(simPaused()){lastPollUs=null;return;}\n', 'the pads watched under the hold');
+  has('function pollInput(){\n  watchTuneHold();\n  if(tuneHolds()||tuneThumbWait)watchPadsHeld();\n  if(simPaused()){lastPollUs=null;return;}\n', 'the pads watched under the hold and the thumb wait');
+  // A timed run ends, and the thumb wait starts, before the poll or the frame steps.
+  has("tuneLaunchArmed=a;} // armed under the launch card's Tune: closing it flies on\n  watchTuneHold();", 'the frame loop, before it steps');
   // Touch: icons only at any width, key hints gone; the width rule stays as it was.
   has('  @media (max-width:720px){#hudBtns .hud-lbl,#fpsHud{display:none}#touchBtns{left:calc(50% - 44px)}}\n', 'the width rule');
   has('body.touch-on #hudBtns .hud-lbl,body.touch-on #fpsHud,body.touch-on .key-hint{display:none}', 'touch sticks');
@@ -194,6 +200,165 @@ test('Tune on touch sticks holds the flight; the launch card\'s Tune is a round 
   assert.ok(coarse, 'the phone Tune block');
   for (const k of ['#panel input[type=checkbox]{width:24px;height:24px}', '#panelClose{width:100%;', 'padding-bottom:calc(var(--hud-floor) + 16px)', "#gear::after,#menuBtn::after{content:'';position:absolute;inset:-19px -2px 0}"])
     assert.ok(coarse[0].includes(k), 'phone Tune: ' + k);
+});
+
+// The new pieces run in Node, with the page's names stubbed (with(env)).
+function tuneHoldRig() {
+  const html = readFileSync(join(root, 'sim.html'), 'utf8').replace(/\r\n/g, '\n');
+  const a = html.indexOf("const TUNE_ENDS_RUN_TOAST='RUN ENDED · TUNE OPENED';");
+  const w = html.indexOf('function watchTuneHold(){', a);
+  assert.ok(a > 0 && w > a, 'the run end and the thumb wait');
+  const src = html.slice(a, html.indexOf('\n}\n', w) + 3);
+  const env = {
+    runActive: false, open: false, kind: 'touch', armed: true, side: 'left', active: { L: null, R: null }, fs: 'idle', fsLeft: 0,
+    replayOn: false, builderOn: false, resultAsk: null, menuOpen: false, calls: [], toasts: [], text: '', opacity: '', action: false,
+    core: 'js', auxArm: true, turtle: null,
+  };
+  const page = {
+    get runActive() { return env.runActive; }, get replayOn() { return env.replayOn; }, get builderOn() { return env.builderOn; }, get resultAsk() { return env.resultAsk; },
+    leaveRace: () => { env.calls.push('leaveRace'); env.runActive = false; },
+    updateLapOSD: () => { env.calls.push('updateLapOSD'); },
+    stickPanelEl: { classList: { contains: (c) => c === 'open' && env.open } },
+    core: { get kind() { return env.core; }, aux: { get arm() { return env.auxArm; } }, get turtlePhase() { return env.turtle; } },
+    tricks: {
+      runState: () => env.fs,
+      // As sim-tricks.js: past its time a void ends the run by the time (false).
+      voidRun: (why) => { env.calls.push('voidRun:' + why); if (env.fs !== 'running') return false; if (env.fsLeft <= 0) { env.fs = 'done'; return false; } env.fs = 'idle'; return true; },
+    },
+    toast: (m) => { env.toasts.push(m); env.text = m; env.opacity = '1'; },
+    toastEl: { get textContent() { return env.text; }, classList: { contains: (c) => c === 'has-action' && env.action },
+      style: { get opacity() { return env.opacity; }, set opacity(v) { env.opacity = String(v); } } },
+    toastTimer: 0, clearTimeout: () => {},
+    tuneHolds: () => env.open && env.kind === 'touch', coreArmed: () => env.armed, stickInputKind: () => env.kind,
+    touchThrottleSide: () => (env.kind === 'touch' ? env.side : null), touchCtl: { state: { active: env.active } },
+    document: { body: { classList: { contains: (c) => c === 'menu-open' && env.menuOpen } } },
+  };
+  // eslint-disable-next-line no-new-func
+  const fns = new Function('page', `with (page) { ${src} return { watchTuneHold, endTimedRun, timedRunLive, wait: () => tuneThumbWait }; }`)(page);
+  return { env, ...fns };
+}
+
+test('Tune held on touch sticks during a timed run ends it (RUN ENDED · TUNE OPENED, nothing kept); free flight only holds; closed over an armed quad, the flight waits for a thumb on the throttle stick (TOUCH THROTTLE TO FLY)', () => {
+  // A gate run (a race, the sprint, a Daily): left (leaveRace), said once.
+  let r = tuneHoldRig();
+  r.env.runActive = true; r.env.open = true;
+  r.watchTuneHold(); r.watchTuneHold();
+  assert.deepEqual(r.env.calls, ['leaveRace', 'updateLapOSD', 'voidRun:tune'], 'the lap panel drawn without it');
+  assert.deepEqual(r.env.toasts, ['RUN ENDED · TUNE OPENED'], 'said once');
+  // A hold that began under an open Tune (a radio gone on a phone: touch on):
+  // the run ends, added to what is said, not blamed on Tune.
+  r = tuneHoldRig();
+  r.env.kind = 'radio'; r.env.runActive = true; r.env.open = true;
+  r.watchTuneHold();
+  assert.deepEqual(r.env.calls, [], 'a radio: no hold');
+  r.env.kind = 'touch'; r.env.text = 'CONTROLLER GONE — TOUCH'; r.env.opacity = '1';
+  r.watchTuneHold();
+  assert.deepEqual(r.env.toasts, ['CONTROLLER GONE — TOUCH · RUN ENDED']);
+  r = tuneHoldRig();
+  r.env.kind = 'radio'; r.env.runActive = true; r.env.open = true; r.watchTuneHold();
+  r.env.kind = 'touch'; r.watchTuneHold();
+  assert.deepEqual(r.env.toasts, ['RUN ENDED'], 'nothing up: said alone');
+  // The 60 s freestyle run with time left: voided, said.
+  r = tuneHoldRig();
+  r.env.fs = 'running'; r.env.fsLeft = 20; r.env.open = true;
+  r.watchTuneHold();
+  assert.equal(r.env.fs, 'idle', 'voided: no score, no best');
+  assert.deepEqual(r.env.toasts, ['RUN ENDED · TUNE OPENED']);
+  // Past its 60 s it is over: ended by the time, its score kept, not said.
+  r = tuneHoldRig();
+  r.env.fs = 'running'; r.env.fsLeft = 0; r.env.open = true;
+  r.watchTuneHold();
+  assert.equal(r.env.fs, 'done');
+  assert.deepEqual(r.env.toasts, []);
+  // Free flight: held, nothing ended, nothing said.
+  r = tuneHoldRig();
+  r.env.open = true;
+  r.watchTuneHold();
+  assert.deepEqual(r.env.toasts, []);
+  assert.equal(r.timedRunLive(), false);
+  // A keyboard (no hold): a run flies on under Tune.
+  r = tuneHoldRig();
+  r.env.kind = 'keyboard'; r.env.runActive = true; r.env.open = true;
+  r.watchTuneHold();
+  assert.deepEqual(r.env.calls, [], 'no hold, no end');
+  // CLOSE over an armed quad: the wait, said; the thumb on the other stick
+  // (Mode 2: the right) is not the throttle; on the throttle stick it flies on.
+  r = tuneHoldRig();
+  r.env.open = true; r.watchTuneHold();
+  assert.equal(r.wait(), false, 'no wait while Tune is open');
+  r.env.open = false; r.watchTuneHold();
+  assert.equal(r.wait(), true, 'the wait after CLOSE');
+  assert.deepEqual(r.env.toasts, ['TOUCH THROTTLE TO FLY']);
+  r.env.active.R = 7; r.watchTuneHold();
+  assert.equal(r.wait(), true, 'the right stick is not the throttle in Mode 2');
+  r.env.active.L = 3; r.watchTuneHold();
+  assert.equal(r.wait(), false, 'the thumb on the throttle: flying');
+  assert.equal(r.env.opacity, '0', 'its line gone');
+  // Mode 1: the throttle is the right stick.
+  r = tuneHoldRig();
+  r.env.side = 'right'; r.env.open = true; r.watchTuneHold(); r.env.open = false; r.watchTuneHold();
+  r.env.active.L = 1; r.watchTuneHold();
+  assert.equal(r.wait(), true);
+  r.env.active.R = 2; r.watchTuneHold();
+  assert.equal(r.wait(), false);
+  // A thumb held on the throttle through Tune: no wait at all.
+  r = tuneHoldRig();
+  r.env.active.L = 4; r.env.open = true; r.watchTuneHold(); r.env.open = false; r.watchTuneHold();
+  assert.equal(r.wait(), false);
+  assert.deepEqual(r.env.toasts, []);
+  // Disarmed at CLOSE (on the pad, after RESET QUAD): no wait.
+  r = tuneHoldRig();
+  r.env.armed = false; r.env.open = true; r.watchTuneHold(); r.env.open = false; r.watchTuneHold();
+  assert.equal(r.wait(), false);
+  // Over when disarmed, or when touch stops being the input (a pad picked).
+  for (const end of [(e) => { e.armed = false; }, (e) => { e.kind = 'radio'; }]) {
+    r = tuneHoldRig();
+    r.env.open = true; r.watchTuneHold(); r.env.open = false; r.watchTuneHold();
+    assert.equal(r.wait(), true);
+    end(r.env); r.watchTuneHold();
+    assert.equal(r.wait(), false);
+  }
+  // On bf the frame's armed is stale while paused: ARM (aux.arm off) ends the wait.
+  r = tuneHoldRig();
+  r.env.core = 'bf'; r.env.open = true; r.watchTuneHold(); r.env.open = false; r.watchTuneHold();
+  assert.equal(r.wait(), true);
+  r.env.auxArm = false; r.watchTuneHold();
+  assert.equal(r.wait(), false, 'a bf disarm in the wait ends it');
+  assert.equal(r.env.opacity, '0');
+  r = tuneHoldRig();
+  r.env.core = 'bf'; r.env.auxArm = false; r.env.turtle = 1; r.env.open = true; r.watchTuneHold(); r.env.open = false; r.watchTuneHold();
+  assert.equal(r.wait(), true, 'turtle counts as armed');
+  // The wait's line goes while another wait covers it (Tune again, the menu,
+  // a replay, the builder, the result card), and a thumb then is not the
+  // pilot's on the stick; it comes back after.
+  for (const [what, on, off] of [['Tune again', (e) => { e.open = true; }, (e) => { e.open = false; }], ['the menu', (e) => { e.menuOpen = true; }, (e) => { e.menuOpen = false; }],
+    ['a replay', (e) => { e.replayOn = true; }, (e) => { e.replayOn = false; }], ['the builder', (e) => { e.builderOn = true; }, (e) => { e.builderOn = false; }],
+    ['the result card', (e) => { e.resultAsk = {}; }, (e) => { e.resultAsk = null; }]]) {
+    r = tuneHoldRig();
+    r.env.open = true; r.watchTuneHold(); r.env.open = false; r.watchTuneHold();
+    assert.equal(r.env.opacity, '1', what + ': the line up first');
+    on(r.env); r.watchTuneHold();
+    assert.ok(r.wait() && r.env.opacity === '0' && r.env.toasts.length === 1, what + ': the line gone, still waiting');
+    r.env.active.L = 9; r.watchTuneHold();
+    assert.equal(r.wait(), true, what + ': a touch under it does not end the wait');
+    r.env.active.L = null; off(r.env); r.watchTuneHold();
+    assert.ok(r.wait() && r.env.opacity === '1' && r.env.toasts.length === 2, what + ': back, said again');
+  }
+  // The thumb down with another toast up: that toast stays.
+  r = tuneHoldRig();
+  r.env.open = true; r.watchTuneHold(); r.env.open = false; r.watchTuneHold();
+  r.env.text = 'CLOSE TUNE TO ARM'; r.env.opacity = '1'; r.env.active.L = 2; r.watchTuneHold();
+  assert.ok(!r.wait() && r.env.opacity === '1' && r.env.text === 'CLOSE TUNE TO ARM', 'another toast left alone');
+  // Said only while it is the only wait (not under the menu), and over
+  // another toast only once that one has faded.
+  r = tuneHoldRig();
+  r.env.open = true; r.watchTuneHold(); r.env.menuOpen = true; r.env.open = false; r.watchTuneHold();
+  assert.equal(r.wait(), true);
+  assert.deepEqual(r.env.toasts, [], 'not over the menu');
+  r.env.menuOpen = false; r.env.text = 'SOUND ON'; r.env.opacity = '1'; r.watchTuneHold();
+  assert.deepEqual(r.env.toasts, [], 'not over a toast still up');
+  r.env.opacity = '0'; r.watchTuneHold();
+  assert.deepEqual(r.env.toasts, ['TOUCH THROTTLE TO FLY'], 'once it fades');
 });
 
 // ---------- Chrome ----------
@@ -398,6 +563,13 @@ test('first flights in Chrome: the input pick, the arm said, the arm frame', { t
           await sleep(60);
           await cdp(ws, 'Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
         },
+        // A finger put on it and kept there (a thumb on a stick); touchUp lifts it.
+        touchDown: async (sel) => {
+          const b = await evaluate(ws, `(() => { const e = document.querySelector(${JSON.stringify(sel)}); if (!e) return null; const r = e.getBoundingClientRect(); return r.width ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : null; })()`);
+          assert.ok(b, sel + ' on screen');
+          await cdp(ws, 'Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: b.x, y: b.y }] });
+        },
+        touchUp: () => cdp(ws, 'Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }),
         view: (vw, vh) => cdp(ws, 'Emulation.setDeviceMetricsOverride', { width: vw, height: vh, deviceScaleFactor: opts.mobile ? 3 : 1, mobile: !!opts.mobile }),
       };
       await flow(api);
@@ -727,7 +899,7 @@ test('first flights in Chrome: the input pick, the arm said, the arm frame', { t
       });
     });
 
-    await t.test('Tune on a phone: the HUD is icons only and Tune names no keys; armed in the air, Tune holds the flight (the clock and the quad still, ARM beside it takes no tap, no arming) and CLOSE flies on; the close at the top, still there scrolled down, and a tap closes Tune (two landscape screens)', async () => {
+    await t.test('Tune on a phone: the HUD is icons only and Tune names no keys; armed in the air, Tune ends the 60 s run (RUN ENDED · TUNE OPENED) and holds the flight (the clock and the quad still, ARM beside it takes no tap, no arming); after CLOSE it waits for a thumb on the throttle (TOUCH THROTTLE TO FLY), a thumb held through Tune or put down under it flies on at once, ARM in the wait disarms and ends it; the close at the top, still there scrolled down, and a tap closes Tune (two landscape screens)', async () => {
       await pass({ mobile: true, view: [844, 390], query: 'map=rig' }, async (a) => {
         await a.js(NO_SLIDE);
         let h = await a.js(`await I.frames(3); const d = (q) => { const e = document.querySelector(q); return e ? getComputedStyle(e).display : 'missing'; };
@@ -742,14 +914,20 @@ test('first flights in Chrome: the input pick, the arm said, the arm frame', { t
           s.setTestStick({ r: 0, p: 0, y: 0, t: 0.42 });
           const c = s.coreState(); return JSON.stringify({ armed: !!c.armed, z: c.position.z, kind: s.armHelp().kind });`);
         assert.ok(h.armed && h.z > 0.25 && h.kind === 'touch', 'armed in the air on touch: ' + JSON.stringify(h));
+        // Free flight's takeoff began a 60 s freestyle run: Tune ends it.
+        h = await a.js(`await I.until(() => window._tricks.runState() === 'running', 5000); return JSON.stringify({ fs: window._tricks.runState() });`);
+        assert.equal(h.fs, 'running', 'a 60 s run under way');
         await a.tapSel('#gear');
         // Frames run (the positive), the sim clock and the quad do not.
         h = await a.js(`await I.until(() => document.getElementById('panel').classList.contains('open'), 3000); await I.frames(2);
+          const said = document.getElementById('toast').textContent, fs = window._tricks.runState(), result = window._tricks.runResult();
           const pos = () => { const p = s.coreState().position; return [p.x, p.y, p.z]; };
           const c0 = s.simClockMs(), p0 = pos(), t0 = performance.now();
           await I.frames(12); await I.until(() => performance.now() - t0 > 800, 3000);
           return JSON.stringify({ open: document.getElementById('panel').classList.contains('open'), paused: s.resultCard().paused,
-            dClock: s.simClockMs() - c0, p0, p1: pos(), armed: !!s.coreState().armed });`);
+            dClock: s.simClockMs() - c0, p0, p1: pos(), armed: !!s.coreState().armed, said, fs, result });`);
+        assert.equal(h.said, 'RUN ENDED · TUNE OPENED', 'the run ended, said: ' + JSON.stringify(h));
+        assert.ok(h.fs === 'idle' && h.result === null, 'voided: no score, no best: ' + JSON.stringify(h));
         assert.ok(h.open && h.paused, 'Tune open, a pause: ' + JSON.stringify(h));
         assert.equal(h.dClock, 0, 'the sim clock holds: ' + JSON.stringify(h));
         assert.deepEqual(h.p1, h.p0, 'the quad holds where it was');
@@ -759,11 +937,53 @@ test('first flights in Chrome: the input pick, the arm said, the arm frame', { t
           return JSON.stringify({ armed: !!s.coreState().armed, ok, toast: document.getElementById('toast').textContent });`);
         assert.equal(h.armed, true, 'ARM beside Tune takes no tap: ' + JSON.stringify(h));
         assert.ok(h.ok === false && h.toast === 'CLOSE TUNE TO ARM', 'no arming under Tune: ' + JSON.stringify(h));
+        // CLOSE: the flight waits for a thumb on the throttle stick (Mode 2:
+        // the left), said once the toast before it has gone.
+        const THR = '#touchLayer [data-stick="L"]';
         await a.tapSel('#panelClose');
-        h = await a.js(`const c0 = s.simClockMs(); await I.until(() => s.simClockMs() > c0 + 200, 8000);
-          const out = { open: document.getElementById('panel').classList.contains('open'), paused: s.resultCard().paused, d: s.simClockMs() - c0, armed: !!s.coreState().armed };
-          s.setTestStick({ r: 0, p: 0, y: 0, t: 0 }); return JSON.stringify(out);`);
-        assert.ok(!h.open && !h.paused && h.d > 200 && h.armed, 'CLOSE: flying on, still armed: ' + JSON.stringify(h));
+        h = await a.js(`const t = document.getElementById('toast');
+          await I.until(() => t.textContent === 'TOUCH THROTTLE TO FLY' && t.style.opacity === '1', 4000);
+          const c0 = s.simClockMs(), t0 = performance.now(); await I.frames(6); await I.until(() => performance.now() - t0 > 500, 3000);
+          return JSON.stringify({ open: document.getElementById('panel').classList.contains('open'), paused: s.resultCard().paused, d: s.simClockMs() - c0,
+            armed: !!s.coreState().armed, said: t.textContent, mode: window._touch.settings.mode, thumb: window._touch.state.active.L });`);
+        assert.ok(!h.open && h.paused && h.d === 0 && h.armed, 'CLOSE: still held, armed: ' + JSON.stringify(h));
+        assert.ok(h.said === 'TOUCH THROTTLE TO FLY' && h.mode === 2 && h.thumb == null, 'said, no thumb on it: ' + JSON.stringify(h));
+        await a.touchDown(THR);
+        h = await a.js(`const c0 = s.simClockMs(); await I.until(() => s.simClockMs() > c0 + 200, 8000); const t = document.getElementById('toast');
+          return JSON.stringify({ paused: s.resultCard().paused, d: s.simClockMs() - c0, armed: !!s.coreState().armed, thumb: window._touch.state.active.L,
+            said: t.style.opacity === '1' ? t.textContent : '', fs: window._tricks.runState() });`);
+        assert.ok(!h.paused && h.d > 200 && h.armed && h.thumb != null, 'the thumb on the throttle: flying on, armed: ' + JSON.stringify(h));
+        assert.notEqual(h.said, 'TOUCH THROTTLE TO FLY', 'its line gone');
+        assert.equal(h.fs, 'running', 'a new 60 s run, from the air');
+        // A thumb kept on the throttle through Tune: no wait at all.
+        await a.js(`document.getElementById('gear').click(); await I.until(() => s.resultCard().paused, 3000); await I.frames(2); return 1;`);
+        h = await a.js(`const thumb = window._touch.state.active.L; document.getElementById('panelClose').click(); await I.frames(2);
+          const c0 = s.simClockMs(); await I.until(() => s.simClockMs() > c0 + 200, 8000);
+          return JSON.stringify({ thumb, paused: s.resultCard().paused, d: s.simClockMs() - c0, armed: !!s.coreState().armed });`);
+        assert.ok(h.thumb != null && !h.paused && h.d > 200 && h.armed, 'a thumb held through Tune: flying on at once: ' + JSON.stringify(h));
+        await a.touchUp();
+        h = await a.js(`await I.frames(2); return JSON.stringify({ thumb: window._touch.state.active.L });`);
+        assert.equal(h.thumb, null, 'lifted');
+        // A thumb put back on the throttle while Tune is open (the sticks stay
+        // live under it): flying on at CLOSE.
+        await a.js(`document.getElementById('gear').click(); await I.until(() => s.resultCard().paused, 3000); await I.frames(2); return 1;`);
+        await a.touchDown(THR);
+        h = await a.js(`await I.frames(2); const thumb = window._touch.state.active.L; document.getElementById('panelClose').click(); await I.frames(2);
+          const c0 = s.simClockMs(); await I.until(() => s.simClockMs() > c0 + 200, 8000);
+          return JSON.stringify({ thumb, paused: s.resultCard().paused, d: s.simClockMs() - c0, armed: !!s.coreState().armed });`);
+        assert.ok(h.thumb != null && !h.paused && h.d > 200 && h.armed, 'a thumb put down under Tune: flying on at CLOSE: ' + JSON.stringify(h));
+        await a.touchUp();
+        // ARM in the wait (bf: the frame's armed is stale while paused): disarmed, the wait over.
+        await a.js(`document.getElementById('gear').click(); await I.until(() => s.resultCard().paused, 3000); await I.frames(2);
+          document.getElementById('panelClose').click(); await I.frames(4); return 1;`);
+        h = await a.js(`return JSON.stringify({ paused: s.resultCard().paused, open: document.getElementById('panel').classList.contains('open'), core: s.core() });`);
+        assert.ok(h.paused && !h.open && h.core === 'bf', 'waiting, on bf: ' + JSON.stringify(h));
+        await a.tapSel('#touchArm');
+        h = await a.js(`await I.until(() => !s.resultCard().paused && !s.coreState().armed, 5000); const t = document.getElementById('toast');
+          return JSON.stringify({ paused: s.resultCard().paused, armed: !!s.coreState().armed, said: t.style.opacity === '1' ? t.textContent : '' });`);
+        assert.ok(!h.paused && !h.armed, 'ARM in the wait: disarmed, the wait over: ' + JSON.stringify(h));
+        assert.notEqual(h.said, 'TOUCH THROTTLE TO FLY', 'its line gone');
+        await a.js(`s.setTestStick({ r: 0, p: 0, y: 0, t: 0 }); await I.frames(2); return 1;`);
         for (const [vw, vh] of [[844, 390], [667, 375]]) {
           const size = vw + 'x' + vh;
           await a.view(vw, vh);
@@ -778,6 +998,9 @@ test('first flights in Chrome: the input pick, the arm said, the arm frame', { t
           r = await a.js(`await I.wait(500); ${TUNE}`);
           assert.equal(r.open, false, size + ': a tap closes Tune');
         }
+        // Disarmed: no thumb wait after those closes.
+        h = await a.js(`await I.frames(4); return JSON.stringify({ paused: s.resultCard().paused, armed: !!s.coreState().armed });`);
+        assert.ok(!h.paused && !h.armed, 'no wait over a disarmed quad: ' + JSON.stringify(h));
         // Armed in the air, MENU, Home: the launch card. Its Tune holds the
         // armed quad, and CLOSE is the launch card again (armed before Home
         // does not end the trip).

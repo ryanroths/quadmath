@@ -610,10 +610,11 @@
      reach, not just transparent. */
   body.menu-open #touchLayer{visibility:hidden}
   body:has(#panel.open) #feelHud{opacity:0}
-  /* Tune open over touch sticks holds the flight (tuneHolds): the sticks and
-     ARM/ANGLE/RESPAWN take no touch under it. They stay drawn: Tune's stick
-     Size and Opacity show on them. */
-  body.touch-on:has(#panel.open) #touchLayer .vstick,body.touch-on:has(#panel.open) #touchBtns{pointer-events:none}
+  /* Tune open over touch sticks holds the flight (tuneHolds): ARM/ANGLE/
+     RESPAWN take no touch under it. The sticks stay live (the held sim reads
+     none of it): a thumb put back on the throttle before CLOSE flies on at
+     once (watchTuneHold). Tune's stick Size and Opacity show on them. */
+  body.touch-on:has(#panel.open) #touchBtns{pointer-events:none}
   .seg{display:flex;gap:6px;margin-bottom:10px}
   #radioDevice,#radioPreset,#armSwitch,#droneType,#ratesType,#ratePreset,#bfRatePreset,#camTiltPreset,#fpvStyle,#speedUnits,#qualityPanel,#touchStickMode{width:100%;margin-bottom:8px;background:rgba(8,9,12,.55);
     color:var(--txt);border:1px solid var(--line);border-radius:10px;padding:7px 8px;font-family:inherit}
@@ -5628,7 +5629,10 @@ addEventListener('keydown',e=>{
   // in place of the key's touch-mode job: Space armed with no throttle the
   // keys could fly, an arrow nudged the Cam. A focused select keeps its arrows.
   // Not behind the menu or a held Tune: Enter's switch disarms, mid-air.
-  if(touchCtl&&touchCtl.enabled&&!gpConnected&&!replayOn&&!e.altKey&&!e.ctrlKey&&!e.metaKey&&!document.body.classList.contains('menu-open')&&!tuneHolds()&&!(e.target&&e.target.tagName==='SELECT')){
+  // Held by Tune, or waiting for the thumb after it, Space does nothing: its
+  // job here (toggleArm) would disarm the quad in the air.
+  if(e.code==='Space'&&touchCtl&&touchCtl.enabled&&!gpConnected&&!replayOn&&(tuneHolds()||tuneThumbWait)){e.preventDefault();return;}
+  if(touchCtl&&touchCtl.enabled&&!gpConnected&&!replayOn&&!e.altKey&&!e.ctrlKey&&!e.metaKey&&!document.body.classList.contains('menu-open')&&!tuneHolds()&&!tuneThumbWait&&!(e.target&&e.target.tagName==='SELECT')){
     const k=e.key.toLowerCase();
     if(k==='enter'&&keyboardOfferUp()){e.preventDefault();setInputChoice('keyboard');return;}
     if(e.code==='Space'||k==='w'||k.startsWith('arrow')){
@@ -11507,7 +11511,59 @@ let last=performance.now();
 // covers the right stick and the battery card, so nothing flies under it.
 // Keyboard, radio and gamepad fly on with Tune open, as before.
 function tuneHolds(){return stickPanelEl.classList.contains('open')&&stickInputKind()==='touch';}
-function simPaused(){return replayOn||(looks&&looks.menuOpen)||builderOn||(feel&&feel.promptOpen)||tuneHolds()||!!resultAsk;}
+function simPaused(){return replayOn||tuneThumbWait||(looks&&looks.menuOpen)||builderOn||(feel&&feel.promptOpen)||tuneHolds()||!!resultAsk;}
+// Tune held on touch sticks during a timed run (a race, the sprint, a Daily,
+// the 60 s freestyle run) ends that run: no post, no best. Its clock is the
+// sim clock, so a hold would be a free line-up before every gate, unseen by
+// the Worker's replay. Free flight is only held.
+const TUNE_ENDS_RUN_TOAST='RUN ENDED · TUNE OPENED';
+function timedRunLive(){return runActive||!!(tricks&&tricks.runState()==='running');}
+// Whether a run was ended. A freestyle run past its 60 s is over already:
+// voidRun ends it by the time, its score kept (sim-tricks.js), unsaid here.
+// opened: Tune itself just opened; else the hold began under an open Tune
+// (a pad gone, touch on), and the end is added to what is said.
+function endTimedRun(opened){
+  let ended=false;
+  if(runActive){leaveRace();updateLapOSD();ended=true;} // the lap panel too: the held sim draws no frame of it
+  if(tricks&&tricks.voidRun('tune'))ended=true;
+  if(!ended)return false;
+  const up=toastEl.style.opacity==='1'&&!toastEl.classList.contains('has-action')?toastEl.textContent:'';
+  toast(opened?TUNE_ENDS_RUN_TOAST:(up?up+' · RUN ENDED':'RUN ENDED'),{ms:2400});
+  return true;
+}
+// A held Tune closed over an armed quad: the flight waits for the thumb on
+// the throttle stick, then flies on at that thumb's throttle (a thumb lifted
+// during the hold drops nothing, auto-center on or off). Over once the quad
+// is disarmed or touch is not the input. Watched by the poll and the frame
+// loop, so it starts before either steps.
+const THUMB_WAIT_TOAST='TOUCH THROTTLE TO FLY';
+let tuneHeldWas=false,tuneThumbWait=false,tunePanelWas=false;
+// Armed as the pilot left it. On bf the frame's cs.armed is stale while the
+// sim is paused: ARM, Space or a replay disarm it as aux.arm.
+function waitArmed(){return coreArmed()&&(core.kind!=='bf'||!!core.aux.arm||core.turtlePhase!=null);}
+function thumbOnThrottle(){
+  const side=touchThrottleSide();
+  return !!side&&touchCtl.state.active[side==='left'?'L':'R']!=null;
+}
+function dropThumbWaitToast(){
+  if(toastEl.textContent===THUMB_WAIT_TOAST&&toastEl.style.opacity==='1'){clearTimeout(toastTimer);toastEl.style.opacity=0;}
+}
+function watchTuneHold(){
+  const held=tuneHolds();
+  if(held&&timedRunLive())endTimedRun(!tunePanelWas);
+  tunePanelWas=stickPanelEl.classList.contains('open');
+  if(tuneHeldWas&&!held&&waitArmed()&&stickInputKind()==='touch')tuneThumbWait=true;
+  tuneHeldWas=held;
+  if(!tuneThumbWait)return;
+  if(!waitArmed()||stickInputKind()!=='touch'){tuneThumbWait=false;dropThumbWaitToast();return;}
+  // Only while it is the only wait (a touch under the menu or the builder is
+  // not the pilot's thumb on the stick); said over another toast once that
+  // one fades.
+  const alone=!held&&!replayOn&&!builderOn&&!resultAsk&&!document.body.classList.contains('menu-open');
+  if(!alone){dropThumbWaitToast();return;}
+  if(thumbOnThrottle()){tuneThumbWait=false;dropThumbWaitToast();return;}
+  if(toastEl.style.opacity!=='1')toast(THUMB_WAIT_TOAST,{ms:600000});
+}
 // The trick detector runs on the sim clock: while it is on, the core calls
 // onTrickSample each time its clock reaches a multiple of SAMPLE_US (4 ms),
 // with the latest tick's state, so a trick reads the same at any frame rate.
@@ -12110,8 +12166,8 @@ function flyTestPilot(){
     if(c)core.input({r:+c.r||0,p:+c.p||0,y:+c.y||0,t:+c.t||0},core.simTimeUs);
   }catch(e){testPilotError=String(e&&e.stack||e);testPilot=null;}
 }
-// Under a held Tune (tuneHolds) the poll stops, as under the menu, but Tune's
-// Radio still answers as it did: a pad there is watched and picked (that ends
+// Under a held Tune (tuneHolds), and the thumb wait after it, the poll stops,
+// as under the menu, but Tune's Radio still answers as it did: a pad there is watched and picked (that ends
 // the hold: touch goes off), and the device list stays live.
 function watchPadsHeld(){
   padTracker.see(navigator.getGamepads&&navigator.getGamepads(),performance.now());
@@ -12122,7 +12178,8 @@ function watchPadsHeld(){
   fillDeviceUI();
 }
 function pollInput(){
-  if(tuneHolds())watchPadsHeld();
+  watchTuneHold();
+  if(tuneHolds()||tuneThumbWait)watchPadsHeld();
   if(simPaused()){lastPollUs=null;return;}
   const tUs=core.stamp(performance.now());
   if(tUs===null)return;
@@ -12322,6 +12379,7 @@ function loop(now){
   countReadyWatch();
   if(classBackdrop&&coreArmed())classBackdrop=null; // armed: this map is the pilot's now (followClassMap)
   if(tuneFromLaunch){const a=coreArmed();if(a&&!tuneLaunchArmed)tuneFromLaunch=false;tuneLaunchArmed=a;} // armed under the launch card's Tune: closing it flies on
+  watchTuneHold(); // before this frame steps: a timed run ends as Tune holds, the thumb wait starts as it closes
   if(looks)looks.tick(now);
   try{
     if(currentMap==='city')tickCityArt(cityWorld,now);
