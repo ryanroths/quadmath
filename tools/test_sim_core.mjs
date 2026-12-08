@@ -14,6 +14,7 @@ import * as THREE from '../vendor/three.module.min.js';
 import {
   WS, toScene, toModule, boxToModule, InputClock, bfChannels, createBfCore, createJsCore, armingFlagNames, contactPlant,
   auxRanges, pageAux, radioAux, rangeActive, AUX_CHANNELS, FLIP_STICK,
+  SIM_CORE_RELEASES, wasmShape, coreReleaseOf,
 } from '../sim-core-adapter.js';
 import { SimCore } from '../vendor/sim-core/sim-core.js';
 import { BOUNCE_MAPS } from '../sim-whoop.js';
@@ -894,12 +895,13 @@ test('a js-core run on a bf class (the 65, the 75) stays off the boards (PHYS MI
   assert.ok(start.includes("runSawJs=core.kind==='js';"));
   assert.ok(html.includes("if(runActive&&core.kind==='js')runSawJs=true;"));
   const finish = html.slice(html.indexOf('function noteRetentionFinish'), html.indexOf('async function maybeSubmitOnline'));
-  assert.ok(finish.includes('const offBoards=runOffBoards();'));
+  assert.ok(finish.includes('const offBoards=runOffBoards()||!!coreMismatch;'));
+  assert.ok(finish.includes("const offWhy=coreMismatch?'OLD CORE, RELOAD':'PHYS MISMATCH';"));
   // Weekly: neither the local board nor the online submit.
-  assert.ok(finish.includes("if(isWeeklyTrackId(id)&&offBoards){\n    extra=(extra?extra+' · ':'')+'PHYS MISMATCH';\n  }else if(isWeeklyTrackId(id)){"));
+  assert.ok(finish.includes("if(isWeeklyTrackId(id)&&offBoards){\n    extra=(extra?extra+' · ':'')+offWhy;\n  }else if(isWeeklyTrackId(id)){"));
   assert.ok(finish.indexOf('if(isWeeklyTrackId(id)&&offBoards)') < finish.indexOf('recordLocalBoard('));
   // Daily Line: not counted at all, neither the local PB nor the online board.
-  assert.ok(finish.includes("if(String(id)===String(today.trackId)&&offBoards){\n      extra=(extra?extra+' · ':'')+'PHYS MISMATCH';\n    }else if(String(id)===String(today.trackId)){"));
+  assert.ok(finish.includes("if(String(id)===String(today.trackId)&&offBoards){\n      extra=(extra?extra+' · ':'')+offWhy;\n    }else if(String(id)===String(today.trackId)){"));
   assert.ok(finish.indexOf('&&offBoards){') < finish.indexOf('recordDailyLineFinish('));
 
   // IMPORT CLI on bf: to Betaflight on top of the class config and Tune's
@@ -993,4 +995,113 @@ test('contactPlant scales only the crash threshold for a bounce map; setPlant re
     assert.ok(b.vx < 0, 'bounced back at ' + v);
   }
   assert.equal((await hit(rig, 12)).crashed, true);
+});
+
+// A wasm that says only its block lengths, as a sim-core release's does
+// (sc_plant_len, sc_fc_len, sc_state_len), and sc_world_ramp if ramps: an
+// old release's shape without its 270 KB.
+function shapeWasm({ plant, fc, state, ramps }) {
+  const leb = (n) => { const out = []; for (;;) { const b = n & 0x7f; n >>= 7; const done = (n === 0 && !(b & 0x40)) || (n === -1 && (b & 0x40)); out.push(done ? b : b | 0x80); if (done) return out; } };
+  const fns = [['sc_plant_len', plant], ['sc_fc_len', fc], ['sc_state_len', state]];
+  if (ramps) fns.push(['sc_world_ramp', 0]);
+  const section = (id, body) => [id, ...leb(body.length), ...body];
+  const name = (s) => [...leb(s.length), ...Buffer.from(s)];
+  const bytes = [0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00,
+    ...section(1, [1, 0x60, 0, 1, 0x7f]),
+    ...section(3, [fns.length, ...fns.map(() => 0)]),
+    ...section(7, [fns.length, ...fns.flatMap(([n], i) => [...name(n), 0x00, i])]),
+    ...section(10, [fns.length, ...fns.flatMap(([, v]) => { const body = [0, 0x41, ...leb(v), 0x0b]; return [body.length, ...body]; })])];
+  return new WebAssembly.Module(Uint8Array.from(bytes));
+}
+
+test('the bf core reads its own release off its wasm, not the page\'s SIM_CORE_VERSION', async () => {
+  const vendored = readFileSync('vendor/sim-core/VERSION', 'utf8').trim();
+  const shape = wasmShape(new WebAssembly.Module(readFileSync('vendor/sim-core/sim-core.wasm')));
+  assert.equal(coreReleaseOf(shape), vendored, `the vendored wasm (${JSON.stringify(shape)}) reads as the vendored VERSION: a release whose wasm reads as an older one's needs its own row (SIM_CORE_RELEASES) and a way to tell it apart`);
+  const keys = SIM_CORE_RELEASES.map((r) => [r.plant, r.fc, r.state, r.ramps].join());
+  assert.equal(new Set(keys).size, keys.length, 'no two releases read alike');
+  assert.equal(SIM_CORE_RELEASES[0].v, vendored, 'the newest row first: the vendored release');
+  // The last release's whole core under this page (the hazard of 2026-12-07:
+  // it loads and flies, silently) reads as itself.
+  assert.equal(coreReleaseOf(wasmShape(shapeWasm({ plant: 62, fc: 58, state: 45, ramps: false }))), 'v0.9.0');
+  assert.equal(coreReleaseOf(wasmShape(shapeWasm({ plant: 68, fc: 58, state: 45, ramps: true }))), 'v0.10.0');
+  assert.equal(coreReleaseOf(wasmShape(shapeWasm({ plant: 68, fc: 58, state: 45, ramps: false }))), null, 'a shape no release has');
+  assert.equal(wasmShape(null), null);
+  assert.equal(wasmShape(shapeWasm({ plant: 1, fc: 2, state: 3 })).plant, 1);
+  // On the core, and on the error when another release's wasm beside this
+  // page's files fails to configure.
+  const core = await ownerCore();
+  assert.equal(core.release, vendored);
+  assert.deepEqual(core.shape, shape);
+  class OldCore {
+    static async load() { return new OldCore(); }
+    constructor() { this.module = shapeWasm({ plant: 62, fc: 58, state: 45 }); }
+    configure() { throw new Error('plant block 62 doubles, sim-core.js has 68'); }
+  }
+  await assert.rejects(createBfCore({ SimCore: OldCore, wasm: null, airframe: {}, diff: '', world: {} }),
+    (err) => err.coreRelease === 'v0.9.0' && err.coreShape.plant === 62 && /plant block 62/.test(err.message));
+});
+
+test('sim.html: the console names the core\'s own release, and another release\'s core posts to no board and says to reload', () => {
+  const html = readFileSync('sim.html', 'utf8').replace(/\r\n/g, '\n');
+  // A function's source, to its closing brace (one-liners included).
+  const fn = (name) => {
+    const i = html.indexOf('function ' + name + '(');
+    assert.ok(i > 0, name);
+    let k = html.indexOf('{', i), depth = 0;
+    for (; k < html.length; k++) { if (html[k] === '{') depth++; else if (html[k] === '}' && --depth === 0) break; }
+    return html.slice(i, k + 1) + '\n';
+  };
+  assert.ok(!html.includes("console.info('sim-core '+SIM_CORE_VERSION"), 'not the page\'s constant');
+  assert.ok(html.includes("console.info(coreReadAs(bf.release,bf.shape)+': '+c.quad"), 'the load line reads the core');
+  assert.ok(html.includes("const oldCore=coreIsOld(bf.release,bf.shape);\n      if(oldCore)noteCoreMismatch(bf.release||'unknown');"));
+  // Told after the takeover's own toasts, its 0 ms one included (one toast
+  // element: the last call wins), and when the class changed while it loaded.
+  assert.match(fn('tellCoreMismatchLast'), /^function tellCoreMismatchLast\(\)\{setTimeout\(\(\)=>tellCoreMismatch\(true\),0\);\}/);
+  assert.match(fn('bfSayTookOver'), /setTimeout\([^]*,0\)/, 'the takeover\'s own deferred toast, on a 0 ms timer too: ours is set after it');
+  const told = html.indexOf("      if(oldCore)tellCoreMismatchLast();\n    });");
+  assert.ok(told > html.indexOf("if(jsArmed)bfSayTookOver();"), 'after the takeover toasts');
+  assert.ok(html.includes("if(!bfWanted()||droneType!==type){if(oldCore)tellCoreMismatchLast();return;}"));
+  assert.match(fn('coreOffBoards'), /if\(coreLocalBuild\(\)\)return true;\n\s*if\(coreMismatch\)\{tellCoreMismatch\(\);return true;\}/);
+  assert.match(fn('tellCoreMismatch'), /RELOAD IN A FEW MINUTES; RUNS DON\\'T POST TILL THEN/);
+  // The finish card asks no name for a run no board takes.
+  assert.match(fn('boardRunCheck'), /^function boardRunCheck\(run\)\{\n\s*if\(coreMismatch\)return \{ok:false,reason:'OLD CORE, RELOAD'\};/);
+  // In the page's terms (the functions as they are, a stand-in clock and toast).
+  const toasts = [];
+  const page = new Function('SIM_CORE_VERSION', 'toast', 'performance', 'console',
+    `let coreMismatch=null;let coreMismatchToldAt=-Infinity;${fn('coreLocalBuild')}${fn('coreIsOld')}${fn('noteCoreMismatch')}${fn('tellCoreMismatch')}${fn('coreOffBoards')}${fn('coreReadAs')}
+     return {coreOffBoards,coreIsOld,noteCoreMismatch,tellCoreMismatch,coreReadAs};`);
+  let now = 0;
+  const v9 = { plant: 62, fc: 58, state: 45, ramps: false }, v10 = { plant: 68, fc: 58, state: 45, ramps: true };
+  const p = page('v0.10.0', (m) => toasts.push(m), { now: () => now }, { warn() {} });
+  assert.equal(p.coreIsOld('v0.9.0', v9), true, 'a wasm read as another release');
+  assert.equal(p.coreIsOld(null, { plant: 99, fc: 58, state: 45, ramps: true }), true, 'a wasm read as no release known');
+  assert.equal(p.coreIsOld('v0.10.0', v10), false, 'this page\'s release');
+  assert.equal(p.coreIsOld(null, null), false, 'a wasm not read (no memory for the throwaway instance) is no proof');
+  assert.equal(p.coreIsOld(undefined, undefined), false, 'nor an adapter from before the check');
+  assert.equal(p.coreOffBoards(), false, 'this page\'s core posts');
+  p.noteCoreMismatch('v0.9.0');
+  assert.equal(p.coreOffBoards(), true, 'another release\'s does not');
+  assert.equal(toasts.length, 1, 'a refused post tells the pilot');
+  assert.match(toasts[0], /OLD CORE \(v0\.9\.0\)\. RELOAD IN A FEW MINUTES/);
+  now = 5000;
+  p.coreOffBoards();
+  assert.equal(toasts.length, 1, 'at most every 20 s');
+  p.tellCoreMismatch(true);
+  assert.equal(toasts.length, 2, 'a core just loaded is told at once');
+  now = 30000;
+  p.coreOffBoards();
+  assert.equal(toasts.length, 3, 'and a refused post 20 s on says it again');
+  assert.equal(p.coreReadAs('v0.9.0', v9), 'sim-core v0.9.0 (its wasm: plant 62, fc 58, state 45), the page is v0.10.0');
+  assert.equal(p.coreReadAs('v0.10.0', v10), 'sim-core v0.10.0 (its wasm: plant 68, fc 58, state 45, ramps)');
+  assert.equal(p.coreReadAs(null, null), 'sim-core (its wasm was not read; the page is v0.10.0)');
+  const local = page('v0.10.0-3-g0a1b2c3', (m) => toasts.push(m), { now: () => now }, { warn() {} });
+  assert.equal(local.coreIsOld('v0.10.0', v10), false, 'a local build is never another release (it posts nothing anyway)');
+  assert.equal(local.coreOffBoards(), true);
+  assert.equal(toasts.length, 3);
+  // A core that failed to configure says which release it read as; another
+  // release's gets the update message, not the classic-physics one.
+  assert.ok(html.includes("const stale=rel!==null&&coreIsOld(rel,e.coreShape);\n    if(stale)noteCoreMismatch(rel);\n    // Arming waited for it (bfLoadPending): say it is free now, on classic physics.\n    else if(droneType===type)toast('BETAFLIGHT DID NOT LOAD"));
+  // Told after a Playground refusal's toast (sayRefused, a 0 ms timer).
+  assert.ok(html.includes("    if(no){refusedToClassMap(currentMap,activeTrackId,no);resetQuad();}\n    // Another release's core: that outranks the refusal's toast.\n    if(stale)tellCoreMismatchLast();\n  });"));
 });

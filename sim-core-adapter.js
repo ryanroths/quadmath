@@ -605,13 +605,63 @@ export function bfClassDiff(diff, pids) {
   return String(diff).replace(/\s+$/, '') + lines.join('\n') + '\n';
 }
 
+// The sim-core releases by what each one's wasm says of itself: its plant,
+// FC and state block lengths, and whether it takes ramps (sc_world_ramp). The
+// wasm carries no version of its own (its only version strings are
+// Betaflight's, the same in every release), so this is how the page reads
+// which core it got rather than trusting its own SIM_CORE_VERSION: a cache
+// can hand it the last release's files. v0.6.0, v0.7.0 and v0.8.0 shipped the
+// same wasm, byte for byte (v0.7.0's physics moved in cli-policy.js), so they
+// are one row and read as one. A release whose wasm reads as an older row's
+// cannot be told apart from it here; tools/test_sim_core.mjs fails until it
+// has a row of its own (a sim-core version export, then).
+export const SIM_CORE_RELEASES = Object.freeze([
+  Object.freeze({ v: 'v0.10.0', plant: 68, fc: 58, state: 45, ramps: true }),
+  Object.freeze({ v: 'v0.9.0', plant: 62, fc: 58, state: 45, ramps: false }),
+  Object.freeze({ v: 'v0.6.0-v0.8.0', plant: 55, fc: 58, state: 45, ramps: false }),
+  Object.freeze({ v: 'v0.5.0', plant: 54, fc: 58, state: 45, ramps: false }),
+  Object.freeze({ v: 'v0.4.0', plant: 54, fc: 57, state: 45, ramps: false }),
+  Object.freeze({ v: 'v0.3.0', plant: 51, fc: 57, state: 45, ramps: false }),
+]);
+
+// What a compiled sim-core wasm says of itself (SIM_CORE_RELEASES), from a
+// throwaway instance of it; null if it cannot say.
+export function wasmShape(module) {
+  try {
+    if (!(module instanceof WebAssembly.Module)) return null;
+    const names = new Set(WebAssembly.Module.exports(module).map((e) => e.name));
+    const e = new WebAssembly.Instance(module, {}).exports;
+    if (e._initialize) e._initialize();
+    return { plant: e.sc_plant_len(), fc: e.sc_fc_len(), state: e.sc_state_len(), ramps: names.has('sc_world_ramp') };
+  } catch (err) {
+    return null;
+  }
+}
+
+// The release a wasm shape is (SIM_CORE_RELEASES), or null for none known.
+export function coreReleaseOf(shape) {
+  if (!shape) return null;
+  const r = SIM_CORE_RELEASES.find((x) => x.plant === shape.plant && x.fc === shape.fc && x.state === shape.state && x.ramps === shape.ramps);
+  return r ? r.v : null;
+}
+
 // SimCore is quadmath-sim-core's class (vendor/sim-core/sim-core.js); wasm is
 // its module's URL or bytes; airframe the plant file; diff the CLI text;
-// world { floorZ, boxes, triggers } in module metres.
+// world { floorZ, boxes, triggers } in module metres. The core's release is
+// read off its wasm (release, shape) before it is configured, and goes on
+// the error too when the configure throws (a stale file beside new ones).
 export async function createBfCore({ SimCore, wasm, airframe, diff, world }) {
   const sim = await SimCore.load(wasm, { trace: false });
+  const shape = wasmShape(sim.module);
+  const release = coreReleaseOf(shape);
   let config = { diff, plant: airframe, world };
-  const report = sim.configure(config);
+  let report;
+  try {
+    report = sim.configure(config);
+  } catch (err) {
+    if (err && typeof err === 'object') { err.coreRelease = release; err.coreShape = shape; }
+    throw err;
+  }
   // The loaded config's mode switches, as Betaflight has them.
   let ranges = auxRanges(sim.diff('all'));
   // 'page' (the page drives AUX) or 'radio' (a radio's AUX pass through):
@@ -698,6 +748,8 @@ export async function createBfCore({ SimCore, wasm, airframe, diff, world }) {
     kind: 'bf',
     ready: true,
     report,
+    release,
+    shape,
     sim,
     link,
     aux,
