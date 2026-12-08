@@ -5613,7 +5613,7 @@ addEventListener('keydown',e=>{
     toggleStartMenu();
     return;
   }
-  if(e.key==='Tab'){e.preventDefault();if(panel.classList.contains('open'))closeTune();else panel.classList.add('open');return;}
+  if(e.key==='Tab'){e.preventDefault();if(panel.classList.contains('open'))closeTune();else{tuneFromLaunch=false;panel.classList.add('open');}return;}
   // ? : the keys card. Not in a replay (it has its own keys), nor while the
   // calibration or the switch wizard runs: the menu would stop the stick poll
   // their steps wait on.
@@ -7437,7 +7437,7 @@ function osdBcHtml(barSrc,label,tSec,twr,threeD,why){
 
 // ---------- Panel ----------
 const panel=document.getElementById('panel');
-document.getElementById('gear').onclick=()=>{if(panel.classList.contains('open'))closeTune();else panel.classList.add('open');};
+document.getElementById('gear').onclick=()=>{if(panel.classList.contains('open'))closeTune();else{tuneFromLaunch=false;panel.classList.add('open');}};
 // The flight keys skip a focused slider or number box (the keydown handler),
 // and a click on one gives it the focus: after a slider moved with the mouse
 // (Tune's, the replay's scrub, the menu's volume), W, S, A, D, Space, Esc and

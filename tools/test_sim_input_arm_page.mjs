@@ -166,13 +166,16 @@ test('Tune on touch sticks holds the flight; the launch card\'s Tune is a round 
   // offer (Enter's switch disarms) waits, the sticks and touch bar take no touch.
   has("function tuneHolds(){return stickPanelEl.classList.contains('open')&&stickInputKind()==='touch';}", 'touch sticks only');
   has('||(feel&&feel.promptOpen)||tuneHolds()||!!resultAsk;}', 'a pause');
+  // The race and lap clocks read the sim clock, so the hold stops them too.
+  has('function simNowMs(){return simClockMs;}', 'race time is sim time');
   has("  if(tuneHolds()){toast('CLOSE TUNE TO ARM');return false;}\n", 'no arming under it');
   has("&&!document.body.classList.contains('menu-open')&&!tuneHolds()&&", 'no keyboard offer under it');
   has('body.touch-on:has(#panel.open) #touchLayer .vstick,body.touch-on:has(#panel.open) #touchBtns{pointer-events:none}', 'sticks drawn, not live');
   // The round trip: every close but the menu's own goes through closeTune.
   has("document.getElementById('panelClose').onclick=closeTune;", 'CLOSE');
-  has("if(e.key==='Tab'){e.preventDefault();if(panel.classList.contains('open'))closeTune();else panel.classList.add('open');return;}", 'Tab');
-  has("document.getElementById('gear').onclick=()=>{if(panel.classList.contains('open'))closeTune();else panel.classList.add('open');};", 'TUNE');
+  // Tab and TUNE open Tune with no trip (only the launch card's Tune is one).
+  has("if(e.key==='Tab'){e.preventDefault();if(panel.classList.contains('open'))closeTune();else{tuneFromLaunch=false;panel.classList.add('open');}return;}", 'Tab');
+  has("document.getElementById('gear').onclick=()=>{if(panel.classList.contains('open'))closeTune();else{tuneFromLaunch=false;panel.classList.add('open');}};", 'TUNE');
   assert.equal((html.match(/panel\.classList\.toggle\('open'\)/g) || []).length, 0, 'no bare toggle left');
   has("  if(tuneFromLaunch&&panel.classList.contains('open')&&!replayOn&&!builderOn)toggleStartMenu(true);\n", 'back to the card, not over a replay or the builder');
   has("  const fromTune=tuneFromLaunch&&panel.classList.contains('open');tuneFromLaunch=false;\n  if(next&&!cur)el.classList.toggle('in-flight',leftLaunch&&!fromTune);\n", 'the launch card, not the in-flight menu');
