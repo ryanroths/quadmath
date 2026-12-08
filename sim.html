@@ -261,6 +261,8 @@
   #panel .sub{font-size:12px;color:var(--dim);margin-bottom:14px;font-weight:400}
   #panel h2{font-size:11px;color:var(--green);text-transform:uppercase;letter-spacing:1.4px;margin:16px 0 8px;
     border-bottom:1px solid var(--line);padding-bottom:6px;font-weight:600}
+  /* A heading scrolled to (the menu's Ghost / Duel codes) lands below the sticky CLOSE, not under it. */
+  #panel h2{scroll-margin-top:48px}
   .row{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;font-size:12px}
   .row .val{color:var(--orange);min-width:52px;text-align:right}
   input[type=range]{width:100%;margin:0 0 10px;accent-color:var(--orange);height:4px}
@@ -294,6 +296,14 @@
     backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px)}
   #gear:hover,#menuBtn:hover{border-color:var(--orange);color:var(--orange);background:var(--glass)}
   @media (max-width:720px){#hudBtns .hud-lbl,#fpsHud{display:none}#touchBtns{left:calc(50% - 44px)}}
+  /* Touch sticks, or a phone or tablet (a coarse pointer) on a radio: no
+     keyboard to name. The HUD is icons only at any width (a landscape phone
+     is wider than 720 px) and the key hints (.key-hint) go. .touch-only is
+     what only touch sticks need to hear. */
+  body.touch-on #hudBtns .hud-lbl,body.touch-on #fpsHud,body.touch-on .key-hint{display:none}
+  @media (pointer:coarse){#hudBtns .hud-lbl,#fpsHud,.key-hint{display:none}}
+  .touch-only{display:none}
+  body.touch-on .touch-only{display:inline}
   .kbd{color:var(--dim);font-size:11px;line-height:1.7}
   .kbd b{color:var(--txt);font-weight:600}
   #toast{position:fixed;z-index:30;top:44%;left:50%;transform:translate(-50%,-50%);font-size:26px;font-weight:700;
@@ -600,6 +610,10 @@
      reach, not just transparent. */
   body.menu-open #touchLayer{visibility:hidden}
   body:has(#panel.open) #feelHud{opacity:0}
+  /* Tune open over touch sticks holds the flight (tuneHolds): the sticks and
+     ARM/ANGLE/RESPAWN take no touch under it. They stay drawn: Tune's stick
+     Size and Opacity show on them. */
+  body.touch-on:has(#panel.open) #touchLayer .vstick,body.touch-on:has(#panel.open) #touchBtns{pointer-events:none}
   .seg{display:flex;gap:6px;margin-bottom:10px}
   #radioDevice,#radioPreset,#armSwitch,#droneType,#ratesType,#ratePreset,#bfRatePreset,#camTiltPreset,#fpvStyle,#speedUnits,#qualityPanel,#touchStickMode{width:100%;margin-bottom:8px;background:rgba(8,9,12,.55);
     color:var(--txt);border:1px solid var(--line);border-radius:10px;padding:7px 8px;font-family:inherit}
@@ -648,6 +662,22 @@
      (tools/test_sim_mobile_launch.mjs, 390x844 and 844x390). */
   @media (pointer:coarse){
     .menu-card button,.menu-layer button{min-height:44px}
+  }
+  /* Tune on a phone: buttons and selects a thumb's 44 px, as the menus;
+     boxes to tick 24 px; CLOSE a full-width bar (nothing scrolled shows
+     beside it); room for a notch, and at the foot for the fixed footer
+     (z-index 45, over the panel) and the home indicator, so the last line
+     scrolls clear of them. TUNE and MENU keep their look and take a tap
+     44 px tall, from the screen's top edge. */
+  @media (pointer:coarse){
+    #panel button,#panel select{min-height:44px}
+    #panel input[type=checkbox]{width:24px;height:24px}
+    #panelClose{width:100%;top:env(safe-area-inset-top, 0px)}
+    #panel{padding-top:max(20px, env(safe-area-inset-top, 0px));padding-right:max(18px, env(safe-area-inset-right, 0px));
+      padding-bottom:calc(var(--hud-floor) + 16px)}
+    #panel h2{scroll-margin-top:calc(58px + env(safe-area-inset-top, 0px))}
+    #gear,#menuBtn{position:relative}
+    #gear::after,#menuBtn::after{content:'';position:absolute;inset:-12px -2px 0}
   }
   @media (max-width:559px),(max-height:500px){
     #startMenu:has(#menuLayer.show) .menu-card{display:none}
@@ -918,12 +948,12 @@ document.addEventListener('click',function(e){
          Boards, Tune, Controls) until the pilot first leaves it, then the
          in-flight menu (menu-flight) on Esc or MENU. dev-only shows with
          ?dev=1; menu-hide never shows. Nothing here is removed, only hidden. -->
-    <p class="menu-lead menu-launch">Browser FPV whoop sim. Fly is free flight — no gates, no timer. In flight, Esc or MENU opens tracks, coach, the track builder and replays. Paste your Betaflight rates. No install.</p>
+    <p class="menu-lead menu-launch">Browser FPV whoop sim. Fly is free flight — no gates, no timer. In flight, <span class="key-hint">Esc or </span>MENU opens tracks, coach, the track builder and replays. Paste your Betaflight rates. No install.</p>
     <p class="menu-tracks menu-launch">In flight, MENU opens tracks, coach, the track builder and replays.</p>
-    <p class="menu-lead menu-flight">Paused. Opening the menu ends a race run. Resume (or Esc) flies on; Home goes back to the start screen.</p>
+    <p class="menu-lead menu-flight">Paused. Opening the menu ends a race run. Resume<span class="key-hint"> (or Esc)</span> flies on; Home goes back to the start screen.</p>
     <button class="primary menu-launch" id="menuFly" aria-disabled="true">Fly</button>
     <button class="primary menu-flight" id="menuResume">Resume</button>
-    <button class="menu-flight" id="menuPack">New pack [P]</button>
+    <button class="menu-flight" id="menuPack">New pack<span class="key-hint"> [P]</span></button>
     <button class="menu-hide" id="menuFreestyle">Freestyle</button>
     <button class="menu-launch" id="menuDaily" aria-disabled="true">Daily</button>
     <button class="menu-launch dev-only" id="menuDailyLine">Daily Line</button>
@@ -1102,7 +1132,7 @@ document.addEventListener('click',function(e){
 <div id="panel">
   <button type="button" id="panelClose" title="Close Tune (Tab or Esc)">✕ CLOSE</button>
   <h1>QUADMATH SIM</h1>
-  <div class="sub">Angle on keyboard and touch, acro on a radio or gamepad. Throttle down, then up to fly · 1/2/3 mode · H HUD · touch sticks on phones</div>
+  <div class="sub">Angle on keyboard and touch, acro on a radio or gamepad. Throttle down, then up to fly<span class="key-hint"> · 1/2/3 mode · H HUD</span> · touch sticks on phones<span class="touch-only"> · Flight paused while Tune is open</span></div>
 
   <!-- The class: three buttons on the Drone type path (pickClass, droneSel.onchange),
        the class flying pressed (syncBuildUI). #droneType stays, hidden, as the
@@ -1265,7 +1295,7 @@ document.addEventListener('click',function(e){
   <h2>Audio</h2>
   <div class="row"><label>Master volume</label><span class="val" id="v_soundVol"></span></div>
   <input type="range" class="sound-vol" id="soundVol" min="0" max="1" step="0.05" value="0.6">
-  <button type="button" class="sound-btn" id="soundBtn">🔊 SOUND [M]</button>
+  <button type="button" class="sound-btn" id="soundBtn">🔊 SOUND<span class="key-hint"> [M]</span></button>
   <div class="row"><label>Music volume</label><span class="val" id="v_musicVol"></span></div>
   <input type="range" id="musicVol" min="0" max="1" step="0.05" value="0.35">
   <!-- 🔇 matches the real initial state: music is paused until asked for.
@@ -1371,17 +1401,17 @@ document.addEventListener('click',function(e){
   <div class="kbd switches-info"></div>
   <div class="kbd">
     Phones/tablets: dual on-screen sticks. TX16S: EdgeTX USB = <b>Joystick</b>.<br>
-    <b>W/S</b> throttle &nbsp;<b>A/D</b> yaw<br>
+    <span class="key-hint"><b>W/S</b> throttle &nbsp;<b>A/D</b> yaw<br>
     <b>↑/↓</b> pitch &nbsp;<b>←/→</b> roll<br>
     <b>R</b> last-gate respawn &nbsp;<b>P</b> new pack &nbsp;<b>Tab</b> panel<br>
-    🔊 <b>M</b> mute &nbsp;<b>N</b> next track &nbsp;<b>1/2/3</b> angle/horizon/acro &nbsp;<b>Space</b> arm<br>
+    🔊 <b>M</b> mute &nbsp;<b>N</b> next track &nbsp;<b>1/2/3</b> angle/horizon/acro &nbsp;<b>Space</b> arm<br></span>
     Throttle down 1 s, then up: armed. Down 0.5 s landed: disarmed. Upside down or on its side: full roll or pitch.<br>
     3D (Tune panel): center throttle = zero, below = reverse. Acro only. Not counted on boards.<br>
-    <b>H</b> HUD &nbsp;<b id="kbdGhost">G</b> ghost &nbsp;<b>C</b> coach &nbsp;<b>T</b> race this map<br>
-    <b>F</b> upside down on bf: sim flip (logged as an assist); else next mode
+    <span class="key-hint"><b>H</b> HUD &nbsp;<b id="kbdGhost">G</b> ghost &nbsp;<b>C</b> coach &nbsp;<b>T</b> race this map<br>
+    <b>F</b> upside down on bf: sim flip (logged as an assist); else next mode</span>
   </div>
   <button type="button" id="btnFreestyle">FREESTYLE THIS MAP</button>
-  <button id="btnReset">RESET QUAD [R]</button>
+  <button id="btnReset">RESET QUAD<span class="key-hint"> [R]</span></button>
   <a id="panelHome" href="/">← Back to QuadMath</a>
 </div>
 
@@ -5243,7 +5273,7 @@ function syncSoundUI(){
   const v=simAudio.volume;
   document.querySelectorAll('.sound-vol').forEach(el=>{if(parseFloat(el.value)!==v)el.value=v;});
   document.querySelectorAll('#v_soundVol,.sound-vol-val').forEach(el=>{el.textContent=Math.round(v*100)+'%';});
-  document.querySelectorAll('.sound-btn').forEach(el=>{el.textContent=(simAudio.muted?'🔇':'🔊')+' SOUND [M]';});
+  document.querySelectorAll('.sound-btn').forEach(el=>{el.innerHTML=(simAudio.muted?'🔇':'🔊')+' SOUND<span class="key-hint"> [M]</span>';});
 }
 function setSoundVol(v){
   simAudio.setVolume(v);
@@ -5582,7 +5612,7 @@ addEventListener('keydown',e=>{
     toggleStartMenu();
     return;
   }
-  if(e.key==='Tab'){e.preventDefault();panel.classList.toggle('open');return;}
+  if(e.key==='Tab'){e.preventDefault();if(panel.classList.contains('open'))closeTune();else panel.classList.add('open');return;}
   // ? : the keys card. Not in a replay (it has its own keys), nor while the
   // calibration or the switch wizard runs: the menu would stop the stick poll
   // their steps wait on.
@@ -5596,7 +5626,8 @@ addEventListener('keydown',e=>{
   // there is a keyboard. Offer it, one press (Enter, or the toast's button),
   // in place of the key's touch-mode job: Space armed with no throttle the
   // keys could fly, an arrow nudged the Cam. A focused select keeps its arrows.
-  if(touchCtl&&touchCtl.enabled&&!gpConnected&&!replayOn&&!e.altKey&&!e.ctrlKey&&!e.metaKey&&!document.body.classList.contains('menu-open')&&!(e.target&&e.target.tagName==='SELECT')){
+  // Not behind the menu or a held Tune: Enter's switch disarms, mid-air.
+  if(touchCtl&&touchCtl.enabled&&!gpConnected&&!replayOn&&!e.altKey&&!e.ctrlKey&&!e.metaKey&&!document.body.classList.contains('menu-open')&&!tuneHolds()&&!(e.target&&e.target.tagName==='SELECT')){
     const k=e.key.toLowerCase();
     if(k==='enter'&&keyboardOfferUp()){e.preventDefault();setInputChoice('keyboard');return;}
     if(e.code==='Space'||k==='w'||k.startsWith('arrow')){
@@ -6632,6 +6663,8 @@ function tryArm(opts){
   // the card and fly at the first stick once it closed. Disarming always
   // goes through (toggleArm, coreDisarm do not come here).
   if(document.body.classList.contains('menu-open')){toast('CLOSE THE MENU TO ARM');return false;}
+  // Nor under Tune held over touch sticks (tuneHolds), for the same reason.
+  if(tuneHolds()){toast('CLOSE TUNE TO ARM');return false;}
   firstFlightAttempt=true;
   if(easySwOff&&easyMode()){swOffToast();return false;}
   if(armGate&&padLive){toast('STICKS NOT SAFE');return false;}
@@ -6838,7 +6871,8 @@ function paintFirstFlight(kind){
   firstFlightEl.textContent='';
   if(!kind)return;
   const line=document.createElement('div');
-  line.textContent=FIRST_FLIGHT_TEXT;
+  // On touch sticks there is no Esc: the menu is the HUD's ☰.
+  line.textContent=(!gpConnected&&touchCtl&&touchCtl.enabled)?FIRST_FLIGHT_TEXT.replace(' · Esc for menu',' · ☰ for menu'):FIRST_FLIGHT_TEXT;
   firstFlightEl.appendChild(line);
   // A new pack, for the input that flies (newPack: P, the NEW PACK tap
   // target, the in-flight menu).
@@ -7402,7 +7436,7 @@ function osdBcHtml(barSrc,label,tSec,twr,threeD,why){
 
 // ---------- Panel ----------
 const panel=document.getElementById('panel');
-document.getElementById('gear').onclick=()=>panel.classList.toggle('open');
+document.getElementById('gear').onclick=()=>{if(panel.classList.contains('open'))closeTune();else panel.classList.add('open');};
 // The flight keys skip a focused slider or number box (the keydown handler),
 // and a click on one gives it the focus: after a slider moved with the mouse
 // (Tune's, the replay's scrub, the menu's volume), W, S, A, D, Space, Esc and
@@ -7431,7 +7465,7 @@ document.getElementById('gear').onclick=()=>panel.classList.toggle('open');
 }
 document.getElementById('btnReset').onclick=resetQuad;
 // Tune's close (the panel's own button: a phone has no Tab or Esc).
-document.getElementById('panelClose').onclick=()=>panel.classList.remove('open');
+document.getElementById('panelClose').onclick=closeTune;
 // The corner legend's lines, from the one list of keys (sim-feel.js HOTKEYS).
 document.getElementById('legend').insertAdjacentHTML('beforeend',legendHtml());
 function setActiveTrack(id){
@@ -7527,11 +7561,17 @@ function archivedToRig(){
 // The card is the launch screen until the pilot first leaves it; from then on,
 // opening it (Esc, MENU, a picker) shows the in-flight menu. Home goes back.
 let leftLaunch=false;
+// Tune opened from the launch card (menuTune): closing it (CLOSE, Tab, Esc)
+// brings the card back, as Home does, until the pilot arms or a duel picks
+// the track. Any open or close of the menu ends the trip; it holds only
+// while Tune is still open (a test, or startFreestyle, may close it bare).
+let tuneFromLaunch=false;
 function toggleStartMenu(force){
   const el=document.getElementById('startMenu');
   const cur=looks?looks.menuOpen:el.classList.contains('open');
   const next=force==null?!cur:!!force;
-  if(next&&!cur)el.classList.toggle('in-flight',leftLaunch);
+  const fromTune=tuneFromLaunch&&panel.classList.contains('open');tuneFromLaunch=false;
+  if(next&&!cur)el.classList.toggle('in-flight',leftLaunch&&!fromTune);
   if(!next)leftLaunch=true;
   if(looks)looks.setMenuOpen(next);
   else{el.classList.toggle('open',next);document.body.classList.toggle('menu-open',next);}
@@ -7539,6 +7579,12 @@ function toggleStartMenu(force){
     // A finish toast's Replay/SHARE (z-index 30) sits over the menu (22) for
     // 5 s and takes its taps (the Pilot name field); the menu has its own SHARE.
     if(toastEl.classList.contains('has-action')){clearTimeout(toastTimer);toastEl.style.opacity=0;toastEl.classList.remove('has-action');}}
+}
+// Every close of Tune but the menu's own (CLOSE, Tab, TUNE): back to the
+// launch card if Tune came from it (not over a replay or the builder).
+function closeTune(){
+  if(tuneFromLaunch&&panel.classList.contains('open')&&!replayOn&&!builderOn)toggleStartMenu(true);
+  else{tuneFromLaunch=false;panel.classList.remove('open');}
 }
 // The pause menu's SHARE: the last finished run, or how to have one.
 function syncMenuShare(){
@@ -8252,7 +8298,10 @@ function wireLooksUI(){
   if(menuFree)menuFree.onclick=()=>startFreestyle();
   const panelFree=document.getElementById('btnFreestyle');
   if(panelFree)panelFree.onclick=()=>startFreestyle(currentMap);
-  document.getElementById('menuTune').onclick=()=>{hideMenuLayer();toggleStartMenu(false);panel.classList.add('open');syncBuildUI();};
+  document.getElementById('menuTune').onclick=()=>{
+    const launch=document.body.classList.contains('menu-open')&&!document.getElementById('startMenu').classList.contains('in-flight');
+    hideMenuLayer();toggleStartMenu(false);tuneFromLaunch=launch;panel.classList.add('open');syncBuildUI();
+  };
   document.getElementById('menuTracks').onclick=()=>openTrackPicker();
   const btnDaily=document.getElementById('menuDaily');
   if(btnDaily)btnDaily.onclick=()=>openDailyCard();
@@ -8309,7 +8358,7 @@ function wireLooksUI(){
       '</div>'+
       '<p>TX16S: EdgeTX USB mode = <b style="color:var(--txt)">Joystick</b>.</p>'+
       '<p>Throttle down 1 s, then up: armed. Down 0.5 s landed: disarmed. Upside down or on its side: full roll or pitch.</p>'+
-      '<button type="button" id="keysOpen">All keys [?]</button>'+
+      '<button type="button" id="keysOpen">All keys<span class="key-hint"> [?]</span></button>'+
       '<div class="row"><label>Angle mode</label><input type="checkbox" class="cb-angle-mode" style="accent-color:var(--orange)"></div>'+
       '<div class="row"><label>Use my radio switches</label><input type="checkbox" class="cb-radio-switches" style="accent-color:var(--orange)"></div>'+
       '<div class="kbd switches-info"></div>'+
@@ -11130,6 +11179,7 @@ function applyDuel(parsed,o={}){
   const t=parsed.track||(ghost.track!=null?findTrack(ghost.track):null);
   if(t&&((t.map&&!mapOpen(t.map,DEV_UI))||closedTrackRef(t))){archivedToRig();return;}
   {const no=t&&t.map?mapRefusal(t.map):'';if(no){if(o.pick)sayRefused(t.map,t.id,no);else{refusedToClassMap(t.map,t.id,no);resetQuad();}refusedTarget.duel=parsed;return;}}
+  tuneFromLaunch=false; // a duel loaded in the launch card's Tune: closing Tune flies it
   let moved='';
   if(t){
     if(t.map&&t.map!==currentMap){
@@ -11451,7 +11501,11 @@ function updateDust(dt){
 // wall time in fixed 1 ms ticks (a frame over 250 ms is a pause) and the page
 // draws its interpolated state. dt below is for decoration only.
 let last=performance.now();
-function simPaused(){return replayOn||(looks&&looks.menuOpen)||builderOn||(feel&&feel.promptOpen)||!!resultAsk;}
+// Tune open over touch sticks holds the flight, as the menu does: the panel
+// covers the right stick and the battery card, so nothing flies under it.
+// Keyboard, radio and gamepad fly on with Tune open, as before.
+function tuneHolds(){return stickPanelEl.classList.contains('open')&&stickInputKind()==='touch';}
+function simPaused(){return replayOn||(looks&&looks.menuOpen)||builderOn||(feel&&feel.promptOpen)||tuneHolds()||!!resultAsk;}
 // The trick detector runs on the sim clock: while it is on, the core calls
 // onTrickSample each time its clock reaches a multiple of SAMPLE_US (4 ms),
 // with the latest tick's state, so a trick reads the same at any frame rate.
@@ -12253,6 +12307,7 @@ function loop(now){
   let dt=(now-last)/1000;last=now;dt=Math.min(dt,.05);
   countReadyWatch();
   if(classBackdrop&&coreArmed())classBackdrop=null; // armed: this map is the pilot's now (followClassMap)
+  if(tuneFromLaunch&&coreArmed())tuneFromLaunch=false; // armed under the launch card's Tune: closing it flies on
   if(looks)looks.tick(now);
   try{
     if(currentMap==='city')tickCityArt(cityWorld,now);

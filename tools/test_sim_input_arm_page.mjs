@@ -158,6 +158,39 @@ test('one list of keys: the legend is drawn from it as it read before; every key
   for (const k of ['1', '2', '3', '?', 'tab', 'esc', 'space', 'enter', 'delete', 'backspace']) assert.ok(listed.has(k), k + ' is in the list');
 });
 
+test('Tune on touch sticks holds the flight; the launch card\'s Tune is a round trip; touch names no keys (as written)', () => {
+  const html = readFileSync(join(root, 'sim.html'), 'utf8').replace(/\r\n/g, '\n');
+  const has = (s, why) => assert.ok(html.includes(s), why + ': ' + s);
+  // The hold: Tune open with touch sticks flying (not a keyboard, radio or
+  // gamepad) is a pause, as the menu is; nothing arms under it, the keyboard
+  // offer (Enter's switch disarms) waits, the sticks and touch bar take no touch.
+  has("function tuneHolds(){return stickPanelEl.classList.contains('open')&&stickInputKind()==='touch';}", 'touch sticks only');
+  has('||(feel&&feel.promptOpen)||tuneHolds()||!!resultAsk;}', 'a pause');
+  has("  if(tuneHolds()){toast('CLOSE TUNE TO ARM');return false;}\n", 'no arming under it');
+  has("&&!document.body.classList.contains('menu-open')&&!tuneHolds()&&", 'no keyboard offer under it');
+  has('body.touch-on:has(#panel.open) #touchLayer .vstick,body.touch-on:has(#panel.open) #touchBtns{pointer-events:none}', 'sticks drawn, not live');
+  // The round trip: every close but the menu's own goes through closeTune.
+  has("document.getElementById('panelClose').onclick=closeTune;", 'CLOSE');
+  has("if(e.key==='Tab'){e.preventDefault();if(panel.classList.contains('open'))closeTune();else panel.classList.add('open');return;}", 'Tab');
+  has("document.getElementById('gear').onclick=()=>{if(panel.classList.contains('open'))closeTune();else panel.classList.add('open');};", 'TUNE');
+  assert.equal((html.match(/panel\.classList\.toggle\('open'\)/g) || []).length, 0, 'no bare toggle left');
+  has("  if(tuneFromLaunch&&panel.classList.contains('open')&&!replayOn&&!builderOn)toggleStartMenu(true);\n", 'back to the card, not over a replay or the builder');
+  has("  const fromTune=tuneFromLaunch&&panel.classList.contains('open');tuneFromLaunch=false;\n  if(next&&!cur)el.classList.toggle('in-flight',leftLaunch&&!fromTune);\n", 'the launch card, not the in-flight menu');
+  has("hideMenuLayer();toggleStartMenu(false);tuneFromLaunch=launch;panel.classList.add('open');syncBuildUI();", 'set after the menu closes');
+  has("  if(tuneFromLaunch&&coreArmed())tuneFromLaunch=false;", 'armed: over');
+  // Touch: icons only at any width, key hints gone; the width rule stays as it was.
+  has('  @media (max-width:720px){#hudBtns .hud-lbl,#fpsHud{display:none}#touchBtns{left:calc(50% - 44px)}}\n', 'the width rule');
+  has('body.touch-on #hudBtns .hud-lbl,body.touch-on #fpsHud,body.touch-on .key-hint{display:none}', 'touch sticks');
+  has('@media (pointer:coarse){#hudBtns .hud-lbl,#fpsHud,.key-hint{display:none}}', 'a phone on a radio');
+  for (const k of ['<span class="key-hint"> [P]</span>', '<span class="key-hint"> [R]</span>', '<span class="key-hint"> [?]</span>', '<span class="key-hint"> (or Esc)</span>',
+    '<span class="key-hint">Esc or </span>', '<span class="key-hint"> · 1/2/3 mode · H HUD</span>', "' SOUND<span class=\"key-hint\"> [M]</span>'"]) has(k, 'a key hint');
+  // Tune on a phone: thumb targets, a full-width CLOSE, the footer's room.
+  const coarse = html.match(/@media \(pointer:coarse\)\{\n    #panel button,#panel select\{min-height:44px\}[\s\S]*?\n  \}\n/);
+  assert.ok(coarse, 'the phone Tune block');
+  for (const k of ['#panel input[type=checkbox]{width:24px;height:24px}', '#panelClose{width:100%;', 'padding-bottom:calc(var(--hud-floor) + 16px)', '#gear::after,#menuBtn::after{'])
+    assert.ok(coarse[0].includes(k), 'phone Tune: ' + k);
+});
+
 // ---------- Chrome ----------
 function resolveChrome() {
   const names = [process.env.CHROME, 'google-chrome', 'google-chrome-stable', 'chromium-browser', 'chromium', 'chrome'].filter(Boolean);
@@ -662,6 +695,14 @@ test('first flights in Chrome: the input pick, the arm said, the arm frame', { t
         assert.equal(r.inPanel, true);
         assert.equal(r.text, '✕ CLOSE');
         assert.equal(r.last, 'panelHome', 'Back to QuadMath at the bottom');
+        // A desktop on the keyboard: the sim runs on under Tune (no hold), and the HUD and Tune name the keys.
+        const desk = await a.js(`const c0 = s.simClockMs(); await I.until(() => s.simClockMs() > c0 + 100, 8000);
+          const d = (q) => getComputedStyle(document.querySelector(q)).display;
+          return JSON.stringify({ d: s.simClockMs() - c0, paused: s.resultCard().paused, keys: [d('#menuBtn .hud-lbl'), d('#gear .hud-lbl'), d('#fpsHud'), d('#btnReset .key-hint'), d('#soundBtn .key-hint')],
+            held: d('#panel .sub .touch-only') });`);
+        assert.ok(desk.d > 100 && desk.paused === false, 'no hold on a keyboard: ' + JSON.stringify(desk));
+        assert.ok(desk.keys.every((x) => x !== 'none'), 'the keys named: ' + JSON.stringify(desk));
+        assert.equal(desk.held, 'none', 'no touch-only line');
         r = await a.js(`const pn = document.getElementById('panel'); pn.scrollTop = pn.scrollHeight; await I.wait(300); ${TUNE}`);
         assert.ok(r.top >= 0 && r.top < 40 && r.onTop, 'scrolled to the bottom, still at the top: ' + JSON.stringify(r));
         await a.clickSel('#panelClose');
@@ -681,9 +722,43 @@ test('first flights in Chrome: the input pick, the arm said, the arm frame', { t
       });
     });
 
-    await t.test('Tune\'s close button on a phone: Tune tapped open from the HUD, the close at the top, still there scrolled down, and a tap closes Tune (two landscape screens)', async () => {
+    await t.test('Tune on a phone: the HUD is icons only and Tune names no keys; armed in the air, Tune holds the flight (the clock and the quad still, ARM beside it takes no tap, no arming) and CLOSE flies on; the close at the top, still there scrolled down, and a tap closes Tune (two landscape screens)', async () => {
       await pass({ mobile: true, view: [844, 390], query: 'map=rig' }, async (a) => {
         await a.js(NO_SLIDE);
+        let h = await a.js(`await I.frames(3); const d = (q) => { const e = document.querySelector(q); return e ? getComputedStyle(e).display : 'missing'; };
+          return JSON.stringify({ kind: s.armHelp().kind, keys: [d('#menuBtn .hud-lbl'), d('#gear .hud-lbl'), d('#fpsHud'), d('#btnReset .key-hint'), d('#soundBtn .key-hint'), d('#menuPack .key-hint')],
+            held: d('#panel .sub .touch-only') });`);
+        assert.equal(h.kind, 'touch', JSON.stringify(h));
+        assert.deepEqual(h.keys, ['none', 'none', 'none', 'none', 'none', 'none'], 'icons only, no keys named: ' + JSON.stringify(h));
+        assert.equal(h.held, 'inline', 'Tune says it pauses the flight');
+        // Armed and climbing on a test stick (touch sticks still the input).
+        h = await a.js(`s.setTestStick({ r: 0, p: 0, y: 0, t: 0 }); await I.wait(1500); s.setTestStick({ r: 0, p: 0, y: 0, t: 0.55 });
+          await I.until(() => s.coreState().armed && s.coreState().position.z > 0.25, 15000);
+          s.setTestStick({ r: 0, p: 0, y: 0, t: 0.42 });
+          const c = s.coreState(); return JSON.stringify({ armed: !!c.armed, z: c.position.z, kind: s.armHelp().kind });`);
+        assert.ok(h.armed && h.z > 0.25 && h.kind === 'touch', 'armed in the air on touch: ' + JSON.stringify(h));
+        await a.tapSel('#gear');
+        // Frames run (the positive), the sim clock and the quad do not.
+        h = await a.js(`await I.until(() => document.getElementById('panel').classList.contains('open'), 3000); await I.frames(2);
+          const pos = () => { const p = s.coreState().position; return [p.x, p.y, p.z]; };
+          const c0 = s.simClockMs(), p0 = pos(), t0 = performance.now();
+          await I.frames(12); await I.until(() => performance.now() - t0 > 800, 3000);
+          return JSON.stringify({ open: document.getElementById('panel').classList.contains('open'), paused: s.resultCard().paused,
+            dClock: s.simClockMs() - c0, p0, p1: pos(), armed: !!s.coreState().armed });`);
+        assert.ok(h.open && h.paused, 'Tune open, a pause: ' + JSON.stringify(h));
+        assert.equal(h.dClock, 0, 'the sim clock holds: ' + JSON.stringify(h));
+        assert.deepEqual(h.p1, h.p0, 'the quad holds where it was');
+        assert.equal(h.armed, true, 'still armed');
+        await a.tapSel('#touchArm');
+        h = await a.js(`await I.frames(4); await I.wait(300); const ok = s.tryArm(); await I.frames(2);
+          return JSON.stringify({ armed: !!s.coreState().armed, ok, toast: document.getElementById('toast').textContent });`);
+        assert.equal(h.armed, true, 'ARM beside Tune takes no tap: ' + JSON.stringify(h));
+        assert.ok(h.ok === false && h.toast === 'CLOSE TUNE TO ARM', 'no arming under Tune: ' + JSON.stringify(h));
+        await a.tapSel('#panelClose');
+        h = await a.js(`const c0 = s.simClockMs(); await I.until(() => s.simClockMs() > c0 + 200, 8000);
+          const out = { open: document.getElementById('panel').classList.contains('open'), paused: s.resultCard().paused, d: s.simClockMs() - c0, armed: !!s.coreState().armed };
+          s.setTestStick(null); return JSON.stringify(out);`);
+        assert.ok(!h.open && !h.paused && h.d > 200 && h.armed, 'CLOSE: flying on, still armed: ' + JSON.stringify(h));
         for (const [vw, vh] of [[844, 390], [667, 375]]) {
           const size = vw + 'x' + vh;
           await a.view(vw, vh);
@@ -698,6 +773,54 @@ test('first flights in Chrome: the input pick, the arm said, the arm frame', { t
           r = await a.js(`await I.wait(500); ${TUNE}`);
           assert.equal(r.open, false, size + ': a tap closes Tune');
         }
+      });
+    });
+
+    // The launch card as drawn: up, the launch screen (not the in-flight
+    // menu), Fly on top; Tune; the hold.
+    const CARD = `const m = document.getElementById('startMenu'), b = document.getElementById('menuFly'), r = b.getBoundingClientRect();
+      const hit = r.width ? document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) : null;
+      return JSON.stringify({ menu: document.body.classList.contains('menu-open'), inFlight: m.classList.contains('in-flight'), fly: !!r.width && (hit === b || b.contains(hit)),
+        open: document.getElementById('panel').classList.contains('open'), paused: s.resultCard().paused, armed: !!s.coreState().armed });`;
+    const CARD_UP = `await I.until(() => document.body.classList.contains('menu-open') && !document.getElementById('startMenu').classList.contains('wait'), 10000); await I.frames(2); ${CARD}`;
+    const TUNE_UP = `await I.until(() => document.getElementById('panel').classList.contains('open'), 3000); await I.frames(2); ${CARD}`;
+    await t.test('the launch card\'s Tune is a round trip: on a phone CLOSE brings the card back (Tune held the backdrop meanwhile); on a desktop CLOSE, Tab and Esc do; armed under it, Tab flies on and Esc is the in-flight menu', async () => {
+      await pass({ mobile: true, view: [844, 390] }, async (a) => {
+        await a.js(NO_SLIDE);
+        let r = await a.js(CARD_UP);
+        assert.ok(r.menu && !r.inFlight && r.fly, 'the launch card: ' + JSON.stringify(r));
+        await a.tapSel('#menuTune');
+        r = await a.js(TUNE_UP);
+        assert.ok(r.open && !r.menu && r.paused, 'Tune, the card gone, the backdrop held (touch sticks): ' + JSON.stringify(r));
+        await a.tapSel('#panelClose');
+        r = await a.js(CARD_UP);
+        assert.ok(r.menu && !r.inFlight && r.fly && !r.open, 'CLOSE: the launch card again: ' + JSON.stringify(r));
+      });
+      await pass({ view: [1280, 720], storage: { quadmathSimInputChoice: 'keyboard', quadmathSimFirstFlight: 'keys,keyboard,touch,controller' } }, async (a) => {
+        await a.js(NO_SLIDE);
+        let r = await a.js(CARD_UP);
+        assert.ok(r.menu && !r.inFlight && r.fly, 'the launch card: ' + JSON.stringify(r));
+        for (const how of ['close', 'tab', 'esc']) {
+          await a.clickSel('#menuTune');
+          r = await a.js(TUNE_UP);
+          assert.ok(r.open && !r.menu && !r.paused, how + ': Tune, the card gone, the backdrop live (a keyboard): ' + JSON.stringify(r));
+          if (how === 'close') await a.clickSel('#panelClose'); else await a.key(how);
+          r = await a.js(CARD_UP);
+          assert.ok(r.menu && !r.inFlight && r.fly && !r.open, how + ': the launch card again: ' + JSON.stringify(r));
+        }
+        // Armed under it, the trip is over: Tab closes Tune and the flight goes on; Esc is the in-flight menu.
+        await a.clickSel('#menuTune');
+        await a.js(TUNE_UP);
+        await a.hold(true, 'w');
+        r = await a.js(`await I.until(() => s.coreState().armed, 10000); await I.frames(3); ${CARD}`);
+        await a.hold(false, 'w');
+        assert.ok(r.armed && r.open && !r.menu, 'armed under the launch card\'s Tune: ' + JSON.stringify(r));
+        await a.key('tab');
+        r = await a.js(`await I.until(() => !document.getElementById('panel').classList.contains('open'), 3000); await I.frames(3); ${CARD}`);
+        assert.ok(!r.open && !r.menu, 'armed: Tab closes Tune, no card: ' + JSON.stringify(r));
+        await a.key('esc');
+        r = await a.js(`await I.until(() => document.body.classList.contains('menu-open'), 3000); await I.frames(2); ${CARD}`);
+        assert.ok(r.menu && r.inFlight, 'Esc: the in-flight menu: ' + JSON.stringify(r));
       });
     });
 
