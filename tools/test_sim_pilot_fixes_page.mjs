@@ -53,7 +53,8 @@ test('sim.html: the quad on the card, a new pack for both cores, the classic-phy
   assert.ok(card.indexOf('<span id="hudQuad">') < card.indexOf('<span id="hudThr">'), 'the quad heads the card');
   assert.ok(html.includes('quad:flyingQuadName()'), 'the frame loop names it');
   assert.ok(html.includes("<div id=\"osdLand\">LAND NOW</div>\n<!--") && html.includes('<button type="button" id="packHint" hidden>P = new pack</button>'));
-  assert.ok(/<button class="menu-flight" id="menuPack">New pack \[P\]<\/button>/.test(html), 'the in-flight menu lists it');
+  // The [P] is a key hint (.key-hint), hidden on touch; the text reads 'New pack [P]'.
+  assert.ok(/<button class="menu-flight" id="menuPack">New pack<span class="key-hint"> \[P\]<\/span><\/button>/.test(html), 'the in-flight menu lists it');
   const pack = html.slice(html.indexOf('function newPack(){'), html.indexOf('// ---------- The House'));
   assert.ok(!pack.includes("core.kind!=='bf'||"), 'P works on the js core too');
   assert.ok(pack.includes('else{battCharge=1;battV=BATT_FULL;}'));
@@ -686,12 +687,26 @@ for (const [w, h] of [[844, 390], [667, 375], [390, 844]]) {
       assert.equal(after.hint, null, JSON.stringify(after));
       // Tune on a phone: the bf boxes are 16 px (no iOS zoom), inside the
       // panel; the classic-only blocks are hidden, the note shown.
-      const tune = await run(b, `document.getElementById('panel').classList.add('open'); await P.wait(400);
-        const panel = P.rect(document.getElementById('panel'));
+      const tune = await run(b, `const g = document.getElementById('gear'), gr = g.getBoundingClientRect();
+        const gHit = document.elementFromPoint(gr.left + gr.width / 2, 1);
+        const gearTop = { top: gr.top, h: gr.height, hit: gHit === g || g.contains(gHit) };
+        const pn = document.getElementById('panel');
+        pn.style.transition = 'none'; // no 0.2 s slide (few frames on CI's software GPU): read where it lands
+        pn.classList.add('open'); await P.wait(400);
+        const panel = P.rect(pn);
         const boxes = [...document.querySelectorAll('#bfRates input[type=number]')].filter((el) => P.shown(el)).map((el) => ({ id: el.id, fs: parseFloat(getComputedStyle(el).fontSize), r: P.rect(el) }));
+        const targets = [...pn.querySelectorAll('button, select')].filter((el) => P.shown(el)).map((el) => ({ id: el.id || el.className || el.tagName, h: el.getBoundingClientRect().height }));
+        const ticks = [...pn.querySelectorAll('input[type=checkbox]')].filter((el) => P.shown(el)).map((el) => { const r = el.getBoundingClientRect(); return { id: el.id || el.className, w: r.width, h: r.height }; });
+        const cs = getComputedStyle(pn), inner = pn.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+        const close = P.rect(document.getElementById('panelClose'));
+        pn.scrollTop = pn.scrollHeight; await P.wait(300);
+        // The footer takes no touch in flight (pointer-events:none), so the check is where they sit.
+        const foot = { home: P.rect(document.getElementById('panelHome')), footerTop: document.querySelector('footer').getBoundingClientRect().top };
+        const len = pn.scrollHeight / innerHeight;
+        pn.scrollTop = 0;
         const a = P.snap();
-        document.getElementById('panel').classList.remove('open');
-        return JSON.stringify({ panel, boxes, physJs: a.physJs, physBf: a.physBf });`);
+        pn.classList.remove('open'); pn.style.transition = '';
+        return JSON.stringify({ panel, boxes, physJs: a.physJs, physBf: a.physBf, targets, ticks, inner, close, foot, gearTop, len });`);
       assert.ok(tune.boxes.length >= 8, 'the rates and throttle boxes: ' + tune.boxes.length);
       for (const x of tune.boxes) {
         assert.ok(x.fs >= 16, x.id + ' is 16 px on a phone: ' + x.fs);
@@ -699,6 +714,17 @@ for (const [w, h] of [[844, 390], [667, 375], [390, 844]]) {
       }
       assert.deepEqual(tune.physJs, [false]);
       assert.deepEqual(tune.physBf, [true]);
+      // Tune on a phone: every shown button and select a thumb's 44 px, the
+      // boxes to tick 24 px, CLOSE a full-width bar, the last line clear of
+      // the footer scrolled to the bottom; TUNE takes a tap at the screen's top.
+      assert.ok(tune.targets.length >= 10, 'Tune\'s buttons and selects: ' + tune.targets.length);
+      for (const x of tune.targets) assert.ok(x.h >= 43.5, x.id + ' is 44 px: ' + x.h);
+      assert.ok(tune.ticks.length >= 8, 'Tune\'s boxes to tick: ' + tune.ticks.length);
+      for (const x of tune.ticks) assert.ok(x.w >= 23.5 && x.h >= 23.5, x.id + ' is 24 px: ' + JSON.stringify(x));
+      assert.ok(tune.close.w >= tune.inner - 1, 'CLOSE spans the panel: ' + JSON.stringify([tune.close, tune.inner]));
+      assert.ok(tune.foot.home.b <= tune.foot.footerTop + 0.5, 'the last line clear of the footer: ' + JSON.stringify(tune.foot));
+      assert.ok(tune.gearTop.hit, 'TUNE takes a tap at the screen\'s top: ' + JSON.stringify(tune.gearTop));
+      t.diagnostic(`${w}x${h}: Tune is ${tune.len.toFixed(1)} screens long`);
       // The first-flight card on touch says how to get a new pack.
       await open(b, port, { seed: { ryflyDroneType: 'whoop65', quadmathSimFirstFlight: 'keys,keyboard,controller' } });
       const ffTouch = await run(b, `s.tryArm();
@@ -706,7 +732,8 @@ for (const [w, h] of [[844, 390], [667, 375], [390, 844]]) {
         await P.until(() => el.classList.contains('show'), 3000);
         return JSON.stringify({ show: el.classList.contains('show'), lines: [...el.children].map((c) => c.textContent), touch: !!(window._touch && window._touch.enabled) });`);
       assert.ok(ffTouch.touch && ffTouch.show, 'the card, on touch: ' + JSON.stringify(ffTouch));
-      assert.deepEqual(ffTouch.lines, [FIRST_FLIGHT_TEXT, FIRST_FLIGHT_PACK_TEXT.touch]);
+      // On touch sticks the menu is the HUD's ☰, not Esc.
+      assert.deepEqual(ffTouch.lines, [FIRST_FLIGHT_TEXT.replace(' · Esc for menu', ' · ☰ for menu'), FIRST_FLIGHT_PACK_TEXT.touch]);
       assert.deepEqual(b.thrown, [], 'nothing threw');
     } finally {
       await close(b);

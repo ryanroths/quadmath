@@ -216,7 +216,9 @@ test('sim.html: another track on the same map (a duel, the tutorial lap) voids a
 });
 
 // sim.html's freestyle run functions, verbatim, run on a stand-in page.
-function pageRun() {
+// o: more of sim.html (lines: a declaration's line; fns: functions), names
+// for it (own) and what to hand back (ret).
+function pageRun(o = {}) {
   const html = readFileSync(new URL('../sim.html', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
   const fn = (name) => {
     const start = html.indexOf('function ' + name + '(');
@@ -228,29 +230,121 @@ function pageRun() {
     throw new Error('unbalanced ' + name);
   };
   const line = (p) => { const i = html.indexOf(p); assert.ok(i > 0, p); return html.slice(i, html.indexOf('\n', i)); };
-  const code = [line('const FS_READY_LAND_MS='), line('const fsRun={'),
-    ...['fsGeo', 'fsMode', 'fsKey', 'fsRunShow', 'fsRunTick', 'fsRunResult', 'countNote'].map(fn)].join('\n');
+  const code = [line('const FS_READY_LAND_MS='), line('const fsRun={'), line('const HELD_START_TOAST='), line('const heldStart='), ...(o.lines || []).map(line),
+    ...['fsGeo', 'fsMode', 'fsKey', 'fsRunShow', 'fsRunTick', 'fsRunResult', 'countNote', 'holdStartFlying', 'tickHeldStart', 'sayHeldStart', ...(o.fns || [])].map(fn)].join('\n');
   const page = {
     currentBuild: { frameMm: 65 }, core: { kind: 'bf' }, cs: { armed: true }, threeD: false, replayOn: false, builderOn: false,
-    currentMap: 'rig', colliders: [box(0, 0, 0, 1, 1, 1)], flightMode: 'angle', coach: null, PHYS_VER: 8,
+    currentMap: 'rig', colliders: [box(0, 0, 0, 1, 1, 1)], flightMode: 'angle', coach: null, PHYS_VER: 8, air: true, simClockMs: 0,
   };
+  const toasts = [];
   const sent = [];
   const countPings = createCountPings({ send: (b) => sent.push(b), off: () => '' });
   const tricks = T.createTricks({ document: null, storage: memStore(), muted: () => true, now: () => 1, runs: true });
   tricks.setActive(true, 'rig');
   const own = {
-    tricks, countPings, qp: { flightMode: 'angle' }, inTheAir: () => true, toast: () => {}, bfInputKind: () => 'radio',
-    classId: (mm) => (mm === 75 || mm === 85 ? mm : 65),
+    tricks, countPings, qp: { flightMode: 'angle' }, inTheAir: () => page.air, toast: (m) => toasts.push(m), bfInputKind: () => 'radio',
+    classId: (mm) => (mm === 75 || mm === 85 ? mm : 65), ...(o.own || {}),
   };
   const env = new Proxy({}, {
     has: (_, k) => k in page || k in own || k in T,
     get: (_, k) => (k in page ? page[k] : k in own ? own[k] : T[k]),
     set: (_, k, v) => { page[k] = v; return true; },
   });
-  const api = new Function('env', 'with (env) { ' + code + '\n return { fsRunTick }; }')(env);
+  const api = new Function('env', 'with (env) { ' + code + '\n return { fsRunTick, holdStartFlying, tickHeldStart, heldStart' + (o.ret ? ', ' + o.ret : '') + ' }; }')(env);
   countPings.note('ready', { class: 65, core: 'bf', input: 'radio' });
-  return { page, tricks, sent, fsRunTick: api.fsRunTick };
+  return { page, tricks, sent, toasts, ...api };
 }
+
+// Rulings 2026-12-08: no timed run begins from a held, lined-up flying
+// start. Tune held on touch sticks in the air (watchTuneHold calls
+// holdStartFlying on the hold's edge; tools/test_sim_input_arm_page.mjs):
+// the next 60 s run begins only from a takeoff after landing, as after a
+// run's time (FS_READY_LAND_MS down, or disarmed). fsRunTick's begin moved
+// under heldStart for it.
+test('sim.html: held in the air (Tune on touch sticks), no 60 s run begins until the quad has been down and is up again; never at resume', () => {
+  let p = pageRun();
+  p.fsRunTick(16);
+  assert.equal(p.tricks.runState(), 'running', 'a takeoff: a run');
+  assert.equal(p.tricks.voidRun('tune'), true, 'Tune voids it');
+  p.holdStartFlying();
+  assert.equal(p.heldStart.on, true, 'held in the air');
+  const steps = (ms) => { for (let t = 0; t < ms; t += 16) { p.tickHeldStart(16); p.fsRunTick(16); } };
+  steps(320);
+  assert.equal(p.tricks.runState(), 'idle', 'none from the air at resume');
+  assert.deepEqual(p.toasts, ['LAND TO START A RUN'], 'said once');
+  p.page.air = false; steps(480);
+  assert.equal(p.heldStart.on, true, 'under 500 ms down: still held');
+  p.page.air = true; steps(16);
+  assert.equal(p.tricks.runState(), 'idle', 'a hop is not a landing');
+  p.page.air = false; steps(512);
+  assert.equal(p.heldStart.on, false, '500 ms down: let go');
+  assert.equal(p.tricks.runState(), 'idle', 'on the ground: no run');
+  p.page.air = true; steps(16);
+  assert.equal(p.tricks.runState(), 'running', 'up again: a run');
+  assert.deepEqual(p.toasts, ['LAND TO START A RUN'], 'said once only');
+  // A disarm in the air is no landing (armed again up there: still held);
+  // disarmed on the ground is down at once.
+  p = pageRun();
+  p.holdStartFlying();
+  p.page.cs = { armed: false }; p.tickHeldStart(16);
+  assert.equal(p.heldStart.on, true, 'disarmed in the air: still held');
+  p.page.cs = { armed: true }; p.tickHeldStart(16); p.fsRunTick(16);
+  assert.equal(p.tricks.runState(), 'idle', 'armed again in the air: no run');
+  p.page.cs = { armed: false }; p.page.air = false; p.tickHeldStart(16);
+  assert.equal(p.heldStart.on, false, 'disarmed on the ground: down');
+  // Held on the ground: nothing held. Held in the air disarmed: held.
+  p = pageRun(); p.page.air = false; p.holdStartFlying();
+  assert.equal(p.heldStart.on, false, 'on the ground');
+  p = pageRun(); p.page.cs = { armed: false }; p.holdStartFlying();
+  assert.equal(p.heldStart.on, true, 'in the air, disarmed (falling): held');
+  p = pageRun(); p.page.air = false; p.holdStartFlying(); p.page.air = true; p.fsRunTick(16);
+  assert.equal(p.tricks.runState(), 'running', 'held on the ground: its takeoff a run');
+  // Each new hold says it again.
+  p = pageRun(); p.holdStartFlying(); p.fsRunTick(16); p.holdStartFlying(); p.fsRunTick(16);
+  assert.deepEqual(p.toasts, ['LAND TO START A RUN', 'LAND TO START A RUN']);
+});
+
+// The race offer (tickRaceOffer) waits for a run's end. Before heldStart a
+// Tune void in the air let fsRunTick begin a run in the step the offer
+// showed: up for one step, then down until the next disarm.
+test('sim.html: a race offer due under a 60 s run shows when Tune voids the run in the air, and stays up: no run begins at resume to take it down', () => {
+  const el = { hidden: true };
+  const p = pageRun({
+    lines: ['const RACE_OFFER_AIR_MS=', 'const RACE_OFFER_SHOW_MS=', 'const raceOffer={'], fns: ['tickRaceOffer', 'showRaceOffer'], ret: 'raceOffer, tickRaceOffer',
+    own: {
+      raceOfferTrack: () => ({ id: 'rig-sprint', map: 'rig', gates: [{}, {}, {}] }), raceOfferEl: el, MAPS: [{ id: 'rig', name: 'The Rig' }],
+      document: { getElementById: () => ({}) }, placeRaceOffer: () => {}, panel: { classList: { contains: () => false } },
+    },
+  });
+  // stepCore's order.
+  const step = (ms) => { p.page.simClockMs += ms; p.tickHeldStart(ms); p.tickRaceOffer(ms); p.fsRunTick(ms); };
+  step(16);
+  assert.equal(p.tricks.runState(), 'running', 'a takeoff: a run');
+  step(30000);
+  assert.ok(p.raceOffer.due && p.raceOffer.shows === 0 && el.hidden, '30 s in the air: due, waiting for the run: ' + JSON.stringify(p.raceOffer));
+  assert.equal(p.tricks.voidRun('tune'), true);
+  p.holdStartFlying();
+  step(16);
+  assert.ok(!el.hidden && p.raceOffer.shows === 1, 'shown at resume');
+  for (let i = 0; i < 30; i++) step(16);
+  assert.ok(!el.hidden && p.raceOffer.until > p.page.simClockMs, 'still up, its 10 s running: ' + JSON.stringify(p.raceOffer));
+  assert.equal(p.tricks.runState(), 'idle', 'no run from the air');
+  // Down, up: a run, which takes the showing down (as any run begun does).
+  p.page.air = false; for (let i = 0; i < 40; i++) step(16);
+  p.page.air = true; step(16);
+  assert.equal(p.tricks.runState(), 'running', 'a takeoff after landing: a run');
+  step(16);
+  assert.equal(el.hidden, true, 'the run takes it down (the next step: tickRaceOffer runs first)');
+});
+
+test('sim.html: a gate run does not begin at its gate 0 from a held flying start (heldStart): gate 0 again once down, said each time; heldStart stepped before the gates and the runs read it', () => {
+  const src = readFileSync(new URL('../sim.html', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+  assert.ok(src.includes("    if(act.start&&heldStart.on){ // not from a held flying start (heldStart): gate 0 again, once down\n      nextGateIndex=0;\n      sayHeldStart(false);\n    }else if(act.start){\n      startRun();"), 'a line');
+  assert.ok(src.includes("    if(passed===0&&!runActive&&heldStart.on){ // not from a held flying start (heldStart): gate 0 again, once down\n      nextGateIndex=0;\n      sayHeldStart(false);\n    }else if(passed===0&&!runActive){ // gate 0 with no run active"), 'a loop');
+  assert.ok(src.includes('  tickHeldStart(simClockMs-simAtMs);\n  tickRaceOffer(simClockMs-simAtMs);\n  fsRunTick(simClockMs-simAtMs);\n'), 'each step, first');
+  // updateGates reads it after the frame's steps (the loop: stepCore, then updateGates).
+  assert.ok(src.indexOf('function stepCore(') > 0 && /updateOSD\(\);updateGates\(\);/.test(src));
+});
 
 test('a class switched in the close: the run ends by the time on its board; its fsrun and medal counts carry the class and core it flew on', () => {
   for (const how of ['bf 65 to 85 (the js core: a fresh frame)', 'js core 65 to 75 (no respawn: the close ends in the frame)']) {
