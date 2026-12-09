@@ -27,7 +27,9 @@
 //     buttons clear (and at 667x375; 375x812 keeps the whole blurb). In the
 //     air 30 s: the prompt with a RACE button, 44 px or more, clear of the
 //     sticks, the footer and the HUD at 812x375, 667x375 and 375x812 (the
-//     Playground's name too). One tap on RACE from the air: the Rig Sprint,
+//     Playground's name too); on its side (body.land-touch, under 500 px
+//     tall) one button, RACE <track> · <n> gates, over THR FLT TWR, its
+//     label not cut. One tap on RACE from the air: the Rig Sprint,
 //     the arm hint at once, ARM, gate 0, the race ping with input 'touch'.
 //     Back in free flight after that race, a disarm shows nothing: no offer
 //     once a race has started.
@@ -1101,14 +1103,27 @@ test('phone, touch: the launch line about tracks; the offer with RACE, clear at 
     for (const [W, H] of [[812, 375], [667, 375], [375, 812]]) {
       await P.resized(W, H);
       const o = await P.offer();
-      assert.equal(o.text, 'RACE THE RIG 5 gates RACE', `${W}x${H}`);
+      // On its side (the short-landscape layout) the prompt is its button alone.
+      const land = await P.evaluate(`document.body.classList.contains('land-touch')`);
+      assert.equal(land, H <= 500, `${W}x${H}: the short-landscape layout`);
+      assert.equal(o.text, land ? 'RACE Rig Sprint · 5 gates' : 'RACE THE RIG 5 gates RACE', `${W}x${H}`);
       assertPlaced(o, `phone ${W}x${H}`);
       assert.ok(o.go && o.go.h >= 44 && o.go.w >= 44 && o.go.uncovered, `${W}x${H}: RACE, 44 px or more and clear ` + JSON.stringify(o.go));
-      // The longest map's name (The Playground) stays clear too.
-      await P.evaluate(`document.getElementById('raceOfferMap').textContent = 'RACE THE PLAYGROUND', document.getElementById('raceOfferGates').textContent = '19 gates', true`);
-      await P.frames();
-      assertPlaced(await P.offer(), `phone ${W}x${H}, RACE THE PLAYGROUND`);
-      await P.evaluate(`document.getElementById('raceOfferMap').textContent = 'RACE THE RIG', document.getElementById('raceOfferGates').textContent = '5 gates', true`);
+      // The longest map's name (The Playground) stays clear too: on its side
+      // the button's label, placed again on the offer's next 250 ms tick, not cut.
+      if (land) {
+        await P.evaluate(`(document.getElementById('raceOfferGo').textContent = 'RACE Playground Sprint · 19 gates', true)`);
+        await sleep(300);
+        await P.frames();
+        assertPlaced(await P.offer(), `phone ${W}x${H}, RACE Playground Sprint`);
+        assert.ok(await P.evaluate(`(g => g.scrollWidth <= g.clientWidth)(document.getElementById('raceOfferGo'))`), `${W}x${H}: the label not cut`);
+        await P.evaluate(`(document.getElementById('raceOfferGo').textContent = 'RACE Rig Sprint · 5 gates', true)`);
+      } else {
+        await P.evaluate(`document.getElementById('raceOfferMap').textContent = 'RACE THE PLAYGROUND', document.getElementById('raceOfferGates').textContent = '19 gates', true`);
+        await P.frames();
+        assertPlaced(await P.offer(), `phone ${W}x${H}, RACE THE PLAYGROUND`);
+        await P.evaluate(`document.getElementById('raceOfferMap').textContent = 'RACE THE RIG', document.getElementById('raceOfferGates').textContent = '5 gates', true`);
+      }
     }
     await P.size(812, 375);
     await sleep(300);

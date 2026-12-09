@@ -1063,7 +1063,9 @@
      tutorial (Skip, 44 px) and the Coach card. The race offer, NEW PACK, the
      arm hint and the stick overlay are not there with them. With the Coach
      card or the tutorial up, the first-flight card is in rows 2 and 3 (the
-     trick score is off there: no tricks are scored in either). */
+     trick score is off there: no tricks are scored in either). The Coach
+     card's top stays under row 2 (its right end is the quad, mode and arm
+     line; under 721 px wide its left is SPD, ALT and BATT). */
   body.land-touch #firstFlight{top:auto;bottom:var(--land-over-bc);max-width:var(--land-gap);box-sizing:border-box;
     padding:5px 12px;border-radius:12px;font-size:12px;line-height:16px}
   body.land-touch #firstFlight .ff-pack{font-size:11px;line-height:15px;margin:0}
@@ -1077,7 +1079,7 @@
   body.land-touch #feelTutorial button{flex:none;margin:0;min-height:44px;padding:0 14px}
   body.land-touch:has(#feelTutorial.show) #raceOffer{visibility:hidden}
   body.land-touch #coachHud{top:auto;bottom:var(--land-over-bc);width:min(440px, var(--land-gap));box-sizing:border-box;
-    max-height:calc(100% - var(--land-over-bc) - 40px);overflow-y:auto;overscroll-behavior:contain;
+    max-height:calc(100% - var(--land-over-bc) - 60px);overflow-y:auto;overscroll-behavior:contain;
     padding:5px 12px;border-radius:12px}
   body.land-touch #coachTitle{margin:0;font-size:13px;line-height:18px}
   body.land-touch #coachMsg{margin:0;font-size:12px;line-height:16px}

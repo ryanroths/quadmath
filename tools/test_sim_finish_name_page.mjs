@@ -573,6 +573,7 @@ const FLY = String.raw`import('/tools/coach_rig_autopilot.mjs').then((A) => {
         f.toast = $('toast').textContent;
         f.toastSplits = ts ? W.line(ts) : null;
         f.toastButtons = [...document.querySelectorAll('#toast button')].filter(shown).map((e) => Math.round(e.getBoundingClientRect().height));
+        f.toastBox = W.line($('toast'));
         return;
       }
       if (f.d >= f.total) { f.over = true; f.ms = Math.round(performance.now() - f.t0); f.ran = true; f.report = report(); stop(); return; }
@@ -681,10 +682,11 @@ const FLY = String.raw`import('/tools/coach_rig_autopilot.mjs').then((A) => {
       splits: line(sp), toastSplits: shown($('toast')) ? line(ts) : null,
       toastButtons: [...document.querySelectorAll('#toast button')].filter(shown).map((e) => Math.round(e.getBoundingClientRect().height)),
       toast: $('toast').textContent, lap: $('osdLap').innerText, touchLayer: getComputedStyle($('touchLayer') || document.body).visibility,
+      land: document.body.classList.contains('land-touch'), lapText: $('osdLap').textContent, lapVis: getComputedStyle($('osdLap')).visibility,
       flight: W.flight ? { over: W.flight.over, frames: W.flight.frames, longestMs: Math.round(W.flight.longestMs), d: +W.flight.d.toFixed(1), total: +W.flight.total.toFixed(1), ran: !!W.flight.ran, ms: W.flight.ms,
         armed: W.flight.armed, thr: [+W.flight.thrMin.toFixed(2), +W.flight.thrMax.toFixed(2)], drift: +W.flight.drift.toFixed(3),
         paced: W.flight.paced, simMax: W.flight.simMax, across: W.flight.across != null ? +W.flight.across.toFixed(3) : undefined, report: W.flight.report,
-        toast: W.flight.toast, toastSplits: W.flight.toastSplits, toastButtons: W.flight.toastButtons } : null,
+        toast: W.flight.toast, toastSplits: W.flight.toastSplits, toastButtons: W.flight.toastButtons, toastBox: W.flight.toastBox } : null,
       name: localStorage.getItem('quadmath_pilotName'), later: sessionStorage.getItem('quadmathSimNameLater') };
   };
   return true;
@@ -975,7 +977,13 @@ async function nameAndPost(P, { mobile, input, press, name, taken, firstVisit })
   assert.equal(s.title, 'Rig Loop');
   assert.match(s.time, /^\d+:\d\d\.\d\d$/);
   assert.equal(s.card.paused, true, 'the sim waits');
-  assert.match(s.lap, /RESULT [\s\S]*PB \d/, 'the lap panel behind it has the result: ' + s.lap);
+  // A phone on its side (812x375: the short-landscape layout) keeps the
+  // result panel hidden under the card; its text is there.
+  assert.equal(s.land, mobile, 'the short-landscape layout on the phone only');
+  if (s.land) {
+    assert.equal(s.lapVis, 'hidden', 'on its side the result panel waits under the card');
+    assert.match(s.lapText, /Rig Loop RESULT \d+:\d\d\.\d\d · PB \d/, 'the lap panel behind it has the result: ' + s.lapText);
+  } else assert.match(s.lap, /RESULT [\s\S]*PB \d/, 'the lap panel behind it has the result: ' + s.lap);
   const c0 = s.clock;
   await sleep(700);
   assert.equal((await P.state()).clock, c0, 'its clock stands still behind the card');
@@ -1064,6 +1072,7 @@ async function nameAndPost(P, { mobile, input, press, name, taken, firstVisit })
   if (mobile) await press('rcDone'); else await P.key('Enter', 'Enter', 13);
   s = await P.until(async () => { const x = await P.state(); return !x.card.up ? x : null; }, 5000, 'the card closed');
   assert.equal(s.card.paused, false);
+  if (s.land) assert.match(s.lap, /RESULT \d+:\d\d\.\d\d · PB \d/, 'on its side the result panel is back between the sticks: ' + s.lap);
   const c1 = s.clock;
   await P.until(async () => (await P.state()).clock > c1, 5000, 'the clock runs');
   // The same pilot's next finish, on their next visit (a new page load, the
@@ -1075,8 +1084,25 @@ async function nameAndPost(P, { mobile, input, press, name, taken, firstVisit })
   const f2 = fin2.flight;
   assert.equal(fin2.card.up, false, 'no card at the finish');
   assert.match(String(f2.toast), /^LINE \d/, 'the finish toast');
-  if (mobile) assert.ok(f2.toastButtons.length && f2.toastButtons.every((hh) => hh >= 44), 'its buttons are 44 px: ' + JSON.stringify(f2.toastButtons));
-  assert.ok(f2.toastSplits && f2.toastSplits.h <= f2.toastSplits.lh * 1.5 && f2.toastSplits.right <= fin2.view[0], 'its splits on one line: ' + JSON.stringify(f2.toastSplits));
+  if (fin2.land) {
+    // On its side: the time alone for 2 s, on one line; Replay and SHARE on
+    // the result panel (its buttons as ruled 2026-12-08: 30 px, the panel's
+    // three lines over THR FLT TWR), on top at their centres.
+    assert.deepEqual(f2.toastButtons, [], 'on its side the finish toast has no buttons');
+    assert.equal(f2.toastSplits, null, 'on its side no splits line in the toast');
+    assert.match(String(f2.toast), /^LINE \d+:\d\d\.\d\d(?: — NEW BEST!)?$/, 'on its side the time alone: ' + f2.toast);
+    assert.ok(f2.toastBox && f2.toastBox.h <= f2.toastBox.lh * 1.5 && f2.toastBox.right <= fin2.view[0], 'on one line, in view: ' + JSON.stringify(f2.toastBox));
+    await P.until(() => P.evaluate(`+getComputedStyle(document.getElementById('toast')).opacity <= 0.05`), 5000, 'the finish toast gone in 2 s');
+    for (const id of ['lapReplay', 'lapShare']) {
+      const top = JSON.parse(await P.evaluate(`JSON.stringify(window.__fn.top('${id}'))`));
+      assert.ok(top.found && top.hit, id + ' on the result panel, on top at its centre: ' + JSON.stringify(top));
+      const h = await P.evaluate(`Math.round(document.getElementById('${id}').getBoundingClientRect().height)`);
+      assert.ok(h >= 30, id + ' 30 px or more: ' + h);
+    }
+  } else {
+    if (mobile) assert.ok(f2.toastButtons.length && f2.toastButtons.every((hh) => hh >= 44), 'its buttons are 44 px: ' + JSON.stringify(f2.toastButtons));
+    assert.ok(f2.toastSplits && f2.toastSplits.h <= f2.toastSplits.lh * 1.5 && f2.toastSplits.right <= fin2.view[0], 'its splits on one line: ' + JSON.stringify(f2.toastSplits));
+  }
   await P.until(async () => postsNow() === posts + 1, 15000, 'the named run posted');
   posts++;
   s = await P.until(async () => { const x = await P.state(); return /ONLINE #1 OF 1/.test(x.lap) ? x : null; }, 15000, 'the place on the lap panel');
@@ -1373,6 +1399,10 @@ test('phone, touch, 812x375: a fresh visitor finishes the Rig Loop, names, taps 
       await P.size(W, H);
       await P.frames();
       await sleep(300);
+      // On its side (the short-landscape layout) SHARE is on the result
+      // panel, where the first-flight card and NEW PACK's words also go.
+      const land = JSON.parse(await P.evaluate(`JSON.stringify({ land: document.body.classList.contains('land-touch'), ff: document.getElementById('firstFlight').classList.contains('show') })`));
+      assert.deepEqual(land, { land: H <= 500, ff: false }, W + 'x' + H + ': the layout, and no first-flight card up');
       const top = JSON.parse(await P.evaluate(`JSON.stringify(window.__fn.top('lapShare'))`));
       assert.ok(top.found && top.hit, W + 'x' + H + ': SHARE on top at its centre with the reason line: ' + JSON.stringify(top));
     }

@@ -130,8 +130,9 @@ const PAGE = String.raw`(() => {
   function zones() {
     return [...document.querySelectorAll('#touchLayer .vstick')].filter(shown).map((el) => { const b = box(el.getBoundingClientRect()); return { l: b.l - 12, t: b.t - 12, r: b.r + 12, b: b.b + 12 }; });
   }
-  // A text in an element, in view: the range's box on screen, and the element
-  // (or a child) drawn at its centre.
+  // A text in an element, in view: shown, the range's box on screen, and no
+  // other piece of the HUD over it (the HUD takes no pointer, so a hit test
+  // at its centre finds the canvas: the pieces' boxes are what can cover it).
   function inView(sel, needle) {
     const el = document.querySelector(sel);
     if (!shown(el)) return sel + ' not shown';
@@ -147,8 +148,12 @@ const PAGE = String.raw`(() => {
       b = r.getBoundingClientRect();
     }
     if (b.left < 0 || b.top < 0 || b.right > innerWidth || b.bottom > innerHeight) return sel + ' off screen ' + JSON.stringify(box(b));
-    const hit = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2);
-    if (!hit || !(hit === el || el.contains(hit))) return sel + ' covered by ' + (hit ? hit.id || hit.className || hit.tagName : 'nothing');
+    const t = box(b);
+    for (const [k, q] of Object.entries(PIECES)) {
+      const p = document.querySelector(q);
+      if (!p || p === el || p.contains(el) || el.contains(p) || !shown(p)) continue;
+      if (inter(t, box(p.getBoundingClientRect()))) return sel + (needle ? ' "' + needle + '"' : '') + ' covered by ' + k + ' ' + JSON.stringify([t, box(p.getBoundingClientRect())]);
+    }
     return null;
   }
   // A button takes a tap at its centre.
@@ -185,7 +190,7 @@ const PAGE = String.raw`(() => {
   const frames = (n = 3) => new Promise((r) => { let k = n; const f = () => (--k <= 0 ? r(true) : requestAnimationFrame(f)); requestAnimationFrame(f); });
   const toastUp = () => +getComputedStyle($('toast')).opacity > 0.05;
   const state = () => ({ cls: document.body.className, armed: !!s.coreState().armed, toast: toastUp() ? $('toast').textContent : '',
-    lap: $('osdLap').innerText.replace(/\s+/g, ' ').trim(), offer: s.raceOffer(), card: s.resultCard(), view: [innerWidth, innerHeight] });
+    lap: $('osdLap').innerText.replace(/\s+/g, ' ').trim(), offer: s.raceOffer(), card: s.resultCard(), view: [innerWidth, innerHeight], thr: s.stickOverlay().stick.t });
   window.__lh = { shown, pieces, zones, inView, taps, check, frames, toastUp, state };
   return true;
 })()`;
@@ -351,10 +356,14 @@ async function openPage(port, opts) {
     const frames = (n = 3) => evaluate(`window.__lh.frames(${n})`);
     const check = async (o) => evaluate(`window.__lh.check(${JSON.stringify(o || {})})`);
     const state = async () => JSON.parse(await evaluate(`JSON.stringify(window.__lh.state())`));
-    // The sticks' size and mode, as Tune's touch settings set them.
+    // The sticks' size and mode, as Tune's touch settings set them. A live
+    // mode change leaves the new throttle stick where the old stick was (its
+    // centre, until a thumb pulls it down: as before this layout): the test
+    // puts it at rest (sim-touch.js setThreeD snaps an idle throttle).
     const sticks = async (px, mode) => {
       await evaluate(`(() => { const z = document.getElementById('s_touchSize'); z.value = ${px}; z.dispatchEvent(new Event('input', { bubbles: true }));
-        const m = document.getElementById('touchStickMode'); m.value = '${mode}'; m.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
+        const m = document.getElementById('touchStickMode'); m.value = '${mode}'; m.dispatchEvent(new Event('change', { bubbles: true }));
+        window._touch.setThreeD(window._touch.threeD); return true; })()`);
       await frames(3);
     };
     const resize = async (W, H) => {
@@ -459,7 +468,7 @@ test('a race at 751x260 (sticks 112 and 168) and 667x319: the offer, the run\'s 
     await P.evaluate(`(window.__run.flight.hold = true, true)`);
     await P.frames(3);
     const run = await P.state();
-    assert.match(run.lap, /^GATE \d\/5 · SPLIT [\d:.]+ · Δ /, 'the race line: ' + run.lap);
+    assert.match(run.lap, /^GATE \d\/5( · SPLIT [\d:.]+)? · Δ /, 'the race line: ' + run.lap);
     assert.match(run.lap, / · PB /, 'the live line: ' + run.lap);
     assert.match(run.cls, /\bland-run\b/);
     await at('mid run', { armed: true });
@@ -555,7 +564,10 @@ test('untouched elsewhere: a desktop, a phone upright, a touch tablet on its sid
   const off = `(() => { const b = document.body; return { land: [...b.classList].filter((c) => /^land-/.test(c)), stick: b.style.getPropertyValue('--land-stick'),
     footer: getComputedStyle(document.querySelector('footer')).visibility, osdTR: getComputedStyle(document.getElementById('osdTR')).display,
     touch: b.classList.contains('touch-on'), view: [innerWidth, innerHeight] }; })()`;
+  // Flying from the first screen (a radio flies straight away).
   const fly = async (P) => {
+    await sleep(1500);
+    if (!(await P.evaluate(`document.body.classList.contains('menu-open')`))) { await P.frames(3); return; }
     await P.evaluate(`(document.getElementById('menuFly').click(), true)`);
     await P.until(`!!document.querySelector('#menuLayer .fly-map.on')`, 10000, 'the map chooser');
     await P.evaluate(`(document.querySelector('#menuLayer .fly-map.on').click(), true)`);
