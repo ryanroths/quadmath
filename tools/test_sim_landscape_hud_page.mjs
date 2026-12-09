@@ -193,8 +193,14 @@ const PAGE = String.raw`(() => {
   const toasts = [];
   new MutationObserver(() => { const t = $('toast').textContent; if (t && (!toasts.length || toasts[toasts.length - 1][1] !== t)) toasts.push([Math.round(s.simClockMs()), t]); })
     .observe($('toast'), { childList: true, characterData: true, subtree: true });
+  // The page's uncaught errors, for a failure's message.
+  const errors = [];
+  addEventListener('error', (e) => errors.push(String(e.message || e.error)));
+  addEventListener('unhandledrejection', (e) => errors.push('rejection: ' + String(e.reason && e.reason.message || e.reason)));
+  const coachOf = () => window._coach && window._coach.isActive() ? { phase: window._coach.phase(), hud: $('coachHud').className, msg: $('coachMsg') && $('coachMsg').textContent, meta: $('coachMeta').textContent } : null;
   const state = () => ({ cls: document.body.className, armed: !!s.coreState().armed, toast: toastUp() ? $('toast').textContent : '',
-    lap: $('osdLap').innerText.replace(/\s+/g, ' ').trim(), offer: s.raceOffer(), card: s.resultCard(), view: [innerWidth, innerHeight], thr: s.stickOverlay().stick.t, toasts: toasts.slice(-6) });
+    lap: $('osdLap').innerText.replace(/\s+/g, ' ').trim(), offer: s.raceOffer(), card: s.resultCard(), view: [innerWidth, innerHeight], thr: s.stickOverlay().stick.t, toasts: toasts.slice(-6),
+    clock: Math.round(s.simClockMs()), coach: coachOf(), errors: errors.slice(-4).concat(window.__preFrameError ? [window.__preFrameError] : []) });
   window.__lh = { shown, pieces, zones, inView, taps, check, frames, toastUp, state };
   return true;
 })()`;
@@ -579,14 +585,15 @@ test('the cards at 751x260 and 812x319, sticks 112 and 168: the first-flight car
           for (const e of await P.check({ armed: false, taps: ['#coachExit'], big: ['#coachExit'] })) fails.push(tag + ' Coach before its arm: ' + e);
           if (!(await P.armUp())) fails.push(tag + ' Coach: ARM did not arm ' + JSON.stringify(await P.state()));
           else {
-            await P.until(`!/^Space \/ aux to arm/.test(document.getElementById('coachMeta').textContent)`, 5000, tag + ' the drill under way');
+            await P.until(`window._coach.phase() === 'fly' && !document.getElementById('coachMeta').textContent.startsWith('Space / aux to arm')`, 8000, tag + ' the drill under way');
             await P.frames(3);
             for (const e of await P.check({ armed: true, taps: ['#coachExit'], big: ['#coachExit'] })) fails.push(tag + ' Coach in flight: ' + e);
           }
           // Its result: Retry, Next, Menu.
           await P.evaluate(`(window._coach.finish(true), true)`);
           await P.until(`document.getElementById('coachActions').classList.contains('show')`, 5000, tag + ' the Coach result');
-          await P.until(`!window.__lh.toastUp()`, 6000, tag + ' the result toast gone');
+          // Its toast, and any that follows it (the rates the drill flew), gone.
+          await P.until(`!window.__lh.toastUp()`, 15000, tag + ' the result toast gone');
           await P.frames(3);
           for (const e of await P.check({ taps: ['#coachRetry', '#coachNext', '#coachExit'], big: ['#coachRetry', '#coachNext', '#coachExit'] })) fails.push(tag + ' Coach result: ' + e);
           await P.tap('#coachExit');
