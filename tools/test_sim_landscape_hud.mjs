@@ -120,9 +120,20 @@ test('every script branch of the layout reads landOn', () => {
   assert.match(fn('syncRaceOfferLabel'), /landOn&&raceOffer\.track!=null\?/);
   // The room: only while on.
   assert.match(fn('syncLandRoom'), /^function syncLandRoom\(\)\{\n  if\(!landOn\)return;/);
+  // The stick overlay steers clear of the arm hint's slot, except here.
+  assert.ok(fn('placeStickOverlay').includes("box(landOn?null:document.getElementById('hudArmSlot'))"));
 });
 
-test('the readout for a phone pass is behind ?vp=1', () => {
+test('the page gestures: the default list, and the Coach card\'s tips in the layout only', () => {
+  const touch = readFileSync(join(root, 'sim-touch.js'), 'utf8');
+  const def = touch.match(/const allow = o\.allowSelector \|\| '([^']+)';/);
+  assert.ok(def, 'sim-touch.js guardPageGestures keeps its default list');
+  assert.ok(html.includes(`guardPageGestures(document,{allowSelector:'${def[1]}, body.land-touch #coachTips'});`),
+    'sim.html passes the default list, unchanged, and the tips under body.land-touch');
+});
+
+test('the readout for a phone pass is behind ?vp=1, up 10 s after the load and each resize', () => {
   assert.ok(html.includes("if(new URLSearchParams(location.search).get('vp')==='1'){"));
   assert.equal((html.match(/vpReadout/g) || []).length, 1, 'created there only');
+  assert.ok(html.includes("const wake=()=>{until=performance.now()+10000;vp.style.display='';paint();};"));
 });

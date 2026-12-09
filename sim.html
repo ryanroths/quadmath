@@ -1019,6 +1019,7 @@
   body.land-touch.land-res #osdLap .lap-actions{display:flex;justify-content:center;gap:6px;margin-top:4px}
   body.land-touch.land-res #osdLap button{margin:0;min-height:30px;padding:6px 12px}
   body.land-touch.menu-open #osdLap,body.land-touch.builder-on #osdLap,body.land-touch.calibrating #osdLap{visibility:hidden}
+  body.land-touch:has(#resultCard:not([hidden])) #osdLap{visibility:hidden}
   /* The race offer: one button that names the race (syncRaceOfferLabel),
      over THR FLT TWR (placeRaceOffer). */
   body.land-touch #raceOffer{padding:0;gap:0;border:0;background:none;backdrop-filter:none;-webkit-backdrop-filter:none}
@@ -1057,6 +1058,50 @@
   body.land-touch:has(#feelTutorial.show) #stickOverlay{visibility:hidden}
   body.land-touch:not(.land-col):has(#packHint.tap:not([hidden])) #stickOverlay{visibility:hidden}
   body.land-touch:not(.land-col):not(.land-free):not(.land-res):has(#hudArmHint.show) #stickOverlay{visibility:hidden}
+  /* The cards over the flight, between the zones over THR FLT TWR (where the
+     result panel goes): the first-flight card (it goes on any stick), the
+     tutorial (Skip, 44 px) and the Coach card. The race offer, NEW PACK, the
+     arm hint and the stick overlay are not there with them. With the Coach
+     card or the tutorial up, the first-flight card is in rows 2 and 3 (the
+     trick score is off there: no tricks are scored in either). */
+  body.land-touch #firstFlight{top:auto;bottom:var(--land-over-bc);max-width:var(--land-gap);box-sizing:border-box;
+    padding:5px 12px;border-radius:12px;font-size:12px;line-height:16px}
+  body.land-touch #firstFlight .ff-pack{font-size:11px;line-height:15px;margin:0}
+  body.land-touch:has(#coachHud.show) #firstFlight,body.land-touch:has(#feelTutorial.show) #firstFlight{top:39px;bottom:auto}
+  body.land-touch:has(#coachHud.show) :is(#trickScore,#trickHud,#trickPop){visibility:hidden}
+  body.land-touch:has(#feelTutorial.show) :is(#trickScore,#trickHud,#trickPop){visibility:hidden}
+  body.land-touch #feelTutorial{top:auto;bottom:var(--land-over-bc);width:max-content;max-width:var(--land-gap);box-sizing:border-box;
+    padding:4px 4px 4px 12px;border-radius:12px}
+  body.land-touch #feelTutorial.show{display:flex;align-items:center;gap:6px}
+  body.land-touch #feelTutMsg{margin:0;min-width:0;font-size:12px;line-height:16px;text-align:left}
+  body.land-touch #feelTutorial button{flex:none;margin:0;min-height:44px;padding:0 14px}
+  body.land-touch:has(#feelTutorial.show) #raceOffer{visibility:hidden}
+  body.land-touch #coachHud{top:auto;bottom:var(--land-over-bc);width:min(440px, var(--land-gap));box-sizing:border-box;
+    max-height:calc(100% - var(--land-over-bc) - 40px);overflow-y:auto;overscroll-behavior:contain;
+    padding:5px 12px;border-radius:12px}
+  body.land-touch #coachTitle{margin:0;font-size:13px;line-height:18px}
+  body.land-touch #coachMsg{margin:0;font-size:12px;line-height:16px}
+  body.land-touch #coachMeta{margin:0;line-height:15px}
+  body.land-touch #coachDelta{font-size:16px;line-height:20px;min-height:0}
+  body.land-touch #coachTips{margin:4px 0;gap:2px}
+  body.land-touch #coachTips a{font-size:11px;line-height:15px}
+  body.land-touch #coachActions{margin-top:2px}
+  body.land-touch #coachActions button{margin:2px 4px;min-height:44px}
+  /* In flight the card is a column of text with Menu beside it (Esc's: the
+     drill ends and the ladder opens), a thumb's way out; Retry and Next come
+     with the result. */
+  body.land-touch #coachHud.show:not(:has(#coachActions.show)){display:grid;grid-template-columns:minmax(0,1fr) auto;
+    column-gap:8px;align-items:center;text-align:left}
+  body.land-touch #coachHud.show:not(:has(#coachActions.show))>*{grid-column:1}
+  body.land-touch #coachHud.show:not(:has(#coachActions.show)) #coachActions{display:block!important;grid-column:2;grid-row:1 / span 5;margin:0}
+  body.land-touch #coachActions:not(.show) #coachRetry,body.land-touch #coachActions:not(.show) #coachNext{display:none}
+  /* With the result: the text, then Retry Next Menu, always in view; the tips
+     scroll where the screen is short (guardPageGestures lets them). */
+  body.land-touch #coachHud.show:has(#coachActions.show){display:flex;flex-direction:column;overflow:hidden}
+  body.land-touch #coachHud.show:has(#coachActions.show)>*{flex:none}
+  body.land-touch #coachHud.show:has(#coachActions.show) #coachTips{flex:0 1 auto;min-height:0;overflow-y:auto;
+    overscroll-behavior:contain;touch-action:pan-y}
+  body.land-touch:has(#coachHud.show) #stickOverlay{visibility:hidden}
   /* A replay: its bar between the zones, over the footer (back for it). The
      builder: the touch bar and sticks take no tap under it. */
   body.land-touch #replayHud{bottom:calc(var(--footer-h, 29px) + 4px);width:min(520px, var(--land-gap))}
@@ -2254,7 +2299,11 @@ function placeStickOverlay(){
   const box=(el)=>{const b=el&&el.getBoundingClientRect();return b&&b.width>0&&b.height>0?b:null;};
   const sticks=touch?Array.from(document.querySelectorAll('#touchLayer .vstick'),box):[];
   // The legend fades out under touch (body.touch-on #legend).
-  const avoid=[touch?null:box(document.getElementById('legend')),box(document.getElementById('feelHud')),box(document.getElementById('hudArmSlot'))];
+  // In the short-landscape layout the arm hint is never in the overlay's
+  // column (the throttle stick's column, row 3, or bottom centre with the
+  // overlay hidden), so it is not avoided there: its slot moves without a
+  // resize, and the overlay would stay where it last cleared it.
+  const avoid=[touch?null:box(document.getElementById('legend')),box(document.getElementById('feelHud')),box(landOn?null:document.getElementById('hudArmSlot'))];
   // Under touch #osdBC sits on the footer (--hud-floor); the overlay keeps above it.
   const readout=touch?box(document.getElementById('osdBC')):null;
   const de=document.documentElement;
@@ -12821,7 +12870,8 @@ function openCoachPicker(){
   const close=document.getElementById('layerClose');
   if(close)close.onclick=hideMenuLayer;
 }
-guardPageGestures(document);
+// The short-landscape layout's Coach card: its tips scroll.
+guardPageGestures(document,{allowSelector:'#panel, #startMenu, #menuLayer, #feelPrompt, #calib, textarea, input, select, body.land-touch #coachTips'});
 // The arm hint (feel.updateHud), once a frame. A controller the page arms (a
 // radio or a gamepad, disarmed, 2D) gets why it cannot arm (the connect-time
 // check holding: the throttle, or which stick is off centre; or a throttle
@@ -13048,7 +13098,8 @@ if(typeof ResizeObserver==='function'){
   for(const id of ['osdBC','osdBR']){const el=document.getElementById(id);if(el)ro.observe(el);}
 }
 // ?vp=1 (step 0 of a phone pass): the page's size, its DPR, the screen and
-// the layout, at the view's centre. A test readout: it takes no touch.
+// the layout, at the view's centre, for 10 s after the load and after each
+// resize (a turn of the phone). A test readout: it takes no touch.
 if(new URLSearchParams(location.search).get('vp')==='1'){
   const vp=document.createElement('div');
   vp.id='vpReadout';
@@ -13063,9 +13114,11 @@ if(new URLSearchParams(location.search).get('vp')==='1'){
       (touchCtl?' · stick '+Math.round(touchCtl.settings.size)+' · mode '+touchCtl.settings.mode:'')+
       ' · '+['land-col','land-motors'].filter(c=>document.body.classList.contains(c)).join(' ');
   };
-  addEventListener('resize',paint);
-  setInterval(paint,1000);
-  paint();
+  let until=0;
+  const wake=()=>{until=performance.now()+10000;vp.style.display='';paint();};
+  addEventListener('resize',wake);
+  setInterval(()=>{if(performance.now()<until)paint();else vp.style.display='none';},1000);
+  wake();
 }
 function bootTouchLayer(){
   const choice=feel?feel.loadInputChoice():null;
