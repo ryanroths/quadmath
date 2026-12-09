@@ -1305,6 +1305,8 @@ test('desktop, keyboard: a fresh visitor finishes the Rig Loop, names, posts (En
     await P.click('lapNamedBoard');
     s = await P.until(async () => { const x = await P.state(); return x.card.up ? x : null; }, 5000, 'Board opens the card');
     assert.equal(s.card.atWill, true);
+    assert.equal(s.card.latched, s.card.inAir, 'opened in the air: the land-to-start latch; on the ground: none');
+    t.diagnostic('Board at will: in the air ' + s.card.inAir);
     assert.equal(s.card.paused, true, 'the sim waits');
     assert.equal(s.card.posted, true, 'the board view');
     assert.equal(s.rows.length, 10, JSON.stringify(s.rows));
@@ -1397,6 +1399,7 @@ test('desktop: a bumpy run says on the lap panel why it is not on the board; the
     await P.until(() => P.evaluate(`!!document.getElementById('boardFly')`), 5000, 'the Boards card');
     await P.evaluate(`(document.getElementById('boardFly').click(), true)`);
     await P.until(async () => /^weekly-/.test((await P.state()).track), 10000, 'on the weekly');
+    await P.until(async () => !(await P.state()).card.latched, 10000, 'the latch off once down on the new track');
     const wk = JSON.parse(await P.evaluate(`JSON.stringify(window._sim.findTrack(window._sim.track()))`));
     assert.equal(wk.map, 'rig', 'this week\'s course is on the Rig');
     await P.flyTrack(courseWaypoints(wk), 4);
