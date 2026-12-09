@@ -921,6 +921,146 @@
     .menu-layer.daily-line .board-list{max-height:22vh}
     .menu-layer.daily-line button{margin-top:8px}
   }
+  /* Short landscape on touch sticks (syncLandLayout: body.land-touch, a phone
+     on its side, 500 px tall or less, flown on the touch sticks). Every rule
+     here starts with body.land-touch, so desktop, portrait and a phone on a
+     radio or pad match none of them; the block comes last and restates what
+     the max-height:430px rules set, so 431-500 px tall looks the same. Two
+     stick zones, each a stick's box and 12 px, hold nothing but the stick.
+     Across the top three rows: row 1 (6-38 px) SPD ALT BATT, the touch bar,
+     ACRO 3D MENU TUNE; row 2 (40-58) the race line and the status line; row 3
+     (60-78) the live line. The toast line is under them (82-121; row 3 after
+     a finish). Between the zones at the bottom THR FLT TWR, and over it the
+     race offer or the result panel. Above the throttle stick its column: the
+     arm hint and NEW PACK, where there is room (land-col). The footer is off
+     while flying and back with the menu, Tune, the result card, a replay and
+     the builder. Sized on Ryan's page, 751x260 (notes/landscape-hud). */
+  body.land-touch{--land-floor:env(safe-area-inset-bottom, 0px);
+    --land-zone:calc(max(18px, env(safe-area-inset-left, 0px), env(safe-area-inset-right, 0px)) + var(--land-stick, 112px) + 12px);
+    --land-gap:calc(100vw - 2 * var(--land-zone));
+    --land-col-x:max(6px, calc(var(--land-zone) - var(--land-stick, 112px) - 12px));
+    --land-col-b:calc(var(--land-floor) + var(--land-stick, 112px) + 28px);
+    --land-over-bc:calc(var(--land-floor) + 51px);
+    --land-out:0 0 2px #000,0 0 3px #000,0 1px 3px rgba(0,0,0,.9)}
+  /* The floor: the sticks and THR FLT TWR stand on the screen's edge (or the
+     home indicator), with the footer off or back, so nothing moves under a
+     thumb as it comes and goes; back, it takes no touch (pointer-events). */
+  body.land-touch #touchLayer .vstick{bottom:calc(var(--land-floor) + var(--stick-inset-y))}
+  body.land-touch footer{visibility:hidden}
+  body.land-touch.menu-open footer,body.land-touch.builder-on footer,body.land-touch.calibrating footer{visibility:visible}
+  body.land-touch:has(#panel.open) footer{visibility:visible}
+  body.land-touch:has(#resultCard:not([hidden])) footer{visibility:visible}
+  body.land-touch:has(#replayHud.show) footer{visibility:visible}
+  /* Row 1, left: SPD · ALT on one line, BATT under it (BATT OFF where the
+     battery is not simulated, LAND NOW on its line: updateOSD); three lines
+     at 720 px wide or less. Speed units Off takes SPD out. */
+  body.land-touch #osdTL{top:max(6px, env(safe-area-inset-top, 0px));left:max(16px, env(safe-area-inset-left, 0px));
+    line-height:16px;text-shadow:var(--land-out)}
+  body.land-touch #osdTL .osd-spd.off,body.land-touch #osdTL .osd-spd.off+br{display:none}
+  body.land-touch #osdTL .land-now{color:#ff3b2f;font-weight:700}
+  @media (min-width:721px){
+    body.land-touch #osdTL .osd-spd+br{display:none}
+    body.land-touch #osdTL .osd-spd::after{content:' · '}
+  }
+  body.land-touch #osdLand{visibility:hidden}
+  /* The core, input, rates and camera lines are Tune's here; the gate count
+     is the race line's (#osdLap). Their text stays for the tests and the
+     other layouts. */
+  body.land-touch #osdTR,body.land-touch #osdGate{display:none}
+  body.land-touch #touchBtns{top:max(6px, env(safe-area-inset-top, 0px))}
+  body.land-touch #hudBtns{top:max(0px, env(safe-area-inset-top, 0px));right:max(12px, env(safe-area-inset-right, 0px))}
+  /* Rows 1 and 2, right: the card is a strip. ACRO and 3D left of MENU and
+     TUNE (a spacer holds their place), then the status line: the quad, the
+     mode, ARMED or DISARMED (every frame). THR is bottom centre and BATT top
+     left. One box whatever it reads (the stick overlay steers by it). */
+  body.land-touch #feelHud{top:max(6px, env(safe-area-inset-top, 0px));right:max(12px, env(safe-area-inset-right, 0px));
+    bottom:auto;max-height:none;flex-direction:column;align-items:flex-end;gap:0;z-index:20}
+  body.land-touch #feelHud .feel-meta{flex-direction:row;flex-wrap:wrap;justify-content:flex-end;align-items:center;
+    box-sizing:border-box;width:220px;min-width:0;max-width:none;height:52px;padding:0;gap:0;border:0;border-radius:0;
+    background:none;backdrop-filter:none;-webkit-backdrop-filter:none;line-height:18px;white-space:nowrap;text-shadow:var(--land-out)}
+  body.land-touch #feelHud .feel-meta::before{content:'';order:-2;width:88px;height:32px}
+  body.land-touch #feelHud .feel-meta::after{content:'';order:-1;flex-basis:100%;height:2px}
+  body.land-touch #hudAcro{order:-4;margin:0 6px 0 0;min-height:32px;padding:0 10px}
+  body.land-touch #hud3d{order:-3;margin:0;min-height:32px;padding:0 10px}
+  body.land-touch #hudThr,body.land-touch #hudBatt{display:none}
+  body.land-touch #hudMode::before,body.land-touch #hudArm::before{content:'·';margin:0 6px;color:var(--txt)}
+  /* Rows 2 and 3, centre: the lap panel's lines (landLapHtml), the race line
+     over the live line; in free flight the trick score and the trick call.
+     Shifted with the touch bar at 720 px wide or less. */
+  body.land-touch #osdLap{top:40px;left:50%;transform:translateX(-50%);max-width:var(--land-gap);text-align:center;
+    font-size:11px;line-height:19px;white-space:nowrap;z-index:12;text-shadow:var(--land-out)}
+  body.land-touch #osdLap .land-a,body.land-touch #osdLap .land-b,body.land-touch #osdLap .land-c{display:block;overflow:hidden;text-overflow:ellipsis}
+  body.land-touch #osdLap .land-vs{color:#FF4D1A}
+  body.land-touch.land-free #osdLap{display:none}
+  body.land-touch #trickScore{top:40px;line-height:18px}
+  body.land-touch #trickHud{top:60px}
+  body.land-touch #trickPop{font-size:20px}
+  @media (max-width:720px){
+    body.land-touch #osdLap,body.land-touch #trickScore{left:calc(50% - 44px)}
+  }
+  /* A shared line's banner: row 3 before its start, off in the run and after it. */
+  body.land-touch #lineBanner{top:60px;max-width:min(330px, var(--land-gap));padding:1px 12px;font-size:12px}
+  body.land-touch.land-run #lineBanner,body.land-touch.land-res #lineBanner{display:none}
+  body.land-touch:not(.land-run):not(.land-res):has(#lineBanner.show) #osdLap .land-b{visibility:hidden}
+  /* Toasts on the line under row 3; after a finish, row 3 (the result panel
+     is low). One line at 20 px between the zones. */
+  body.land-touch #toast{top:82px;transform:translateX(-50%);font-size:20px;line-height:1.3;max-width:var(--land-gap)}
+  body.land-touch #toast.arm-flash{font-size:26px}
+  body.land-touch #toast.music-toast{font-size:14px;line-height:1.2}
+  body.land-touch #toast.radio-msg,body.land-touch #toast.gap-toast{font-size:14px}
+  body.land-touch.land-res #toast{top:60px}
+  /* Bottom centre: THR FLT TWR on the floor, the motors beside it where they
+     clear the right stick's zone (land-motors), the result panel over it. */
+  body.land-touch #osdBC{bottom:calc(var(--land-floor) + 3px);line-height:14px;text-shadow:var(--land-out)}
+  body.land-touch #osdBR{visibility:hidden;line-height:14px}
+  body.land-touch.land-motors #osdBR{visibility:visible;right:auto;left:calc(var(--land-bc-r, 50vw) + 10px);
+    bottom:calc(var(--land-floor) + 3px);text-shadow:var(--land-out)}
+  body.land-touch.land-res #osdLap{top:auto;bottom:var(--land-over-bc);line-height:14px}
+  body.land-touch.land-res #osdLap .lap-actions{display:flex;justify-content:center;gap:6px;margin-top:4px}
+  body.land-touch.land-res #osdLap button{margin:0;min-height:30px;padding:6px 12px}
+  body.land-touch.menu-open #osdLap,body.land-touch.builder-on #osdLap,body.land-touch.calibrating #osdLap{visibility:hidden}
+  /* The race offer: one button that names the race (syncRaceOfferLabel),
+     over THR FLT TWR (placeRaceOffer). */
+  body.land-touch #raceOffer{padding:0;gap:0;border:0;background:none;backdrop-filter:none;-webkit-backdrop-filter:none}
+  body.land-touch #raceOffer>span{display:none}
+  body.land-touch #raceOfferGo{margin:0;max-width:var(--land-gap);overflow:hidden;text-overflow:ellipsis;
+    background:var(--orange);color:#140802;border-color:var(--orange)}
+  /* The throttle stick's column (left in Mode 2, land-m1 right): the arm
+     hint, or NEW PACK (it already hides the hint), under the top rows. With
+     no room there (not land-col) the hint is in row 3 in free flight and over
+     a result, hidden while a toast shows, else bottom centre; NEW PACK is
+     bottom centre, and the pack's words under row 3. */
+  body.land-touch #hudArmSlot{position:fixed;top:auto;right:auto;left:var(--land-col-x);bottom:var(--land-col-b);
+    width:180px;align-items:flex-end;justify-content:flex-start;transform:none}
+  body.land-touch #hudArmHint{text-align:left}
+  body.land-touch.land-m1 #hudArmSlot{left:auto;right:var(--land-col-x);justify-content:flex-end}
+  body.land-touch.land-m1 #hudArmHint{text-align:right}
+  body.land-touch:not(.land-col) #hudArmSlot{left:50%;right:auto;bottom:var(--land-over-bc);transform:translateX(-50%);
+    width:min(300px, var(--land-gap));justify-content:center}
+  body.land-touch:not(.land-col) #hudArmHint{text-align:center}
+  body.land-touch.land-free:not(.land-col) #hudArmSlot,body.land-touch.land-res:not(.land-col) #hudArmSlot{top:60px;bottom:auto;align-items:flex-start}
+  body.land-touch:not(.land-col):has(#toast[style*="opacity: 1"]) #hudArmSlot{visibility:hidden}
+  body.land-touch:has(#packHint.tap:not([hidden])) #hudArmSlot{visibility:hidden}
+  body.land-touch #packHint{top:auto;left:50%;right:auto;bottom:var(--land-over-bc);transform:translateX(-50%);
+    max-width:var(--land-gap);letter-spacing:.5px}
+  body.land-touch.land-col #packHint{left:var(--land-col-x);bottom:var(--land-col-b);transform:none}
+  body.land-touch.land-col.land-m1 #packHint{left:auto;right:var(--land-col-x)}
+  body.land-touch #packHint.tap{font-size:12px;padding:8px 12px}
+  body.land-touch:not(.land-col) #packHint:not(.tap){top:82px;bottom:auto}
+  body.land-touch:not(.land-col):has(#toast[style*="opacity: 1"]) #packHint:not(.tap){visibility:hidden}
+  body.land-touch.land-res:has(#lapPack) #packHint{display:none}
+  body.land-touch:not(.land-col):has(#packHint.tap:not([hidden])) #raceOffer{visibility:hidden}
+  /* The stick overlay gives way to whatever is bottom centre. */
+  body.land-touch.land-res #stickOverlay{visibility:hidden}
+  body.land-touch:has(#raceOffer:not([hidden])) #stickOverlay{visibility:hidden}
+  body.land-touch:has(#firstFlight.show) #stickOverlay{visibility:hidden}
+  body.land-touch:has(#feelTutorial.show) #stickOverlay{visibility:hidden}
+  body.land-touch:not(.land-col):has(#packHint.tap:not([hidden])) #stickOverlay{visibility:hidden}
+  body.land-touch:not(.land-col):not(.land-free):not(.land-res):has(#hudArmHint.show) #stickOverlay{visibility:hidden}
+  /* A replay: its bar between the zones, over the footer (back for it). The
+     builder: the touch bar and sticks take no tap under it. */
+  body.land-touch #replayHud{bottom:calc(var(--footer-h, 29px) + 4px);width:min(520px, var(--land-gap))}
+  body.land-touch.builder-on #touchLayer{visibility:hidden}
 </style>
 <script>
 // The launch buttons until the module wires them (#startMenu.wait): a click
@@ -1770,6 +1910,8 @@ let boardNote=null;
 const RACE_OFFER_AIR_MS=30000;
 const RACE_OFFER_SHOW_MS=10000;
 const raceOffer={airMs:0,shows:0,due:false,until:0,wasArmed:false,raceStarted:false,track:null,shownAt:null,hiddenAt:null,placedAt:-Infinity};
+// The short-landscape touch layout is on (syncLandLayout): body.land-touch.
+let landOn=false;
 const raceOfferEl=document.getElementById('raceOffer');
 // The map's loop: its first built-in track with gates (sim-tracks.js
 // BUILTIN_TRACK_FILES order: Rig Loop, House Loop, Warehouse Loop, Bando
@@ -1829,8 +1971,16 @@ function showRaceOffer(t){
   const map=(MAPS.find(m=>m.id===t.map)||{name:t.map}).name;
   document.getElementById('raceOfferMap').textContent='RACE '+String(map).toUpperCase();
   document.getElementById('raceOfferGates').textContent=t.gates.length+' gates';
+  raceOffer.gates=t.gates.length;
+  syncRaceOfferLabel();
   raceOfferEl.hidden=false;
   placeRaceOffer();
+}
+// RACE; in the short-landscape layout the offer is that one button, and it
+// names the race: RACE Rig Sprint · 5 gates.
+function syncRaceOfferLabel(){
+  const go=document.getElementById('raceOfferGo');
+  if(go)go.textContent=landOn&&raceOffer.track!=null?'RACE '+trackLabel(raceOffer.track)+' · '+raceOffer.gates+' gates':'RACE';
 }
 // Off to the side, its left edge with the left stick's on touch: above that
 // stick in landscape, in portrait under the top-left readouts (#osdTL,
@@ -1840,6 +1990,14 @@ function placeRaceOffer(){
   if(!raceOfferEl||raceOfferEl.hidden)return;
   raceOffer.placedAt=performance.now();
   const st=raceOfferEl.style;
+  // Short landscape on touch: between the sticks, over THR FLT TWR.
+  if(landOn){
+    const bc=document.getElementById('osdBC').getBoundingClientRect();
+    st.top=st.right='';
+    st.left=Math.round((innerWidth-raceOfferEl.offsetWidth)/2)+'px';
+    st.bottom=Math.round(innerHeight-bc.top+6)+'px';
+    return;
+  }
   const stick=touchCtl&&touchCtl.enabled?document.querySelector('#touchLayer .vstick.left'):null;
   const r=stick?stick.getBoundingClientRect():null;
   if(r&&r.height){
@@ -2828,7 +2986,10 @@ function finishRun(){
     (loop?'<button type="button" id="toastLoop">'+escapeHtml(fullLoopLabel(loop))+'</button>':'');
   // The medal line under the splits, as on the lap panel.
   const medal=lastSprintMedal?'<span class="toast-splits toast-medal">'+sprintMedalHtml(lastSprintMedal)+'</span>':'';
-  toast(escapeHtml(head)+(splits?'<span class="toast-splits">'+escapeHtml(splits)+'</span>':'')+medal+(buttons?buttons:''),{html:true,ms:buttons?5200:1500});
+  // Short landscape on touch: the time alone, for 2 s, over the result panel,
+  // which has the rest (landLapHtml): the toast line has room for one line.
+  if(landOn)toast(head,{ms:2000});
+  else toast(escapeHtml(head)+(splits?'<span class="toast-splits">'+escapeHtml(splits)+'</span>':'')+medal+(buttons?buttons:''),{html:true,ms:buttons?5200:1500});
   // What the card shows if a named pilot's post comes back refused for the
   // name (afterAutoPost): the board's answer arrives after this frame.
   lastFinishView={id:String(id),total,best,splits,medal:lastSprintMedal};
@@ -7276,21 +7437,33 @@ function lapActionsHtml(){
   const run=lastRunLine;
   if(!run||run.map!==currentMap||String(run.track)!==String(shareTrackParam()))return '';
   const loop=fullLoopOffer(activeTrackId);
+  // Short landscape on touch: Full loop without its gate count, and on a low
+  // pack NEW PACK in its place (#packHint gives way while the panel has it).
+  const pack=landOn&&landPackLow();
   return '<span class="lap-actions">'+
     (lastRunReplayRec&&lastRunReplayRec.length>1?'<button type="button" id="lapReplay">Replay</button>':'')+
     '<button type="button" id="lapShare">SHARE</button>'+
-    (loop?'<button type="button" id="lapLoop">'+escapeHtml(fullLoopLabel(loop))+'</button>':'')+'</span>';
+    (pack?'<button type="button" id="lapPack">NEW PACK</button>':
+      loop?'<button type="button" id="lapLoop">'+escapeHtml(landOn?'Full loop':fullLoopLabel(loop))+'</button>':'')+'</span>';
 }
 let lapOsdHtml=null; // what the panel holds now
 function updateLapOSD(){
   osdLap.style.color=performance.now()<lapFlashUntil?'#3DDC97':''; // green flash on new best
   const now=simNowMs(); // the live clocks run on sim time
   if(isFreestyleTrackId(activeTrackId)||!trackGates(activeTrackId).length){
+    landLapState('free');
     lapOsdHtml=null;
     osdLap.textContent=secretsLive()?'FREESTYLE · '+sparksLabel(currentMap, loadSecrets()):'FREESTYLE';
     return;
   }
   const id=ensureTrackStats(activeTrackId);
+  // Short landscape on touch: a line track's own lines (landLapHtml).
+  if(landOn&&isLineTrackId(activeTrackId)){
+    landLapState(runActive?'run':lastRunTotal[id]?'res':'');
+    writeLapOSD(landLapHtml(id,now));
+    return;
+  }
+  landLapState('');
   let html;
   if(isLineTrackId(activeTrackId)){
     html=lineHudHtml(id,now);
@@ -7320,10 +7493,16 @@ function updateLapOSD(){
   // SHARE, which stay where they are (over them, the finish toast's box).
   if(!runActive&&lastRunTotal[id]&&boardNote&&boardNote.id===String(activeTrackId))html+='<span class="lap-note">'+escapeHtml(boardNote.text)+'</span>';
   if(!runActive)html+=trackBoardHtml();
-  // Drawn only when it changes: a button replaced every frame cannot be clicked.
+  writeLapOSD(html);
+}
+// The lap panel's markup, drawn only when it changes: a button replaced every
+// frame cannot be clicked.
+function writeLapOSD(html){
   if(html===lapOsdHtml)return;
   lapOsdHtml=html;
   osdLap.innerHTML=html;
+  const packBtn=document.getElementById('lapPack');
+  if(packBtn)packBtn.onclick=function(e){e.preventDefault();packBtn.blur();newPack();};
   const replayBtn=document.getElementById('lapReplay');
   if(replayBtn)replayBtn.onclick=function(e){e.preventDefault();startReplay();};
   const shareBtn=document.getElementById('lapShare');
@@ -7332,6 +7511,68 @@ function updateLapOSD(){
   if(loopBtn)loopBtn.onclick=function(e){e.preventDefault();loopBtn.blur();flyFullLoop();};
   const boardBtn=document.getElementById('lapBoard');
   if(boardBtn)boardBtn.onclick=function(e){e.preventDefault();openTrackBoardCard();};
+}
+// The lap panel in the short-landscape layout (landOn), on a line track. In a
+// run, two lines under the top bar: the race line, GATE n/N · SPLIT · Δ (Δ as
+// the full panel's: the clock less the PB), over the clock, the PB and who it
+// races. Before the start the track's name over its PB. After a finish, the
+// result panel between the sticks: the result and PB; the medal and the
+// rival; the board's line; then Replay, SHARE and Full loop (NEW PACK in its
+// place on a low pack). The track's name and the per-gate splits are off the
+// HUD in a run: the offer and the result name the track, and the result card
+// and Replay have the splits.
+function landLapHtml(id,now){
+  const n=trackGates(activeTrackId).length;
+  const pb=bestRunMs[id]||0;
+  const pbText='PB '+(pb?fmtLap(pb):'--:--.--');
+  const rv=activeRival();
+  const vs=rv?'<span class="land-vs">VS '+escapeHtml(rv.name)+(rv.lapTime?' '+fmtLap(rv.lapTime):'')+'</span>':'';
+  const daily=dailyLineLive?'<span class="daily-badge">DAILY</span> ':'';
+  const line=(cls,h)=>h?'<span class="'+cls+'">'+h+'</span>':'';
+  if(runActive){
+    const live=now-runStartTime;
+    const delta=lineDeltaMs(live,pb);
+    const dCol=delta==null?'':(delta<0?'#3DDC97':(delta>0?'#FF4D1A':''));
+    const d=(dCol?'<span style="color:'+dCol+'">':'')+fmtSignedDelta(delta)+(dCol?'</span>':'');
+    const miss=missTotal?' · MISS +'+(missTotal*missPenaltyMs()/1000).toFixed(1)+'s':'';
+    return line('land-a',daily+'GATE '+nextGateIndex+'/'+n+(lastGateSplit?' · SPLIT '+fmtLap(lastGateSplit):'')+' · Δ '+d)+
+      line('land-b',fmtLap(live)+miss+' · '+pbText+(vs?' · '+vs:''));
+  }
+  const total=lastRunTotal[id];
+  if(!total)return line('land-a',daily+escapeHtml(trackLabel(activeTrackId)))+line('land-b',pbText+(vs?' · '+vs:''));
+  const md=lastSprintMedal;
+  const medal=md&&md.id===String(activeTrackId)&&md.cls===classId(currentBuild&&currentBuild.frameMm)?
+    '<span class="lap-medal">'+sprintMedalHtml(md)+'</span>':'';
+  // The board's line: why the run is not on it, its place there, or a
+  // builder track's online board in one line (its top five are the Board card's).
+  let board='';
+  if(boardNote&&boardNote.id===String(activeTrackId))board='<span class="lap-note">'+escapeHtml(boardNote.text)+'</span>';
+  else if(builtinPlaceHtml(activeTrackId))board=builtinPlaceHtml(activeTrackId).replace(/^<br>/,'');
+  else{
+    const b=activeTrackBoard();
+    if(b){const i=trackBoardRank(b.rows);board='ONLINE '+(i>=0?'#'+(i+1)+' OF '+b.rows.length:b.rows.length+' TIMES');}
+  }
+  return line('land-a',daily+escapeHtml(trackLabel(activeTrackId))+' RESULT '+fmtLap(total)+' · '+pbText)+
+    line('land-b',[medal,vs].filter(Boolean).join(' · '))+line('land-c',board)+lapActionsHtml();
+}
+// The lap panel's state as body classes, for the short-landscape layout: a
+// run (land-run), a result up (land-res), free flight (land-free).
+function landLapState(st){
+  const cl=document.body.classList;
+  cl.toggle('land-run',landOn&&st==='run');
+  cl.toggle('land-res',landOn&&st==='res');
+  cl.toggle('land-free',landOn&&st==='free');
+}
+// A low pack where NEW PACK is a tap (syncPackHint's rule: landed, or any
+// time where a new pack is a new attempt), held once seen until the pack is
+// fresh again or a run starts: the result panel's button does not come and
+// go under a thumb as the sagged voltage crosses the warning.
+let landPackHeld=false;
+function landPackLow(){
+  const sim=CFG.battSimOn||cs.kind==='bf';
+  if(!sim||battV>BATT_WARN||runActive||replayOn)return landPackHeld=false;
+  if(!landPackHeld)landPackHeld=!!(touchCtl&&touchCtl.enabled)&&((coach&&coach.isActive())||attemptTrack()||!cs.airborne);
+  return landPackHeld;
 }
 const toastEl=document.getElementById('toast');let toastTimer;
 function toast(m,opts){
@@ -7416,6 +7657,13 @@ function updateOSD(){
     landEl.style.display=battV<=BATT_CRIT?'block':'none';                  // LAND NOW center-screen
     if(battV<=BATT_CRIT)landEl.style.opacity=flash?'1':'0.15';
   }else landEl.style.display='none';
+  // Short landscape on touch (landOn): BATT shows at all times, OFF where the
+  // battery is not simulated, and LAND NOW rides on its line (#osdLand's
+  // place is the toast line there, and the layout hides it).
+  if(landOn){
+    if(!battLine)battLine='<br>BATT OFF';
+    else if(battV<=BATT_CRIT)battLine+=' <span class="land-now">LAND NOW</span>';
+  }
   syncPackHint((CFG.battSimOn||cs.kind==='bf')&&battV<=BATT_WARN&&!replayOn);
   osdTL.innerHTML=`<span class="osd-spd${spd?'':' off'}">SPD ${spd||''}</span><br>ALT ${alt} m${battLine}`;
   // Which core flies, always: JS CORE whenever Betaflight is not flying (the
@@ -12668,11 +12916,64 @@ function touchThrottleSide(){
 function touchViewport(){
   return {width:innerWidth,height:innerHeight,mobile:mobileHint,touchEnabled:!!(touchCtl&&touchCtl.enabled)};
 }
+// Short landscape on touch sticks (a phone on its side, 500 px tall or less):
+// body.land-touch, and the land-touch block of the stylesheet. Two stick
+// zones, each a stick's box and 12 px, hold nothing but the stick. The HUD
+// has three rows across the top, the column between the zones at the
+// bottom, and the throttle stick's column above that stick (land-col: room
+// there for the arm hint and NEW PACK). Desktop, portrait and a phone on a
+// radio or pad never see it: every rule starts with body.land-touch, and
+// every script branch reads landOn.
+const LAND_MQ=(()=>{try{return matchMedia('(orientation:landscape) and (max-height:500px)');}catch(e){return null;}})();
+function syncLandLayout(){
+  const on=!!(touchCtl&&touchCtl.enabled&&LAND_MQ&&LAND_MQ.matches);
+  const b=document.body,cl=b.classList,was=landOn;
+  landOn=on;
+  cl.toggle('land-touch',on);
+  if(on){
+    b.style.setProperty('--land-stick',Math.round(touchCtl.settings.size)+'px');
+    cl.toggle('land-m1',touchThrottleSide()==='right');
+    syncLandRoom();
+  }else{
+    b.style.removeProperty('--land-stick');
+    b.style.removeProperty('--land-bc-r');
+    cl.remove('land-m1','land-col','land-motors','land-run','land-res','land-free');
+  }
+  if(on===was)return;
+  // The other layout's markup goes now, paused or not.
+  lapOsdHtml=null;
+  try{updateOSD();}catch(e){}
+  syncRaceOfferLabel();
+  placeRaceOffer();
+  placeStickOverlay();
+}
+// The room the layout has, from the sticks' boxes: the throttle stick's
+// column, 180 px from its outer edge, under the top rows on its side (Mode 2
+// #osdTL's two or three lines, Mode 1 the status line) or under row 3 where
+// the centred race and live lines reach it; and the motors beside THR FLT TWR
+// where they clear the right stick's zone (land-motors).
+function syncLandRoom(){
+  if(!landOn)return;
+  const b=document.body,cl=b.classList;
+  const W=innerWidth,m1=cl.contains('land-m1');
+  const box=(sel)=>{const el=document.querySelector(sel);const r=el&&el.getBoundingClientRect();return r&&r.width&&r.height?r:null;};
+  const thr=box('#touchLayer .vstick.'+(m1?'right':'left')),rs=box('#touchLayer .vstick.right');
+  if(!thr||!rs){cl.remove('land-col','land-motors');return;}
+  const x0=m1?thr.right-180:thr.left,x1=x0+180;
+  const cx=W/2-(W<=720?44:0),reach=165;
+  let top=m1?62:(W<=720?58:42);
+  if(x1>cx-reach&&x0<cx+reach)top=82;
+  cl.toggle('land-col',thr.top-12-top>=48);
+  const bc=box('#osdBC'),br=box('#osdBR');
+  if(bc)b.style.setProperty('--land-bc-r',Math.round(bc.right)+'px');
+  cl.toggle('land-motors',!!(bc&&br&&bc.right+10+br.width<=rs.left-12));
+}
 function enableTouchLayer(on){
   if(!touchCtl)return;
   touchCtl.setEnabled(!!on);
   touchCtl.syncLandscape(touchViewport());
   document.body.classList.toggle('touch-on',!!on);
+  syncLandLayout();
   placeStickOverlay();
   syncInputPick();
 }
@@ -12706,6 +13007,7 @@ function applyTouchFromUI(){
   saveTouch(touchCtl.settings);
   syncTouchSettingsUI(touchCtl.settings);
   touchCtl.paint();
+  syncLandLayout();
   placeStickOverlay();
 }
 touchCtl=createTouchControls({
@@ -12739,6 +13041,32 @@ Object.assign(window._sim,{
 });
 addEventListener('resize',()=>{if(touchCtl)touchCtl.syncLandscape(touchViewport());});
 addEventListener('orientationchange',()=>{if(touchCtl)touchCtl.syncLandscape(touchViewport());});
+addEventListener('resize',syncLandLayout);
+if(LAND_MQ){try{LAND_MQ.addEventListener('change',syncLandLayout);}catch(e){}}
+if(typeof ResizeObserver==='function'){
+  const ro=new ResizeObserver(syncLandRoom);
+  for(const id of ['osdBC','osdBR']){const el=document.getElementById(id);if(el)ro.observe(el);}
+}
+// ?vp=1 (step 0 of a phone pass): the page's size, its DPR, the screen and
+// the layout, at the view's centre. A test readout: it takes no touch.
+if(new URLSearchParams(location.search).get('vp')==='1'){
+  const vp=document.createElement('div');
+  vp.id='vpReadout';
+  vp.style.cssText='position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:99;pointer-events:none;'+
+    'padding:4px 8px;border-radius:8px;background:rgba(0,0,0,.75);color:#fff;font:600 12px/1.35 ui-monospace,monospace;white-space:pre;text-align:center';
+  document.body.appendChild(vp);
+  const paint=()=>{
+    const v=window.visualViewport;
+    vp.textContent=innerWidth+'x'+innerHeight+' @'+(Math.round(devicePixelRatio*1000)/1000)+
+      ' · screen '+screen.width+'x'+screen.height+(v?' · vv '+Math.round(v.width)+'x'+Math.round(v.height):'')+
+      '\n'+(landOn?'LAND':'land off')+' · touch '+(touchCtl&&touchCtl.enabled?'on':'off')+
+      (touchCtl?' · stick '+Math.round(touchCtl.settings.size)+' · mode '+touchCtl.settings.mode:'')+
+      ' · '+['land-col','land-motors'].filter(c=>document.body.classList.contains(c)).join(' ');
+  };
+  addEventListener('resize',paint);
+  setInterval(paint,1000);
+  paint();
+}
 function bootTouchLayer(){
   const choice=feel?feel.loadInputChoice():null;
   enableTouchLayer(shouldEnableTouch({inputChoice:choice,mobile:mobileHint,hasGamepad:gpConnected,gamepadConnected:gpConnected}));
