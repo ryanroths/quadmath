@@ -113,17 +113,15 @@ const PAGE = String.raw`(() => {
   const inter = (a, b) => Math.min(a.r, b.r) - Math.max(a.l, b.l) > 1 && Math.min(a.b, b.b) - Math.max(a.t, b.t) > 1;
   // #trickHud's box is laid out (empty) whenever tricks score; it shows a
   // trick only with a child .show.
-  const PIECES = { osdTL: '#osdTL', osdBC: '#osdBC', osdBR: '#osdBR', touchBtns: '#touchBtns', menuBtn: '#menuBtn', gear: '#gear',
+  const PIECES = { osdTL: '#osdTL', osdBC: '#osdBC', osdBR: '#osdBR', osdTR: '#osdTR', osdGate: '#osdGate', osdLand: '#osdLand', trickPop: '#trickPop', touchBtns: '#touchBtns', menuBtn: '#menuBtn', gear: '#gear',
     hudAcro: '#hudAcro', hud3d: '#hud3d', hudQuad: '#hudQuad', hudMode: '#hudMode', hudArm: '#hudArm', armHint: '#hudArmHint.show', armCal: '#hudArmCal',
     packHint: '#packHint', raceOffer: '#raceOfferGo', toast: '#toast', lapA: '#osdLap .land-a', lapB: '#osdLap .land-b', lapC: '#osdLap .land-c',
     lapActions: '#osdLap .lap-actions', trickScore: '#trickScore', trickHud: '#trickHud:has(.show)', lineBanner: '#lineBanner', stickOverlay: '#stickOverlay',
     firstFlight: '#firstFlight', feelTutorial: '#feelTutorial', coachHud: '#coachHud' };
   // Pieces that are one thing, or meant to sit together.
-  const GROUPS = [['touchBtns', 'menuBtn', 'gear', 'hudAcro', 'hud3d'], ['hudQuad', 'hudMode', 'hudArm'], ['lapA', 'lapB', 'lapC', 'lapActions'], ['armHint', 'armCal']];
-  // A toast over the result panel for its 2 s, and the first-flight card over the
-  // Coach card (the card goes on the first stick move): allowed (condition D).
-  const ALLOWED = [['toast', 'lapA'], ['toast', 'lapB'], ['toast', 'lapC'], ['toast', 'lapActions'], ['toast', 'coachHud'], ['firstFlight', 'coachHud']];
-  const same = (a, b) => GROUPS.some((g) => g.includes(a) && g.includes(b)) || ALLOWED.some(([x, y]) => (x === a && y === b) || (x === b && y === a));
+  const GROUPS = [['touchBtns', 'menuBtn', 'gear', 'hudAcro', 'hud3d'], ['hudQuad', 'hudMode', 'hudArm'], ['lapA', 'lapB', 'lapC', 'lapActions'], ['armHint', 'armCal'], ['trickHud', 'trickPop']];
+  // Pairs a check allows (o.allow): none unless it says.
+  const same = (a, b, allow = []) => GROUPS.some((g) => g.includes(a) && g.includes(b)) || allow.some(([x, y]) => (x === a && y === b) || (x === b && y === a));
   function pieces() {
     const out = {};
     for (const [k, sel] of Object.entries(PIECES)) { const el = document.querySelector(sel); if (shown(el)) out[k] = box(el.getBoundingClientRect()); }
@@ -176,7 +174,7 @@ const PAGE = String.raw`(() => {
     for (const [k, b] of Object.entries(P)) for (const z of Z) if (inter(b, z)) bad.push(k + ' in a stick zone ' + JSON.stringify(b));
     const keys = Object.keys(P);
     for (let i = 0; i < keys.length; i++) for (let j = i + 1; j < keys.length; j++) {
-      if (!same(keys[i], keys[j]) && inter(P[keys[i]], P[keys[j]])) bad.push(keys[i] + ' over ' + keys[j] + ' ' + JSON.stringify([P[keys[i]], P[keys[j]]]));
+      if (!same(keys[i], keys[j], o.allow) && inter(P[keys[i]], P[keys[j]])) bad.push(keys[i] + ' over ' + keys[j] + ' ' + JSON.stringify([P[keys[i]], P[keys[j]]]));
     }
     const fv = getComputedStyle(document.querySelector('footer')).visibility;
     if (o.footer !== true && fv !== 'hidden') bad.push('the footer shows in flight');
@@ -366,6 +364,16 @@ async function openPage(port, opts) {
       return false;
     };
     const frames = (n = 3) => evaluate(`window.__lh.frames(${n})`);
+    // ARM, again only while not armed, up to three times (Betaflight can
+    // refuse an early arm, as tools/test_sim_race_offer_page.mjs allows).
+    const armUp = async () => {
+      for (let i = 0; i < 3; i++) {
+        if (await evaluate(`!!window._sim.coreState().armed`)) return true;
+        await tap('#touchArm');
+        if (await within(`!!window._sim.coreState().armed`, 5000)) return true;
+      }
+      return false;
+    };
     const check = async (o) => evaluate(`window.__lh.check(${JSON.stringify(o || {})})`);
     const state = async () => JSON.parse(await evaluate(`JSON.stringify(window.__lh.state())`));
     // The sticks' size and mode, as Tune's touch settings set them. A live
@@ -384,7 +392,7 @@ async function openPage(port, opts) {
       await until(`innerWidth === ${W} && innerHeight === ${H}`, 10000, 'resized to ' + W + 'x' + H);
       await frames(3);
     };
-    return { cdp, evaluate, tap, until, within, frames, check, state, sticks, resize, close };
+    return { cdp, evaluate, tap, until, within, frames, armUp, check, state, sticks, resize, close };
   } catch (e) {
     await close();
     throw e;
@@ -454,10 +462,17 @@ test('a race at 751x260 (sticks 112 and 168) and 667x319: the offer, the run\'s 
     await P.tap('#menuLayer .fly-map.on');
     await P.until(`!document.body.classList.contains('menu-open') && window._sim.map() === 'rig'`, 15000, 'flying the Rig');
     await P.evaluate(`${RUN}.then(() => true)`);
-    // 30 s of sim time in the air: the offer.
+    // In the air until the offer: the freestyle run the takeoff starts is run
+    // out at once (as tools/test_sim_race_offer_page.mjs END_RUN), so it
+    // comes after 30 s of sim time.
     await P.evaluate(`window.__run.hover(2)`);
-    await P.tap('#touchArm');
-    await P.until(`window._sim.raceOffer().shown`, 120000, 'the race offer');
+    assert.ok(await P.armUp(), 'armed for the hover: ' + JSON.stringify(await P.state()));
+    let offerUp = false;
+    for (const t0 = Date.now(); !offerUp && Date.now() - t0 < 240000;) {
+      offerUp = await P.evaluate(`(window._tricks && window._tricks.runState() === 'running' && window._tricks.step(null, 60), window._sim.raceOffer().shown)`);
+      if (!offerUp) await sleep(250);
+    }
+    assert.ok(offerUp, 'the race offer: ' + JSON.stringify(await P.state()));
     await P.frames(3);
     const sizes = [[RYAN, 112], [RYAN, 168], [[667, 319], 112]];
     const fails = [];
@@ -482,8 +497,8 @@ test('a race at 751x260 (sticks 112 and 168) and 667x319: the offer, the run\'s 
     const wps = JSON.stringify(rigWaypoints(readTrack('rig-sprint')));
     // 0.6 m/s of sim time: a CI runner's slowest frames still meet each gate.
     await P.evaluate(`window.__run.start(${wps}, 0.6)`);
-    await P.tap('#touchArm');
-    await P.until(`window.__run.flight.started && window.__run.flight.d > window.__run.flight.total * 0.45`, 120000, 'mid run');
+    assert.ok(await P.armUp(), 'armed on the sprint\'s pad: ' + JSON.stringify(await P.state()));
+    await P.until(`window.__run.flight.started && window.__run.flight.d > window.__run.flight.total * 0.45`, 240000, 'mid run');
     await P.evaluate(`(window.__run.flight.hold = true, true)`);
     await P.frames(3);
     const run = await P.state();
@@ -492,7 +507,7 @@ test('a race at 751x260 (sticks 112 and 168) and 667x319: the offer, the run\'s 
     assert.match(run.cls, /\bland-run\b/);
     await at('mid run', { armed: true });
     await P.evaluate(`(window.__run.flight.hold = false, true)`);
-    await P.until(`window.__run.flight.over`, 120000, 'the finish');
+    await P.until(`window.__run.flight.over`, 240000, 'the finish');
     const fin = await P.evaluate(`window.__run.flight.toast`);
     assert.match(fin, /^LINE [\d:.]+/, 'the finish toast: ' + fin);
     assert.equal(await P.evaluate(`document.querySelectorAll('#toast .toast-splits, #toast button').length`), 0, 'its time alone: no splits, no buttons');
@@ -552,18 +567,28 @@ test('the cards at 751x260 and 812x319, sticks 112 and 168: the first-flight car
           for (const e of await P.check({ armed: false, taps: ['#feelTutSkip'], big: ['#feelTutSkip'] })) fails.push(tag + ' tutorial: ' + e);
           await P.tap('#feelTutSkip');
           await P.until(`!document.getElementById('feelTutorial').classList.contains('show')`, 5000, tag + ' Skip takes the tutorial away');
-          // A Coach drill: in flight, Menu beside the card.
+          // A stick moved: the first-flight card goes (2.5 s after it came).
+          await P.evaluate(`(window._touch.setStick('R', { x: 0.6, y: 0 }), true)`);
+          await P.until(`!document.getElementById('firstFlight').classList.contains('show')`, 8000, tag + ' a stick takes the first-flight card away');
+          await P.evaluate(`(window._touch.setStick('R', { x: 0, y: 0 }), true)`);
+          // A Coach drill: before its arm, then in flight, Menu beside the card.
           if (await P.evaluate(`!!window._sim.coreState().armed`)) await P.tap('#touchArm');
           await P.evaluate(`(document.getElementById('menuCoach').click(), document.querySelector('.coach-row[data-drill]:not([disabled]):not(.locked)').click(), true)`);
           await P.until(`document.getElementById('coachHud').classList.contains('show') && !document.body.classList.contains('menu-open')`, 15000, tag + ' the Coach card');
           await P.frames(3);
-          for (const e of await P.check({ armed: false, taps: ['#coachExit'], big: ['#coachExit'] })) fails.push(tag + ' Coach in flight: ' + e);
+          for (const e of await P.check({ armed: false, taps: ['#coachExit'], big: ['#coachExit'] })) fails.push(tag + ' Coach before its arm: ' + e);
+          if (!(await P.armUp())) fails.push(tag + ' Coach: ARM did not arm ' + JSON.stringify(await P.state()));
+          else {
+            await P.until(`!/^Space \/ aux to arm/.test(document.getElementById('coachMeta').textContent)`, 5000, tag + ' the drill under way');
+            await P.frames(3);
+            for (const e of await P.check({ armed: true, taps: ['#coachExit'], big: ['#coachExit'] })) fails.push(tag + ' Coach in flight: ' + e);
+          }
           // Its result: Retry, Next, Menu.
           await P.evaluate(`(window._coach.finish(true), true)`);
           await P.until(`document.getElementById('coachActions').classList.contains('show')`, 5000, tag + ' the Coach result');
           await P.until(`!window.__lh.toastUp()`, 6000, tag + ' the result toast gone');
           await P.frames(3);
-          for (const e of await P.check({ armed: false, taps: ['#coachRetry', '#coachNext', '#coachExit'], big: ['#coachRetry', '#coachNext', '#coachExit'] })) fails.push(tag + ' Coach result: ' + e);
+          for (const e of await P.check({ taps: ['#coachRetry', '#coachNext', '#coachExit'], big: ['#coachRetry', '#coachNext', '#coachExit'] })) fails.push(tag + ' Coach result: ' + e);
           await P.tap('#coachExit');
           await P.until(`!window._coach.isActive() && document.body.classList.contains('menu-open')`, 5000, tag + ' Menu ends the drill, the ladder opens');
         } finally {

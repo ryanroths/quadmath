@@ -77,7 +77,7 @@ test('the layout\'s stylesheet block: one block, last, every rule under body.lan
 
 test('no rule outside the block names the layout\'s classes or variables', () => {
   const before = style.slice(0, style.indexOf(START));
-  assert.ok(!/land-(touch|m1|col|motors|run|res|free)\b/.test(before), 'land classes only in the block');
+  assert.ok(!/land-(touch|m1|col|motors|run|res|free|toast-wide)\b/.test(before), 'land classes only in the block');
   assert.ok(!/--land-/.test(before), 'land variables only in the block');
   // The stick size is mirrored under a name of its own: --stick-size outside
   // #touchLayer would change #feelHud's max-height in portrait and on tablets.
@@ -91,7 +91,7 @@ test('the switch: touch sticks, landscape, 500 px tall or less', () => {
   assert.match(sync, /const on=!!\(touchCtl&&touchCtl\.enabled&&LAND_MQ&&LAND_MQ\.matches\);/);
   assert.match(sync, /cl\.toggle\('land-touch',on\);/);
   // Off, every class and variable of the layout goes.
-  assert.match(sync, /cl\.remove\('land-m1','land-col','land-motors','land-run','land-res','land-free'\);/);
+  assert.match(sync, /cl\.remove\('land-m1','land-col','land-motors','land-run','land-res','land-free','land-toast-wide'\);/);
   assert.match(sync, /removeProperty\('--land-stick'\)/);
   // landOn is written there and nowhere else.
   assert.equal((html.match(/\blandOn=/g) || []).length, 2, 'declared false, set in syncLandLayout');
@@ -118,6 +118,8 @@ test('every script branch of the layout reads landOn', () => {
   assert.ok(html.includes('  if(landOn)toast(head,{ms:2000});\n  else toast(escapeHtml(head)+'));
   assert.match(fn('placeRaceOffer'), /\n  if\(landOn\)\{\n/);
   assert.match(fn('syncRaceOfferLabel'), /landOn&&raceOffer\.track!=null\?/);
+  // A toast that reaches the column: measured only while on.
+  assert.ok(fn('toast').includes('  if(landOn)syncLandToast();'));
   // The room: only while on.
   assert.match(fn('syncLandRoom'), /^function syncLandRoom\(\)\{\n  if\(!landOn\)return;/);
   // The stick overlay steers clear of the arm hint's slot, except here.

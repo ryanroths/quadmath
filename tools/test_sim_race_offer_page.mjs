@@ -327,7 +327,12 @@ const RUN = String.raw`import('/tools/coach_rig_autopilot.mjs').then((A) => {
     let last = performance.now();
     const step = () => {
       if (f.over) return;
-      if (/^(LINE|RUN) \d/.test($('toast').textContent) && +getComputedStyle($('toast')).opacity > 0.05 || s.resultCard().up) { f.toast = $('toast').textContent; f.toastMedal = text('#toast .toast-medal'); R.stop(); return; }
+      if (/^(LINE|RUN) \d/.test($('toast').textContent) && +getComputedStyle($('toast')).opacity > 0.05 || s.resultCard().up) { f.toast = $('toast').textContent; f.toastMedal = text('#toast .toast-medal');
+        f.toastButtons = [...document.querySelectorAll('#toast button')].filter(shown).map((e) => Math.round(e.getBoundingClientRect().height));
+        const ts = document.querySelector('#toast .toast-splits');
+        f.toastSplits = ts ? (() => { const r = ts.getBoundingClientRect(), cs = getComputedStyle(ts), pad = (k) => parseFloat(cs['padding' + k]) || 0;
+          return { h: Math.round(r.height - pad('Top') - pad('Bottom')), lh: parseFloat(cs.lineHeight) || parseFloat(cs.fontSize) * 1.3, right: Math.round(r.right - pad('Right')) }; })() : null;
+        R.stop(); return; }
       if (f.d >= f.total) { f.ran = true; R.stop(); return; }
       const now = performance.now();
       if (f.started) { f.frames++; f.longestMs = Math.max(f.longestMs, now - last); }
@@ -372,7 +377,7 @@ const RUN = String.raw`import('/tools/coach_rig_autopilot.mjs').then((A) => {
       loop: shown($('rcLoop')) ? $('rcLoop').textContent : null, lapLoop: shown($('lapLoop')) ? $('lapLoop').textContent : null,
       toastLoop: shown($('toastLoop')) ? $('toastLoop').textContent : null, toastUp: +getComputedStyle($('toast')).opacity > 0.05,
       lap: $('osdLap').innerText, toast: $('toast').textContent, toasts: R.toasts.slice(-8), gate: $('osdGate').textContent, offer: s.raceOffer(), armed: !!s.coreState().armed,
-      flight: f ? { over: f.over, started: f.started, frames: f.frames, longestMs: Math.round(f.longestMs), d: +f.d.toFixed(1), total: +f.total.toFixed(1), ran: f.ran, toast: f.toast, toastMedal: f.toastMedal || null } : null,
+      flight: f ? { over: f.over, started: f.started, frames: f.frames, longestMs: Math.round(f.longestMs), d: +f.d.toFixed(1), total: +f.total.toFixed(1), ran: f.ran, toast: f.toast, toastMedal: f.toastMedal || null, toastButtons: f.toastButtons || null, toastSplits: f.toastSplits || null } : null,
       name: localStorage.getItem('quadmath_pilotName'),
       medal: s.sprintMedal(), rcMedal: $('rcMedal').textContent, rcTone: tone('#rcMedal'), rcBestText: $('rcBest').textContent, rowDots: document.querySelectorAll('#rcRows .row-medal').length,
       rowDot: (() => { const q = document.querySelector('#rcRows .row-medal'); return q ? q.className + '|' + q.getAttribute('aria-label') : null; })(),
@@ -1499,6 +1504,10 @@ test('phone, touch, 375x812 portrait, the Worker in the test: the sprint\'s meda
     // the bronze kept on this browser.
     s = await fly(2 * SPRINT_SPEED);
     assert.match(s.flight.toastMedal || '', /^BRONZE! \d+\.\d\d TO SILVER$/, 'the toast: ' + s.flight.toast);
+    // Upright, the finish toast keeps its buttons, a thumb's 44 px, and its
+    // splits on one line (on its side the result panel has them instead).
+    assert.ok(s.flight.toastButtons && s.flight.toastButtons.length && s.flight.toastButtons.every((h) => h >= 44), 'the toast\'s buttons, 44 px: ' + JSON.stringify(s.flight.toastButtons));
+    assert.ok(s.flight.toastSplits && s.flight.toastSplits.h <= s.flight.toastSplits.lh * 1.5 && s.flight.toastSplits.right <= 375, 'the toast\'s splits on one line: ' + JSON.stringify(s.flight.toastSplits));
     assertMedalFits(await P.medalFit('#toast .toast-medal'), 'the finish toast', '13px');
     s = await P.until(async () => { const x = await P.run(); return x.lapMedal && /^BRONZE/.test(x.lapMedal) ? x : null; }, 10000, 'the lap panel, bronze');
     assert.ok(s.medal.rank === 1 && s.medal.isNew, JSON.stringify(s.medal));

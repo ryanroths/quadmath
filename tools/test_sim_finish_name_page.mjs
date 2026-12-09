@@ -1084,6 +1084,7 @@ async function nameAndPost(P, { mobile, input, press, name, taken, firstVisit })
   const f2 = fin2.flight;
   assert.equal(fin2.card.up, false, 'no card at the finish');
   assert.match(String(f2.toast), /^LINE \d/, 'the finish toast');
+  assert.equal(fin2.land, mobile, 'the short-landscape layout on the phone only, after the reload too');
   if (fin2.land) {
     // On its side: the time alone for 2 s, on one line; Replay and SHARE on
     // the result panel (its buttons as ruled 2026-12-08: 30 px, the panel's
@@ -1384,7 +1385,7 @@ test('probe: the Rig Loop flown armed at a held frame rate, posted or why not', 
   }
 });
 
-test('phone, touch, 812x375: a fresh visitor finishes the Rig Loop, names, taps Post, sees their row, 44 px targets, splits on one line; the next finish posts with no card', { timeout: 10 * 60 * 1000 }, async (t) => {
+test('phone, touch, 812x375: a fresh visitor finishes the Rig Loop, names, taps Post, sees their row, 44 px targets, splits on one line; the next finish posts with no card (on its side: the time alone in the toast, Replay and SHARE on the result panel)', { timeout: 10 * 60 * 1000 }, async (t) => {
   if (skipChrome(t)) return;
   const P = await openPage({ mobile: true, w: 812, h: 375 });
   try {
@@ -1401,8 +1402,10 @@ test('phone, touch, 812x375: a fresh visitor finishes the Rig Loop, names, taps 
       await sleep(300);
       // On its side (the short-landscape layout) SHARE is on the result
       // panel, where the first-flight card and NEW PACK's words also go.
-      const land = JSON.parse(await P.evaluate(`JSON.stringify({ land: document.body.classList.contains('land-touch'), ff: document.getElementById('firstFlight').classList.contains('show') })`));
-      assert.deepEqual(land, { land: H <= 500, ff: false }, W + 'x' + H + ': the layout, and no first-flight card up');
+      const land = JSON.parse(await P.evaluate(`JSON.stringify({ land: document.body.classList.contains('land-touch'),
+        ff: ((e) => e.classList.contains('show') && getComputedStyle(e).visibility === 'visible')(document.getElementById('firstFlight')) })`));
+      assert.equal(land.land, H <= 500, W + 'x' + H + ': the short-landscape layout on its side only');
+      if (land.land) assert.equal(land.ff, false, W + 'x' + H + ': the first-flight card gives way to the result panel');
       const top = JSON.parse(await P.evaluate(`JSON.stringify(window.__fn.top('lapShare'))`));
       assert.ok(top.found && top.hit, W + 'x' + H + ': SHARE on top at its centre with the reason line: ' + JSON.stringify(top));
     }

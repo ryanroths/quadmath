@@ -1015,11 +1015,12 @@
   body.land-touch #osdBR{visibility:hidden;line-height:14px}
   body.land-touch.land-motors #osdBR{visibility:visible;right:auto;left:calc(var(--land-bc-r, 50vw) + 10px);
     bottom:calc(var(--land-floor) + 3px);text-shadow:var(--land-out)}
-  body.land-touch.land-res #osdLap{top:auto;bottom:var(--land-over-bc);line-height:14px}
+  body.land-touch.land-res #osdLap{top:auto;bottom:var(--land-over-bc);left:50%;line-height:14px}
   body.land-touch.land-res #osdLap .lap-actions{display:flex;justify-content:center;gap:6px;margin-top:4px}
   body.land-touch.land-res #osdLap button{margin:0;min-height:30px;padding:6px 12px}
   body.land-touch.menu-open #osdLap,body.land-touch.builder-on #osdLap,body.land-touch.calibrating #osdLap{visibility:hidden}
   body.land-touch:has(#resultCard:not([hidden])) #osdLap{visibility:hidden}
+  body.land-touch:has(#replayHud.show) #osdLap{visibility:hidden}
   /* The race offer: one button that names the race (syncRaceOfferLabel),
      over THR FLT TWR (placeRaceOffer). */
   body.land-touch #raceOffer{padding:0;gap:0;border:0;background:none;backdrop-filter:none;-webkit-backdrop-filter:none}
@@ -1027,9 +1028,11 @@
   body.land-touch #raceOfferGo{margin:0;max-width:var(--land-gap);overflow:hidden;text-overflow:ellipsis;
     background:var(--orange);color:#140802;border-color:var(--orange)}
   /* The throttle stick's column (left in Mode 2, land-m1 right): the arm
-     hint, or NEW PACK (it already hides the hint), under the top rows. With
-     no room there (not land-col) the hint is in row 3 in free flight and over
-     a result, hidden while a toast shows, else bottom centre; NEW PACK is
+     hint, or NEW PACK (it already hides the hint), under the top rows; the
+     hint and the pack's words are hidden under a toast wide enough to reach
+     them (land-toast-wide, syncLandToast). With no room there (not
+     land-col) the hint is in row 3 in free flight and over a result, else
+     bottom centre (hidden under the first-flight card there); NEW PACK is
      bottom centre, and the pack's words under row 3. */
   body.land-touch #hudArmSlot{position:fixed;top:auto;right:auto;left:var(--land-col-x);bottom:var(--land-col-b);
     width:180px;align-items:flex-end;justify-content:flex-start;transform:none}
@@ -1041,6 +1044,8 @@
   body.land-touch:not(.land-col) #hudArmHint{text-align:center}
   body.land-touch.land-free:not(.land-col) #hudArmSlot,body.land-touch.land-res:not(.land-col) #hudArmSlot{top:60px;bottom:auto;align-items:flex-start}
   body.land-touch:not(.land-col):has(#toast[style*="opacity: 1"]) #hudArmSlot{visibility:hidden}
+  body.land-touch.land-toast-wide:has(#toast[style*="opacity: 1"]) #hudArmSlot{visibility:hidden}
+  body.land-touch:not(.land-col):not(.land-free):not(.land-res):has(#firstFlight.show) #hudArmSlot{visibility:hidden}
   body.land-touch:has(#packHint.tap:not([hidden])) #hudArmSlot{visibility:hidden}
   body.land-touch #packHint{top:auto;left:50%;right:auto;bottom:var(--land-over-bc);transform:translateX(-50%);
     max-width:var(--land-gap);letter-spacing:.5px}
@@ -1049,6 +1054,7 @@
   body.land-touch #packHint.tap{font-size:12px;padding:8px 12px}
   body.land-touch:not(.land-col) #packHint:not(.tap){top:82px;bottom:auto}
   body.land-touch:not(.land-col):has(#toast[style*="opacity: 1"]) #packHint:not(.tap){visibility:hidden}
+  body.land-touch.land-toast-wide:has(#toast[style*="opacity: 1"]) #packHint:not(.tap){visibility:hidden}
   body.land-touch.land-res:has(#lapPack) #packHint{display:none}
   body.land-touch:not(.land-col):has(#packHint.tap:not([hidden])) #raceOffer{visibility:hidden}
   /* The stick overlay gives way to whatever is bottom centre. */
@@ -1063,13 +1069,15 @@
      tutorial (Skip, 44 px) and the Coach card. The race offer, NEW PACK, the
      arm hint and the stick overlay are not there with them. With the Coach
      card or the tutorial up, the first-flight card is in rows 2 and 3 (the
-     trick score is off there: no tricks are scored in either). The Coach
+     trick score is off there: no tricks are scored in either); over a result
+     it gives way to the result panel (a pilot with a result has flown). The Coach
      card's top stays under row 2 (its right end is the quad, mode and arm
      line; under 721 px wide its left is SPD, ALT and BATT). */
   body.land-touch #firstFlight{top:auto;bottom:var(--land-over-bc);max-width:var(--land-gap);box-sizing:border-box;
     padding:5px 12px;border-radius:12px;font-size:12px;line-height:16px}
   body.land-touch #firstFlight .ff-pack{font-size:11px;line-height:15px;margin:0}
   body.land-touch:has(#coachHud.show) #firstFlight,body.land-touch:has(#feelTutorial.show) #firstFlight{top:39px;bottom:auto}
+  body.land-touch.land-res #firstFlight{visibility:hidden}
   body.land-touch:has(#coachHud.show) :is(#trickScore,#trickHud,#trickPop){visibility:hidden}
   body.land-touch:has(#feelTutorial.show) :is(#trickScore,#trickHud,#trickPop){visibility:hidden}
   body.land-touch #feelTutorial{top:auto;bottom:var(--land-over-bc);width:max-content;max-width:var(--land-gap);box-sizing:border-box;
@@ -7616,13 +7624,15 @@ function landLapState(st){
 }
 // A low pack where NEW PACK is a tap (syncPackHint's rule: landed, or any
 // time where a new pack is a new attempt), held once seen until the pack is
-// fresh again or a run starts: the result panel's button does not come and
-// go under a thumb as the sagged voltage crosses the warning.
+// fresh again (half way from the warning to full: a sagged reading coming
+// back over the warning as the load comes off does not reach it): the result
+// panel's button does not come and go under a thumb.
 let landPackHeld=false;
 function landPackLow(){
   const sim=CFG.battSimOn||cs.kind==='bf';
-  if(!sim||battV>BATT_WARN||runActive||replayOn)return landPackHeld=false;
-  if(!landPackHeld)landPackHeld=!!(touchCtl&&touchCtl.enabled)&&((coach&&coach.isActive())||attemptTrack()||!cs.airborne);
+  if(!sim||replayOn||battV>(BATT_WARN+BATT_FULL)/2)return landPackHeld=false;
+  if(runActive)return false;
+  if(!landPackHeld)landPackHeld=battV<=BATT_WARN&&!!(touchCtl&&touchCtl.enabled)&&((coach&&coach.isActive())||attemptTrack()||!cs.airborne);
   return landPackHeld;
 }
 const toastEl=document.getElementById('toast');let toastTimer;
@@ -7649,7 +7659,17 @@ function toast(m,opts){
     if(fly75Btn)fly75Btn.onclick=function(e){e.preventDefault();fly75Btn.blur();flyThe75();};
   }else toastEl.textContent=m;
   toastEl.style.opacity=1;
+  if(landOn)syncLandToast();
   clearTimeout(toastTimer);toastTimer=setTimeout(()=>{toastEl.style.opacity=0;toastEl.classList.remove('has-action');},o.ms||1500);
+}
+// The short-landscape layout: whether this toast reaches the throttle stick's
+// column (the arm hint and the pack's words hide under it while it shows).
+function syncLandToast(){
+  const slot=document.getElementById('hudArmSlot');
+  if(!slot)return;
+  const t=toastEl.getBoundingClientRect(),c=slot.getBoundingClientRect();
+  document.body.classList.toggle('land-toast-wide',document.body.classList.contains('land-col')&&
+    t.left<c.right&&c.left<t.right&&t.top<c.bottom&&c.top<t.bottom);
 }
 // ARMED in the toast's place, at full strength on the frame it is called
 // (armFxWatch: the frame the core arms), with no fade in: .arm-flash holds it
@@ -7663,6 +7683,7 @@ function flashArmed(){
   // Up (opacity 1) while it shows, as any toast, so a toast that waits for
   // the element to be free waits for it.
   toastEl.style.opacity=1;
+  if(landOn)syncLandToast();
   clearTimeout(toastTimer);toastTimer=setTimeout(()=>{toastEl.style.opacity=0;},1100);
 }
 // P = new pack under a low battery (from the warning, under LAND NOW): words
@@ -12989,7 +13010,7 @@ function syncLandLayout(){
   }else{
     b.style.removeProperty('--land-stick');
     b.style.removeProperty('--land-bc-r');
-    cl.remove('land-m1','land-col','land-motors','land-run','land-res','land-free');
+    cl.remove('land-m1','land-col','land-motors','land-run','land-res','land-free','land-toast-wide');
   }
   if(on===was)return;
   // The other layout's markup goes now, paused or not.
