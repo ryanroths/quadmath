@@ -1585,5 +1585,30 @@ test('phone, touch, 812x375: a fresh visitor finishes the Rig Loop, names, taps 
       const top = JSON.parse(await P.evaluate(`JSON.stringify(window.__fn.top('lapShare'))`));
       assert.ok(top.found && top.hit, W + 'x' + H + ': SHARE on top at its centre with the reason line: ' + JSON.stringify(top));
     }
+    assert.equal((await P.state()).strip, null, 'a refused run: no strip (not the earlier run\'s rows)');
+    // Touch on, the key legend faded out (still laid out, opacity 0, over
+    // the panel's column): the strip keeps every row at 375x812 with 112 px
+    // sticks. Eight more pilots round ThumbLap's time, then a clean run.
+    await P.size(812, 375);
+    for (const [i, d] of [-5000, -4000, -3000, -2000, -1000, 3000, 4000, 5000].entries()) {
+      await P.worker.env.DB.prepare('INSERT INTO track_scores (board, class, name_key, name, time_ms, submitted_ms) SELECT board, class, ?, ?, time_ms + ?, submitted_ms FROM track_scores WHERE name = ?')
+        .bind('thumbseed' + i, 'Seed' + i, d, 'ThumbLap').run();
+    }
+    await P.open('touch');
+    await P.flyRig(4);
+    await P.until(async () => /ONLINE #\d+ OF 10/.test((await P.state()).lap), 15000, 'the place among 10');
+    await P.until(async () => !(await P.evaluate(`window.__fn.state().toastButtons.length`)), 10000, 'the finish toast gone');
+    await P.size(375, 812);
+    await P.frames();
+    await sleep(300);
+    const lg = JSON.parse(await P.evaluate(`JSON.stringify((() => { const l = document.getElementById('legend'), b = l.getBoundingClientRect(), p = document.getElementById('osdLap').getBoundingClientRect();
+      return { touch: document.body.classList.contains('touch-on'), opacity: getComputedStyle(l).opacity, h: Math.round(b.height), over: b.top < p.bottom && b.left < p.right && b.right > p.left }; })())`));
+    assert.ok(lg.touch && lg.opacity === '0' && lg.h > 0, 'the legend faded, still laid out: ' + JSON.stringify(lg));
+    assert.ok(lg.over, 'the faded legend sits under the panel (the case): ' + JSON.stringify(lg));
+    const fs = (await P.state()).strip;
+    assert.ok(fs, 'the strip at 375x812');
+    assert.equal(fs.hidden, 0, 'every row, the faded legend no limit: ' + JSON.stringify(fs));
+    assert.ok(fs.rows.length >= 6 && fs.rows.some((r) => /···/.test(r)), 'top 3, ···, the rows beside theirs: ' + JSON.stringify(fs.rows));
+    assert.ok(fs.lapBottom <= fs.stickL.top - 8, 'clear of the stick: ' + JSON.stringify(fs));
   } finally { await P.close(); }
 });
