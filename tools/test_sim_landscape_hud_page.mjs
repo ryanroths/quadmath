@@ -111,10 +111,12 @@ const PAGE = String.raw`(() => {
   };
   const box = (b) => ({ l: Math.round(b.left), t: Math.round(b.top), r: Math.round(b.right), b: Math.round(b.bottom) });
   const inter = (a, b) => Math.min(a.r, b.r) - Math.max(a.l, b.l) > 1 && Math.min(a.b, b.b) - Math.max(a.t, b.t) > 1;
+  // #trickHud's box is laid out (empty) whenever tricks score; it shows a
+  // trick only with a child .show.
   const PIECES = { osdTL: '#osdTL', osdBC: '#osdBC', osdBR: '#osdBR', touchBtns: '#touchBtns', menuBtn: '#menuBtn', gear: '#gear',
     hudAcro: '#hudAcro', hud3d: '#hud3d', hudQuad: '#hudQuad', hudMode: '#hudMode', hudArm: '#hudArm', armHint: '#hudArmHint.show', armCal: '#hudArmCal',
     packHint: '#packHint', raceOffer: '#raceOfferGo', toast: '#toast', lapA: '#osdLap .land-a', lapB: '#osdLap .land-b', lapC: '#osdLap .land-c',
-    lapActions: '#osdLap .lap-actions', trickScore: '#trickScore', trickHud: '#trickHud', lineBanner: '#lineBanner', stickOverlay: '#stickOverlay',
+    lapActions: '#osdLap .lap-actions', trickScore: '#trickScore', trickHud: '#trickHud:has(.show)', lineBanner: '#lineBanner', stickOverlay: '#stickOverlay',
     firstFlight: '#firstFlight', feelTutorial: '#feelTutorial', coachHud: '#coachHud' };
   // Pieces that are one thing, or meant to sit together.
   const GROUPS = [['touchBtns', 'menuBtn', 'gear', 'hudAcro', 'hud3d'], ['hudQuad', 'hudMode', 'hudArm'], ['lapA', 'lapB', 'lapC', 'lapActions'], ['armHint', 'armCal']];
@@ -189,8 +191,12 @@ const PAGE = String.raw`(() => {
   }
   const frames = (n = 3) => new Promise((r) => { let k = n; const f = () => (--k <= 0 ? r(true) : requestAnimationFrame(f)); requestAnimationFrame(f); });
   const toastUp = () => +getComputedStyle($('toast')).opacity > 0.05;
+  // Every toast, with when it came (sim clock, ms): a refused arm says why there.
+  const toasts = [];
+  new MutationObserver(() => { const t = $('toast').textContent; if (t && (!toasts.length || toasts[toasts.length - 1][1] !== t)) toasts.push([Math.round(s.simClockMs()), t]); })
+    .observe($('toast'), { childList: true, characterData: true, subtree: true });
   const state = () => ({ cls: document.body.className, armed: !!s.coreState().armed, toast: toastUp() ? $('toast').textContent : '',
-    lap: $('osdLap').innerText.replace(/\s+/g, ' ').trim(), offer: s.raceOffer(), card: s.resultCard(), view: [innerWidth, innerHeight], thr: s.stickOverlay().stick.t });
+    lap: $('osdLap').innerText.replace(/\s+/g, ' ').trim(), offer: s.raceOffer(), card: s.resultCard(), view: [innerWidth, innerHeight], thr: s.stickOverlay().stick.t, toasts: toasts.slice(-6) });
   window.__lh = { shown, pieces, zones, inView, taps, check, frames, toastUp, state };
   return true;
 })()`;
@@ -353,17 +359,24 @@ async function openPage(port, opts) {
       while (Date.now() - t0 < ms) { try { if (await evaluate(expr)) return; } catch (e) { /* busy */ } await sleep(120); }
       assert.fail(what + ' (waited ' + ms + ' ms): ' + JSON.stringify(await evaluate(`JSON.stringify(window.__lh.state())`)));
     };
+    // until() without the failure: whether it came within ms.
+    const within = async (expr, ms) => {
+      const t0 = Date.now();
+      while (Date.now() - t0 < ms) { try { if (await evaluate(expr)) return true; } catch (e) { /* busy */ } await sleep(120); }
+      return false;
+    };
     const frames = (n = 3) => evaluate(`window.__lh.frames(${n})`);
     const check = async (o) => evaluate(`window.__lh.check(${JSON.stringify(o || {})})`);
     const state = async () => JSON.parse(await evaluate(`JSON.stringify(window.__lh.state())`));
     // The sticks' size and mode, as Tune's touch settings set them. A live
-    // mode change leaves the new throttle stick where the old stick was (its
-    // centre, until a thumb pulls it down: as before this layout): the test
-    // puts it at rest (sim-touch.js setThreeD snaps an idle throttle).
+    // mode change leaves each stick where it was (as before this layout): the
+    // new throttle stick at its centre, the new pitch stick at full back. The
+    // test centres both and puts the throttle at rest (sim-touch.js setThreeD
+    // snaps an idle throttle).
     const sticks = async (px, mode) => {
       await evaluate(`(() => { const z = document.getElementById('s_touchSize'); z.value = ${px}; z.dispatchEvent(new Event('input', { bubbles: true }));
         const m = document.getElementById('touchStickMode'); m.value = '${mode}'; m.dispatchEvent(new Event('change', { bubbles: true }));
-        window._touch.setThreeD(window._touch.threeD); return true; })()`);
+        const T = window._touch; T.setStick('L', { x: 0, y: 0 }); T.setStick('R', { x: 0, y: 0 }); T.setThreeD(T.threeD); return true; })()`);
       await frames(3);
     };
     const resize = async (W, H) => {
@@ -371,7 +384,7 @@ async function openPage(port, opts) {
       await until(`innerWidth === ${W} && innerHeight === ${H}`, 10000, 'resized to ' + W + 'x' + H);
       await frames(3);
     };
-    return { cdp, evaluate, tap, until, frames, check, state, sticks, resize, close };
+    return { cdp, evaluate, tap, until, within, frames, check, state, sticks, resize, close };
   } catch (e) {
     await close();
     throw e;
@@ -403,7 +416,13 @@ test('a phone on its side at every size (751x260 first), sticks 72/112/168, Mode
           const tag = `${W}x${H} stick ${px} Mode ${mode}`;
           for (const e of await P.check({ armed: false })) fails.push(tag + ' disarmed: ' + e);
           await P.tap('#touchArm');
-          await P.until(`!!window._sim.coreState().armed`, 5000, tag + ' armed on ARM');
+          // A refused arm is a failure with its reason (the toasts), and the
+          // sweep goes on: every size's results in one run.
+          if (!(await P.within(`!!window._sim.coreState().armed`, 5000))) {
+            fails.push(tag + ' ARM did not arm: ' + JSON.stringify({ state: await P.state(), at: await P.evaluate(`window.__lh.taps('#touchArm')`) }));
+            if (await P.evaluate(`!!window._sim.coreState().armed || document.getElementById('hudArm').textContent !== 'DISARMED'`)) await P.tap('#touchArm');
+            continue;
+          }
           await P.frames(3);
           for (const e of await P.check({ armed: true })) fails.push(tag + ' armed: ' + e);
           await P.tap('#touchArm');
