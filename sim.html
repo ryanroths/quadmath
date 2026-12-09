@@ -2942,15 +2942,15 @@ const lastRunSimFlips={};
 // the clock running): the ghost jumps there, which a board refuses (SPEED
 // LIMIT), so that run is kept on this browser and not posted.
 let runRespawned=false;
-// Each run's number (startRun): a board reply is kept with the run it came
-// for (namedBoards), so a later finish never shows an earlier run's rows.
-let runSeq=0;
+// Each finish's number (finishRun): a board reply is kept with the finish it
+// came for (namedBoards), so a later finish never shows an earlier one's rows,
+// and a run started and left (R, the menu) keeps the result's.
+let finishSeq=0;
 function startRun(){
   runSawJs=core.kind==='js';
   runPhysMask=core.kind==='js'?physOffMask():0;
   runSimFlips=0;
   runRespawned=false;
-  runSeq++;
   boardNote=null;
   runActive=true;
   runStartTime=simNowMs();
@@ -2971,6 +2971,7 @@ function startRun(){
 // best, and announce total + the three splits
 function finishRun(){
   runActive=false;
+  finishSeq++;
   countNote('lap');   // a line's finish (a loop's first lap is counted as it ends)
   const id=ensureTrackStats(activeTrackId);
   const line=isLineTrackId(activeTrackId);
@@ -11244,7 +11245,7 @@ function builtinBoardGet(t,cls){
 function noteBuiltinPlace(t,cls,j,seq){
   const rank=j.rank||(j.you&&j.you.rank)||null;
   builtinPlaces.set(t.id+'|'+cls,{rank,count:j.count||(Array.isArray(j.entries)?j.entries.length:0)});
-  // The rows too, with the run they came for (seq: runSeq when it was sent),
+  // The rows too, with the run they came for (seq: finishSeq when it was sent),
   // for the strip and Board. A post's reply has rank and timeMs; a read's
   // (builtinBoardGet) has them in you.
   const you=j.you||{};
@@ -11272,7 +11273,7 @@ const NB_LAND_MQ=matchMedia('(orientation:landscape) and (max-height:500px)');
 // rank: the next medal line on a sprint, the pace bot. On a loop (no medal
 // line) the gap to the row above, or to the pace bot at the top. Then Board:
 // the result card's board view (openNamedBoard). Only for the run the reply
-// came for (runSeq), never for a run that changed physics. fitNamedStrip
+// came for (finishSeq), never for a run that changed physics. fitNamedStrip
 // hides rows where the panel would reach a stick or the key legend.
 function namedStripHtml(id){
   const t=builtinBoardTrack(id);
@@ -11282,7 +11283,7 @@ function namedStripHtml(id){
   if(te&&te.classList.contains('has-action')&&te.style.opacity==='1')return '';
   const cls=classId(currentBuild&&currentBuild.frameMm);
   const b=namedBoards.get(t.id+'|'+cls);
-  if(!b||b.seq!==runSeq||!b.rank)return '';
+  if(!b||b.seq!==finishSeq||!b.rank)return '';
   const e=b.entries,r=b.rank,count=Math.max(b.count,e.length,r);
   const mine=r<=e.length?+e[r-1].timeMs:b.timeMs;
   const cs=(ms)=>Math.floor(Math.round(+ms)/10);
@@ -11324,9 +11325,13 @@ function namedStripHtml(id){
   }
   return h+'</span><button type="button" id="lapNamedBoard">Board</button></span>';
 }
-// Where the lap panel would reach a stick, the ARM row or the key legend, the
-// strip's rows go: the top 3 (the third first), the targets, then ···, the
-// row below, the row above. YOU and Board stay. Run when the panel is drawn, on a resize and
+// Where the lap panel would reach a stick, the ARM row, the stick preview
+// (#stickOverlay) or the key legend, the
+// strip's rows go: the top 3 (together, so no rank jumps without ···), the
+// targets, then ···, the row below, the row above. YOU and Board stay. The
+// legend counts only where it shows (touch fades it out); one that starts
+// above the panel takes every row that can go. Run when the panel is drawn,
+// after a resize has moved the footer and sticks, and
 // on a stick size change: it hides rows, the panel's markup is unchanged
 // (its cached html: a button drawn again every frame cannot be tapped).
 function fitNamedStrip(){
@@ -11334,27 +11339,30 @@ function fitNamedStrip(){
   if(!s)return;
   const rows=[...s.querySelectorAll('.nb-row[data-nb]')];
   for(const x of rows)x.hidden=false;
-  const order=['top','tgt','gap','below','above'].flatMap((k)=>rows.filter((x)=>x.dataset.nb===k).reverse());
+  const top=rows.filter((x)=>x.dataset.nb==='top');
+  const order=[top,...['tgt','gap','below','above'].flatMap((k)=>rows.filter((x)=>x.dataset.nb===k).reverse().map((x)=>[x]))].filter((g)=>g.length);
   const p=osdLap.getBoundingClientRect();
   let lim=innerHeight;
-  for(const el of document.querySelectorAll('#touchLayer .vstick,#touchBtns,#legend')){
+  for(const el of document.querySelectorAll('#touchLayer .vstick,#touchBtns,#stickOverlay,#legend')){
     const b=el.getBoundingClientRect();
     if(!b.width||!b.height||getComputedStyle(el).visibility==='hidden')continue;
-    if(b.right<=p.left||b.left>=p.right||b.top<=p.top)continue;
+    if(el.id==='legend'&&document.body.classList.contains('touch-on'))continue;
+    if(b.right<=p.left||b.left>=p.right||b.bottom<=p.top)continue;
+    if(b.top<=p.top){lim=-Infinity;break;}
     lim=Math.min(lim,b.top-8);
   }
-  for(const x of order){
+  for(const g of order){
     if(osdLap.getBoundingClientRect().bottom<=lim)break;
-    x.hidden=true;
+    for(const x of g)x.hidden=true;
   }
 }
-addEventListener('resize',fitNamedStrip);
+addEventListener('resize',()=>requestAnimationFrame(fitNamedStrip));
 // A finished built-in race to its board. Resolves to the Worker's reply
 // ({ok, entries, rank, count} posted or read; {refused, status}), or null:
 // not sent (no name, a run the board would refuse), or no answer.
 // opts.post: posted whatever this session sent before (the card's Post).
 async function maybeSubmitBuiltin(id,total,rec,opts){
-  const seq=runSeq; // the run this reply is for (namedBoards)
+  const seq=finishSeq; // the run this reply is for (namedBoards)
   if(testPilotUsed||runRespawned)return null;
   if(coreOffBoards())return null;
   const t=builtinBoardTrack(id);
@@ -11602,7 +11610,7 @@ function openNamedBoard(){
   const id=String(activeTrackId),t=builtinBoardTrack(id);
   const cls=classId(currentBuild&&currentBuild.frameMm);
   const b=t&&namedBoards.get(t.id+'|'+cls);
-  if(runActive||resultAsk||!resultCardEl||!b||b.seq!==runSeq)return false;
+  if(runActive||resultAsk||!resultCardEl||!b||b.seq!==finishSeq)return false;
   resultAskSeq++;
   const v=lastFinishView&&lastFinishView.id===id?lastFinishView:null;
   resultAsk={run:{kind:'builtin',id,cls},posting:false,atWill:true};

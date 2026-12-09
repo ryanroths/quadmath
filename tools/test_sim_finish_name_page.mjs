@@ -325,7 +325,7 @@ test('a named pilot\'s strip under ONLINE #k OF N: top 3, ··· only where rank
     const env = {
       builtinBoardTrack: (id) => ({ id }), onlineNameOk: () => o.named !== false, runPhysText: () => o.phys || '',
       document: { body: { classList: { contains: (c) => c === 'touch-on' && !!o.touch } }, getElementById: () => ({ classList: { contains: () => !!o.toast }, style: { opacity: o.toast ? '1' : '0' } }) },
-      NB_LAND_MQ: { matches: !!o.land }, classId: R.classId, currentBuild: { frameMm: 65 }, runSeq: 7,
+      NB_LAND_MQ: { matches: !!o.land }, classId: R.classId, currentBuild: { frameMm: 65 }, finishSeq: 7,
       namedBoards: new Map([[o.id + '|65', { seq: o.seq ?? 7, rank: o.rank, count: o.count, entries: o.entries, timeMs: o.timeMs || 0 }]]),
       sanitizePilotName: R.sanitizePilotName, escapeHtml: R.escapeHtml, defaultRivals: o.bot ? { [o.id]: { name: 'PACE BOT', lapTime: o.bot } } : {}, trackStatId: (id) => id,
       sprintMedalLines: M.sprintMedalLines, SPRINT_MEDAL_NAMES: M.SPRINT_MEDAL_NAMES, isSprintTrackId: T.isSprintTrackId,
@@ -386,22 +386,24 @@ test('a named pilot\'s strip under ONLINE #k OF N: top 3, ··· only where rank
 });
 
 test('the named pilot\'s strip and Board in the source: kept with its run, drawn under the place, Board at will a held clock, the card\'s … only where ranks are skipped', () => {
-  assert.match(extract('startRun'), /runRespawned=false;\s*runSeq\+\+;/);
+  assert.match(extract('finishRun'), /^function finishRun\(\)\{\s*runActive=false;\s*finishSeq\+\+;/, 'counted at the finish');
+  assert.doesNotMatch(extract('startRun'), /finishSeq/, 'a run started and left keeps the result rows');
   const submit = extract('maybeSubmitBuiltin');
-  assert.ok(submit.indexOf('const seq=runSeq;') < submit.indexOf('await'), 'the run it was sent for, before any wait');
+  assert.ok(submit.indexOf('const seq=finishSeq;') < submit.indexOf('await'), 'the run it was sent for, before any wait');
   assert.match(submit, /if\(j&&j\.ok\)noteBuiltinPlace\(t,body\.frameMm,j,seq\);/);
   assert.match(extract('noteBuiltinPlace'), /namedBoards\.set\(t\.id\+'\|'\+cls,\{seq,rank,/);
   assert.match(extract('lineHudHtml'), /html\+=builtinPlaceHtml\(activeTrackId\);[\s\S]*html\+=namedStripHtml\(activeTrackId\);/);
   const lap = extract('updateLapOSD');
   assert.match(lap, /getElementById\('lapNamedBoard'\);\s*if\(nbBtn\)nbBtn\.onclick=function\(e\)\{e\.preventDefault\(\);nbBtn\.blur\(\);openNamedBoard\(\);\};\s*fitNamedStrip\(\);/);
   assert.ok(lap.indexOf('fitNamedStrip()') > lap.indexOf('osdLap.innerHTML=html'), 'fitted after the panel is drawn, outside its cached html');
-  assert.match(extract('fitNamedStrip'), /\['top','tgt','gap','below','above'\]/, 'the top 3 go first');
-  assert.match(html, /addEventListener\('resize',fitNamedStrip\);/);
+  assert.match(extract('fitNamedStrip'), /const order=\[top,\.\.\.\['tgt','gap','below','above'\]/, 'the top 3 go first, together');
+  assert.match(extract('fitNamedStrip'), /if\(el\.id==='legend'&&document\.body\.classList\.contains\('touch-on'\)\)continue;/, 'no faded legend on touch');
+  assert.match(html, /addEventListener\('resize',\(\)=>requestAnimationFrame\(fitNamedStrip\)\);/, 'after the footer and sticks move');
   assert.match(extract('applyTouchFromUI'), /fitNamedStrip\(\);/);
   const open = extract('openNamedBoard');
   assert.match(open, /resultAsk=\{run:\{kind:'builtin',id,cls\},posting:false,atWill:true\};/);
   assert.match(open, /holdStartFlying\(\);/, 'opened at will: the land-to-start latch');
-  assert.match(open, /if\(runActive\|\|resultAsk\|\|!resultCardEl\|\|!b\|\|b\.seq!==runSeq\)return false;/);
+  assert.match(open, /if\(runActive\|\|resultAsk\|\|!resultCardEl\|\|!b\|\|b\.seq!==finishSeq\)return false;/);
   assert.doesNotMatch(extract('openResultAsk'), /atWill|holdStartFlying/, 'the card a finish raises is exempt');
   const card = extract('showResultBoard');
   assert.match(card, /let rank=j\.rank\|\|\(j\.you&&j\.you\.rank\)\|\|null;/);
@@ -780,7 +782,7 @@ const FLY = String.raw`import('/tools/coach_rig_autopilot.mjs').then((A) => {
         const r = (q) => { const e = document.querySelector(q); if (!e) return null; const b = e.getBoundingClientRect(); return b.width ? { top: Math.round(b.top), bottom: Math.round(b.bottom), left: Math.round(b.left), right: Math.round(b.right) } : null; };
         return { rows: [...st.querySelectorAll('.nb-row')].filter((e) => !e.hidden).map((e) => e.textContent), hidden: [...st.querySelectorAll('.nb-row')].filter((e) => e.hidden).length,
           me: [...st.querySelectorAll('.nb-row.nb-me')].filter((e) => !e.hidden).length, gapTo: (st.querySelector('.nb-gap-to') || {}).textContent || '',
-          lapBottom: Math.round(lap.bottom), stickL: r('#touchLayer .vstick.left'), legend: getComputedStyle($('legend')).visibility !== 'hidden' ? r('#legend') : null }; })(),
+          lapBottom: Math.round(lap.bottom), stickL: r('#touchLayer .vstick.left'), legend: getComputedStyle($('legend')).visibility !== 'hidden' && !document.body.classList.contains('touch-on') ? r('#legend') : null }; })(),
       rcList: (() => { const l = document.querySelector('#rcRows .board-list'); return l ? { scroll: l.scrollHeight > l.clientHeight, gaps: document.querySelectorAll('#rcRows .board-gap').length } : null; })(),
       toast: $('toast').textContent, lap: $('osdLap').innerText, touchLayer: getComputedStyle($('touchLayer') || document.body).visibility,
       land: document.body.classList.contains('land-touch'), lapText: $('osdLap').textContent, lapVis: getComputedStyle($('osdLap')).visibility,
@@ -1554,6 +1556,7 @@ test('phone, touch, 812x375: a fresh visitor finishes the Rig Loop, names, taps 
         const s = await P.state();
         assert.ok(s.strip && s.strip.me === 1, `375x${H} sticks ${px}: the strip, theirs lit: ` + JSON.stringify(s.strip) + ' ' + s.lap);
         assert.ok(s.strip.stickL, 'the sticks shown');
+        if (H === 812 && px === 112) assert.equal(s.strip.hidden, 0, 'every row with room: ' + JSON.stringify(s.strip));
         assert.ok(s.strip.lapBottom <= s.strip.stickL.top - 8 || s.strip.rows.length === 1, `375x${H} sticks ${px}: clear of the stick: ` + JSON.stringify(s.strip));
         const top = JSON.parse(await P.evaluate(`JSON.stringify(window.__fn.top('lapNamedBoard'))`));
         assert.ok(top.found && top.hit, `375x${H} sticks ${px}: Board on top at its centre: ` + JSON.stringify(top));
