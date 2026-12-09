@@ -310,10 +310,11 @@ test('sim.html: held in the air (Tune on touch sticks), no 60 s run begins until
 test('sim.html: a race offer due under a 60 s run shows when Tune voids the run in the air, and stays up: no run begins at resume to take it down', () => {
   const el = { hidden: true };
   const p = pageRun({
-    lines: ['const RACE_OFFER_AIR_MS=', 'const RACE_OFFER_SHOW_MS=', 'const raceOffer={'], fns: ['tickRaceOffer', 'showRaceOffer'], ret: 'raceOffer, tickRaceOffer',
+    lines: ['const RACE_OFFER_AIR_MS=', 'const RACE_OFFER_SHOW_MS=', 'const raceOffer={'], fns: ['tickRaceOffer', 'showRaceOffer', 'syncRaceOfferLabel'], ret: 'raceOffer, tickRaceOffer',
     own: {
       raceOfferTrack: () => ({ id: 'rig-sprint', map: 'rig', gates: [{}, {}, {}] }), raceOfferEl: el, MAPS: [{ id: 'rig', name: 'The Rig' }],
       document: { getElementById: () => ({}) }, placeRaceOffer: () => {}, panel: { classList: { contains: () => false } },
+      landOn: false, trackLabel: (id) => id, // the offer's label outside the short-landscape layout: RACE
     },
   });
   // stepCore's order.
