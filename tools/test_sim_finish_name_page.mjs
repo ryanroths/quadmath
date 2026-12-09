@@ -314,6 +314,101 @@ test('the test\'s flight of the weekly: this week and the next 13, clear of the 
   }
 });
 
+// The named pilot's strip (namedStripHtml), run in node on the page's own
+// functions: which rows, in what order, what fitNamedStrip may hide, and
+// when there is none.
+test('a named pilot\'s strip under ONLINE #k OF N: top 3, ··· only where ranks are skipped, the rows beside theirs, targets on a thin board, the loop\'s gap, short floored times; none for another run, a physics change, under the finish toast, on a phone on its side', async () => {
+  const R = await import('../sim-retention.js');
+  const M = await import('../sim-sprint-medals.js');
+  const T = await import('../sim-tracks.js');
+  const strip = (o) => {
+    const env = {
+      builtinBoardTrack: (id) => ({ id }), onlineNameOk: () => o.named !== false, runPhysText: () => o.phys || '',
+      document: { body: { classList: { contains: (c) => c === 'touch-on' && !!o.touch } }, getElementById: () => ({ classList: { contains: () => !!o.toast }, style: { opacity: o.toast ? '1' : '0' } }) },
+      NB_LAND_MQ: { matches: !!o.land }, classId: R.classId, currentBuild: { frameMm: 65 }, runSeq: 7,
+      namedBoards: new Map([[o.id + '|65', { seq: o.seq ?? 7, rank: o.rank, count: o.count, entries: o.entries, timeMs: o.timeMs || 0 }]]),
+      sanitizePilotName: R.sanitizePilotName, escapeHtml: R.escapeHtml, defaultRivals: o.bot ? { [o.id]: { name: 'PACE BOT', lapTime: o.bot } } : {}, trackStatId: (id) => id,
+      sprintMedalLines: M.sprintMedalLines, SPRINT_MEDAL_NAMES: M.SPRINT_MEDAL_NAMES, isSprintTrackId: T.isSprintTrackId,
+    };
+    const fn = new Function(...Object.keys(env), extract('nbTime') + '\n' + extract('namedStripHtml') + '\nreturn namedStripHtml;')(...Object.values(env));
+    const h = fn(o.id);
+    if (!h) return null;
+    const rows = [...h.matchAll(/<span class="nb-row(?: ([^"]*))?"(?: data-nb="(\w+)")?>(.*?)<\/span><\/span>/g)].map((m) => ({
+      text: m[3].replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim(), cls: m[1] || '', nb: m[2] || '' }));
+    const gap = (h.match(/<span class="nb-gap-to">([^<]*)<\/span>/) || [])[1] || '';
+    return { rows, gap, board: h.includes('<button type="button" id="lapNamedBoard">Board</button>'), h };
+  };
+  const board = (n, t0 = 8000, step = 110) => Array.from({ length: n }, (_, i) => ({ name: 'P' + (i + 1), timeMs: t0 + i * step }));
+  // 6th of 9 on a sprint: 1-3, ···, 5, YOU, 7; no gap line (the medal line has it).
+  let s = strip({ id: 'rig-sprint', rank: 6, count: 9, entries: board(9).map((r, i) => (i === 5 ? { ...r, name: 'Me' } : r)) });
+  assert.deepEqual(s.rows.map((r) => r.text), ['1 P1 8.00', '2 P2 8.11', '3 P3 8.22', '···', '5 P5 8.44', '6 YOU 8.55', '7 P7 8.66']);
+  assert.deepEqual(s.rows.map((r) => r.nb), ['top', 'top', 'top', 'gap', 'above', '', 'below']);
+  assert.equal(s.rows[5].cls, 'nb-me');
+  assert.equal(s.gap, '');
+  assert.ok(s.board, 'Board');
+  // 4th: no rank skipped, no ···; the 3rd is the row above, not a top row.
+  s = strip({ id: 'rig-sprint', rank: 4, count: 9, entries: board(9) });
+  assert.deepEqual(s.rows.map((r) => r.text.split(' ')[0] + ':' + r.nb), ['1:top', '2:top', '3:above', '4:', '5:below']);
+  // 21st of 30 (the reply's top 20): the 20th above, no row below.
+  s = strip({ id: 'rig-sprint', rank: 21, count: 30, entries: board(20), timeMs: 10501 });
+  assert.deepEqual(s.rows.map((r) => r.text), ['1 P1 8.00', '2 P2 8.11', '3 P3 8.22', '···', '20 P20 10.09', '21 YOU 10.50']);
+  // 30th: the top 3, ···, YOU.
+  s = strip({ id: 'rig-sprint', rank: 30, count: 40, entries: board(20), timeMs: 61237 });
+  assert.deepEqual(s.rows.map((r) => r.text), ['1 P1 8.00', '2 P2 8.11', '3 P3 8.22', '···', '30 YOU 1:01.23']);
+  // A loop: the gap to the row above, floored as the board reads both times.
+  s = strip({ id: 'rig-loop', rank: 3, count: 5, entries: [{ name: 'A', timeMs: 35000 }, { name: 'B', timeMs: 36229.6 }, { name: 'Me', timeMs: 36340 }, { name: 'C', timeMs: 40000 }, { name: 'D', timeMs: 41000 }] });
+  assert.equal(s.gap, '0.11 TO #2');
+  assert.deepEqual(s.rows.map((r) => r.text), ['1 A 35.00', '2 B 36.23', '3 YOU 36.34', '4 C 40.00']);
+  // First on a loop's board: the gap to the pace bot, and the bot as a target row.
+  s = strip({ id: 'rig-loop', rank: 1, count: 1, entries: [{ name: 'Me', timeMs: 36340 }], bot: 31407 });
+  assert.equal(s.gap, '4.94 TO PACE BOT');
+  assert.deepEqual(s.rows.map((r) => r.text + '|' + r.cls), ['— PACE BOT 31.40|nb-tgt', '1 YOU 36.34|nb-me']);
+  // A thin sprint board: the next medal line and the pace bot, dim, no rank, in time order.
+  s = strip({ id: 'rig-sprint', rank: 2, count: 2, entries: [{ name: 'Fast', timeMs: 9000 }, { name: 'Me', timeMs: 27310 }], bot: 10547 });
+  assert.deepEqual(s.rows.map((r) => r.text), ['1 Fast 9.00', '— PACE BOT 10.54', '— BRONZE LINE 20.00', '2 YOU 27.31']);
+  assert.equal(s.gap, '', 'a sprint: the medal line says it');
+  // Slower targets are not shown; a full board shows none.
+  s = strip({ id: 'rig-sprint', rank: 1, count: 1, entries: [{ name: 'Me', timeMs: 4000 }], bot: 10547 });
+  assert.deepEqual(s.rows.map((r) => r.text), ['1 YOU 4.00']);
+  assert.ok(!strip({ id: 'rig-sprint', rank: 6, count: 9, entries: board(9), bot: 1000 }).h.includes('PACE BOT'));
+  // A name is the board's, sanitized and escaped.
+  s = strip({ id: 'rig-sprint', rank: 2, count: 4, entries: [{ name: '<i>x</i>', timeMs: 8000 }, { name: 'Me', timeMs: 9000 }, { name: 'Z', timeMs: 9100 }, { name: 'Y', timeMs: 9200 }] });
+  assert.ok(!s.h.includes('<i>'), s.h);
+  // None: another run's reply, a physics change, the finish toast up, a phone on its side, no name.
+  const nine = { id: 'rig-sprint', rank: 6, count: 9, entries: board(9) };
+  assert.equal(strip({ ...nine, seq: 6 }), null, 'an earlier run\'s rows');
+  assert.equal(strip({ ...nine, phys: 'PHYSICS CHANGED: MOTORS' }), null, 'a physics change');
+  assert.equal(strip({ ...nine, toast: true }), null, 'under the finish toast');
+  assert.equal(strip({ ...nine, touch: true, land: true }), null, 'a phone on its side (its own form comes later)');
+  assert.ok(strip({ ...nine, touch: true, land: false }), 'a phone upright');
+  assert.ok(strip({ ...nine, touch: false, land: true }), 'a desktop window that is short');
+  assert.equal(strip({ ...nine, named: false }), null, 'no name: the card');
+});
+
+test('the named pilot\'s strip and Board in the source: kept with its run, drawn under the place, Board at will a held clock, the card\'s … only where ranks are skipped', () => {
+  assert.match(extract('startRun'), /runRespawned=false;\s*runSeq\+\+;/);
+  const submit = extract('maybeSubmitBuiltin');
+  assert.ok(submit.indexOf('const seq=runSeq;') < submit.indexOf('await'), 'the run it was sent for, before any wait');
+  assert.match(submit, /if\(j&&j\.ok\)noteBuiltinPlace\(t,body\.frameMm,j,seq\);/);
+  assert.match(extract('noteBuiltinPlace'), /namedBoards\.set\(t\.id\+'\|'\+cls,\{seq,rank,/);
+  assert.match(extract('lineHudHtml'), /html\+=builtinPlaceHtml\(activeTrackId\);[\s\S]*html\+=namedStripHtml\(activeTrackId\);/);
+  const lap = extract('updateLapOSD');
+  assert.match(lap, /getElementById\('lapNamedBoard'\);\s*if\(nbBtn\)nbBtn\.onclick=function\(e\)\{e\.preventDefault\(\);nbBtn\.blur\(\);openNamedBoard\(\);\};\s*fitNamedStrip\(\);/);
+  assert.ok(lap.indexOf('fitNamedStrip()') > lap.indexOf('osdLap.innerHTML=html'), 'fitted after the panel is drawn, outside its cached html');
+  assert.match(extract('fitNamedStrip'), /\['top','tgt','gap','below','above'\]/, 'the top 3 go first');
+  assert.match(html, /addEventListener\('resize',fitNamedStrip\);/);
+  assert.match(extract('applyTouchFromUI'), /fitNamedStrip\(\);/);
+  const open = extract('openNamedBoard');
+  assert.match(open, /resultAsk=\{run:\{kind:'builtin',id,cls\},posting:false,atWill:true\};/);
+  assert.match(open, /holdStartFlying\(\);/, 'opened at will: the land-to-start latch');
+  assert.match(open, /if\(runActive\|\|resultAsk\|\|!resultCardEl\|\|!b\|\|b\.seq!==runSeq\)return false;/);
+  assert.doesNotMatch(extract('openResultAsk'), /atWill|holdStartFlying/, 'the card a finish raises is exempt');
+  const card = extract('showResultBoard');
+  assert.match(card, /let rank=j\.rank\|\|\(j\.you&&j\.you\.rank\)\|\|null;/);
+  assert.match(card, /list\.forEach\(\(r,i\)=>wrap\.appendChild\(row\(r,i\)\)\);\s*if\(rank&&rank>list\.length\)\{\s*if\(rank>list\.length\+1\)\{/, '… only where a rank is skipped');
+  assert.match(html, /#rcBoard \.board-list\{[^}]*overflow-y:auto/, 'the rows scroll');
+});
+
 test('the result card in the source: a pause only while it asks, Not now for the tab session, R keeps a run off, a refused run not asked about, no note sending pilots to Tune', () => {
   assert.match(html, /function simPaused\(\)\{return [^}]*\|\|!!resultAsk;\}/, 'the sim waits behind the card');
   assert.doesNotMatch(html, /SET A PILOT NAME|onlineNameNote/, 'the Tune note is gone');
@@ -681,6 +776,12 @@ const FLY = String.raw`import('/tools/coach_rig_autopilot.mjs').then((A) => {
       field: $('rcName').value,
       splits: line(sp), toastSplits: shown($('toast')) ? line(ts) : null,
       toastButtons: [...document.querySelectorAll('#toast button')].filter(shown).map((e) => Math.round(e.getBoundingClientRect().height)),
+      strip: (() => { const st = document.querySelector('#osdLap .nb-strip'); if (!st) return null; const lap = $('osdLap').getBoundingClientRect();
+        const r = (q) => { const e = document.querySelector(q); if (!e) return null; const b = e.getBoundingClientRect(); return b.width ? { top: Math.round(b.top), bottom: Math.round(b.bottom), left: Math.round(b.left), right: Math.round(b.right) } : null; };
+        return { rows: [...st.querySelectorAll('.nb-row')].filter((e) => !e.hidden).map((e) => e.textContent), hidden: [...st.querySelectorAll('.nb-row')].filter((e) => e.hidden).length,
+          me: [...st.querySelectorAll('.nb-row.nb-me')].filter((e) => !e.hidden).length, gapTo: (st.querySelector('.nb-gap-to') || {}).textContent || '',
+          lapBottom: Math.round(lap.bottom), stickL: r('#touchLayer .vstick.left'), legend: getComputedStyle($('legend')).visibility !== 'hidden' ? r('#legend') : null }; })(),
+      rcList: (() => { const l = document.querySelector('#rcRows .board-list'); return l ? { scroll: l.scrollHeight > l.clientHeight, gaps: document.querySelectorAll('#rcRows .board-gap').length } : null; })(),
       toast: $('toast').textContent, lap: $('osdLap').innerText, touchLayer: getComputedStyle($('touchLayer') || document.body).visibility,
       land: document.body.classList.contains('land-touch'), lapText: $('osdLap').textContent, lapVis: getComputedStyle($('osdLap')).visibility,
       flight: W.flight ? { over: W.flight.over, frames: W.flight.frames, longestMs: Math.round(W.flight.longestMs), d: +W.flight.d.toFixed(1), total: +W.flight.total.toFixed(1), ran: !!W.flight.ran, ms: W.flight.ms,
@@ -1159,14 +1260,60 @@ test('desktop, keyboard: a fresh visitor finishes the Rig Loop, names, posts (En
     // path that follows another name's stored ghost (COPIED RUN): FirstLap's
     // goes, so this run is judged as a different pilot's own.
     await P.worker.env.DB.prepare('DELETE FROM track_ghosts').run();
+    // Eight more pilots round FirstLap's time (a board of 10): the named
+    // pilot's strip has its top 3, ··· and the rows beside theirs.
+    for (const [i, d] of [-5000, -4000, -3000, -2000, -1000, 3000, 4000, 5000].entries()) {
+      await P.worker.env.DB.prepare('INSERT INTO track_scores (board, class, name_key, name, time_ms, submitted_ms) SELECT board, class, ?, ?, time_ms + ?, submitted_ms FROM track_scores WHERE name = ?')
+        .bind('seed' + i, 'Seed' + i, d, 'FirstLap').run();
+    }
     await P.flyRig(4);
     await P.until(async () => P.calls.filter((c) => c === 'POST /api/builtin/submit').length === before + 1, 15000, 'posted under the menu\'s name');
     const sent = () => P.replies.filter((r) => r.call === 'POST /api/builtin/submit');
     const reply = await P.until(async () => sent().length === before + 1 && sent().at(-1), 5000, 'its reply');
     assert.equal(reply.status, 200, 'taken: ' + reply.body);
-    s = await P.until(async () => { const x = await P.state(); return /ONLINE #\d OF 2/.test(x.lap) ? x : null; }, 15000, 'its place on the lap panel');
+    s = await P.until(async () => { const x = await P.state(); return /ONLINE #\d+ OF 10/.test(x.lap) ? x : null; }, 15000, 'its place on the lap panel');
     assert.equal(s.cards, 1, 'no card for it');
     assert.ok((await P.board()).some((r) => r.name === 'Menu Pilot'), 'on the board');
+    // The strip, once the finish toast has gone: theirs lit, the rows beside
+    // it, a loop's gap to the row above; at 640x360 rows give way to the key
+    // legend, top 3 first, and SHARE and Board stay on top.
+    const rank = +s.lap.match(/ONLINE #(\d+) OF 10/)[1];
+    assert.ok(rank >= 5 && rank <= 8, 'among the seeded: ' + rank);
+    s = await P.until(async () => { const x = await P.state(); return x.strip ? x : null; }, 10000, 'the strip after the toast');
+    assert.equal(s.strip.me, 1, 'their row lit: ' + JSON.stringify(s.strip));
+    assert.ok(s.strip.rows.some((r) => /^\d+YOU\d/.test(r.replace(/\s/g, ''))), JSON.stringify(s.strip.rows));
+    assert.match(s.strip.gapTo, /^\d+\.\d\d TO #\d+$/, 'the gap to the row above');
+    for (const id of ['lapShare', 'lapNamedBoard']) {
+      const top = JSON.parse(await P.evaluate(`JSON.stringify(window.__fn.top(${JSON.stringify(id)}))`));
+      assert.ok(top.found && top.hit, '640x360: ' + id + ' on top at its centre: ' + JSON.stringify(top));
+    }
+    // Clear of the key legend, or every row that can go gone (the panel without a strip reaches it at 640x360).
+    if (s.strip.legend) assert.ok(s.strip.lapBottom <= s.strip.legend.top || s.strip.rows.length === 1, 'clear of the key legend: ' + JSON.stringify(s.strip));
+    const small = s.strip;
+    await P.size(1280, 720);
+    await P.frames();
+    await sleep(300);
+    s = await P.state();
+    assert.ok(s.strip.hidden <= small.hidden, 'no fewer rows on a big screen: ' + JSON.stringify([small, s.strip]));
+    if (s.strip.legend) assert.ok(s.strip.lapBottom <= s.strip.legend.top || s.strip.rows.length === 1, '1280x720: clear of the key legend: ' + JSON.stringify(s.strip));
+    t.diagnostic('strip 640x360 ' + JSON.stringify(small) + ' 1280x720 ' + JSON.stringify(s.strip));
+    // Board at will: the card's board view from the kept reply (no fetch),
+    // every row, theirs lit, no … (no rank skipped), the sim held; Fly on.
+    const calls = P.calls.length;
+    await P.click('lapNamedBoard');
+    s = await P.until(async () => { const x = await P.state(); return x.card.up ? x : null; }, 5000, 'Board opens the card');
+    assert.equal(s.card.atWill, true);
+    assert.equal(s.card.paused, true, 'the sim waits');
+    assert.equal(s.card.posted, true, 'the board view');
+    assert.equal(s.rows.length, 10, JSON.stringify(s.rows));
+    assert.equal(s.me.length, 1);
+    assert.equal(s.rcList.gaps, 0, 'no … with no rank skipped');
+    assert.match(s.place, new RegExp('^#' + rank + ' of 10 · Rig Loop · 65 mm$'));
+    assert.equal(P.calls.length, calls, 'no fetch');
+    await P.key('Enter', 'Enter', 13);
+    s = await P.until(async () => { const x = await P.state(); return !x.card.up ? x : null; }, 5000, 'Fly on');
+    assert.equal(s.card.paused, false);
+    await P.size(640, 360);
   } finally { await P.close(); }
 });
 
@@ -1391,6 +1538,29 @@ test('phone, touch, 812x375: a fresh visitor finishes the Rig Loop, names, taps 
   try {
     const r = await nameAndPost(P, { mobile: true, input: 'touch', press: P.tap, name: 'ThumbLap' });
     t.diagnostic('phone: ' + JSON.stringify(r));
+    // The named pilot's strip: none on a phone on its side (that layout's
+    // own form comes later); upright at 375 wide, page heights as a real
+    // phone's browser leaves them, sticks 112 and 180: drawn, clear of the
+    // sticks (or down to their own row), Board on top at its centre.
+    await P.until(async () => !(await P.evaluate(`window.__fn.state().toastButtons.length`)), 10000, 'the finish toast gone');
+    await sleep(300);
+    assert.equal((await P.state()).strip, null, '812x375: no strip');
+    for (const px of [112, 180]) {
+      await P.evaluate(`(() => { const z = document.getElementById('s_touchSize'); z.max = '180'; z.value = ${px}; z.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`);
+      for (const H of [635, 667, 812]) {
+        await P.size(375, H);
+        await P.frames();
+        await sleep(300);
+        const s = await P.state();
+        assert.ok(s.strip && s.strip.me === 1, `375x${H} sticks ${px}: the strip, theirs lit: ` + JSON.stringify(s.strip) + ' ' + s.lap);
+        assert.ok(s.strip.stickL, 'the sticks shown');
+        assert.ok(s.strip.lapBottom <= s.strip.stickL.top - 8 || s.strip.rows.length === 1, `375x${H} sticks ${px}: clear of the stick: ` + JSON.stringify(s.strip));
+        const top = JSON.parse(await P.evaluate(`JSON.stringify(window.__fn.top('lapNamedBoard'))`));
+        assert.ok(top.found && top.hit, `375x${H} sticks ${px}: Board on top at its centre: ` + JSON.stringify(top));
+      }
+    }
+    await P.evaluate(`(() => { const z = document.getElementById('s_touchSize'); z.value = 112; z.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`);
+    await P.size(812, 375);
     // A refused run on the phone: the reason line, and SHARE still on top at
     // its centre, at each phone size.
     await P.open('touch');
