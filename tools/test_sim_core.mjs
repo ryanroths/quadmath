@@ -1215,7 +1215,8 @@ test('an 85 run with Physics off its defaults: latched from the start and every 
   const finish = html.slice(html.indexOf('function noteRetentionFinish'), html.indexOf('async function maybeSubmitOnline'));
   assert.ok(finish.includes("if(physWhy){\n    if(extra.indexOf(physWhy)<0)extra=(extra?extra+' · ':'')+physWhy;"), 'said in the toast on every race');
   assert.ok(finish.includes('const cls=classId(currentBuild&&currentBuild.frameMm);'));
-  assert.equal((finish.match(/,cls\},j\)\);/g) || []).length, 3, 'each auto-post carries the class it was flown as');
+  assert.equal((finish.match(/,cls\},j\)\);/g) || []).length, 2, 'each auto-post carries the class it was flown as');
+  assert.ok(finish.includes("const run={kind:'builtin',id:String(id),total,rec:fullRec||submitRec||rec,cls,seq:finishSeq};"), 'the built-in post too, with its finish');
   assert.ok(finish.includes(':(submitRec||rec),cls};'), 'and the card\'s ask');
   const ask = html.slice(html.indexOf('async function openResultAsk('), html.indexOf('function closeResultCard('));
   assert.ok(ask.includes("if(seq!==resultAskSeq)return false;\n  // Flown as another class") &&

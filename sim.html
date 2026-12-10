@@ -3049,6 +3049,8 @@ function finishRun(){
     finishSprintMedal(localStore(),String(activeTrackId),classId(currentBuild&&currentBuild.frameMm),total,PHYS_VER):null;
   finishAsk=null;
   const extra=counted?noteRetentionFinish(id,total,rec,submitRec,fullRec):(testPilotUsed?'TEST PILOT · NOT SENT':(threeD?'3D — NOT COUNTED':''));
+  // Not counted on a board race: the lap panel says why, as for a refusal.
+  if(!counted&&(builtinBoardTrack(id)||customBoardTrack(id)))noteBoardRefusal(id,testPilotUsed?'TEST PILOT':'3D');
   const label=line?'LINE':'RUN';
   const parts=line?runGateSplits:runSplits;
   lastRunReplayRec=replayRec&&replayRec.length?downsampleGhost(replayRec,REPLAY_GHOST_MAX):(rec&&rec.length?rec:null);
@@ -4943,9 +4945,12 @@ function resetQuad(){
     return;
   }
   if(hasGate){
+    // On a board race the run goes on, but not to its board (the ghost
+    // jumps): said now, not first at the finish.
+    const offBoard=runActive&&!testPilotUsed&&(!!builtinBoardTrack(activeTrackId)||!!customBoardTrack(activeTrackId));
     if(runActive)runRespawned=true;
     placeQuadAt(lastPassedGate.x,lastPassedGate.y,lastPassedGate.z);
-    toast('RESPAWN — LAST GATE');
+    toast(offBoard?'RESPAWN — LAST GATE · NOT ON THE BOARD':'RESPAWN — LAST GATE');
     return;
   }
   const pad=resetSpawnPos();
@@ -10889,7 +10894,10 @@ function noteRetentionFinish(id, total, rec, submitRec, fullRec){
   // A built-in race on a public map (the maps' loops): its own board.
   if(builtinBoardTrack(id)&&!offBoards){
     if(testPilotUsed)held=true;
-    else if(!runRespawned)maybeSubmitBuiltin(id, total, fullRec||submitRec||rec).then((j)=>afterAutoPost({kind:'builtin',id:String(id),total,rec:fullRec||submitRec||rec,cls},j));
+    else if(!runRespawned){
+      const run={kind:'builtin',id:String(id),total,rec:fullRec||submitRec||rec,cls,seq:finishSeq};
+      maybeSubmitBuiltin(id, total, run.rec).catch(()=>null).then((j)=>afterAutoPost(run,j));
+    }
   }
   if(held)extra=(extra?extra+' · ':'')+'TEST PILOT · NOT SENT';
   if(coreMismatch&&!extra.includes(offWhy)&&(builtinBoardTrack(id)||isCustomBoardTrackId(id)))extra=(extra?extra+' · ':'')+offWhy;
@@ -10903,7 +10911,15 @@ function noteRetentionFinish(id, total, rec, submitRec, fullRec){
   }
   // R in the run (runRespawned): the ghost jumps, so the run stays here.
   const boardRace=!offBoards&&(builtinBoardTrack(id)||isWeeklyTrackId(id)||customBoardTrack(id));
-  if(boardRace&&!held&&runRespawned&&!isWeeklyTrackId(id))extra=(extra?extra+' · ':'')+'R USED · NOT ON THE BOARD';
+  // Every board race that does not go up says why on the lap panel too
+  // (boardNote), where its place would be: a named pilot's finish never ends
+  // in silence. physWhy said that above; a refusal or no answer is said when
+  // it comes back (afterAutoPost).
+  const panelRace=builtinBoardTrack(id)||customBoardTrack(id);
+  if(panelRace&&!physWhy&&offBoards)noteBoardRefusal(id,coreMismatch?'OLD CORE, RELOAD':'CLASSIC PHYSICS');
+  else if(panelRace&&held)noteBoardRefusal(id,'TEST PILOT');
+  else if(panelRace&&boardRace&&runRespawned)noteBoardRefusal(id,'RESPAWN USED');
+  if(boardRace&&!held&&runRespawned&&!isWeeklyTrackId(id))extra=(extra?extra+' · ':'')+'RESPAWN USED · NOT ON THE BOARD';
   // No pilot name: the result card asks for one (finishRun, openResultAsk)
   // instead of a note, unless Not now this tab session.
   else if(boardRace&&!held&&!onlineNameOk()&&!nameLater()&&onlineBoardsEnabled(leaderboardUrl())){
@@ -11249,18 +11265,21 @@ function builtinBoardGet(t,cls){
 }
 function noteBuiltinPlace(t,cls,j,seq){
   const rank=j.rank||(j.you&&j.you.rank)||null;
-  builtinPlaces.set(t.id+'|'+cls,{rank,count:j.count||(Array.isArray(j.entries)?j.entries.length:0)});
+  builtinPlaces.set(t.id+'|'+cls,{seq,rank,count:j.count||(Array.isArray(j.entries)?j.entries.length:0)});
   // The rows too, with the run they came for (seq: finishSeq when it was sent),
   // for the strip and Board. A post's reply has rank and timeMs; a read's
   // (builtinBoardGet) has them in you.
   const you=j.you||{};
   namedBoards.set(t.id+'|'+cls,{seq,rank,count:j.count||0,entries:Array.isArray(j.entries)?j.entries.slice(0,20):[],timeMs:+(j.timeMs||you.timeMs)||0});
 }
-// The lap panel's line under a built-in race's result: the pilot's place.
+// The lap panel's line under a built-in race's result: the pilot's place,
+// for this finish only (seq), never an earlier run's. A post the board took
+// with no place in its reply still says it went up.
 function builtinPlaceHtml(id){
   const t=builtinBoardTrack(id);
   const p=t&&builtinPlaces.get(t.id+'|'+classId(currentBuild&&currentBuild.frameMm));
-  return p&&p.rank?'<br>ONLINE #'+p.rank+(p.count?' OF '+p.count:''):'';
+  if(!p||p.seq!==finishSeq)return '';
+  return p.rank?'<br>ONLINE #'+p.rank+(p.count?' OF '+p.count:''):'<br>ONLINE · SENT';
 }
 // A short time, floored to the hundredth as a board row reads it (fmtMs:
 // rounded to the ms, then floored): 8.12, 1:42.00.
@@ -11406,7 +11425,7 @@ async function maybeSubmitBuiltin(id,total,rec,opts){
   if(!t||!onlineBoardsEnabled(leaderboardUrl()))return null;
   const body=await builtinBody(id,total,rec);
   const checked=await builtinCheck(body);
-  if(!checked.ok){console.warn('built-in board submit not sent: '+checked.reason);noteBoardRefusal(id,checked.reason);return null;}
+  if(!checked.ok){console.warn('built-in board submit not sent: '+checked.reason);if(seq===finishSeq)noteBoardRefusal(id,checked.reason);return null;}
   if(!onlineNameOk())return null;
   const pb=bestRunMs[ensureTrackStats(id)]||0;
   const sentKey=checked.key+'|'+body.frameMm;
@@ -11476,10 +11495,29 @@ function noteBoardRefusal(id,reason){
   if(runActive||!reason)return;
   boardNote={id:String(id),text:'NOT ON THE BOARD · '+(BOARD_REASON_WORDS[reason]||String(reason))};
 }
+// Why a built-in race's post came back with nothing (maybeSubmitBuiltin's
+// null when its local check passed): no board to send to, a core no board
+// takes, no name, or no answer.
+function builtinMissWhy(){
+  if(coreLocalBuild())return 'DEV CORE';
+  if(coreMismatch)return 'OLD CORE, RELOAD';
+  if(!onlineBoardsEnabled(leaderboardUrl()))return 'BOARD OFFLINE';
+  // No name: the result card asks for one, unless Not now this tab session.
+  if(!onlineNameOk())return nameLater()?'NO PILOT NAME':'';
+  return 'BOARD OFFLINE';
+}
 // A named pilot's finish, posted with no card (noteRetentionFinish): refused
 // for the name (taken, not allowed), the card asks for another and says why;
 // refused for anything else, the lap panel says why.
 function afterAutoPost(run,j){
+  if(run.seq!=null&&run.seq!==finishSeq)return; // a later run finished since
+  // A built-in race's post with no answer (or none sent): why, unless the
+  // local check already said (noteBoardRefusal in maybeSubmitBuiltin).
+  if(!j&&run.kind==='builtin'){
+    const why=builtinMissWhy();
+    if(why&&!(boardNote&&boardNote.id===run.id))noteBoardRefusal(run.id,why);
+    return;
+  }
   if(!j||!j.refused)return;
   noteBoardRefusal(run.id,j.refused);
   if(!NAME_REFUSALS.has(j.refused))return;

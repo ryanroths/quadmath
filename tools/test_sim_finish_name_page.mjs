@@ -445,11 +445,83 @@ test('the named pilot\'s strip and Board in the source: kept with its run, drawn
   assert.match(html, /#rcBoard \.board-list\{[^}]*overflow-y:auto/, 'the rows scroll');
 });
 
+test('a board race that does not go up says why on the lap panel: every case, a late answer never on a later run, a place only for its own finish', () => {
+  // The panel's note, afterAutoPost and the place line, run on their own.
+  const mk = (o = {}) => {
+    const env = {
+      finishSeq: 5, boardNote: null, runActive: false, coreMismatch: false, lastFinishView: null,
+      BOARD_REASON_WORDS: { 'IMPLAUSIBLE FLIGHT': 'TOO MANY HARD HITS' },
+      NAME_REFUSALS: new Set(['NAME TAKEN']), builtinPlaces: new Map(), currentBuild: { frameMm: 65 },
+      coreLocalBuild: () => !!o.local, onlineBoardsEnabled: (u) => /^https:/.test(u || ''),
+      leaderboardUrl: () => (o.url === undefined ? 'https://w.test' : o.url), onlineNameOk: () => o.named !== false,
+      nameLater: () => !!o.later, openResultAsk: () => { env.asked = (env.asked || 0) + 1; },
+      builtinBoardTrack: (id) => (String(id).startsWith('rig') ? { id: String(id) } : null), classId: (mm) => mm,
+      escapeHtml: (s) => s,
+      ...o.env,
+    };
+    const names = Object.keys(env).filter((k) => k !== 'asked');
+    const f = new Function(...names, ['noteBoardRefusal', 'builtinMissWhy', 'afterAutoPost', 'builtinPlaceHtml'].map(extract).join('\n') +
+      '\nreturn {noteBoardRefusal, afterAutoPost, builtinPlaceHtml, get note(){return boardNote&&boardNote.text;}, set seq(v){finishSeq=v;}, places: builtinPlaces};');
+    const api = f(...names.map((k) => env[k]));
+    api.env = env;
+    return api;
+  };
+  const run = (seq = 5) => ({ kind: 'builtin', id: 'rig-sprint', total: 115760, rec: [], cls: 65, seq });
+  // No answer (Ryan's phone: an http board the page will not send to).
+  let p = mk({ url: 'http://gamingcpu.test' });
+  p.afterAutoPost(run(), null);
+  assert.equal(p.note, 'NOT ON THE BOARD · BOARD OFFLINE');
+  p = mk(); p.afterAutoPost(run(), null);
+  assert.equal(p.note, 'NOT ON THE BOARD · BOARD OFFLINE', 'a timeout or a network error');
+  p = mk({ local: true }); p.afterAutoPost(run(), null);
+  assert.equal(p.note, 'NOT ON THE BOARD · DEV CORE');
+  p = mk({ env: { coreMismatch: true } }); p.afterAutoPost(run(), null);
+  assert.equal(p.note, 'NOT ON THE BOARD · OLD CORE, RELOAD');
+  // No name: the card asks, so no note; after Not now, the note.
+  p = mk({ named: false }); p.afterAutoPost(run(), null);
+  assert.equal(p.note, null, 'the card asks instead');
+  p = mk({ named: false, later: true }); p.afterAutoPost(run(), null);
+  assert.equal(p.note, 'NOT ON THE BOARD · NO PILOT NAME');
+  // The local check's reason stays (it was said first).
+  p = mk(); p.noteBoardRefusal('rig-sprint', 'IMPLAUSIBLE FLIGHT'); p.afterAutoPost(run(), null);
+  assert.equal(p.note, 'NOT ON THE BOARD · TOO MANY HARD HITS');
+  // A refusal from the board: its reason; a name refusal asks again too.
+  p = mk(); p.afterAutoPost(run(), { refused: 'NAME TAKEN', status: 403 });
+  assert.equal(p.note, 'NOT ON THE BOARD · NAME TAKEN'); assert.equal(p.env.asked, 1);
+  // A late answer for an earlier finish: nothing, not even the card.
+  p = mk(); p.afterAutoPost(run(4), null); p.afterAutoPost(run(4), { refused: 'NAME TAKEN', status: 403 });
+  assert.equal(p.note, null); assert.equal(p.env.asked, undefined);
+  // In the air again: no note (noteBoardRefusal's runActive).
+  p = mk({ env: { runActive: true } }); p.afterAutoPost(run(), null);
+  assert.equal(p.note, null);
+  // A weekly or builder post with no answer is left as it was.
+  p = mk(); p.afterAutoPost({ kind: 'custom', id: 'b1', total: 1 }, null);
+  assert.equal(p.note, null);
+  // The place: this finish's only; a post taken with no place still says so.
+  p = mk();
+  p.places.set('rig-sprint|65', { seq: 5, rank: 3, count: 9 });
+  assert.equal(p.builtinPlaceHtml('rig-sprint'), '<br>ONLINE #3 OF 9');
+  p.seq = 6;
+  assert.equal(p.builtinPlaceHtml('rig-sprint'), '', 'an earlier run\'s place is not this one\'s');
+  p.places.set('rig-sprint|65', { seq: 6, rank: null, count: 0 });
+  assert.equal(p.builtinPlaceHtml('rig-sprint'), '<br>ONLINE · SENT');
+
+  // The finish's own cases, in the source: respawn (said when pressed too),
+  // test pilot, 3D, classic physics on a bf class, an old core.
+  const finish = extract('noteRetentionFinish');
+  assert.match(finish, /if\(panelRace&&!physWhy&&offBoards\)noteBoardRefusal\(id,coreMismatch\?'OLD CORE, RELOAD':'CLASSIC PHYSICS'\);/);
+  assert.match(finish, /else if\(panelRace&&held\)noteBoardRefusal\(id,'TEST PILOT'\);/);
+  assert.match(finish, /else if\(panelRace&&boardRace&&runRespawned\)noteBoardRefusal\(id,'RESPAWN USED'\);/);
+  assert.match(extract('finishRun'), /if\(!counted&&\(builtinBoardTrack\(id\)\|\|customBoardTrack\(id\)\)\)noteBoardRefusal\(id,testPilotUsed\?'TEST PILOT':'3D'\);/);
+  assert.match(extract('resetQuad'), /toast\(offBoard\?'RESPAWN — LAST GATE · NOT ON THE BOARD':'RESPAWN — LAST GATE'\);/);
+  assert.match(extract('noteBuiltinPlace'), /builtinPlaces\.set\(t\.id\+'\|'\+cls,\{seq,rank,/);
+});
+
 test('the result card in the source: a pause only while it asks, Not now for the tab session, R keeps a run off, a refused run not asked about, no note sending pilots to Tune', () => {
   assert.match(html, /function simPaused\(\)\{return [^}]*\|\|!!resultAsk;\}/, 'the sim waits behind the card');
   assert.doesNotMatch(html, /SET A PILOT NAME|onlineNameNote/, 'the Tune note is gone');
   const finish = extract('noteRetentionFinish');
-  assert.match(finish, /if\(builtinBoardTrack\(id\)&&!offBoards\)\{\s*if\(testPilotUsed\)held=true;\s*else if\(!runRespawned\)maybeSubmitBuiltin\(id, total, fullRec\|\|submitRec\|\|rec\)\.then\(\(j\)=>afterAutoPost\(\{kind:'builtin'/);
+  assert.match(finish, /if\(builtinBoardTrack\(id\)&&!offBoards\)\{\s*if\(testPilotUsed\)held=true;\s*else if\(!runRespawned\)\{\s*const run=\{kind:'builtin',id:String\(id\),total,rec:fullRec\|\|submitRec\|\|rec,cls,seq:finishSeq\};\s*maybeSubmitBuiltin\(id, total, run\.rec\)\.catch\(\(\)=>null\)\.then\(\(j\)=>afterAutoPost\(run,j\)\);/);
   // A named pilot's post refused: the name, the card asks again; else the reason line.
   for (const [fn, kind] of [['maybeSubmitOnline', 'weekly'], ['maybeSubmitTrackBoard', 'custom']]) {
     assert.match(finish, new RegExp(fn + '\\(id, total, submitRec\\|\\|rec\\)\\.then\\(\\(j\\)=>afterAutoPost\\(\\{kind:\'' + kind + '\''), fn);
@@ -461,6 +533,7 @@ test('the result card in the source: a pause only while it asks, Not now for the
   assert.match(extract('openResultAsk'), /input\.value=why\?currentPilotName\(\):'';/);
   // The reason line: every check that keeps a run off its board says why.
   for (const fn of ['maybeSubmitBuiltin', 'maybeSubmitTrackBoard', 'maybeSubmitOnline', 'openResultAsk']) assert.match(extract(fn), /noteBoardRefusal\((id|run\.id),(checked|ok)\.reason\);/, fn);
+  assert.match(extract('maybeSubmitBuiltin'), /if\(seq===finishSeq\)noteBoardRefusal\(id,checked\.reason\);/, 'a late check notes only its own run');
   assert.match(extract('startRun'), /boardNote=null;/);
   // Under Replay and SHARE (they stay where they were), and a toast with
   // buttons takes taps on them only: SHARE is never under its box.
@@ -469,7 +542,7 @@ test('the result card in the source: a pause only while it asks, Not now for the
   assert.match(finish, /!onlineNameOk\(\)&&!nameLater\(\)&&onlineBoardsEnabled\(leaderboardUrl\(\)\)/, 'asked only with no name, not after Not now');
   assert.match(extract('finishRun'), /downsampleGhost\(ghostRec,BUILTIN_GHOST_MAX_SAMPLES\)/, 'a long loop keeps its full rate');
   // R in a run: a jump the boards refuse; the built-in and builder posts skip it.
-  assert.match(extract('resetQuad'), /if\(hasGate\)\{\s*if\(runActive\)runRespawned=true;/);
+  assert.match(extract('resetQuad'), /if\(hasGate\)\{[\s\S]{0,400}?if\(runActive\)runRespawned=true;/);
   assert.match(extract('startRun'), /runRespawned=false;/);
   assert.match(extract('maybeSubmitBuiltin'), /if\(testPilotUsed\|\|runRespawned\)return null;/);
   assert.match(extract('maybeSubmitTrackBoard'), /if\(testPilotUsed\|\|runRespawned\)return null;/);
