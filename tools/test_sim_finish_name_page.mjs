@@ -1245,7 +1245,7 @@ async function nameAndPost(P, { mobile, input, press, name, taken, firstVisit })
   await P.until(async () => postsNow() === posts + 1, 15000, 'the named run posted');
   posts++;
   // On its side the place is the one line (Board): #1 OF 1, then the pace bot or FIRST ON THE BOARD.
-  s = await P.until(async () => { const x = await P.state(); return (x.land ? /#1 OF 1 · (PACE BOT \+\d|FIRST ON THE BOARD)/ : /ONLINE #1 OF 1/).test(x.lap) ? x : null; }, 15000, 'the place on the lap panel');
+  s = await P.until(async () => { const x = await P.state(); return (x.land ? /#1 OF 1 · (PACE BOT \+\d|FIRST ON THE BOARD)/.test(x.lapText) : /ONLINE #1 OF 1/.test(x.lap)) ? x : null; }, 15000, 'the place on the lap panel');
   assert.equal(s.cards, 0, 'no card this page load');
   const rows2 = await P.board();
   assert.deepEqual(rows2.map((r) => r.name), [name], 'one row, theirs');
@@ -1635,7 +1635,7 @@ test('phone, touch, 812x375: a fresh visitor finishes the Rig Loop, names, taps 
     await P.evaluate(`(Object.entries(JSON.parse(${JSON.stringify(thumbStore)})).forEach(([k, v]) => localStorage.setItem(k, v)), true)`);
     await P.open('touch', true);
     await P.flyRig(4);
-    await P.until(async () => /#\d+ OF 9 · NEXT Seed\d \+\d/.test((await P.state()).lap), 15000, 'the place among 9 (on its side, the one line)');
+    await P.until(async () => /#\d+ OF 9 · NEXT Seed\d \+\d/.test((await P.state()).lapText), 15000, 'the place among 9 (on its side, the one line)');
     await P.until(async () => !(await P.evaluate(`window.__fn.state().toastButtons.length`)), 10000, 'the finish toast gone');
     // 375x812 and 375x667: at 667 the faded legend (415 px from 16 px over
     // the bottom) starts above the panel's foot, the case that cut the strip
