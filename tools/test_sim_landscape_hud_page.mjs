@@ -19,6 +19,13 @@
 //     then the result panel (its lines, Replay, SHARE, Full loop) and on a low
 //     pack NEW PACK in Full loop's place. Nothing in a zone, no two pieces
 //     over each other, every button takes a tap.
+//   - Loops at 751x260 (sticks 112 and 168): the Rig Loop and a builder loop
+//     (the Rig Loop's gates saved as a custom track), each to its finish: the
+//     2 s finish toast clear of the result panel; the result in the
+//     short-landscape panel (land-res), whole on the screen, out of the stick
+//     zones, Replay and SHARE take a tap; then disarmed, the arm hint up and
+//     clear of the panel. City (its lap loops) is an archived map, flown
+//     only with ?dev=1: skipped on purpose.
 //   - The cards at 751x260 and 812x319: the first-flight card, the tutorial
 //     (Skip takes it away), the Coach card in flight (Menu ends the drill)
 //     and with its result (Retry, Next, Menu take a tap).
@@ -172,6 +179,9 @@ const PAGE = String.raw`(() => {
     if (!document.body.classList.contains('land-touch')) bad.push('the layout is off');
     if (Z.length !== 2) bad.push('sticks: ' + Z.length);
     for (const [k, b] of Object.entries(P)) for (const z of Z) if (inter(b, z)) bad.push(k + ' in a stick zone ' + JSON.stringify(b));
+    // The lap panel and the toast whole on the screen (shown() takes a piece
+    // partly off it as shown).
+    for (const [k, b] of Object.entries(P)) if (/^(lap|toast)/.test(k) && (b.l < 0 || b.t < 0 || b.r > innerWidth || b.b > innerHeight)) bad.push(k + ' off screen ' + JSON.stringify(b));
     const keys = Object.keys(P);
     for (let i = 0; i < keys.length; i++) for (let j = i + 1; j < keys.length; j++) {
       if (!same(keys[i], keys[j], o.allow) && inter(P[keys[i]], P[keys[j]])) bad.push(keys[i] + ' over ' + keys[j] + ' ' + JSON.stringify([P[keys[i]], P[keys[j]]]));
@@ -538,6 +548,86 @@ test('a race at 751x260 (sticks 112 and 168) and 667x319: the offer, the run\'s 
     // NEW PACK takes a tap: a fresh pack, Full loop back.
     await P.tap('#lapPack');
     await P.until(`!document.getElementById('lapPack') && !!document.getElementById('lapLoop')`, 10000, 'Full loop back after NEW PACK');
+  } finally {
+    await P.close();
+    await new Promise((r) => server.close(r));
+  }
+});
+
+test('loops at 751x260, sticks 112 and 168: the Rig Loop and a builder loop; the 2 s finish toast clear of the result panel; the result in the short-landscape panel, on the screen, out of the stick zones, Replay and SHARE take a tap; disarmed, the arm hint clear of the panel', { timeout: 25 * 60 * 1000 }, async (t) => {
+  if (process.env.SKIP_CHROME_BOOT === '1') { t.skip('SKIP_CHROME_BOOT'); return; }
+  // City (City Loop, City Zigzag: the lap loops) is an archived map, flown
+  // only with ?dev=1 (flyPickedTrack says THAT MAP IS IN THE ARCHIVE): skipped on purpose.
+  // A builder loop: the Rig Loop's gates, saved as the builder saves a track.
+  const rigLoop = readTrack('rig-loop');
+  const builder = { id: 'custom-landloop', map: 'rig', name: 'Land Loop', gates: rigLoop.gates, flags: [] };
+  const { server, port } = await serveRoot();
+  const P = await openPage(port, { view: RYAN, mobile: true,
+    storage: phoneStorage({ quadmath_pilotName: 'LANDTEST', quadmathSimCustomTracks: JSON.stringify([builder]) }) });
+  try {
+    await P.tap('#menuFly');
+    await sleep(800);
+    await P.tap('#menuLayer .fly-map.on');
+    await P.until(`!document.body.classList.contains('menu-open')`, 15000, 'flying');
+    await P.evaluate(`${RUN}.then(() => true)`);
+    const fails = [];
+    const at = async (what, o) => {
+      for (const px of [112, 168]) {
+        await P.sticks(px, 2);
+        // A toast hides the arm hint's column (land-toast-wide): wait it out.
+        if (o.hint) {
+          const tst = (await P.state()).toast;
+          if (tst) t.diagnostic(`${what} stick ${px}: waiting out the toast "${tst}"`);
+          await P.until(`!window.__lh.toastUp()`, 8000, `${what} stick ${px}: no toast`);
+          await P.frames(3);
+        }
+        for (const e of await P.check(o)) fails.push(`${what} stick ${px}: ${e}`);
+        if (o.hint && !(await P.evaluate(`'armHint' in window.__lh.pieces()`))) fails.push(`${what} stick ${px}: the arm hint not shown`);
+        // Where the panel is, and what else is up, for the report.
+        const seen = await P.evaluate(`JSON.stringify({ lap: (() => { const b = document.getElementById('osdLap').getBoundingClientRect(); return [Math.round(b.left), Math.round(b.top), Math.round(b.right), Math.round(b.bottom)]; })(),
+          pieces: Object.keys(window.__lh.pieces()).filter((k) => /^(lap|toast|armHint|packHint)/.test(k)) })`);
+        t.diagnostic(`${what} stick ${px}: ${seen}`);
+      }
+      await P.sticks(112, 2);
+    };
+    // A loop from its pad to its finish: the quad on the path, v m/s of sim time.
+    const fly = async (name, map, id, gates, v) => {
+      await P.evaluate(`(window._sim.flyPickedTrack(${JSON.stringify(map)}, ${JSON.stringify(id)}), true)`);
+      await P.until(`String(window._sim.track()) === ${JSON.stringify(id)} && !window._sim.coreState().armed`, 30000, 'on ' + name + '\'s pad');
+      await P.frames(3);
+      await P.evaluate(`window.__run.start(${JSON.stringify(rigWaypoints({ gates }))}, ${v})`);
+      assert.ok(await P.armUp(), 'armed on ' + name + '\'s pad: ' + JSON.stringify(await P.state()));
+      await P.until(`window.__run.flight.over`, 600000, name + '\'s finish');
+      const fin = await P.evaluate(`window.__run.flight.toast`);
+      assert.match(fin, /^(LINE|RUN) [\d:.]+/, name + '\'s finish toast: ' + fin);
+      // The 2 s toast is up: clear of the result panel (check: no piece over
+      // another), both on the screen.
+      await P.frames(2);
+      if ((await P.state()).toast) await at(name + ': the finish toast', {});
+      await P.until(`!window.__lh.toastUp() || document.getElementById('toast').textContent !== ${JSON.stringify(fin)}`, 5000, name + ': the finish toast gone in 2 s');
+      await P.until(`!window._sim.resultCard().up`, 5000, name + ': no result card for a named pilot');
+      await P.frames(3);
+      const res = await P.state();
+      assert.match(res.cls, /\bland-res\b/, name + ': the result panel');
+      await at(name + ': the result', { taps: ['#lapReplay', '#lapShare'] });
+      // Disarmed over the result: the arm hint shows (sim-feel.js: whenever
+      // disarmed), in the throttle stick's column; clear of the panel.
+      if ((await P.state()).armed) await P.tap('#touchArm');
+      await P.until(`!window._sim.coreState().armed && document.getElementById('hudArmHint').classList.contains('show')`, 8000, name + ': disarmed, the arm hint up');
+      // A wide toast (DISARMED) hides the hint's column a while (land-toast-wide).
+      await P.until(`!window.__lh.toastUp()`, 6000, name + ': the DISARMED toast gone');
+      await P.frames(3);
+      assert.match((await P.state()).cls, /\bland-res\b/, name + ': the result panel stays, disarmed');
+      await at(name + ': disarmed, the arm hint', { armed: false, hint: true, taps: ['#lapReplay', '#lapShare'] });
+      return res;
+    };
+    let res = await fly('the Rig Loop', 'rig', 'rig-loop', rigLoop.gates, 3);
+    assert.match(res.lap, /^Rig Loop RESULT [\d:.]+ · PB [\d:.]+/, 'the result line: ' + res.lap);
+    assert.match(res.lap, /Replay SHARE$/, 'Replay and SHARE, no Full loop: ' + res.lap);
+    res = await fly('the builder loop', 'rig', builder.id, builder.gates, 3);
+    assert.match(res.lap, /^Land Loop RESULT [\d:.]+ · PB [\d:.]+/, 'the result line: ' + res.lap);
+    assert.match(res.lap, /Replay SHARE$/, res.lap);
+    assert.deepEqual(fails, []);
   } finally {
     await P.close();
     await new Promise((r) => server.close(r));
