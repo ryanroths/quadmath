@@ -1279,7 +1279,7 @@ test('desktop, keyboard, the Worker in the test: a fresh visitor takes the offer
       const top = await P.top('toastLoop');
       assert.ok(top.found && top.hit, "the toast's full loop clear: " + JSON.stringify(top));
     }
-    s = await P.until(async () => { const x = await P.run(); return /ONLINE #1 OF 1/.test(x.lap) && x.lapLoop && !x.toastUp ? x : null; }, 15000, 'the place and the full loop on the lap panel, the toast gone');
+    s = await P.until(async () => { const x = await P.run(); return /ONLINE #1 OF 1|#1 OF 1 · (PACE BOT \+\d|FIRST ON THE BOARD)/.test(x.lap) && x.lapLoop && !x.toastUp ? x : null; }, 15000, 'the place (on its side the one line) and the full loop on the lap panel, the toast gone');
     assert.equal(s.lapMedal, 'BRONZE ' + s.medal.rest, 'the lap panel\'s medal line: ' + s.lap);
     assert.deepEqual(JSON.parse(s.medalStore), { v: 1, medals: { 's.rig-sprint.65': { r: 1, p: 9 } } }, 'not lowered');
     assert.equal(s.cards, 1, 'no second card');
