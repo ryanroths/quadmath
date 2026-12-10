@@ -202,7 +202,13 @@ const PAGE = `(() => {
       hintTap: hint.classList.contains('tap'), hintPe: getComputedStyle(hint).pointerEvents,
       armSlot: shown(document.getElementById('hudArmHint')) && document.getElementById('hudArmHint').textContent ? rect(document.getElementById('hudArmSlot')) : null,
       overlay: shown(document.getElementById('stickOverlay')) ? rect(document.getElementById('stickOverlay')) : null,
-      physJs: [...document.querySelectorAll('.phys-js')].map(shown), physBf: [...document.querySelectorAll('.phys-bf')].map(shown) };
+      physJs: [...document.querySelectorAll('.phys-js')].map(shown), physBf: [...document.querySelectorAll('.phys-bf')].map(shown),
+      // A phone on its side (the short-landscape layout): LAND NOW on the BATT
+      // line top left (#osdLand hidden), the words in the throttle stick's column.
+      landTouch: document.body.classList.contains('land-touch'), landCol: document.body.classList.contains('land-col'),
+      landVis: getComputedStyle(land).visibility, tl: rect(document.getElementById('osdTL')),
+      landNowTL: ((e) => e ? { text: e.textContent, rect: rect(e), shown: shown(e) } : null)(document.querySelector('#osdTL .land-now')),
+      armSlotVis: getComputedStyle(document.getElementById('hudArmSlot')).visibility };
   }
   // A nearly empty pack where the quad stands (as tools/test_sim_fresh_pack.mjs).
   async function lowPack(soc, v) {
@@ -647,8 +653,9 @@ for (const [w, h] of [[844, 390], [667, 375], [390, 844]]) {
       assert.equal(page.quad, 'AIR65', JSON.stringify(page));
       for (const st of page.sticks) assert.ok(!P_overlap(page.card, st), 'the card is clear of a stick: ' + JSON.stringify([page.card, st]));
       assert.ok(page.card.r <= w && page.card.b <= h && page.card.l >= 0, 'the card is on screen');
-      // A low pack: in the air in free flight, words under LAND NOW (no box
-      // over the view), and no toast over them; landed, NEW PACK, a 44 px
+      // A low pack: in the air in free flight, words under LAND NOW (on its
+      // side: in the throttle stick's column, under the BATT line where LAND
+      // NOW is) with no box over the view, and no toast over them; landed, NEW PACK, a 44 px
       // button clear of the sticks, the touch buttons, the card and the arm
       // hint, nothing over it, and a real touch on it gives a new pack.
       await evaluate(b.ws, `window.__probeHint = () => { const el = document.getElementById('packHint'), r = el.getBoundingClientRect();
@@ -664,12 +671,24 @@ for (const [w, h] of [[844, 390], [667, 375], [390, 844]]) {
       const after = await run(b, `await P.until(() => { const x = P.snap(); return x.v > 4.15 && x.hint === null; }); s.setTestStick(null); return JSON.stringify(P.snap());`);
       assert.equal(lowRest.hint, 'NEW PACK', 'landed with a low pack: the button, from the warning: ' + JSON.stringify(lowRest));
       assert.ok(lowRest.hintTap, 'a tap target');
-      assert.ok(inAir.land && inAir.airborne, 'flown to LAND NOW');
-      assert.ok(inAir.landRect.h < 60 && inAir.landRect.r <= w && inAir.landRect.l >= 0, 'LAND NOW on one line, on screen: ' + JSON.stringify(inAir.landRect));
+      assert.equal(inAir.landTouch, h <= 500, 'the short-landscape layout on its side only');
+      if (inAir.landTouch) {
+        const r = inAir.landNowTL && inAir.landNowTL.rect;
+        assert.ok(inAir.land && inAir.airborne && inAir.landVis === 'hidden' && inAir.landNowTL && inAir.landNowTL.text === 'LAND NOW' && inAir.landNowTL.shown,
+          'flown to LAND NOW: on the BATT line top left, the centre one hidden: ' + JSON.stringify([inAir.landVis, inAir.landNowTL]));
+        assert.ok(r.h < 24 && r.t >= 0 && r.l >= 0 && r.r <= w && !P_overlap(r, inAir.card) && !P_overlap(r, page.btns), 'LAND NOW on one line, on screen, clear of the card and the touch buttons: ' + JSON.stringify([r, inAir.card, page.btns]));
+      } else {
+        assert.ok(inAir.land && inAir.airborne, 'flown to LAND NOW');
+        assert.ok(inAir.landRect.h < 60 && inAir.landRect.r <= w && inAir.landRect.l >= 0, 'LAND NOW on one line, on screen: ' + JSON.stringify(inAir.landRect));
+      }
       assert.equal(inAir.hint, 'Land for a new pack', 'in the air: words');
       assert.ok(!inAir.hintTap && inAir.hintPe === 'none', 'no button over the view in the air');
       assert.ok(inAir.hintRect.h < 30, 'a line, not a box: ' + inAir.hintRect.h);
-      assert.ok(inAir.hintRect.t >= inAir.landRect.b - 2, 'under LAND NOW: ' + JSON.stringify([inAir.landRect, inAir.hintRect]));
+      if (inAir.landTouch) {
+        const thr = page.sticks.reduce((a, b2) => (b2.l < a.l ? b2 : a)); // Mode 2: the left stick
+        assert.ok(inAir.landCol && inAir.hintRect.t >= inAir.tl.b && inAir.hintRect.b <= thr.t - 12,
+          'in the throttle stick\'s column, under the BATT line, out of the stick\'s 12 px: ' + JSON.stringify([inAir.tl, inAir.hintRect, thr]));
+      } else assert.ok(inAir.hintRect.t >= inAir.landRect.b - 2, 'under LAND NOW: ' + JSON.stringify([inAir.landRect, inAir.hintRect]));
       assert.equal(inAir.after.toast, 'LAND FOR A NEW PACK');
       assert.ok(inAir.after.toastShown && !P_overlap(inAir.after.toastRect, inAir.after.hintRect), 'no toast over the hint: ' + JSON.stringify([inAir.after.toastRect, inAir.after.hintRect]));
       assert.ok(!landed.airborne, 'landed');
@@ -680,7 +699,9 @@ for (const [w, h] of [[844, 390], [667, 375], [390, 844]]) {
       for (const st of page.sticks) assert.ok(!P_overlap(landed.hintRect, st), 'clear of a stick: ' + JSON.stringify([landed.hintRect, st]));
       assert.ok(!P_overlap(landed.hintRect, page.btns), 'clear of the touch buttons');
       assert.ok(!P_overlap(landed.hintRect, landed.card), 'clear of the card: ' + JSON.stringify([landed.hintRect, landed.card]));
-      assert.ok(!landed.armSlot || !P_overlap(landed.hintRect, landed.armSlot), 'clear of the arm hint: ' + JSON.stringify([landed.hintRect, landed.armSlot]));
+      // On its side NEW PACK and the arm hint share the throttle column: the hint gives way.
+      if (landed.landTouch) assert.equal(landed.armSlotVis, 'hidden', 'the arm hint gives way to NEW PACK in the throttle column');
+      else assert.ok(!landed.armSlot || !P_overlap(landed.hintRect, landed.armSlot), 'clear of the arm hint: ' + JSON.stringify([landed.hintRect, landed.armSlot]));
       for (const x of [inAir, landed]) assert.ok(!x.overlay || !P_overlap(x.hintRect, x.overlay), 'clear of the stick overlay: ' + JSON.stringify([x.hintRect, x.overlay]));
       assert.ok(landed.hintRect.b <= h, 'on screen');
       assert.equal(after.v.toFixed(1), '4.2', 'tapped landed: a new pack: ' + JSON.stringify(after));

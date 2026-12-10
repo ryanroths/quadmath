@@ -1004,8 +1004,14 @@ test('first flights in Chrome: the input pick, the arm said, the arm frame', { t
           await I.until(() => s.coreState().clearance < 0.05, 8000); await I.wait(300);
           return JSON.stringify({ down, fs, armed: !!s.coreState().armed });`);
         assert.ok(h.down === 'idle' && h.fs === 'running', 'down, then up: a run: ' + JSON.stringify(h));
+        // Down from that run, Easy mode disarms 0.5 s after the landing
+        // (EASY_DISARM_HOLD_S). A tap on ARM raced it: one that came after
+        // that disarm armed the quad again (ARM toggles), and the 'disarmed'
+        // check had already passed before the click. So wait for Easy's
+        // disarm, tap only a quad still armed after it, and check it stays down.
+        h = await a.js(`await I.until(() => !s.coreState().armed, 2000); return JSON.stringify({ armed: !!s.coreState().armed });`);
         if (h.armed) await a.tapSel('#touchArm');
-        h = await a.js(`await I.until(() => !s.coreState().armed, 5000); return JSON.stringify({ armed: !!s.coreState().armed });`);
+        h = await a.js(`await I.until(() => !s.coreState().armed, 5000); await I.wait(400); return JSON.stringify({ armed: !!s.coreState().armed });`);
         assert.equal(h.armed, false, 'disarmed');
         await a.js(`s.setTestStick({ r: 0, p: 0, y: 0, t: 0 }); await I.frames(2); return 1;`);
         for (const [vw, vh] of [[844, 390], [667, 375]]) {

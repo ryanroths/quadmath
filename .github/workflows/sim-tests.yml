@@ -33,7 +33,9 @@ name: Sim tests
 #                 race offer and the race count); and test_sim_music (no
 #                 audio with the page, each track plays, the credits); and
 #                 test_sim_finish_name_page (a finish to a name on a board,
-#                 its Worker in the test on a local D1). Each
+#                 its Worker in the test on a local D1); and
+#                 test_sim_landscape_hud_page (a phone on its side on the
+#                 touch sticks, 751x260 and each phone's size). Each
 #                 entry under about 10 minutes.
 #                 test_sim_sound has no entry for now: it samples the page
 #                 once a frame, so its result depends on the frame rate.
@@ -165,6 +167,11 @@ jobs:
           # autopilot (and at held frame rates) skip here: they need even
           # frames and a GPU, local only. About 8 minutes on a Windows desktop.
           - { suite: page, label: 'finish and name', tests: 'tools/test_sim_finish_name_page.mjs' }
+          # A phone on its side on the touch sticks (body.land-touch): 751x260
+          # (Ryan's S25+ in Brave) and each phone's size less its browser bar,
+          # sticks 72/112/168, Mode 2 and 1; a race, the cards; untouched on a
+          # desktop, upright, a tablet and a radio.
+          - { suite: page, label: 'landscape HUD', tests: 'tools/test_sim_landscape_hud_page.mjs' }
           # The freestyle run on the page: the HUD's run line before, in and
           # after a run on the Rig (bf core, Angle), the race offer held to
           # the run's time, one toast with the best and the medal at its
