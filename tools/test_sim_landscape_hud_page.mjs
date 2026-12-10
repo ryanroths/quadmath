@@ -591,6 +591,8 @@ test('loops at 751x260, sticks 112 and 168: the Rig Loop and a builder loop; the
       await P.sticks(112, 2);
     };
     // A loop from its pad to its finish: the quad on the path, v m/s of sim time.
+    // 1 m/s: at CI's few frames a second (250 ms of sim a frame) a faster
+    // pilot jumps past a gate (3 m/s missed gate 9 of the Rig Loop).
     const fly = async (name, map, id, gates, v) => {
       await P.evaluate(`(window._sim.flyPickedTrack(${JSON.stringify(map)}, ${JSON.stringify(id)}), true)`);
       await P.until(`String(window._sim.track()) === ${JSON.stringify(id)} && !window._sim.coreState().armed`, 30000, 'on ' + name + '\'s pad');
@@ -599,7 +601,7 @@ test('loops at 751x260, sticks 112 and 168: the Rig Loop and a builder loop; the
       assert.ok(await P.armUp(), 'armed on ' + name + '\'s pad: ' + JSON.stringify(await P.state()));
       await P.until(`window.__run.flight.over`, 600000, name + '\'s finish');
       const fin = await P.evaluate(`window.__run.flight.toast`);
-      assert.match(fin, /^(LINE|RUN) [\d:.]+/, name + '\'s finish toast: ' + fin);
+      assert.match(fin, /^(LINE|RUN) [\d:.]+/, name + '\'s finish toast: ' + fin + ' ' + JSON.stringify(await P.state()));
       // The 2 s toast is up: clear of the result panel (check: no piece over
       // another), both on the screen.
       await P.frames(2);
@@ -621,10 +623,10 @@ test('loops at 751x260, sticks 112 and 168: the Rig Loop and a builder loop; the
       await at(name + ': disarmed, the arm hint', { armed: false, hint: true, taps: ['#lapReplay', '#lapShare'] });
       return res;
     };
-    let res = await fly('the Rig Loop', 'rig', 'rig-loop', rigLoop.gates, 3);
+    let res = await fly('the Rig Loop', 'rig', 'rig-loop', rigLoop.gates, 1);
     assert.match(res.lap, /^Rig Loop RESULT [\d:.]+ · PB [\d:.]+/, 'the result line: ' + res.lap);
     assert.match(res.lap, /Replay SHARE$/, 'Replay and SHARE, no Full loop: ' + res.lap);
-    res = await fly('the builder loop', 'rig', builder.id, builder.gates, 3);
+    res = await fly('the builder loop', 'rig', builder.id, builder.gates, 1);
     assert.match(res.lap, /^Land Loop RESULT [\d:.]+ · PB [\d:.]+/, 'the result line: ' + res.lap);
     assert.match(res.lap, /Replay SHARE$/, res.lap);
     assert.deepEqual(fails, []);
