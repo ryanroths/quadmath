@@ -388,7 +388,8 @@
     #rcAsk #rcWhy{grid-row:3;grid-column:1/-1;min-height:0}
   }
   #rcPlace{margin:10px 0 2px;font-size:13px;line-height:1.4}
-  #rcBoard .board-list{margin:6px 0 0;gap:3px}
+  /* The top 20 in a box that scrolls, the pilot's row in view (showResultBoard). */
+  #rcBoard .board-list{margin:6px 0 0;gap:3px;max-height:min(44dvh,330px);overflow-y:auto;overscroll-behavior:contain}
   #rcBoard .board-row{padding:2px 6px;border-radius:6px}
   #rcBoard .board-row.me{background:rgba(255,77,26,.16);color:var(--orange);font-weight:700}
   #rcBoard .board-row.me span{color:var(--orange)}
@@ -418,6 +419,18 @@
   /* A builder track's online board under the result (trackBoardHtml). */
   #osdLap .lap-board{display:block;margin-top:6px;font-weight:500;font-size:11px;line-height:1.45;color:var(--dim)}
   #osdLap .lap-board b{color:var(--txt);font-weight:600}
+  /* A named pilot's rows on a built-in race's board (namedStripHtml): rank,
+     name, time; theirs lit, targets and ··· dim. A name is cut, never a time. */
+  #osdLap .nb-strip{display:block;margin-top:2px;font-weight:500}
+  #osdLap .nb-gap-to{display:block}
+  #osdLap .nb-rows{display:grid;grid-template-columns:auto minmax(0,1fr) auto;column-gap:6px}
+  #osdLap .nb-row{display:contents}
+  #osdLap .nb-row[hidden]{display:none}
+  #osdLap .nb-n{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  #osdLap .nb-t{text-align:right;font-variant-numeric:tabular-nums}
+  #osdLap .nb-me{color:var(--orange);font-weight:700}
+  #osdLap .nb-tgt,#osdLap .nb-skip{color:var(--dim)}
+  #osdLap .nb-strip button{margin-top:4px}
   #osdLap .lap-board button{margin-top:4px}
   #builderBoard{min-width:160px;max-height:140px;overflow:auto;margin:0;padding:0 12px 8px;
     background:var(--glass);border:1px solid var(--line);border-radius:12px;font-size:11px}
@@ -1018,6 +1031,10 @@
   body.land-touch.land-res #osdLap{top:auto;bottom:var(--land-over-bc);left:50%;line-height:14px}
   body.land-touch.land-res #osdLap .lap-actions{display:flex;justify-content:center;gap:6px;margin-top:4px}
   body.land-touch.land-res #osdLap button{margin:0;min-height:30px;padding:6px 12px}
+  /* A named pilot's one line (namedLineHtml), Board: the name gives way (…). */
+  body.land-touch.land-res #osdLap .nb-line{display:inline-flex;max-width:100%;white-space:pre;margin-top:2px}
+  body.land-touch.land-res #osdLap .nb-line .nb-lk{flex:none}
+  body.land-touch.land-res #osdLap .nb-line .nb-ln{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}
   body.land-touch.menu-open #osdLap,body.land-touch.builder-on #osdLap,body.land-touch.calibrating #osdLap{visibility:hidden}
   body.land-touch:has(#resultCard:not([hidden])) #osdLap{visibility:hidden}
   body.land-touch:has(#replayHud.show) #osdLap{visibility:hidden}
@@ -2929,6 +2946,10 @@ const lastRunSimFlips={};
 // the clock running): the ghost jumps there, which a board refuses (SPEED
 // LIMIT), so that run is kept on this browser and not posted.
 let runRespawned=false;
+// Each finish's number (finishRun): a board reply is kept with the finish it
+// came for (namedBoards), so a later finish never shows an earlier one's rows,
+// and a run started and left (R, the menu) keeps the result's.
+let finishSeq=0;
 function startRun(){
   runSawJs=core.kind==='js';
   runPhysMask=core.kind==='js'?physOffMask():0;
@@ -2954,6 +2975,7 @@ function startRun(){
 // best, and announce total + the three splits
 function finishRun(){
   runActive=false;
+  finishSeq++;
   countNote('lap');   // a line's finish (a loop's first lap is counted as it ends)
   const id=ensureTrackStats(activeTrackId);
   const line=isLineTrackId(activeTrackId);
@@ -3027,6 +3049,8 @@ function finishRun(){
     finishSprintMedal(localStore(),String(activeTrackId),classId(currentBuild&&currentBuild.frameMm),total,PHYS_VER):null;
   finishAsk=null;
   const extra=counted?noteRetentionFinish(id,total,rec,submitRec,fullRec):(testPilotUsed?'TEST PILOT · NOT SENT':(threeD?'3D — NOT COUNTED':''));
+  // Not counted on a board race: the lap panel says why, as for a refusal.
+  if(!counted&&(builtinBoardTrack(id)||customBoardTrack(id)))noteBoardRefusal(id,testPilotUsed?'TEST PILOT':'3D');
   const label=line?'LINE':'RUN';
   const parts=line?runGateSplits:runSplits;
   lastRunReplayRec=replayRec&&replayRec.length?downsampleGhost(replayRec,REPLAY_GHOST_MAX):(rec&&rec.length?rec:null);
@@ -4921,9 +4945,12 @@ function resetQuad(){
     return;
   }
   if(hasGate){
+    // On a board race the run goes on, but not to its board (the ghost
+    // jumps): said now, not first at the finish.
+    const offBoard=runActive&&!testPilotUsed&&(!!builtinBoardTrack(activeTrackId)||!!customBoardTrack(activeTrackId));
     if(runActive)runRespawned=true;
     placeQuadAt(lastPassedGate.x,lastPassedGate.y,lastPassedGate.z);
-    toast('RESPAWN — LAST GATE');
+    toast(offBoard?'RESPAWN — LAST GATE · NOT ON THE BOARD':'RESPAWN — LAST GATE');
     return;
   }
   const pad=resetSpawnPos();
@@ -7476,6 +7503,8 @@ function lineHudHtml(id, now){
     html+='<br><span class="lap-medal">'+sprintMedalHtml(md)+'</span>';
   // A built-in race's place on its board, once posted or read (maybeSubmitBuiltin).
   if(!runActive&&lastRunTotal[id])html+=builtinPlaceHtml(activeTrackId);
+  // A named pilot's rows around that place (namedStripHtml).
+  if(!runActive&&lastRunTotal[id])html+=namedStripHtml(activeTrackId);
   if(dailyLineLive)html='<span class="daily-badge">DAILY</span> '+html;
   return html;
 }
@@ -7570,6 +7599,9 @@ function writeLapOSD(html){
   if(loopBtn)loopBtn.onclick=function(e){e.preventDefault();loopBtn.blur();flyFullLoop();};
   const boardBtn=document.getElementById('lapBoard');
   if(boardBtn)boardBtn.onclick=function(e){e.preventDefault();openTrackBoardCard();};
+  const nbBtn=document.getElementById('lapNamedBoard');
+  if(nbBtn)nbBtn.onclick=function(e){e.preventDefault();nbBtn.blur();openNamedBoard();};
+  fitNamedStrip();
 }
 // The lap panel in the short-landscape layout (landOn), on a line track. In a
 // run, two lines under the top bar: the race line, GATE n/N · SPLIT · Δ (Δ as
@@ -7606,6 +7638,7 @@ function landLapHtml(id,now){
   // builder track's online board in one line (its top five are the Board card's).
   let board='';
   if(boardNote&&boardNote.id===String(activeTrackId))board='<span class="lap-note">'+escapeHtml(boardNote.text)+'</span>';
+  else if(namedLineHtml(activeTrackId))board=namedLineHtml(activeTrackId);
   else if(builtinPlaceHtml(activeTrackId))board=builtinPlaceHtml(activeTrackId).replace(/^<br>/,'');
   else{
     const b=activeTrackBoard();
@@ -10861,7 +10894,10 @@ function noteRetentionFinish(id, total, rec, submitRec, fullRec){
   // A built-in race on a public map (the maps' loops): its own board.
   if(builtinBoardTrack(id)&&!offBoards){
     if(testPilotUsed)held=true;
-    else if(!runRespawned)maybeSubmitBuiltin(id, total, fullRec||submitRec||rec).then((j)=>afterAutoPost({kind:'builtin',id:String(id),total,rec:fullRec||submitRec||rec,cls},j));
+    else if(!runRespawned){
+      const run={kind:'builtin',id:String(id),total,rec:fullRec||submitRec||rec,cls,seq:finishSeq};
+      maybeSubmitBuiltin(id, total, run.rec).catch(()=>null).then((j)=>afterAutoPost(run,j));
+    }
   }
   if(held)extra=(extra?extra+' · ':'')+'TEST PILOT · NOT SENT';
   if(coreMismatch&&!extra.includes(offWhy)&&(builtinBoardTrack(id)||isCustomBoardTrackId(id)))extra=(extra?extra+' · ':'')+offWhy;
@@ -10875,7 +10911,15 @@ function noteRetentionFinish(id, total, rec, submitRec, fullRec){
   }
   // R in the run (runRespawned): the ghost jumps, so the run stays here.
   const boardRace=!offBoards&&(builtinBoardTrack(id)||isWeeklyTrackId(id)||customBoardTrack(id));
-  if(boardRace&&!held&&runRespawned&&!isWeeklyTrackId(id))extra=(extra?extra+' · ':'')+'R USED · NOT ON THE BOARD';
+  // Every board race that does not go up says why on the lap panel too
+  // (boardNote), where its place would be: a named pilot's finish never ends
+  // in silence. physWhy said that above; a refusal or no answer is said when
+  // it comes back (afterAutoPost).
+  const panelRace=builtinBoardTrack(id)||customBoardTrack(id);
+  if(panelRace&&!physWhy&&offBoards)noteBoardRefusal(id,coreMismatch?'OLD CORE, RELOAD':'CLASSIC PHYSICS');
+  else if(panelRace&&held)noteBoardRefusal(id,'TEST PILOT');
+  else if(panelRace&&boardRace&&runRespawned)noteBoardRefusal(id,'RESPAWN USED');
+  if(boardRace&&!held&&runRespawned&&!isWeeklyTrackId(id))extra=(extra?extra+' · ':'')+'RESPAWN USED · NOT ON THE BOARD';
   // No pilot name: the result card asks for one (finishRun, openResultAsk)
   // instead of a note, unless Not now this tab session.
   else if(boardRace&&!held&&!onlineNameOk()&&!nameLater()&&onlineBoardsEnabled(leaderboardUrl())){
@@ -11191,6 +11235,7 @@ async function maybeSubmitDailyLine(challenge, total, rec, splits){
 const builtinHashes=new Map();      // track id -> its gates' hash (a promise)
 const builtinSent=new Set();        // board key | class a run was posted to this session
 const builtinPlaces=new Map();      // track id | class -> {rank, count}
+const namedBoards=new Map();        // track id | class -> {seq, rank, count, entries, timeMs}
 function builtinBoardTrack(id){
   const t=builtinTracks.find((b)=>b.id===String(id));
   return t&&t.legacyId==null&&!t.freestyle&&mapOpen(t.map,false)&&Array.isArray(t.gates)&&t.gates.length>1?t:null;
@@ -11218,28 +11263,169 @@ async function builtinCheck(body){
 function builtinBoardGet(t,cls){
   return trackBoardFetch('/api/builtin/board?track='+encodeURIComponent(t.id)+'&class='+cls+'&name='+encodeURIComponent(currentPilotName()));
 }
-function noteBuiltinPlace(t,cls,j){
+function noteBuiltinPlace(t,cls,j,seq){
   const rank=j.rank||(j.you&&j.you.rank)||null;
-  builtinPlaces.set(t.id+'|'+cls,{rank,count:j.count||(Array.isArray(j.entries)?j.entries.length:0)});
+  builtinPlaces.set(t.id+'|'+cls,{seq,rank,count:j.count||(Array.isArray(j.entries)?j.entries.length:0)});
+  // The rows too, with the run they came for (seq: finishSeq when it was sent),
+  // for the strip and Board. A post's reply has rank and timeMs; a read's
+  // (builtinBoardGet) has them in you.
+  const you=j.you||{};
+  namedBoards.set(t.id+'|'+cls,{seq,rank,count:j.count||0,entries:Array.isArray(j.entries)?j.entries.slice(0,20):[],timeMs:+(j.timeMs||you.timeMs)||0});
 }
-// The lap panel's line under a built-in race's result: the pilot's place.
+// The lap panel's line under a built-in race's result: the pilot's place,
+// for this finish only (seq), never an earlier run's. A post the board took
+// with no place in its reply still says it went up.
 function builtinPlaceHtml(id){
   const t=builtinBoardTrack(id);
   const p=t&&builtinPlaces.get(t.id+'|'+classId(currentBuild&&currentBuild.frameMm));
-  return p&&p.rank?'<br>ONLINE #'+p.rank+(p.count?' OF '+p.count:''):'';
+  if(!p||p.seq!==finishSeq)return '';
+  return p.rank?'<br>ONLINE #'+p.rank+(p.count?' OF '+p.count:''):'<br>ONLINE · SENT';
 }
+// A short time, floored to the hundredth as a board row reads it (fmtMs:
+// rounded to the ms, then floored): 8.12, 1:42.00.
+function nbTime(ms){
+  const cs=Math.floor(Math.round(+ms||0)/10),m=Math.floor(cs/6000),s=Math.floor(cs%6000/100),h=cs%100;
+  return (m?m+':'+String(s).padStart(2,'0'):String(s))+'.'+String(h).padStart(2,'0');
+}
+// A phone on its side on touch sticks (the short-landscape HUD): no strip
+// there, its one line instead (namedLineHtml).
+const NB_LAND_MQ=matchMedia('(orientation:landscape) and (max-height:500px)');
+function nbLand(){return document.body.classList.contains('touch-on')&&NB_LAND_MQ.matches;}
+// The board reply kept for this finish (finishSeq), if a named pilot's
+// strip or line may show: a built-in race's board, a name, no physics change,
+// the finish toast gone (on its side the finish toast is plain text, no
+// has-action: any toast up holds the line there).
+function namedBoardKept(id){
+  const t=builtinBoardTrack(id);
+  if(!t||!onlineNameOk()||runPhysText())return null;
+  const te=document.getElementById('toast');
+  if(te&&te.style.opacity==='1'&&(te.classList.contains('has-action')||nbLand()))return null;
+  const b=namedBoards.get(t.id+'|'+classId(currentBuild&&currentBuild.frameMm));
+  return b&&b.seq===finishSeq&&b.rank?b:null;
+}
+// A named pilot's place on a built-in race's board, under ONLINE #k OF N once
+// the finish toast has gone: the top 3, ··· only where ranks are skipped, the
+// rows above and below and theirs lit (YOU), short floored times. On a thin
+// board (under 4 pilots) the targets faster than the pilot, dim and with no
+// rank: the next medal line on a sprint, the pace bot. On a loop (no medal
+// line) the gap to the row above, or to the pace bot at the top. Then Board:
+// the result card's board view (openNamedBoard). Only for the run the reply
+// came for (finishSeq), never for a run that changed physics. fitNamedStrip
+// hides rows where the panel would reach a stick or the key legend.
+function namedStripHtml(id){
+  if(nbLand())return '';
+  const b=namedBoardKept(id);
+  if(!b)return '';
+  const cls=classId(currentBuild&&currentBuild.frameMm);
+  const e=b.entries,r=b.rank,count=Math.max(b.count,e.length,r);
+  const mine=r<=e.length?+e[r-1].timeMs:b.timeMs;
+  const cs=(ms)=>Math.floor(Math.round(+ms)/10);
+  // The pilots: k is the row's index (rank k+1). nb: what the row is, for
+  // fitNamedStrip (top: a top-3 row not beside the pilot's).
+  const rows=[];
+  for(const k of [0,1,2,r-2,r-1,r]){
+    if(k<0||k>=e.length||rows.some((x)=>x.rank===k+1))continue;
+    rows.push({rank:k+1,name:k===r-1?'YOU':sanitizePilotName(e[k].name),ms:+e[k].timeMs,me:k===r-1,nb:k===r-2?'above':k===r?'below':k<3&&k!==r-1?'top':''});
+  }
+  if(r>e.length)rows.push({rank:r,name:'YOU',ms:mine,me:true,nb:''});
+  rows.sort((a,c)=>a.rank-c.rank);
+  const bot=defaultRivals[trackStatId(id)];
+  const botMs=bot&&+bot.lapTime>0&&cs(bot.lapTime)<cs(mine)?+bot.lapTime:0;
+  const targets=[];
+  if(count<4&&mine){
+    const lines=sprintMedalLines(String(id),cls);
+    let next=0,word='';
+    if(lines)lines.forEach((l,i)=>{if(l<cs(mine)*10&&l>next){next=l;word=SPRINT_MEDAL_NAMES[i+1];}});
+    if(next)targets.push({name:word+' LINE',ms:next});
+    if(botMs)targets.push({name:'PACE BOT',ms:botMs});
+  }
+  let gap='';
+  if(!isSprintTrackId(id)&&mine){
+    const up=r>=2&&e[r-2]?e[r-2]:null;
+    if(up)gap=nbTime((cs(mine)-cs(up.timeMs))*10)+' TO #'+(r-1);
+    else if(r===1&&botMs)gap=nbTime((cs(mine)-cs(botMs))*10)+' TO PACE BOT';
+  }
+  // In time order: a target sits between the pilots it falls between.
+  const all=rows.concat(targets).sort((a,c)=>a.ms-c.ms||(a.rank||99999)-(c.rank||99999));
+  let h='<span class="nb-strip">'+(gap?'<span class="nb-gap-to">'+escapeHtml(gap)+'</span>':'')+'<span class="nb-rows">';
+  let last=0;
+  for(const x of all){
+    if(x.rank){
+      if(x.rank>last+1)h+='<span class="nb-row nb-skip" data-nb="gap"><span>···</span><span></span><span></span></span>';
+      last=x.rank;
+      h+='<span class="nb-row'+(x.me?' nb-me':'')+'"'+(x.nb?' data-nb="'+x.nb+'"':'')+'><span>'+x.rank+'</span><span class="nb-n">'+escapeHtml(x.name)+'</span><span class="nb-t">'+nbTime(x.ms)+'</span></span>';
+    }else h+='<span class="nb-row nb-tgt" data-nb="tgt"><span>—</span><span class="nb-n">'+escapeHtml(x.name)+'</span><span class="nb-t">'+nbTime(x.ms)+'</span></span>';
+  }
+  return h+'</span><button type="button" id="lapNamedBoard">Board</button></span>';
+}
+// The short-landscape HUD's form of the strip, after a sprint or a loop: one
+// line in place of ONLINE #k OF N, and it is Board. #6 OF 9 · NEXT name +0.11
+// (the row above and the gap to it), #1 OF 9 · LEAD 0.21 (to #2), #1 OF 1 ·
+// FIRST ON THE BOARD; on a loop at #1 the pace bot when it is faster (#1 OF 9
+// · PACE BOT +4.94), as the strip's gap; past the top 20 its place alone. A
+// long name is cut (…), the place and the gap never.
+function namedLineHtml(id){
+  if(!nbLand())return '';
+  const b=namedBoardKept(id);
+  if(!b)return '';
+  const e=b.entries,r=b.rank,count=Math.max(b.count,e.length,r);
+  const mine=r<=e.length?+e[r-1].timeMs:b.timeMs;
+  const cs=(ms)=>Math.floor(Math.round(+ms)/10);
+  const head='#'+r+' OF '+count;
+  let name='',tail='';
+  const bot=defaultRivals[trackStatId(id)];
+  const botMs=!isSprintTrackId(id)&&bot&&+bot.lapTime>0&&mine&&cs(bot.lapTime)<cs(mine)?+bot.lapTime:0;
+  if(r===1&&botMs){name='PACE BOT';tail=' +'+nbTime((cs(mine)-cs(botMs))*10);}
+  else if(r===1&&count===1)tail=' · FIRST ON THE BOARD';
+  else if(r===1&&e[1])tail=' · LEAD '+nbTime((cs(e[1].timeMs)-cs(mine))*10);
+  else if(r>1&&e[r-2]&&mine){name=sanitizePilotName(e[r-2].name);tail=' +'+nbTime((cs(mine)-cs(e[r-2].timeMs))*10);}
+  return '<button type="button" id="lapNamedBoard" class="nb-line"><span class="nb-lk">'+head+(name&&!botMs?' · NEXT ':name?' · ':'')+'</span>'+
+    (name?'<span class="nb-ln">'+escapeHtml(name)+'</span>':'')+'<span class="nb-lk">'+escapeHtml(tail)+'</span></button>';
+}
+// Where the lap panel would reach a stick, the ARM row or the key legend, the
+// strip's rows go: the top 3 (together, so no rank jumps without ···), the
+// targets, then ···, the row below, the row above. YOU and Board stay. The
+// legend counts only where it shows (touch fades it out); one that starts
+// above the panel takes every row that can go. Run when the panel is drawn,
+// after a resize has moved the footer and sticks, and
+// on a stick size change: it hides rows, the panel's markup is unchanged
+// (its cached html: a button drawn again every frame cannot be tapped).
+function fitNamedStrip(){
+  const s=osdLap.querySelector('.nb-strip');
+  if(!s)return;
+  const rows=[...s.querySelectorAll('.nb-row[data-nb]')];
+  for(const x of rows)x.hidden=false;
+  const top=rows.filter((x)=>x.dataset.nb==='top');
+  const order=[top,...['tgt','gap','below','above'].flatMap((k)=>rows.filter((x)=>x.dataset.nb===k).reverse().map((x)=>[x]))].filter((g)=>g.length);
+  const p=osdLap.getBoundingClientRect();
+  let lim=innerHeight;
+  for(const el of document.querySelectorAll('#touchLayer .vstick,#touchBtns,#legend')){
+    const b=el.getBoundingClientRect();
+    if(!b.width||!b.height||getComputedStyle(el).visibility==='hidden')continue;
+    if(el.id==='legend'&&document.body.classList.contains('touch-on'))continue;
+    if(b.right<=p.left||b.left>=p.right||b.bottom<=p.top)continue;
+    if(b.top<=p.top){if(el.id==='legend'){lim=-Infinity;break;}continue;}
+    lim=Math.min(lim,b.top-8);
+  }
+  for(const g of order){
+    if(osdLap.getBoundingClientRect().bottom<=lim)break;
+    for(const x of g)x.hidden=true;
+  }
+}
+addEventListener('resize',()=>requestAnimationFrame(fitNamedStrip));
 // A finished built-in race to its board. Resolves to the Worker's reply
 // ({ok, entries, rank, count} posted or read; {refused, status}), or null:
 // not sent (no name, a run the board would refuse), or no answer.
 // opts.post: posted whatever this session sent before (the card's Post).
 async function maybeSubmitBuiltin(id,total,rec,opts){
+  const seq=finishSeq; // the run this reply is for (namedBoards)
   if(testPilotUsed||runRespawned)return null;
   if(coreOffBoards())return null;
   const t=builtinBoardTrack(id);
   if(!t||!onlineBoardsEnabled(leaderboardUrl()))return null;
   const body=await builtinBody(id,total,rec);
   const checked=await builtinCheck(body);
-  if(!checked.ok){console.warn('built-in board submit not sent: '+checked.reason);noteBoardRefusal(id,checked.reason);return null;}
+  if(!checked.ok){console.warn('built-in board submit not sent: '+checked.reason);if(seq===finishSeq)noteBoardRefusal(id,checked.reason);return null;}
   if(!onlineNameOk())return null;
   const pb=bestRunMs[ensureTrackStats(id)]||0;
   const sentKey=checked.key+'|'+body.frameMm;
@@ -11255,7 +11441,7 @@ async function maybeSubmitBuiltin(id,total,rec,opts){
     if(j&&(j.ok||(j.refused&&j.status!==429)))builtinSent.add(sentKey);
     if(j&&j.ok)countNote('name');
   }
-  if(j&&j.ok)noteBuiltinPlace(t,body.frameMm,j);
+  if(j&&j.ok)noteBuiltinPlace(t,body.frameMm,j,seq);
   return j;
 }
 // ---------- The result card ----------
@@ -11309,10 +11495,29 @@ function noteBoardRefusal(id,reason){
   if(runActive||!reason)return;
   boardNote={id:String(id),text:'NOT ON THE BOARD · '+(BOARD_REASON_WORDS[reason]||String(reason))};
 }
+// Why a built-in race's post came back with nothing (maybeSubmitBuiltin's
+// null when its local check passed): no board to send to, a core no board
+// takes, no name, or no answer.
+function builtinMissWhy(){
+  if(coreLocalBuild())return 'DEV CORE';
+  if(coreMismatch)return 'OLD CORE, RELOAD';
+  if(!onlineBoardsEnabled(leaderboardUrl()))return 'BOARD OFFLINE';
+  // No name: the result card asks for one, unless Not now this tab session.
+  if(!onlineNameOk())return nameLater()?'NO PILOT NAME':'';
+  return 'BOARD OFFLINE';
+}
 // A named pilot's finish, posted with no card (noteRetentionFinish): refused
 // for the name (taken, not allowed), the card asks for another and says why;
 // refused for anything else, the lap panel says why.
 function afterAutoPost(run,j){
+  if(run.seq!=null&&run.seq!==finishSeq)return; // a later run finished since
+  // A built-in race's post with no answer (or none sent): why, unless the
+  // local check already said (noteBoardRefusal in maybeSubmitBuiltin).
+  if(!j&&run.kind==='builtin'){
+    const why=builtinMissWhy();
+    if(why&&!(boardNote&&boardNote.id===run.id))noteBoardRefusal(run.id,why);
+    return;
+  }
   if(!j||!j.refused)return;
   noteBoardRefusal(run.id,j.refused);
   if(!NAME_REFUSALS.has(j.refused))return;
@@ -11420,12 +11625,12 @@ function showResultBoard(run,j,reason){
   }else{
     const me=pilotNameKey(currentPilotName());
     const list=Array.isArray(j.entries)?j.entries:[];
-    let rank=j.rank||null;
+    // A read's reply (builtinBoardGet) has the place in you.
+    let rank=j.rank||(j.you&&j.you.rank)||null;
     if(!rank){const i=list.findIndex((r)=>pilotNameKey(r.name)===me);rank=i>=0?i+1:null;}
     const count=j.count||list.length;
     const cls=run.kind==='custom'?trackBoardClass():classId(currentBuild&&currentBuild.frameMm);
     place.textContent=(rank?'#'+rank+(count?' of '+count:''):'Posted')+' · '+(run.kind==='weekly'?'this week\'s board':trackLabel(run.id)+' · '+cls+' mm');
-    const n=innerHeight<500?5:10;
     const wrap=document.createElement('div');
     wrap.className='board-list';
     // A sprint's rows: a dot before each time, the medal that time earns.
@@ -11450,17 +11655,51 @@ function showResultBoard(run,j,reason){
       d.append(b,s);
       return d;
     };
-    list.slice(0,n).forEach((r,i)=>wrap.appendChild(row(r,i)));
-    if(rank&&rank>n){
-      const gap=document.createElement('div');
-      gap.className='board-gap';
-      gap.textContent='…';
-      wrap.appendChild(gap);
-      wrap.appendChild(row(list[rank-1]||{name:currentPilotName(),timeMs:j.timeMs},rank-1));
+    // Every row the reply has (the top 20), in a box that scrolls; under it
+    // the pilot's own row when it is past them, with … only where ranks are
+    // skipped between.
+    list.forEach((r,i)=>wrap.appendChild(row(r,i)));
+    if(rank&&rank>list.length){
+      if(rank>list.length+1){
+        const gap=document.createElement('div');
+        gap.className='board-gap';
+        gap.textContent='…';
+        wrap.appendChild(gap);
+      }
+      wrap.appendChild(row({name:currentPilotName(),timeMs:j.timeMs||(j.you&&j.you.timeMs)},rank-1));
     }
     rows.appendChild(wrap);
+    // The pilot's row in view in its box.
+    const lit=wrap.querySelector('.board-row.me');
+    if(lit&&wrap.scrollHeight>wrap.clientHeight)wrap.scrollTop=Math.max(0,lit.offsetTop-wrap.offsetTop-(wrap.clientHeight-lit.offsetHeight)/2);
   }
   if(!(touchCtl&&touchCtl.enabled))rcEl('rcDone').focus({preventScroll:true});
+}
+// Board on the strip (namedStripHtml): the result card's board view, from the
+// reply the finish kept (no fetch). The sim waits behind it as behind the
+// card a finish raises (resultAsk, simPaused) until Fly on. Opened at will
+// (atWill) it is a held clock: in the air it sets the land-to-start latch
+// (heldStart), so no run begins from where it held. The card a finish raises
+// (openResultAsk) leaves atWill unset: it is exempt.
+function openNamedBoard(){
+  const id=String(activeTrackId),t=builtinBoardTrack(id);
+  const cls=classId(currentBuild&&currentBuild.frameMm);
+  const b=t&&namedBoards.get(t.id+'|'+cls);
+  if(runActive||resultAsk||!resultCardEl||!b||b.seq!==finishSeq)return false;
+  resultAskSeq++;
+  const v=lastFinishView&&lastFinishView.id===id?lastFinishView:null;
+  resultAsk={run:{kind:'builtin',id,cls},posting:false,atWill:true};
+  rcEl('rcTitle').textContent=trackLabel(id);
+  rcEl('rcTime').textContent=v?fmtLap(v.total):'';
+  rcEl('rcBest').textContent=v&&v.best?'NEW BEST':'';
+  rcEl('rcMedal').innerHTML=sprintMedalHtml(v&&v.medal);
+  rcEl('rcSplits').textContent=v&&v.splits||'';
+  for(const k of Object.keys(keys))keys[k]=false;
+  resultCardEl.hidden=false;
+  document.body.classList.add('result-ask');
+  showResultBoard(resultAsk.run,{ok:true,rank:b.rank,count:b.count,entries:b.entries,timeMs:b.timeMs},'');
+  holdStartFlying();
+  return true;
 }
 {
   const input=rcEl('rcName');
@@ -13082,6 +13321,7 @@ function applyTouchFromUI(){
   touchCtl.paint();
   syncLandLayout();
   placeStickOverlay();
+  fitNamedStrip();
 }
 touchCtl=createTouchControls({
   root:document.getElementById('touchLayer'),
@@ -13472,7 +13712,8 @@ Object.assign(window._sim,{raceOffer:()=>({airMs:raceOffer.airMs,shows:raceOffer
   fullLoop:fullLoopOffer(activeTrackId),sprintResultUp:sprintResultUp()})});
 // The result card (openResultAsk) and the built-in boards, for tests.
 Object.assign(window._sim,{resultCard:()=>({up:!!(resultCardEl&&!resultCardEl.hidden),asking:!!resultAsk,kind:resultAsk?resultAsk.run.kind:null,
-  posted:!!(rcEl('rcBoard')&&!rcEl('rcBoard').hidden),paused:simPaused(),later:nameLater(),respawned:runRespawned,notAsked:resultNotAsked}),
+  posted:!!(rcEl('rcBoard')&&!rcEl('rcBoard').hidden),paused:simPaused(),later:nameLater(),respawned:runRespawned,notAsked:resultNotAsked,
+  atWill:!!(resultAsk&&resultAsk.atWill),latched:heldStart.on,inAir:inTheAir()}),
   builtinBoardTrack:(id)=>{const t=builtinBoardTrack(id);return t?t.id:null;},
   builtinPlace:(id)=>{const t=builtinBoardTrack(id);return t?builtinPlaces.get(t.id+'|'+classId(currentBuild&&currentBuild.frameMm))||null:null;},
   // The last counted sprint finish's medal (finishSprintMedal), or null.
