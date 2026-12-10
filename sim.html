@@ -9859,6 +9859,8 @@ function bfRatesFromLink(st){
 // each time it is another than the one said last (BF_RATES_TOAST_KEY), and
 // the js core's carried over, once. After the core's own toast, and only
 // while no other toast is up (never over a finish card's SHARE).
+// The launch card or a menu is up (body.menu-open).
+function menuUp(){return document.body.classList.contains('menu-open');}
 function bfRatesUnpicked(){
   const from=bfRatesFrom();
   return from==='default'?bfRatesDefaultId(bfInputKind()):from==='saved'&&bfRatesSaved.js?'js':null;
@@ -9873,7 +9875,9 @@ function bfRatesNote(){
   clearTimeout(bfRatesToastTimer);
   const say=()=>{
     if(bfRatesUnpicked()!==what||core.kind!=='bf'){bfRatesToastFor=null;return;}
-    if(toastEl.style.opacity==='1'){bfRatesToastTimer=setTimeout(say,700);return;}
+    // Said once ever: not under another toast, not over the launch card (it
+    // would land on Fly and be spent) or a Coach drill's card: in free flight.
+    if(toastEl.style.opacity==='1'||menuUp()||(coach&&coach.isActive())){bfRatesToastTimer=setTimeout(say,700);return;}
     toast(what==='js'?BF_RATES_SAVED_TOAST:bfRatesDefaultToast(bfInputKind()),{ms:4000});
     bfRatesToastFor=null;
     try{localStorage.setItem(BF_RATES_TOAST_KEY,what);}catch(e){}
@@ -12411,7 +12415,9 @@ function selectCore(){
   const type=droneType;
   const c=BF_CLASSES[type];
   bfDrop3D();
-  toast('LOADING BETAFLIGHT CORE…');
+  // Over the launch card (or any menu) the core's own toasts say nothing a
+  // pilot needs, and land on its buttons (Fly on a phone): not there.
+  if(!menuUp())toast('LOADING BETAFLIGHT CORE…');
   const v='?v='+SIM_CORE_VERSION;
   const file=(path)=>path.replace(/^.*\//,'');
   b.loading=Promise.all([
@@ -12456,7 +12462,7 @@ function selectCore(){
       // The last toast of the takeover (one toast element): what the pilot
       // needs now. Armed on the js core, that it disarmed; a refused arm while
       // it loaded, that it is ready; otherwise the quad.
-      toast(jsArmed?BF_TOOK_OVER_TOAST:bfArmHeld===type?'BETAFLIGHT READY — ARM AGAIN':'BETAFLIGHT CORE — '+c.quad.toUpperCase());
+      if(jsArmed||bfArmHeld===type||!menuUp())toast(jsArmed?BF_TOOK_OVER_TOAST:bfArmHeld===type?'BETAFLIGHT READY — ARM AGAIN':'BETAFLIGHT CORE — '+c.quad.toUpperCase());
       if(jsArmed)bfSayTookOver();
       if(bfArmHeld===type)bfArmHeld='';
       // Another release's core: that outranks the takeover's toasts.
