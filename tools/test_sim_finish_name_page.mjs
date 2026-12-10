@@ -772,7 +772,8 @@ const FLY = String.raw`import('/tools/coach_rig_autopilot.mjs').then((A) => {
     return true;
   };
   // What a click at an element's centre lands on (as tools/test_sim_csp.mjs
-  // spot() clicks the lap panel's SHARE): hit when it is the element itself.
+  // spot() clicks the lap panel's SHARE): hit when it is the element or a
+  // part of it (a tap there reaches it).
   W.top = (id) => {
     const el = $(id);
     if (!el || !shown(el)) return { found: false };
@@ -780,7 +781,7 @@ const FLY = String.raw`import('/tools/coach_rig_autopilot.mjs').then((A) => {
     const top = document.elementFromPoint(x, y);
     const name = (e) => e ? e.tagName.toLowerCase() + (e.id ? '#' + e.id : '') + (e.className && typeof e.className === 'string' ? '.' + e.className.trim().split(/\s+/).join('.') : '') : null;
     const path = []; for (let e = top; e && path.length < 4; e = e.parentElement) path.push(name(e));
-    return { found: true, hit: top === el, x: Math.round(x), y: Math.round(y), view: [innerWidth, innerHeight], top: path.join(' < ') };
+    return { found: true, hit: !!top && el.contains(top), x: Math.round(x), y: Math.round(y), view: [innerWidth, innerHeight], top: path.join(' < ') };
   };
   // The line's content box: the toast's splits pad their clip so the
   // outline and shadow are not cut (sim.html #toast .toast-splits).
@@ -1617,7 +1618,7 @@ test('phone, touch, 812x375: a fresh visitor finishes the Rig Loop, names, taps 
     assert.equal((await P.state()).strip, null, 'a refused run: no strip (not the earlier run\'s rows)');
     // Touch on, the key legend faded out (still laid out, opacity 0, over
     // the panel's column): the strip keeps every row at 375x812 with 112 px
-    // sticks. Eight more pilots round ThumbLap's time, then a clean run.
+    // sticks. Eight more pilots round ThumbLap's time (a board of 9), then a clean run.
     await P.size(812, 375);
     for (const [i, d] of [-5000, -4000, -3000, -2000, -1000, 3000, 4000, 5000].entries()) {
       await P.worker.env.DB.prepare('INSERT INTO track_scores (board, class, name_key, name, time_ms, submitted_ms) SELECT board, class, ?, ?, time_ms + ?, submitted_ms FROM track_scores WHERE name = ?')
@@ -1626,22 +1627,28 @@ test('phone, touch, 812x375: a fresh visitor finishes the Rig Loop, names, taps 
     await P.evaluate(`(Object.entries(JSON.parse(${JSON.stringify(thumbStore)})).forEach(([k, v]) => localStorage.setItem(k, v)), true)`);
     await P.open('touch', true);
     await P.flyRig(4);
-    await P.until(async () => /ONLINE #\d+ OF 10/.test((await P.state()).lap), 15000, 'the place among 10');
+    await P.until(async () => /ONLINE #\d+ OF 9/.test((await P.state()).lap), 15000, 'the place among 9');
     await P.until(async () => !(await P.evaluate(`window.__fn.state().toastButtons.length`)), 10000, 'the finish toast gone');
-    await P.size(375, 812);
-    await P.frames();
-    await sleep(300);
-    const lg = JSON.parse(await P.evaluate(`JSON.stringify((() => { const l = document.getElementById('legend'), b = l.getBoundingClientRect(), p = document.getElementById('osdLap').getBoundingClientRect();
-      return { touch: document.body.classList.contains('touch-on'), opacity: getComputedStyle(l).opacity, h: Math.round(b.height), over: b.top < p.bottom && b.left < p.right && b.right > p.left }; })())`));
-    assert.ok(lg.touch && lg.opacity === '0' && lg.h > 0, 'the legend faded, still laid out: ' + JSON.stringify(lg));
-    assert.ok(lg.over, 'the faded legend sits under the panel (the case): ' + JSON.stringify(lg));
-    const fs = (await P.state()).strip;
-    assert.ok(fs, 'the strip at 375x812');
-    assert.equal(fs.hidden, 0, 'every row, the faded legend no limit: ' + JSON.stringify(fs));
-    assert.ok(fs.rows.length >= 6 && fs.rows.some((r) => /···/.test(r)), 'top 3, ···, the rows beside theirs: ' + JSON.stringify(fs.rows));
-    assert.ok(fs.lapBottom <= fs.stickL.top - 8, 'clear of the stick: ' + JSON.stringify(fs));
+    // 375x812 and 375x667: at 667 the faded legend (415 px from 16 px over
+    // the bottom) starts above the panel's foot, the case that cut the strip
+    // to YOU; at 812 it starts below it.
+    for (const H of [812, 667]) {
+      await P.size(375, H);
+      await P.frames();
+      await sleep(300);
+      await P.until(async () => (await P.state()).strip, 10000, 'the strip at 375x' + H);
+      const lg = JSON.parse(await P.evaluate(`JSON.stringify((() => { const l = document.getElementById('legend'), b = l.getBoundingClientRect(), p = document.getElementById('osdLap').getBoundingClientRect();
+        return { touch: document.body.classList.contains('touch-on'), opacity: getComputedStyle(l).opacity, h: Math.round(b.height), over: b.top < p.bottom && b.left < p.right && b.right > p.left,
+          legend: [b.left, b.top, b.right, b.bottom].map(Math.round), panel: [p.left, p.top, p.right, p.bottom].map(Math.round) }; })())`));
+      assert.ok(lg.touch && lg.opacity === '0' && lg.h > 0, 'the legend faded, still laid out: ' + JSON.stringify(lg));
+      if (H === 667) assert.ok(lg.over, '375x667: the faded legend sits under the panel (the case): ' + JSON.stringify(lg));
+      const fs = (await P.state()).strip;
+      assert.equal(fs.hidden, 0, `375x${H}: every row, the faded legend no limit: ` + JSON.stringify([fs, lg]));
+      assert.ok(fs.rows.length >= 6 && fs.rows.some((r) => /···/.test(r)), 'top 3, ···, the rows beside theirs: ' + JSON.stringify(fs.rows));
+      assert.ok(fs.lapBottom <= fs.stickL.top - 8, `375x${H}: clear of the stick: ` + JSON.stringify(fs));
+    }
     // On its side after a sprint: one line in place of ONLINE #k OF N, and it
-    // is Board. First on the board, then 6th of 10 (NEXT, the row above).
+    // is Board. First on the board, then a place among 9 (NEXT, the row above).
     await P.size(812, 375);
     const sprint = JSON.parse(readFileSync(join(root, 'tracks', 'rig-sprint.json'), 'utf8'));
     const flySprint = async () => {
@@ -1668,8 +1675,8 @@ test('phone, touch, 812x375: a fresh visitor finishes the Rig Loop, names, taps 
     // On its side the finish toast is plain text: while it is up, no line.
     if (await P.evaluate(`document.getElementById('toast').style.opacity === '1'`)) assert.equal(await nbLine(), null, 'no line under the finish toast');
     await P.until(async () => P.evaluate(`document.getElementById('toast').style.opacity !== '1'`), 10000, 'the finish toast gone');
-    ln = await P.until(async () => { const x = await nbLine(); return x && / OF 10 /.test(x.text) ? x : null; }, 15000, 'the line among 10');
-    assert.match(ln.text, /^#[1-6] OF 10 · (NEXT Seed\d \+\d+\.\d\d|LEAD \d+\.\d\d)$/, 'its place, the row above and the gap (a faster run may climb): ' + JSON.stringify(ln));
+    ln = await P.until(async () => { const x = await nbLine(); return x && / OF 9 /.test(x.text) ? x : null; }, 15000, 'the line among 9');
+    assert.match(ln.text, /^#[1-6] OF 9 · (NEXT Seed\d \+\d+\.\d\d|LEAD \d+\.\d\d)$/, 'its place, the row above and the gap (a faster run may climb): ' + JSON.stringify(ln));
     // One line at each landscape phone size and stick size, inside the
     // panel, a 30 px button, Board on top at its centre.
     for (const px of [72, 112, 168]) {
@@ -1690,7 +1697,7 @@ test('phone, touch, 812x375: a fresh visitor finishes the Rig Loop, names, taps 
     await P.tap('lapNamedBoard');
     let c = await P.until(async () => { const x = await P.state(); return x.card.up ? x : null; }, 5000, 'Board opens the card');
     assert.equal(c.card.atWill, true);
-    assert.equal(c.rows.length, 10);
+    assert.equal(c.rows.length, 9);
     assert.equal(c.card.latched, c.card.inAir);
     await P.key('Enter', 'Enter', 13);
     await P.until(async () => !(await P.state()).card.up, 5000, 'Fly on');
