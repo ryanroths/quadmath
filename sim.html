@@ -1031,6 +1031,9 @@
   body.land-touch.land-res #osdLap{top:auto;bottom:var(--land-over-bc);left:50%;line-height:14px}
   body.land-touch.land-res #osdLap .lap-actions{display:flex;justify-content:center;gap:6px;margin-top:4px}
   body.land-touch.land-res #osdLap button{margin:0;min-height:30px;padding:6px 12px}
+  /* A named pilot's one line (namedLineHtml), Board: the name gives way (…). */
+  body.land-touch.land-res #osdLap .nb-line{display:inline-flex;max-width:100%;white-space:pre;margin-top:2px}
+  body.land-touch.land-res #osdLap .nb-line .nb-ln{min-width:3ch;overflow:hidden;text-overflow:ellipsis}
   body.land-touch.menu-open #osdLap,body.land-touch.builder-on #osdLap,body.land-touch.calibrating #osdLap{visibility:hidden}
   body.land-touch:has(#resultCard:not([hidden])) #osdLap{visibility:hidden}
   body.land-touch:has(#replayHud.show) #osdLap{visibility:hidden}
@@ -7629,6 +7632,7 @@ function landLapHtml(id,now){
   // builder track's online board in one line (its top five are the Board card's).
   let board='';
   if(boardNote&&boardNote.id===String(activeTrackId))board='<span class="lap-note">'+escapeHtml(boardNote.text)+'</span>';
+  else if(namedLineHtml(activeTrackId))board=namedLineHtml(activeTrackId);
   else if(builtinPlaceHtml(activeTrackId))board=builtinPlaceHtml(activeTrackId).replace(/^<br>/,'');
   else{
     const b=activeTrackBoard();
@@ -11263,9 +11267,21 @@ function nbTime(ms){
   const cs=Math.floor(Math.round(+ms||0)/10),m=Math.floor(cs/6000),s=Math.floor(cs%6000/100),h=cs%100;
   return (m?m+':'+String(s).padStart(2,'0'):String(s))+'.'+String(h).padStart(2,'0');
 }
-// A phone on its side on touch sticks: the strip waits for that layout's own
-// one-line form (the short-landscape HUD), so it is not drawn there yet.
+// A phone on its side on touch sticks (the short-landscape HUD): no strip
+// there, its one line instead (namedLineHtml).
 const NB_LAND_MQ=matchMedia('(orientation:landscape) and (max-height:500px)');
+function nbLand(){return document.body.classList.contains('touch-on')&&NB_LAND_MQ.matches;}
+// The board reply kept for this finish (finishSeq), if a named pilot's
+// strip or line may show: a built-in race's board, a name, no physics change,
+// the finish toast gone.
+function namedBoardKept(id){
+  const t=builtinBoardTrack(id);
+  if(!t||!onlineNameOk()||runPhysText())return null;
+  const te=document.getElementById('toast');
+  if(te&&te.classList.contains('has-action')&&te.style.opacity==='1')return null;
+  const b=namedBoards.get(t.id+'|'+classId(currentBuild&&currentBuild.frameMm));
+  return b&&b.seq===finishSeq&&b.rank?b:null;
+}
 // A named pilot's place on a built-in race's board, under ONLINE #k OF N once
 // the finish toast has gone: the top 3, ··· only where ranks are skipped, the
 // rows above and below and theirs lit (YOU), short floored times. On a thin
@@ -11276,14 +11292,10 @@ const NB_LAND_MQ=matchMedia('(orientation:landscape) and (max-height:500px)');
 // came for (finishSeq), never for a run that changed physics. fitNamedStrip
 // hides rows where the panel would reach a stick or the key legend.
 function namedStripHtml(id){
-  const t=builtinBoardTrack(id);
-  if(!t||!onlineNameOk()||runPhysText())return '';
-  if(document.body.classList.contains('touch-on')&&NB_LAND_MQ.matches)return '';
-  const te=document.getElementById('toast');
-  if(te&&te.classList.contains('has-action')&&te.style.opacity==='1')return '';
+  if(nbLand())return '';
+  const b=namedBoardKept(id);
+  if(!b)return '';
   const cls=classId(currentBuild&&currentBuild.frameMm);
-  const b=namedBoards.get(t.id+'|'+cls);
-  if(!b||b.seq!==finishSeq||!b.rank)return '';
   const e=b.entries,r=b.rank,count=Math.max(b.count,e.length,r);
   const mine=r<=e.length?+e[r-1].timeMs:b.timeMs;
   const cs=(ms)=>Math.floor(Math.round(+ms)/10);
@@ -11324,6 +11336,27 @@ function namedStripHtml(id){
     }else h+='<span class="nb-row nb-tgt" data-nb="tgt"><span>—</span><span class="nb-n">'+escapeHtml(x.name)+'</span><span class="nb-t">'+nbTime(x.ms)+'</span></span>';
   }
   return h+'</span><button type="button" id="lapNamedBoard">Board</button></span>';
+}
+// The short-landscape HUD's form of the strip, after a sprint: one line in
+// place of ONLINE #k OF N, and it is Board. #6 OF 9 · NEXT name +0.11 (the
+// row above and the gap to it), #1 OF 9 · LEAD 0.21 (to #2), #1 OF 1 ·
+// FIRST ON THE BOARD; past the top 20 its place alone. A long name is cut
+// (…), the place and the gap never. A loop keeps ONLINE #k OF N here until
+// its own result panel (the landscape session's).
+function namedLineHtml(id){
+  if(!nbLand()||!isSprintTrackId(id))return '';
+  const b=namedBoardKept(id);
+  if(!b)return '';
+  const e=b.entries,r=b.rank,count=Math.max(b.count,e.length,r);
+  const mine=r<=e.length?+e[r-1].timeMs:b.timeMs;
+  const cs=(ms)=>Math.floor(Math.round(+ms)/10);
+  const head='#'+r+' OF '+count;
+  let name='',tail='';
+  if(r===1&&count===1)tail=' · FIRST ON THE BOARD';
+  else if(r===1&&e[1])tail=' · LEAD '+nbTime((cs(e[1].timeMs)-cs(mine))*10);
+  else if(r>1&&e[r-2]&&mine){name=sanitizePilotName(e[r-2].name);tail=' +'+nbTime((cs(mine)-cs(e[r-2].timeMs))*10);}
+  return '<button type="button" id="lapNamedBoard" class="nb-line"><span>'+head+(name?' · NEXT ':'')+'</span>'+
+    (name?'<span class="nb-ln">'+escapeHtml(name)+'</span>':'')+'<span>'+escapeHtml(tail)+'</span></button>';
 }
 // Where the lap panel would reach a stick, the ARM row or the key legend, the
 // strip's rows go: the top 3 (together, so no rank jumps without ···), the

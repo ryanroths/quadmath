@@ -321,7 +321,7 @@ test('a named pilot\'s strip under ONLINE #k OF N: top 3, ··· only where rank
   const R = await import('../sim-retention.js');
   const M = await import('../sim-sprint-medals.js');
   const T = await import('../sim-tracks.js');
-  const strip = (o) => {
+  const fns = (o) => {
     const env = {
       builtinBoardTrack: (id) => ({ id }), onlineNameOk: () => o.named !== false, runPhysText: () => o.phys || '',
       document: { body: { classList: { contains: (c) => c === 'touch-on' && !!o.touch } }, getElementById: () => ({ classList: { contains: () => !!o.toast }, style: { opacity: o.toast ? '1' : '0' } }) },
@@ -330,8 +330,11 @@ test('a named pilot\'s strip under ONLINE #k OF N: top 3, ··· only where rank
       sanitizePilotName: R.sanitizePilotName, escapeHtml: R.escapeHtml, defaultRivals: o.bot ? { [o.id]: { name: 'PACE BOT', lapTime: o.bot } } : {}, trackStatId: (id) => id,
       sprintMedalLines: M.sprintMedalLines, SPRINT_MEDAL_NAMES: M.SPRINT_MEDAL_NAMES, isSprintTrackId: T.isSprintTrackId,
     };
-    const fn = new Function(...Object.keys(env), extract('nbTime') + '\n' + extract('namedStripHtml') + '\nreturn namedStripHtml;')(...Object.values(env));
-    const h = fn(o.id);
+    return new Function(...Object.keys(env), ['nbTime', 'nbLand', 'namedBoardKept', 'namedStripHtml', 'namedLineHtml'].map(extract).join('\n') +
+      '\nreturn { namedStripHtml, namedLineHtml };')(...Object.values(env));
+  };
+  const strip = (o) => {
+    const h = fns(o).namedStripHtml(o.id);
     if (!h) return null;
     const rows = [...h.matchAll(/<span class="nb-row(?: ([^"]*))?"(?: data-nb="(\w+)")?>(.*?)<\/span><\/span>/g)].map((m) => ({
       text: m[3].replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim(), cls: m[1] || '', nb: m[2] || '' }));
@@ -379,10 +382,31 @@ test('a named pilot\'s strip under ONLINE #k OF N: top 3, ··· only where rank
   assert.equal(strip({ ...nine, seq: 6 }), null, 'an earlier run\'s rows');
   assert.equal(strip({ ...nine, phys: 'PHYSICS CHANGED: MOTORS' }), null, 'a physics change');
   assert.equal(strip({ ...nine, toast: true }), null, 'under the finish toast');
-  assert.equal(strip({ ...nine, touch: true, land: true }), null, 'a phone on its side (its own form comes later)');
+  assert.equal(strip({ ...nine, touch: true, land: true }), null, 'a phone on its side (its one line)');
   assert.ok(strip({ ...nine, touch: true, land: false }), 'a phone upright');
   assert.ok(strip({ ...nine, touch: false, land: true }), 'a desktop window that is short');
   assert.equal(strip({ ...nine, named: false }), null, 'no name: the card');
+  // The short-landscape HUD's one line, Board: a sprint only, on a phone on its side.
+  const line = (o) => {
+    const h = fns({ touch: true, land: true, ...o }).namedLineHtml(o.id);
+    return h ? { text: h.replace(/<[^>]+>/g, ''), h } : null;
+  };
+  s = line(nine);
+  assert.equal(s.text, '#6 OF 9 · NEXT P5 +0.11');
+  assert.match(s.h, /^<button type="button" id="lapNamedBoard" class="nb-line">/);
+  assert.match(s.h, /<span class="nb-ln">P5<\/span>/, 'the name the part that gives way');
+  assert.equal(line({ id: 'rig-sprint', rank: 1, count: 1, entries: [{ name: 'Me', timeMs: 9000 }] }).text, '#1 OF 1 · FIRST ON THE BOARD');
+  assert.equal(line({ id: 'rig-sprint', rank: 1, count: 3, entries: [{ name: 'Me', timeMs: 9000 }, { name: 'B', timeMs: 9213.4 }, { name: 'C', timeMs: 9900 }] }).text, '#1 OF 3 · LEAD 0.21');
+  assert.equal(line({ id: 'rig-sprint', rank: 21, count: 30, entries: board(20), timeMs: 10501 }).text, '#21 OF 30 · NEXT P20 +0.41', 'the 20th the row above');
+  assert.equal(line({ id: 'rig-sprint', rank: 30, count: 40, entries: board(20), timeMs: 61237 }).text, '#30 OF 40', 'past the top 20: the place alone');
+  assert.ok(!line({ ...nine, entries: board(9).map((r, i) => (i === 4 ? { ...r, name: '<b>x</b>' } : r)) }).h.includes('<b>'), 'escaped');
+  assert.equal(line({ id: 'rig-loop', rank: 3, count: 5, entries: board(5) }), null, 'a loop: ONLINE #k OF N until its own panel');
+  assert.equal(line({ ...nine, land: false }), null, 'upright: the strip');
+  assert.equal(line({ ...nine, touch: false }), null, 'a short desktop window: the strip');
+  assert.equal(line({ ...nine, seq: 6 }), null);
+  assert.equal(line({ ...nine, phys: 'PHYSICS CHANGED: MOTORS' }), null);
+  assert.equal(line({ ...nine, toast: true }), null);
+  assert.equal(line({ ...nine, named: false }), null);
 });
 
 test('the named pilot\'s strip and Board in the source: kept with its run, drawn under the place, Board at will a held clock, the card\'s … only where ranks are skipped', () => {
@@ -393,9 +417,10 @@ test('the named pilot\'s strip and Board in the source: kept with its run, drawn
   assert.match(submit, /if\(j&&j\.ok\)noteBuiltinPlace\(t,body\.frameMm,j,seq\);/);
   assert.match(extract('noteBuiltinPlace'), /namedBoards\.set\(t\.id\+'\|'\+cls,\{seq,rank,/);
   assert.match(extract('lineHudHtml'), /html\+=builtinPlaceHtml\(activeTrackId\);[\s\S]*html\+=namedStripHtml\(activeTrackId\);/);
-  const lap = extract('updateLapOSD');
+  const lap = extract('writeLapOSD'); // the full panel and the short-landscape lines both draw through it
   assert.match(lap, /getElementById\('lapNamedBoard'\);\s*if\(nbBtn\)nbBtn\.onclick=function\(e\)\{e\.preventDefault\(\);nbBtn\.blur\(\);openNamedBoard\(\);\};\s*fitNamedStrip\(\);/);
   assert.ok(lap.indexOf('fitNamedStrip()') > lap.indexOf('osdLap.innerHTML=html'), 'fitted after the panel is drawn, outside its cached html');
+  assert.match(extract('landLapHtml'), /else if\(namedLineHtml\(activeTrackId\)\)board=namedLineHtml\(activeTrackId\);\s*else if\(builtinPlaceHtml\(activeTrackId\)\)/, 'the one line in place of ONLINE');
   assert.match(extract('fitNamedStrip'), /const order=\[top,\.\.\.\['tgt','gap','below','above'\]/, 'the top 3 go first, together');
   assert.match(extract('fitNamedStrip'), /if\(el\.id==='legend'&&document\.body\.classList\.contains\('touch-on'\)\)continue;/, 'no faded legend on touch');
   assert.match(html, /addEventListener\('resize',\(\)=>requestAnimationFrame\(fitNamedStrip\)\);/, 'after the footer and sticks move');
@@ -1610,5 +1635,55 @@ test('phone, touch, 812x375: a fresh visitor finishes the Rig Loop, names, taps 
     assert.equal(fs.hidden, 0, 'every row, the faded legend no limit: ' + JSON.stringify(fs));
     assert.ok(fs.rows.length >= 6 && fs.rows.some((r) => /···/.test(r)), 'top 3, ···, the rows beside theirs: ' + JSON.stringify(fs.rows));
     assert.ok(fs.lapBottom <= fs.stickL.top - 8, 'clear of the stick: ' + JSON.stringify(fs));
+    // On its side after a sprint: one line in place of ONLINE #k OF N, and it
+    // is Board. First on the board, then 6th of 10 (NEXT, the row above).
+    await P.size(812, 375);
+    const sprint = JSON.parse(readFileSync(join(root, 'tracks', 'rig-sprint.json'), 'utf8'));
+    const flySprint = async () => {
+      await P.evaluate(`(window._sim.flyPickedTrack('rig', 'rig-sprint'), true)`);
+      await P.until(async () => P.evaluate(`String(window._sim.track()) === 'rig-sprint' && !window._sim.coreState().armed`), 15000, 'on the sprint pad');
+      await P.flyTrack(rigWaypoints(sprint), 4);
+    };
+    const nbLine = async () => JSON.parse(await P.evaluate(`JSON.stringify((() => { const b = document.querySelector('#osdLap .nb-line'); if (!b) return null;
+      const r = b.getBoundingClientRect(), p = document.getElementById('osdLap').getBoundingClientRect(), n = b.querySelector('.nb-ln');
+      return { text: b.textContent, h: Math.round(r.height), inside: r.left >= p.left - 1 && r.right <= p.right + 1, cut: !!n && n.scrollWidth > n.clientWidth,
+        res: document.body.classList.contains('land-res'), online: /ONLINE #/.test(document.getElementById('osdLap').innerText), strip: !!document.querySelector('#osdLap .nb-strip') }; })())`));
+    await flySprint();
+    await P.until(async () => !(await P.evaluate(`window.__fn.state().toastButtons.length`)), 10000, 'the finish toast gone');
+    let ln = await P.until(async () => { const x = await nbLine(); return x ? x : null; }, 10000, 'the one line');
+    assert.equal(ln.text, '#1 OF 1 · FIRST ON THE BOARD');
+    assert.ok(ln.res && !ln.online && !ln.strip, 'in place of ONLINE, no strip: ' + JSON.stringify(ln));
+    for (const [i, d] of [-5000, -4000, -3000, -2000, -1000, 3000, 4000, 5000].entries()) {
+      await P.worker.env.DB.prepare('INSERT INTO track_scores (board, class, name_key, name, time_ms, submitted_ms) SELECT board, class, ?, ?, time_ms + ?, submitted_ms FROM track_scores WHERE name = ? AND track_id = ?')
+        .bind('sprintseed' + i, 'Seed' + i, d, 'ThumbLap', 'rig-sprint').run();
+    }
+    await flySprint();
+    await P.until(async () => !(await P.evaluate(`window.__fn.state().toastButtons.length`)), 10000, 'the finish toast gone');
+    ln = await P.until(async () => { const x = await nbLine(); return x && / OF 10 /.test(x.text) ? x : null; }, 15000, 'the line among 10');
+    assert.match(ln.text, /^#[1-6] OF 10 · (NEXT Seed\d \+\d+\.\d\d|LEAD \d+\.\d\d)$/, 'its place, the row above and the gap (a faster run may climb): ' + JSON.stringify(ln));
+    // One line at each landscape phone size and stick size, inside the
+    // panel, a 30 px button, Board on top at its centre.
+    for (const px of [72, 112, 168]) {
+      await P.evaluate(`(() => { const z = document.getElementById('s_touchSize'); z.value = ${px}; z.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`);
+      for (const [W, H] of [[812, 375], [667, 375], [751, 260]]) {
+        await P.size(W, H);
+        await P.frames();
+        await sleep(300);
+        ln = await nbLine();
+        assert.ok(ln && ln.h <= 32 && ln.inside, `${W}x${H} sticks ${px}: one line inside the panel: ` + JSON.stringify(ln));
+        const top = JSON.parse(await P.evaluate(`JSON.stringify(window.__fn.top('lapNamedBoard'))`));
+        assert.ok(top.found && top.hit, `${W}x${H} sticks ${px}: Board on top at its centre: ` + JSON.stringify(top));
+      }
+    }
+    await P.evaluate(`(() => { const z = document.getElementById('s_touchSize'); z.value = 112; z.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`);
+    await P.size(812, 375);
+    await P.frames();
+    await P.tap('lapNamedBoard');
+    let c = await P.until(async () => { const x = await P.state(); return x.card.up ? x : null; }, 5000, 'Board opens the card');
+    assert.equal(c.card.atWill, true);
+    assert.equal(c.rows.length, 10);
+    assert.equal(c.card.latched, c.card.inAir);
+    await P.key('Enter', 'Enter', 13);
+    await P.until(async () => !(await P.state()).card.up, 5000, 'Fly on');
   } finally { await P.close(); }
 });
