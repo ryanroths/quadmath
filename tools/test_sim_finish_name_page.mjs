@@ -400,7 +400,14 @@ test('a named pilot\'s strip under ONLINE #k OF N: top 3, ··· only where rank
   assert.equal(line({ id: 'rig-sprint', rank: 21, count: 30, entries: board(20), timeMs: 10501 }).text, '#21 OF 30 · NEXT P20 +0.41', 'the 20th the row above');
   assert.equal(line({ id: 'rig-sprint', rank: 30, count: 40, entries: board(20), timeMs: 61237 }).text, '#30 OF 40', 'past the top 20: the place alone');
   assert.ok(!line({ ...nine, entries: board(9).map((r, i) => (i === 4 ? { ...r, name: '<b>x</b>' } : r)) }).h.includes('<b>'), 'escaped');
-  assert.equal(line({ id: 'rig-loop', rank: 3, count: 5, entries: board(5) }), null, 'a loop: ONLINE #k OF N until its own panel');
+  // A loop: the same line; at #1 the pace bot when faster (the strip's gap), else LEAD / FIRST.
+  assert.equal(line({ id: 'rig-loop', rank: 3, count: 5, entries: board(5) }).text, '#3 OF 5 · NEXT P2 +0.11');
+  s = line({ id: 'rig-loop', rank: 1, count: 1, entries: [{ name: 'Me', timeMs: 36340 }], bot: 31407 });
+  assert.equal(s.text, '#1 OF 1 · PACE BOT +4.94');
+  assert.match(s.h, /<span class="nb-ln">PACE BOT<\/span>/);
+  assert.equal(line({ id: 'rig-loop', rank: 1, count: 3, entries: [{ name: 'Me', timeMs: 30000 }, { name: 'B', timeMs: 30500 }, { name: 'C', timeMs: 31000 }], bot: 31407 }).text, '#1 OF 3 · LEAD 0.50', 'the bot slower: LEAD');
+  assert.equal(line({ id: 'rig-loop', rank: 1, count: 1, entries: [{ name: 'Me', timeMs: 30000 }] }).text, '#1 OF 1 · FIRST ON THE BOARD');
+  assert.equal(line({ id: 'rig-sprint', rank: 1, count: 1, entries: [{ name: 'Me', timeMs: 27310 }], bot: 10547 }).text, '#1 OF 1 · FIRST ON THE BOARD', 'a sprint: the medal line has the bot');
   assert.equal(line({ ...nine, land: false }), null, 'upright: the strip');
   assert.equal(line({ ...nine, touch: false }), null, 'a short desktop window: the strip');
   assert.equal(line({ ...nine, seq: 6 }), null);
@@ -1237,7 +1244,8 @@ async function nameAndPost(P, { mobile, input, press, name, taken, firstVisit })
   }
   await P.until(async () => postsNow() === posts + 1, 15000, 'the named run posted');
   posts++;
-  s = await P.until(async () => { const x = await P.state(); return /ONLINE #1 OF 1/.test(x.lap) ? x : null; }, 15000, 'the place on the lap panel');
+  // On its side the place is the one line (Board): #1 OF 1, then the pace bot or FIRST ON THE BOARD.
+  s = await P.until(async () => { const x = await P.state(); return (x.land ? /#1 OF 1 · (PACE BOT \+\d|FIRST ON THE BOARD)/ : /ONLINE #1 OF 1/).test(x.lap) ? x : null; }, 15000, 'the place on the lap panel');
   assert.equal(s.cards, 0, 'no card this page load');
   const rows2 = await P.board();
   assert.deepEqual(rows2.map((r) => r.name), [name], 'one row, theirs');
@@ -1627,7 +1635,7 @@ test('phone, touch, 812x375: a fresh visitor finishes the Rig Loop, names, taps 
     await P.evaluate(`(Object.entries(JSON.parse(${JSON.stringify(thumbStore)})).forEach(([k, v]) => localStorage.setItem(k, v)), true)`);
     await P.open('touch', true);
     await P.flyRig(4);
-    await P.until(async () => /ONLINE #\d+ OF 9/.test((await P.state()).lap), 15000, 'the place among 9');
+    await P.until(async () => /#\d+ OF 9 · NEXT Seed\d \+\d/.test((await P.state()).lap), 15000, 'the place among 9 (on its side, the one line)');
     await P.until(async () => !(await P.evaluate(`window.__fn.state().toastButtons.length`)), 10000, 'the finish toast gone');
     // 375x812 and 375x667: at 667 the faded legend (415 px from 16 px over
     // the bottom) starts above the panel's foot, the case that cut the strip

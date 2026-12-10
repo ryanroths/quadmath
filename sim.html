@@ -11339,14 +11339,14 @@ function namedStripHtml(id){
   }
   return h+'</span><button type="button" id="lapNamedBoard">Board</button></span>';
 }
-// The short-landscape HUD's form of the strip, after a sprint: one line in
-// place of ONLINE #k OF N, and it is Board. #6 OF 9 · NEXT name +0.11 (the
-// row above and the gap to it), #1 OF 9 · LEAD 0.21 (to #2), #1 OF 1 ·
-// FIRST ON THE BOARD; past the top 20 its place alone. A long name is cut
-// (…), the place and the gap never. A loop keeps ONLINE #k OF N here until
-// its own result panel (the landscape session's).
+// The short-landscape HUD's form of the strip, after a sprint or a loop: one
+// line in place of ONLINE #k OF N, and it is Board. #6 OF 9 · NEXT name +0.11
+// (the row above and the gap to it), #1 OF 9 · LEAD 0.21 (to #2), #1 OF 1 ·
+// FIRST ON THE BOARD; on a loop at #1 the pace bot when it is faster (#1 OF 9
+// · PACE BOT +4.94), as the strip's gap; past the top 20 its place alone. A
+// long name is cut (…), the place and the gap never.
 function namedLineHtml(id){
-  if(!nbLand()||!isSprintTrackId(id))return '';
+  if(!nbLand())return '';
   const b=namedBoardKept(id);
   if(!b)return '';
   const e=b.entries,r=b.rank,count=Math.max(b.count,e.length,r);
@@ -11354,10 +11354,13 @@ function namedLineHtml(id){
   const cs=(ms)=>Math.floor(Math.round(+ms)/10);
   const head='#'+r+' OF '+count;
   let name='',tail='';
-  if(r===1&&count===1)tail=' · FIRST ON THE BOARD';
+  const bot=defaultRivals[trackStatId(id)];
+  const botMs=!isSprintTrackId(id)&&bot&&+bot.lapTime>0&&mine&&cs(bot.lapTime)<cs(mine)?+bot.lapTime:0;
+  if(r===1&&botMs){name='PACE BOT';tail=' +'+nbTime((cs(mine)-cs(botMs))*10);}
+  else if(r===1&&count===1)tail=' · FIRST ON THE BOARD';
   else if(r===1&&e[1])tail=' · LEAD '+nbTime((cs(e[1].timeMs)-cs(mine))*10);
   else if(r>1&&e[r-2]&&mine){name=sanitizePilotName(e[r-2].name);tail=' +'+nbTime((cs(mine)-cs(e[r-2].timeMs))*10);}
-  return '<button type="button" id="lapNamedBoard" class="nb-line"><span class="nb-lk">'+head+(name?' · NEXT ':'')+'</span>'+
+  return '<button type="button" id="lapNamedBoard" class="nb-line"><span class="nb-lk">'+head+(name&&!botMs?' · NEXT ':name?' · ':'')+'</span>'+
     (name?'<span class="nb-ln">'+escapeHtml(name)+'</span>':'')+'<span class="nb-lk">'+escapeHtml(tail)+'</span></button>';
 }
 // Where the lap panel would reach a stick, the ARM row or the key legend, the
