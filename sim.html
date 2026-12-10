@@ -1033,7 +1033,8 @@
   body.land-touch.land-res #osdLap button{margin:0;min-height:30px;padding:6px 12px}
   /* A named pilot's one line (namedLineHtml), Board: the name gives way (…). */
   body.land-touch.land-res #osdLap .nb-line{display:inline-flex;max-width:100%;white-space:pre;margin-top:2px}
-  body.land-touch.land-res #osdLap .nb-line .nb-ln{min-width:3ch;overflow:hidden;text-overflow:ellipsis}
+  body.land-touch.land-res #osdLap .nb-line .nb-lk{flex:none}
+  body.land-touch.land-res #osdLap .nb-line .nb-ln{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}
   body.land-touch.menu-open #osdLap,body.land-touch.builder-on #osdLap,body.land-touch.calibrating #osdLap{visibility:hidden}
   body.land-touch:has(#resultCard:not([hidden])) #osdLap{visibility:hidden}
   body.land-touch:has(#replayHud.show) #osdLap{visibility:hidden}
@@ -11273,12 +11274,13 @@ const NB_LAND_MQ=matchMedia('(orientation:landscape) and (max-height:500px)');
 function nbLand(){return document.body.classList.contains('touch-on')&&NB_LAND_MQ.matches;}
 // The board reply kept for this finish (finishSeq), if a named pilot's
 // strip or line may show: a built-in race's board, a name, no physics change,
-// the finish toast gone.
+// the finish toast gone (on its side the finish toast is plain text, no
+// has-action: any toast up holds the line there).
 function namedBoardKept(id){
   const t=builtinBoardTrack(id);
   if(!t||!onlineNameOk()||runPhysText())return null;
   const te=document.getElementById('toast');
-  if(te&&te.classList.contains('has-action')&&te.style.opacity==='1')return null;
+  if(te&&te.style.opacity==='1'&&(te.classList.contains('has-action')||nbLand()))return null;
   const b=namedBoards.get(t.id+'|'+classId(currentBuild&&currentBuild.frameMm));
   return b&&b.seq===finishSeq&&b.rank?b:null;
 }
@@ -11355,8 +11357,8 @@ function namedLineHtml(id){
   if(r===1&&count===1)tail=' · FIRST ON THE BOARD';
   else if(r===1&&e[1])tail=' · LEAD '+nbTime((cs(e[1].timeMs)-cs(mine))*10);
   else if(r>1&&e[r-2]&&mine){name=sanitizePilotName(e[r-2].name);tail=' +'+nbTime((cs(mine)-cs(e[r-2].timeMs))*10);}
-  return '<button type="button" id="lapNamedBoard" class="nb-line"><span>'+head+(name?' · NEXT ':'')+'</span>'+
-    (name?'<span class="nb-ln">'+escapeHtml(name)+'</span>':'')+'<span>'+escapeHtml(tail)+'</span></button>';
+  return '<button type="button" id="lapNamedBoard" class="nb-line"><span class="nb-lk">'+head+(name?' · NEXT ':'')+'</span>'+
+    (name?'<span class="nb-ln">'+escapeHtml(name)+'</span>':'')+'<span class="nb-lk">'+escapeHtml(tail)+'</span></button>';
 }
 // Where the lap panel would reach a stick, the ARM row or the key legend, the
 // strip's rows go: the top 3 (together, so no rank jumps without ···), the

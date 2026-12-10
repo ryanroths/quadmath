@@ -324,7 +324,7 @@ test('a named pilot\'s strip under ONLINE #k OF N: top 3, ··· only where rank
   const fns = (o) => {
     const env = {
       builtinBoardTrack: (id) => ({ id }), onlineNameOk: () => o.named !== false, runPhysText: () => o.phys || '',
-      document: { body: { classList: { contains: (c) => c === 'touch-on' && !!o.touch } }, getElementById: () => ({ classList: { contains: () => !!o.toast }, style: { opacity: o.toast ? '1' : '0' } }) },
+      document: { body: { classList: { contains: (c) => c === 'touch-on' && !!o.touch } }, getElementById: () => ({ classList: { contains: (c) => c === 'has-action' && !!o.toast }, style: { opacity: o.toast || o.plainToast ? '1' : '0' } }) },
       NB_LAND_MQ: { matches: !!o.land }, classId: R.classId, currentBuild: { frameMm: 65 }, finishSeq: 7,
       namedBoards: new Map([[o.id + '|65', { seq: o.seq ?? 7, rank: o.rank, count: o.count, entries: o.entries, timeMs: o.timeMs || 0 }]]),
       sanitizePilotName: R.sanitizePilotName, escapeHtml: R.escapeHtml, defaultRivals: o.bot ? { [o.id]: { name: 'PACE BOT', lapTime: o.bot } } : {}, trackStatId: (id) => id,
@@ -406,6 +406,8 @@ test('a named pilot\'s strip under ONLINE #k OF N: top 3, ··· only where rank
   assert.equal(line({ ...nine, seq: 6 }), null);
   assert.equal(line({ ...nine, phys: 'PHYSICS CHANGED: MOTORS' }), null);
   assert.equal(line({ ...nine, toast: true }), null);
+  assert.equal(line({ ...nine, plainToast: true }), null, 'on its side the finish toast is plain text: it holds the line too');
+  assert.ok(strip({ ...nine, plainToast: true }), 'upright, a plain toast does not hold the strip');
   assert.equal(line({ ...nine, named: false }), null);
 });
 
@@ -1568,6 +1570,8 @@ test('phone, touch, 812x375: a fresh visitor finishes the Rig Loop, names, taps 
   try {
     const r = await nameAndPost(P, { mobile: true, input: 'touch', press: P.tap, name: 'ThumbLap' });
     t.diagnostic('phone: ' + JSON.stringify(r));
+    // ThumbLap's storage (name and its key), for a later load as the same pilot.
+    const thumbStore = await P.evaluate(`JSON.stringify(Object.assign({}, localStorage))`);
     // The named pilot's strip: none on a phone on its side (that layout's
     // own form comes later); upright at 375 wide, page heights as a real
     // phone's browser leaves them, sticks 112 and 180: drawn, clear of the
@@ -1619,7 +1623,8 @@ test('phone, touch, 812x375: a fresh visitor finishes the Rig Loop, names, taps 
       await P.worker.env.DB.prepare('INSERT INTO track_scores (board, class, name_key, name, time_ms, submitted_ms) SELECT board, class, ?, ?, time_ms + ?, submitted_ms FROM track_scores WHERE name = ?')
         .bind('thumbseed' + i, 'Seed' + i, d, 'ThumbLap').run();
     }
-    await P.open('touch');
+    await P.evaluate(`(Object.entries(JSON.parse(${JSON.stringify(thumbStore)})).forEach(([k, v]) => localStorage.setItem(k, v)), true)`);
+    await P.open('touch', true);
     await P.flyRig(4);
     await P.until(async () => /ONLINE #\d+ OF 10/.test((await P.state()).lap), 15000, 'the place among 10');
     await P.until(async () => !(await P.evaluate(`window.__fn.state().toastButtons.length`)), 10000, 'the finish toast gone');
@@ -1649,7 +1654,9 @@ test('phone, touch, 812x375: a fresh visitor finishes the Rig Loop, names, taps 
       return { text: b.textContent, h: Math.round(r.height), inside: r.left >= p.left - 1 && r.right <= p.right + 1, cut: !!n && n.scrollWidth > n.clientWidth,
         res: document.body.classList.contains('land-res'), online: /ONLINE #/.test(document.getElementById('osdLap').innerText), strip: !!document.querySelector('#osdLap .nb-strip') }; })())`));
     await flySprint();
-    await P.until(async () => !(await P.evaluate(`window.__fn.state().toastButtons.length`)), 10000, 'the finish toast gone');
+    // On its side the finish toast is plain text: while it is up, no line.
+    if (await P.evaluate(`document.getElementById('toast').style.opacity === '1'`)) assert.equal(await nbLine(), null, 'no line under the finish toast');
+    await P.until(async () => P.evaluate(`document.getElementById('toast').style.opacity !== '1'`), 10000, 'the finish toast gone');
     let ln = await P.until(async () => { const x = await nbLine(); return x ? x : null; }, 10000, 'the one line');
     assert.equal(ln.text, '#1 OF 1 · FIRST ON THE BOARD');
     assert.ok(ln.res && !ln.online && !ln.strip, 'in place of ONLINE, no strip: ' + JSON.stringify(ln));
@@ -1658,7 +1665,9 @@ test('phone, touch, 812x375: a fresh visitor finishes the Rig Loop, names, taps 
         .bind('sprintseed' + i, 'Seed' + i, d, 'ThumbLap', 'rig-sprint').run();
     }
     await flySprint();
-    await P.until(async () => !(await P.evaluate(`window.__fn.state().toastButtons.length`)), 10000, 'the finish toast gone');
+    // On its side the finish toast is plain text: while it is up, no line.
+    if (await P.evaluate(`document.getElementById('toast').style.opacity === '1'`)) assert.equal(await nbLine(), null, 'no line under the finish toast');
+    await P.until(async () => P.evaluate(`document.getElementById('toast').style.opacity !== '1'`), 10000, 'the finish toast gone');
     ln = await P.until(async () => { const x = await nbLine(); return x && / OF 10 /.test(x.text) ? x : null; }, 15000, 'the line among 10');
     assert.match(ln.text, /^#[1-6] OF 10 · (NEXT Seed\d \+\d+\.\d\d|LEAD \d+\.\d\d)$/, 'its place, the row above and the gap (a faster run may climb): ' + JSON.stringify(ln));
     // One line at each landscape phone size and stick size, inside the
