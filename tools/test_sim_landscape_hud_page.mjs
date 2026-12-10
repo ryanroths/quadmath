@@ -47,6 +47,8 @@ import { dirname, join, extname } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { spawnBrowser } from './browser_guard.mjs';
+import { flipHintText, stuckRespawnText } from '../sim-feel.js';
+import { BF_RATES_TOAST_KEY } from '../sim-rates.js';
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -702,6 +704,74 @@ test('the cards at 751x260 and 812x319, sticks 112 and 168: the first-flight car
     }
     assert.deepEqual(fails, []);
   } finally {
+    await new Promise((r) => server.close(r));
+  }
+});
+
+// Every FLIPPED / STUCK hint a phone on its side on the touch sticks can be
+// told (sim-feel.js flipHintText, stuckRespawnText): Easy and not, armed and
+// not, the js and bf cores, a diff with and without a turtle switch, 3D.
+const FLIP_TEXTS = [...new Set([
+  ...[false, true].flatMap((easy) => [false, true].flatMap((armed) => ['js', 'bf'].flatMap((core) => [0, 5].flatMap((flipAux) => [false, true].map((stuck) =>
+    flipHintText({ touch: true, easy, armed, core, flipAux, stuck, upZ: -1, clearanceM: 0 })))))),
+  flipHintText({ touch: true, easy: true, stuck: true, upZ: 0.9, clearanceM: 0 }),
+  flipHintText({ touch: true, threeD: true }), stuckRespawnText({ touch: true }),
+])];
+
+test('the FLIPPED toast at 751x260, 812x319 and 667x319, sticks 112 and 168, in free flight and over a loop\'s result: each hint whole on the screen, out of the stick zones, clear of the result panel', { timeout: 20 * 60 * 1000 }, async (t) => {
+  if (process.env.SKIP_CHROME_BOOT === '1') { t.skip('SKIP_CHROME_BOOT'); return; }
+  t.diagnostic('hints: ' + JSON.stringify(FLIP_TEXTS));
+  const rigLoop = readTrack('rig-loop');
+  const { server, port } = await serveRoot();
+  // The rates toast said already (it waits for free flight, and would come
+  // up mid-sweep).
+  const P = await openPage(port, { view: RYAN, mobile: true, storage: phoneStorage({ quadmath_pilotName: 'LANDTEST', [BF_RATES_TOAST_KEY]: 'cruise' }) });
+  try {
+    await P.tap('#menuFly');
+    await sleep(800);
+    await P.tap('#menuLayer .fly-map.on');
+    await P.until(`!document.body.classList.contains('menu-open')`, 15000, 'flying');
+    await P.evaluate(`${RUN}.then(() => true)`);
+    const fails = [];
+    const sweep = async (what) => {
+      for (const [W, H] of [RYAN, [812, 319], [667, 319]]) {
+        await P.resize(W, H);
+        for (const px of [112, 168]) {
+          await P.sticks(px, 2);
+          for (const m of FLIP_TEXTS) {
+            await P.evaluate(`(window._sim.feelToast(${JSON.stringify(m)}), true)`);
+            await P.frames(3);
+            for (const e of await P.check({})) { fails.push(`${what} ${W}x${H} stick ${px} "${m}": ${e}`); t.diagnostic(fails[fails.length - 1]); }
+          }
+        }
+      }
+      await P.resize(...RYAN);
+      await P.sticks(112, 2);
+      await P.until(`!window.__lh.toastUp()`, 5000, what + ': the last hint gone');
+    };
+    await sweep('free flight');
+    // A loop to its finish (as the loops case), then the hints over its result.
+    await P.evaluate(`(window._sim.flyPickedTrack('rig', 'rig-loop'), true)`);
+    await P.until(`String(window._sim.track()) === 'rig-loop' && !window._sim.coreState().armed`, 30000, 'on the Rig Loop\'s pad');
+    await P.frames(3);
+    await P.evaluate(`window.__run.start(${JSON.stringify(rigWaypoints(rigLoop))}, 1)`);
+    assert.ok(await P.armUp(), 'armed: ' + JSON.stringify(await P.state()));
+    await P.until(`window.__run.flight.over`, 600000, 'the Rig Loop\'s finish');
+    await P.until(`!window.__lh.toastUp() && document.body.classList.contains('land-res')`, 8000, 'the result panel, the finish toast gone');
+    await sweep("over the loop's result");
+    // A sprint (its result one line more: the panel's top higher).
+    await P.evaluate(`(window._sim.flyPickedTrack('rig', 'rig-sprint'), true)`);
+    await P.until(`String(window._sim.track()) === 'rig-sprint' && !window._sim.coreState().armed`, 30000, "on the Rig Sprint's pad");
+    await P.frames(3);
+    await P.evaluate(`window.__run.start(${JSON.stringify(rigWaypoints(readTrack('rig-sprint')))}, 1)`);
+    assert.ok(await P.armUp(), 'armed: ' + JSON.stringify(await P.state()));
+    await P.until(`window.__run.flight.over`, 600000, "the Rig Sprint's finish");
+    await P.until(`!window.__lh.toastUp() && document.body.classList.contains('land-res')`, 8000, "the sprint's result panel, the finish toast gone");
+    t.diagnostic('the sprint result: ' + (await P.state()).lap);
+    await sweep("over the sprint's result");
+    assert.deepEqual(fails, []);
+  } finally {
+    await P.close();
     await new Promise((r) => server.close(r));
   }
 });
