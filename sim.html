@@ -1007,7 +1007,7 @@
   body.land-touch #toast{top:82px;transform:translateX(-50%);font-size:20px;line-height:1.3;max-width:var(--land-gap)}
   body.land-touch #toast.arm-flash{font-size:26px}
   body.land-touch #toast.music-toast{font-size:14px;line-height:1.2}
-  body.land-touch #toast.radio-msg,body.land-touch #toast.gap-toast{font-size:14px}
+  body.land-touch #toast.radio-msg,body.land-touch #toast.gap-toast,body.land-touch #toast.flip-toast{font-size:14px}
   body.land-touch.land-res #toast{top:60px}
   /* Bottom centre: THR FLT TWR on the floor, the motors beside it where they
      clear the right stick's zone (land-motors), the result panel over it. */
@@ -5210,7 +5210,7 @@ function stepStuckState(dt){
 function noteTurtleFailed(){
   turtleFailed=true;
   turtleRetryWait=true;
-  toast(stuckRespawnText({touch:!!(touchCtl&&touchCtl.enabled)}));
+  toast(stuckRespawnText({touch:!!(touchCtl&&touchCtl.enabled)}),{cls:'flip-toast'});
 }
 function stuckNow(){return easyMode()&&!!stuckState.stuck;}
 // Stuck and tipped past 60 degrees: a turtle's pose (Space, F). Leaning
@@ -7639,7 +7639,7 @@ const toastEl=document.getElementById('toast');let toastTimer;
 function toast(m,opts){
   const o=opts||{};
   toastEl.classList.toggle('has-action',!!o.html);
-  toastEl.classList.remove('gap-toast','gap-secret','radio-msg','music-toast','arm-flash');
+  toastEl.classList.remove('gap-toast','gap-secret','radio-msg','music-toast','arm-flash','flip-toast');
   if(o.cls)toastEl.classList.add(...String(o.cls).split(' ').filter(Boolean));
   if(o.html){
     toastEl.innerHTML=m;
@@ -7661,6 +7661,15 @@ function toast(m,opts){
   toastEl.style.opacity=1;
   if(landOn)syncLandToast();
   clearTimeout(toastTimer);toastTimer=setTimeout(()=>{toastEl.style.opacity=0;toastEl.classList.remove('has-action');},o.ms||1500);
+}
+// Tests raise a toast as the sim does (its short-landscape class included).
+Object.assign(window._sim,{toast,feelToast});
+// The feel's toasts (sim-feel.js), the FLIPPED / STUCK hint (flipHintText)
+// marked flip-toast: a sentence of what to do, drawn smaller on a phone on
+// its side so it stays in the top rows (not over the stick overlay).
+function feelToast(m,o){
+  if(!/^(FLIPPED|STUCK) — /.test(String(m)))return toast(m,o);
+  return toast(m,Object.assign({},o,{cls:((o&&o.cls)||'')+' flip-toast'}));
 }
 // The short-landscape layout: whether this toast reaches the throttle stick's
 // column (the arm hint and the pack's words hide under it while it shows).
@@ -9859,6 +9868,8 @@ function bfRatesFromLink(st){
 // each time it is another than the one said last (BF_RATES_TOAST_KEY), and
 // the js core's carried over, once. After the core's own toast, and only
 // while no other toast is up (never over a finish card's SHARE).
+// The launch card or a menu is up (body.menu-open).
+function menuUp(){return document.body.classList.contains('menu-open');}
 function bfRatesUnpicked(){
   const from=bfRatesFrom();
   return from==='default'?bfRatesDefaultId(bfInputKind()):from==='saved'&&bfRatesSaved.js?'js':null;
@@ -9873,7 +9884,9 @@ function bfRatesNote(){
   clearTimeout(bfRatesToastTimer);
   const say=()=>{
     if(bfRatesUnpicked()!==what||core.kind!=='bf'){bfRatesToastFor=null;return;}
-    if(toastEl.style.opacity==='1'){bfRatesToastTimer=setTimeout(say,700);return;}
+    // Said once ever: not under another toast, not over the launch card (it
+    // would land on Fly and be spent) or a Coach drill's card: in free flight.
+    if(toastEl.style.opacity==='1'||menuUp()||(coach&&coach.isActive())){bfRatesToastTimer=setTimeout(say,700);return;}
     toast(what==='js'?BF_RATES_SAVED_TOAST:bfRatesDefaultToast(bfInputKind()),{ms:4000});
     bfRatesToastFor=null;
     try{localStorage.setItem(BF_RATES_TOAST_KEY,what);}catch(e){}
@@ -12411,7 +12424,9 @@ function selectCore(){
   const type=droneType;
   const c=BF_CLASSES[type];
   bfDrop3D();
-  toast('LOADING BETAFLIGHT CORE…');
+  // Over the launch card (or any menu) the core's own toasts say nothing a
+  // pilot needs, and land on its buttons (Fly on a phone): not there.
+  if(!menuUp())toast('LOADING BETAFLIGHT CORE…');
   const v='?v='+SIM_CORE_VERSION;
   const file=(path)=>path.replace(/^.*\//,'');
   b.loading=Promise.all([
@@ -12456,7 +12471,7 @@ function selectCore(){
       // The last toast of the takeover (one toast element): what the pilot
       // needs now. Armed on the js core, that it disarmed; a refused arm while
       // it loaded, that it is ready; otherwise the quad.
-      toast(jsArmed?BF_TOOK_OVER_TOAST:bfArmHeld===type?'BETAFLIGHT READY — ARM AGAIN':'BETAFLIGHT CORE — '+c.quad.toUpperCase());
+      if(jsArmed||bfArmHeld===type||!menuUp())toast(jsArmed?BF_TOOK_OVER_TOAST:bfArmHeld===type?'BETAFLIGHT READY — ARM AGAIN':'BETAFLIGHT CORE — '+c.quad.toUpperCase());
       if(jsArmed)bfSayTookOver();
       if(bfArmHeld===type)bfArmHeld='';
       // Another release's core: that outranks the takeover's toasts.
@@ -13189,7 +13204,7 @@ function afterFirstRunCard(kind){
   if(early)menuEarlyClick(early);
 }
 feel=createFeel({
-  THREE,scene,toast,decorateGate,LIGHTING,
+  THREE,scene,toast:feelToast,decorateGate,LIGHTING,
   onCalibrate(){sessionLive=true;toggleStartMenu(false);startCalib();enableTouchLayer(false);},
   onRadio(){flyWithRadio();if(gpConnected)announcePlugAndFly(activePad()||{id:gpName});else{toast('PLUG A RADIO — USB JOYSTICK');armRadioHelp();}},
   onKeyboard(){countKbd();toast('KEYBOARD');enableTouchLayer(false);afterFirstRunCard('keyboard');},

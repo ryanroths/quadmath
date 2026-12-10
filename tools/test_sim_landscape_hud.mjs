@@ -139,3 +139,11 @@ test('the readout for a phone pass is behind ?vp=1, up 10 s after the load and e
   assert.equal((html.match(/vpReadout/g) || []).length, 1, 'created there only');
   assert.ok(html.includes("const wake=()=>{until=performance.now()+10000;vp.style.display='';paint();};"));
 });
+
+test('the FLIPPED / STUCK hint is marked flip-toast and drawn at 14 px on a phone on its side (not over the stick overlay)', () => {
+  assert.ok(html.includes('THREE,scene,toast:feelToast,decorateGate,LIGHTING,'), 'the feel toasts through feelToast');
+  assert.ok(fn('feelToast').includes("if(!/^(FLIPPED|STUCK) — /.test(String(m)))return toast(m,o);"));
+  assert.ok(html.includes("toast(stuckRespawnText({touch:!!(touchCtl&&touchCtl.enabled)}),{cls:'flip-toast'});"));
+  assert.ok(fn('toast').includes("'arm-flash','flip-toast');"), 'cleared on the next toast');
+  assert.ok(html.includes('body.land-touch #toast.radio-msg,body.land-touch #toast.gap-toast,body.land-touch #toast.flip-toast{font-size:14px}'));
+});
