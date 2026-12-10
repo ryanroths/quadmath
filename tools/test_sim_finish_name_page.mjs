@@ -638,7 +638,9 @@ const FLY = String.raw`import('/tools/coach_rig_autopilot.mjs').then((A) => {
   requestAnimationFrame(watch);
   // o.kicks: path distances (rigKicks) where the quad is put 0.5 m up for
   // 0.6 m of path, a hit and back, each far past the force a whoop can make
-  // (sim-retention.js flightSpikes).
+  // (sim-retention.js flightSpikes). o.flipEnd: the last that many metres
+  // flown upside down, so the finish ends flipped (the quad falls on its
+  // back past the line, as a pilot's crash through the last gate).
   W.start = (wps, speed, o = {}) => {
     const path = A.buildPath({ wps: wps.map((p) => ({ p, v: 9 })), yaw0: 0, limits: { lat: 12, acc: 9, dec: 13 }, vEnd: 9 });
     const S = [0];
@@ -646,6 +648,7 @@ const FLY = String.raw`import('/tools/coach_rig_autopilot.mjs').then((A) => {
     const at = (d) => { let lo = 0, hi = S.length - 1; while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (S[mid] <= d) lo = mid; else hi = mid; } return path[lo].p; };
     const t = s.findTrack(s.track()), g0 = t.gates[0];
     const kicks = Array.isArray(o.kicks) ? o.kicks : [];
+    const flipEnd = +o.flipEnd || 0;
     let d = 0, bd = Infinity;
     path.forEach((q, i) => { const e = Math.hypot(q.p.x - g0.x / 3.5, q.p.y - g0.y / 3.5, q.p.z - g0.z / 3.5); if (e < bd) { bd = e; d = S[i]; } });
     d = Math.max(0, d - 0.6);
@@ -748,7 +751,7 @@ const FLY = String.raw`import('/tools/coach_rig_autopilot.mjs').then((A) => {
       // 0.86 m off the path, out of gate 10's sphere.
       const tt = (f.dt > 0 ? Math.min(f.dt, 250) : 250) / 1000, e = Math.min(f.d + f.v * tt, f.total);
       const pe = at(e), vel = e > f.d + 1e-6 ? { x: (pe.x - p.x) / tt, y: (pe.y - p.y) / tt, z: (pe.z - p.z) / tt } : along(f.d, f.v);
-      b.teleport(core(q), { x: 0, y: 0, z: 0, w: 1 }, core(vel));
+      b.teleport(core(q), flipEnd && f.d >= f.total - flipEnd ? { x: 1, y: 0, z: 0, w: 0 } : { x: 0, y: 0, z: 0, w: 1 }, core(vel));
     };
     // A flight that ran out with no finish: the first gate the page still
     // waits for (its OSD), gates no frame end went into, the gates entered
@@ -1114,7 +1117,7 @@ async function openPage({ mobile, w, h, gpu, vsync }) {
   const flyTrack = async (wps, speed, o = {}) => {
     await sleep(500);
     await arm();
-    await evaluate(`window.__fn.start(${JSON.stringify(wps)}, ${speed}, ${JSON.stringify({ kicks: o.kicks || [] })})`);
+    await evaluate(`window.__fn.start(${JSON.stringify(wps)}, ${speed}, ${JSON.stringify({ kicks: o.kicks || [], flipEnd: o.flipEnd || 0 })})`);
     if (o.hold) await keyDown('a', 'KeyA', 65, false);
     const t0 = Date.now();
     let s;
@@ -1644,6 +1647,60 @@ test('probe: the Rig Loop flown armed at a held frame rate, posted or why not', 
       } finally { await P.close(); }
     }
   }
+});
+
+// An unnamed pilot on a phone on its side, Ryan's 751x260: the two things a
+// phone pass caught on the named-board build (2026-12-10), each against
+// main's behaviour. The name typed in Tune sticks (the field and storage,
+// and after a reload); a Rig Sprint finish asks for a name: a clean run,
+// one that ends upside down past the line, and a slow one (115 s).
+test('phone on its side, 751x260, an unnamed pilot: the name typed in Tune sticks after Close and a reload; a Rig Sprint finish asks for a name, clean, ended flipped, and slow (115 s)', { timeout: 20 * 60 * 1000 }, async (t) => {
+  if (skipChrome(t)) return;
+  const P = await openPage({ mobile: true, w: 751, h: 260 });
+  const sprint = JSON.parse(readFileSync(join(root, 'tracks', 'rig-sprint.json'), 'utf8'));
+  const flySprint = async (speed, o = {}) => {
+    await P.evaluate(`(window._sim.flyPickedTrack('rig', 'rig-sprint'), true)`);
+    await P.until(async () => P.evaluate(`String(window._sim.track()) === 'rig-sprint' && !window._sim.coreState().armed`), 15000, 'on the sprint pad');
+    return P.flyTrack(rigWaypoints(sprint), speed, o);
+  };
+  const asked = async (what) => P.until(async () => { const x = await P.state(); return x.card.up && x.card.asking ? x : null; }, 15000, what + ': the result card asks for a name');
+  try {
+    // Tune: the name typed, Tune closed; kept, and there after a reload.
+    await P.open('touch');
+    assert.equal((await P.state()).name, null, 'unnamed to start');
+    await P.tap('menuBtn');
+    await P.until(() => P.evaluate(`document.body.classList.contains('menu-open')`), 5000, 'the menu');
+    await P.evaluate(`(document.getElementById('menuTune').click(), true)`);
+    await P.until(() => P.evaluate(`document.getElementById('panel').classList.contains('open')`), 5000, 'Tune open: ' + await P.evaluate(`JSON.stringify([...document.querySelectorAll('#startMenu button')].map((e) => [e.id, e.getAttribute('aria-disabled'), Math.round(e.getBoundingClientRect().top)]))`));
+    await P.evaluate(`(document.getElementById('pilotName').focus(), true)`);
+    await P.type('joey');
+    await P.evaluate(`(document.getElementById('panelClose').click(), true)`);
+    await P.until(() => P.evaluate(`!document.getElementById('panel').classList.contains('open')`), 5000, 'Tune closed');
+    let n = JSON.parse(await P.evaluate(`JSON.stringify({ field: document.getElementById('pilotName').value, kept: localStorage.getItem('quadmath_pilotName') })`));
+    assert.deepEqual(n, { field: 'joey', kept: 'joey' }, 'the name typed in Tune, kept');
+    await P.open('touch', true);
+    n = JSON.parse(await P.evaluate(`JSON.stringify({ field: document.getElementById('pilotName').value, kept: localStorage.getItem('quadmath_pilotName') })`));
+    assert.deepEqual(n, { field: 'joey', kept: 'joey' }, 'the name there after a reload');
+    // An unnamed pilot's sprint finish on its side: the card asks, whatever
+    // the run's end. Each on a fresh page (Not now holds for the tab).
+    const runs = [['clean', 4, {}], ['ended flipped', 4, { flipEnd: 1.2 }]];
+    let total = 0;
+    for (const [what, speed, o] of runs) {
+      await P.open('touch');
+      const f = await flySprint(speed, o);
+      total = f.flight.total;
+      const s = await asked(what);
+      assert.equal(s.land, true, what + ': the short-landscape layout');
+      assert.equal(s.title, 'Rig Sprint', what);
+      assert.equal(s.card.kind, 'builtin', what);
+      assert.equal(s.card.notAsked, '', what + ': its board would take it');
+    }
+    // A slow run: the path at the speed that takes 115 s.
+    await P.open('touch');
+    const slow = await flySprint(+(total / 115).toFixed(3));
+    const s = await asked('slow');
+    assert.ok(/^0?1:[45]\d\.\d\d$|^0?2:0\d\.\d\d$/.test(s.time), 'about 115 s: ' + s.time + ' ' + JSON.stringify(slow.flight && slow.flight.ms));
+  } finally { await P.close(); }
 });
 
 test('phone, touch, 812x375: a fresh visitor finishes the Rig Loop, names, taps Post, sees their row, 44 px targets, splits on one line; the next finish posts with no card (on its side: the time alone in the toast, Replay and SHARE on the result panel)', { timeout: 10 * 60 * 1000 }, async (t) => {
