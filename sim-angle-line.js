@@ -33,6 +33,7 @@
 //     that object (its underside) in the same pass counts as its Under side.
 // Misfires fixed after the round-4 matrices (round4-report.md, "Misfires found"):
 //  M1 Orbit is priced on the tightest 360 of the sweep, not on the approach arc (the Rig pole lap paid 45 or 94).
+//  M2 One Skim a surface: coplanar faces within SKIM_JOIN_M are one (a Warehouse rack face paid two in one pass).
 //
 // The page hands in what the maps know (createTricks o.angle): the Playground's
 // perch pads (PLAYGROUND.perches), each map's start (freestyleStart) and the
@@ -77,6 +78,10 @@ export const PASS_ONCE_FAMILIES = Object.freeze(['bridge-pier']);
 // --- Skim (R4: the close pass; old Proximity pays 0 on Angle) ---
 export const SKIM_PTS = 50, SKIM_M = 0.5, SKIM_SPD = 3.5, SKIM_HOLD_S = 0.35, SKIM_GRACE_S = 0.12, SKIM_CD_S = 1.5, SKIM_TAIL_S = 0.3, SKIM_MAX_WAIT_S = 2.5;
 export const SKIM_GROUND_M = 0.12;                 // not within 0.12 m of the ground
+// One surface, one Skim: faces on one side in one plane (within SKIM_PLANE_M, the detector's PROX_FACE_M) whose
+// extents come within SKIM_JOIN_M of each other in that plane are one Skim surface (a Warehouse rack face is
+// uprights, beams and pallet stacks 0.20-0.28 m apart; the detector's own face groups join within 5 cm only).
+export const SKIM_PLANE_M = 0.1, SKIM_JOIN_M = 0.3;
 export const SKIM_DECAY = Object.freeze([1, 0.75, 0.5, 0.5, 0.5, 0.5]);
 export const CIRCLING_WOUND = 1.25 * Math.PI;      // a Skim on an object wound 5/8 of a lap (or orbited in ORBIT_WIN_S) is refused
 // --- Slide (R6: 20 / 40 / 60) ---
@@ -418,7 +423,7 @@ export function createAngleLine(opt) {
   const shaper = createShaper(o.shape || SHAPE);
   const perch = createPerch({ perches: o.perches, start: o.start });
   let memoCols = null, memoMap = null, memoN = -1, B = null, tags = null, grp = null, bgrp = null, orbC = null, roofed = null, memoGaps = null, chain = null;
-  let never = null, gapOver = null, overGapG = null;
+  let never = null, gapOver = null, overGapG = null, skimSurf = null;
   const st = {};
   let rowId = 0;
   function reset() {
@@ -469,6 +474,7 @@ export function createAngleLine(opt) {
         if (Math.abs(b[0] - q[0]) <= NEVER_MATCH_M && Math.abs(b[1] - q[1]) <= NEVER_MATCH_M && Math.abs(b[2] - q[2]) <= NEVER_MATCH_M && Math.abs(b[3] - q[3]) <= NEVER_MATCH_M && Math.abs(b[4] - q[4]) <= NEVER_MATCH_M && Math.abs(b[5] - q[5]) <= NEVER_MATCH_M) never[i] = 1;
       }
       st.neverN = never.reduce((a, v) => a + v, 0);
+      skimSurf = Object.create(null);
     }
     if (memoGaps !== gaps) { memoGaps = gaps; chain = chainIds(gaps, ws); gapOver = null; }
     if (colsNew || !gapOver) {
@@ -488,6 +494,30 @@ export function createAngleLine(opt) {
         if (s.size) gapOver[g.name] = s;
       }
     }
+  }
+  // M2: the Skim surface of box i on side ('x-' .. 'z+'): its coplanar group joined within SKIM_JOIN_M, keyed by
+  // the group's least box index (the detector's key for a face it already groups whole, so that key is kept).
+  function skimRoot(side, i) {
+    let par = skimSurf[side];
+    const f = (k) => { while (par[k] !== k) { par[k] = par[par[k]]; k = par[k]; } return k; };
+    if (!par) {
+      const ax = 'xyz'.indexOf(side[0]), lo = side[1] === '-', u = ax === 0 ? 1 : 0, v = ax === 2 ? 1 : 2, J = SKIM_JOIN_M;
+      const pl = (k) => (lo ? B[k][ax] : B[k][ax + 3]);
+      par = skimSurf[side] = new Int32Array(B.length);
+      const idx = [];
+      for (let k = 0; k < B.length; k++) { par[k] = k; if (B[k][0] === B[k][0]) idx.push(k); }
+      idx.sort((a, b) => pl(a) - pl(b) || a - b);
+      for (let x = 0; x < idx.length; x++) {
+        const A = B[idx[x]];
+        for (let y = x + 1; y < idx.length && pl(idx[y]) - pl(idx[x]) <= SKIM_PLANE_M + 1e-9; y++) {
+          const C = B[idx[y]];
+          if (C[u] > A[u + 3] + J || C[u + 3] < A[u] - J || C[v] > A[v + 3] + J || C[v + 3] < A[v] - J) continue;
+          const ra = f(idx[x]), rb = f(idx[y]);
+          if (ra < rb) par[rb] = ra; else if (rb < ra) par[ra] = rb;
+        }
+      }
+    }
+    return f(i);
   }
   function emit(row) {
     if (!st.on) return 0;
@@ -751,7 +781,8 @@ export function createAngleLine(opt) {
     else if (st.skimT > 0 || st.skimT0) { st.skimOff += c.dt; if (st.skimOff > SKIM_GRACE_S) { st.skimT = 0; st.skimT0 = 0; st.skimRamp = 0; } }
     if (!st.skimHold && st.skimT >= SKIM_HOLD_S && st.skimCd <= 0) {
       st.skimCd = SKIM_CD_S;
-      const face = o.proxFace ? o.proxFace(s.colliders, d.clr.nearI, s.wx, s.wy, s.wz, ws) : 'n' + d.clr.nearI;
+      let face = o.proxFace ? o.proxFace(s.colliders, d.clr.nearI, s.wx, s.wy, s.wz, ws) : 'n' + d.clr.nearI;
+      if (face && /^[xyz][+-]\d+$/.test(face) && B[d.clr.nearI] && B[d.clr.nearI][0] === B[d.clr.nearI][0]) face = face.slice(0, 2) + skimRoot(face.slice(0, 2), d.clr.nearI);   // M2
       st.skimHold = { key: face || ('box' + d.clr.nearI), obj: bgrp[d.clr.nearI] != null ? bgrp[d.clr.nearI] : -1, nearI: d.clr.nearI, t0: st.skimT0 || t, h0: t, pos, note: nearM.toFixed(2) + ' m @' + spd.toFixed(1), lastClose: t, ramp: !!st.skimRamp };
       st.skimT = 0;
     }

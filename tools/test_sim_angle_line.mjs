@@ -233,6 +233,21 @@ test('Close pass (Skim): 50 a surface, decaying; the second lap of the same wall
   assert.deepEqual(refused(R.A, 'skim').map((r) => r.note), ['hit in the pass']);
 });
 
+test('Close pass (Warehouse rack): one straight pass along a rack face pays one Skim, not one per pallet stack; the far face pays its own', () => {
+  // Rack C's south face (z -1.5) is uprights, beams and pallet stacks 0.20-0.28 m apart in one plane (the
+  // crossing slot at x -7.55 too); the detector's face groups only join boxes within 5 cm, so round 4 paid
+  // two Skims (50 + 38) for one pass at 4.5 m/s.
+  const R = mk({ map: 'depot' });
+  R.path([[1.0, 1.2, -1.15], [-14.0, 1.2, -1.15]], 4.5); R.hold(-14.5, 1.2, 0.5, 1.0);
+  const sk = paid(R.A, 'skim');
+  assert.equal(sk.length, 1, JSON.stringify(sk.map((r) => [r.key, r.pts])));
+  assert.equal(sk[0].pts, 50);
+  // Must still pay: the north face (z -2.6), another pass 3 s later, is another surface.
+  R.path([[-14.5, 1.2, 0.5], [-14.5, 1.2, -2.95]], 2.0); R.hold(-14.5, 1.2, -2.95, 3.0);
+  R.path([[-14.0, 1.2, -2.95], [1.0, 1.2, -2.95]], 4.5); R.hold(1.5, 1.2, -4.5, 1.0);
+  assert.deepEqual(paid(R.A, 'skim').map((r) => [r.key.slice(0, 2), r.pts]), [['z+', 50], ['z-', 38]]);
+});
+
 test('Slide: flown down 40, ridden out later the same slide +20 (to 60), a third time nothing', () => {
   const R = mk();
   const bedX = [-1.3, -0.3, 0.9, 2.1, 3.3, 5.0], bedY = [3.10, 2.43, 1.73, 1.17, 0.71, 0.26];
