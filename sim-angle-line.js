@@ -574,9 +574,10 @@ export function createAngleLine(opt) {
     }
     return null;
   }
-  function payPass(kind, key, base, t, note, obj, t0, ends, extra) {
-    const prev = sameObj(kind, obj, t0, t, ends);
-    const rec = { kind, obj, t0, t1: t, ends, base, key };
+  // t1: the end of the element's own span (default t, the pay; a held Orbit's lap ends before its pay).
+  function payPass(kind, key, base, t, note, obj, t0, ends, extra, t1 = t) {
+    const prev = sameObj(kind, obj, t0, t1, ends);
+    const rec = { kind, obj, t0, t1, ends, base, key };
     st.recent.push(rec); if (st.recent.length > PASS_MEMORY) st.recent.shift();
     if (prev) {
       const up = base - prev.base;
@@ -867,7 +868,7 @@ export function createAngleLine(opt) {
           let e = st.orb.get(i);
           if (!e) { e = { acc: 0, prev: a, hist: [] }; st.orb.set(i, e); }
           let da = a - e.prev; if (da > Math.PI) da -= 2 * Math.PI; if (da < -Math.PI) da += 2 * Math.PI;
-          e.acc += da; e.prev = a; e.hist.push([t, e.acc, r, spd, py <= b[4] ? 1 : 0]);
+          e.acc += da; e.prev = a; e.hist.push([t, e.acc, r, spd, py <= b[4] ? 1 : 0, pos]);
           if (!st.orbHold || st.orbHold.i !== i) while (e.hist.length && e.hist[0][0] < t - ORBIT_WIN_S) e.hist.shift();   // a held sweep keeps its start
           let lo = Infinity, hi = -Infinity, k0 = -1;
           for (let k = 0; k < e.hist.length; k++) { const h = e.hist[k]; if (h[1] < lo) lo = h[1]; if (h[1] > hi) hi = h[1]; }
@@ -876,7 +877,6 @@ export function createAngleLine(opt) {
           if (oh) {
             // One track held at a time: it closes ORBIT_HOLD_EXTRA past its 360, ORBIT_HOLD_S after it, or on a stall.
             if (oh.i !== i) continue;
-            oh.pos = pos;
             const sw = (e.acc - oh.from) * oh.dir;
             if (sw > oh.sw + ORBIT_HOLD_STEP) { oh.sw = sw; oh.tSw = t; }
             if (sw >= 2 * Math.PI + ORBIT_HOLD_EXTRA || t - oh.t >= ORBIT_HOLD_S || t - oh.tSw >= ORBIT_HOLD_STALL_S) { closeOrbit(t, running); break; }
@@ -887,7 +887,7 @@ export function createAngleLine(opt) {
             for (let k = 0; k < e.hist.length; k++) if (e.hist[k][1] === from) { k0 = k; break; }
             const seg = e.hist.slice(k0);
             const ms = seg.reduce((q, h) => q + h[3], 0) / seg.length;
-            if (ms >= ORBIT_MIN_SPD && st.orbCd <= 0 && running) st.orbHold = { i, from, dir: e.acc >= from ? 1 : -1, t, pos, indoor: !!c.indoor, sw: Math.abs(e.acc - from), tSw: t };
+            if (ms >= ORBIT_MIN_SPD && st.orbCd <= 0 && running) st.orbHold = { i, from, dir: e.acc >= from ? 1 : -1, t, indoor: !!c.indoor, sw: Math.abs(e.acc - from), tSw: t };
           }
         }
         if (st.orbHold && !seen.has(st.orbHold.i)) closeOrbit(t, running);
@@ -901,7 +901,7 @@ export function createAngleLine(opt) {
     const oh = st.orbHold; st.orbHold = null;
     const e = st.orb.get(oh.i), H = e ? e.hist : [];
     if (!running || !H.length) return;
-    const i = oh.i, b = B[i], pos = oh.pos;
+    const i = oh.i, b = B[i];
     const cx = (b[0] + b[3]) / 2, cz = (b[2] + b[5]) / 2;
     let k0 = 0;
     for (let k = 1; k < H.length; k++) if ((H[k][1] - H[k0][1]) * oh.dir < 0) k0 = k;
@@ -930,7 +930,9 @@ export function createAngleLine(opt) {
     let wk = 1; for (const [lim, k] of ORBIT_WIDE) if (mr <= lim) { wk = k; break; }
     const base = (oh.indoor ? ORBIT_PTS_IN : ORBIT_PTS) * wk * (pole ? ORBIT_POLE_MUL : 1) * dec;
     st.orbPaidAt.push({ g: bgrp[i], t });
-    if (dec) payPass('orbit', key, base, t, 'R ' + mr.toFixed(2) + ' m @' + ms.toFixed(1) + (pole ? ' POLE' : '') + ' in ' + (seg[seg.length - 1][0] - seg[0][0]).toFixed(1) + ' s', bgrp[i], seg[0][0], [pos], pole ? { pole: 1 } : null);
+    // The pass is the lap's own: its span and its end point (one pass, two elements: SAME_OBJ_S / SAME_OBJ_M).
+    const end = seg[seg.length - 1];
+    if (dec) payPass('orbit', key, base, t, 'R ' + mr.toFixed(2) + ' m @' + ms.toFixed(1) + (pole ? ' POLE' : '') + ' in ' + (end[0] - seg[0][0]).toFixed(1) + ' s', bgrp[i], seg[0][0], [end[5]], pole ? { pole: 1 } : null, end[0]);
     else refuse('orbit', key, t, 'orbits spent');
   }
   // Run end (finishRun, before its bank): what is still open pays now.
