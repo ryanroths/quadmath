@@ -36,6 +36,9 @@ if (!hadDoc) {
   };
 }
 const PG = buildMap(THREE, 'playground');
+// The other maps, for the misfire checks (round4-report.md: Rig orbit, Warehouse faces, House ceiling, Bando roof).
+const MAPS = { playground: PG };
+for (const m of ['rig', 'depot', 'house', 'bando']) MAPS[m] = buildMap(THREE, m);
 if (!hadDoc) delete globalThis.document;
 
 const NEVER_LISTS = { playground: PLAYGROUND.boxes, house: HOUSE_YARD.boxes };
@@ -55,6 +58,7 @@ function nearAuthored(vols, x, y, z, m) {
 // metres, the detector's clearance scan for the Skim, a gap volume fed as
 // angPassed where a check passes one (o.pass).
 function mk(opt = {}) {
+  const mapId = opt.map || 'playground', M = MAPS[mapId];
   const A = L.createAngleLine({
     proxFace: T.proxFace, nearAuthored, perches: opt.perches, start: () => null,
     underNever: opt.noNever ? null : (m) => L.underNeverBoxes(m, NEVER_LISTS), onPay: () => {},
@@ -66,12 +70,12 @@ function mk(opt = {}) {
     const spd = o.spd != null ? o.spd : prev ? Math.hypot(x - prev[0], y - prev[1], z - prev[2]) / dt : 0;
     const vz = prev ? (y - prev[1]) / dt : 0;
     prev = [x, y, z];
-    T.scanClearance(x * ws, y * ws, z * ws, PG.colliders, clr);
+    T.scanClearance(x * ws, y * ws, z * ws, M.colliders, clr);
     A.step({
-      t, dt, running: o.running !== false, indoor: false, ev: null, mapId: 'playground',
+      t, dt, running: o.running !== false, indoor: T.mapIsIndoor(mapId), ev: null, mapId,
       sample: {
         ws, wx: x * ws, wy: y * ws, wz: z * ws, vz, speed: spd, contactFlags: o.cf || 0, armed: o.armed !== false, disarmBy: o.by || '',
-        colliders: PG.colliders, clearance: o.clearance != null ? o.clearance : Math.max(0, y - 0.03), gaps: PG.gaps, qx: 0, qy: 0, ox: 0, oy: 0, oz: 0,
+        colliders: M.colliders, clearance: o.clearance != null ? o.clearance : Math.max(0, y - 0.03), gaps: M.gaps, qx: 0, qy: 0, ox: 0, oy: 0, oz: 0,
       },
       det: { gapFace: [], clr, angPassed: o.pass || null },
     });
@@ -88,7 +92,12 @@ function mk(opt = {}) {
     for (let i = 0; i <= n; i++) { const a = i / n * laps * 2 * Math.PI; step(cx + r * Math.cos(a), cy, cz + r * Math.sin(a), { spd: v }); }
   };
   const hold = (x, y, z, s, o = {}) => { const n = Math.ceil(s / dt); for (let i = 0; i < n; i++) step(x, y, z, Object.assign({ spd: 0 }, o)); };
-  return { A, step, path, circle, hold };
+  // An arc round (cx, cz) from angle a0 at radius r0 to a1 at r1 (radians; + turns x toward z), at v.
+  const arc = (cx, cy, cz, r0, r1, a0, a1, v) => {
+    const n = Math.ceil(Math.abs(a1 - a0) * Math.max(r0, r1) / (v * dt));
+    for (let i = 1; i <= n; i++) { const f = i / n, a = a0 + (a1 - a0) * f, r = r0 + (r1 - r0) * f; step(cx + r * Math.cos(a), cy, cz + r * Math.sin(a), { spd: v }); }
+  };
+  return { A, step, path, circle, hold, arc };
 }
 const paid = (A, kind) => A.log().filter((r) => r.pts > 0 && (!kind || r.kind === kind));
 const refused = (A, kind) => A.log().filter((r) => r.refused && (!kind || r.kind === kind));
@@ -271,6 +280,30 @@ test('Orbit: a lap of the cactus pole pays 94 (POLE x1.25 of 75); laps after it,
   R.path([[-19.2, 1.55, -9.0], [-18.9, 1.55, -12.0]], 3.5); R.hold(-18.9, 1.55, -12.0, 1.5);
   assert.deepEqual(paid(R.A).map((r) => [r.kind, r.pts, r.pole || 0]), [['orbit', 75, 0]]);
   assert.equal(L.angleRowPop(paid(R.A)[0]), 'ORBIT +75');
+});
+
+// The Rig pole (x 3, z -1.5, full height): approach on an arc at R 3.5 (120 deg, turning with the lap or against
+// it), in to R 1.0, then laps of the pole, out east and a hover (round4-report.md: "the same pole lap paid 45 or 94").
+function rigPoleLap(withLap, laps) {
+  const R = mk({ map: 'rig' }), c = [3, 1.5, -1.5];
+  const a0 = (withLap ? -2 : 2) * Math.PI / 3;
+  R.path([[c[0] + 3.5 * Math.cos(a0) + 0.5, c[1], c[2] + 3.5 * Math.sin(a0)], [c[0] + 3.5 * Math.cos(a0), c[1], c[2] + 3.5 * Math.sin(a0)]], 2.5);
+  R.arc(c[0], c[1], c[2], 3.5, 3.5, a0, 0, 2.5);
+  R.path([[c[0] + 3.5, c[1], c[2]], [c[0] + 1.0, c[1], c[2]]], 2.5);
+  R.circle(c[0], c[1], c[2], 1.0, 2.5, laps);
+  const a = laps * 2 * Math.PI, ex = [c[0] + 1.0 * Math.cos(a), c[2] + 1.0 * Math.sin(a)];
+  R.path([[ex[0], c[1], ex[1]], [c[0] + 4.5 * Math.cos(a), c[1], c[2] + 4.5 * Math.sin(a)]], 2.5);
+  R.hold(c[0] + 4.5 * Math.cos(a), c[1], c[2] + 4.5 * Math.sin(a), 4);
+  return R;
+}
+test('Orbit (Rig pole): the lap is priced on its own 360, not the approach arc: the same lap pays the same from either side', () => {
+  const orb = (R) => paid(R.A, 'orbit').map((r) => [r.pts, r.pole || 0]);
+  // Must still pay: one full lap (1.1 laps) of the pole at R 1.0 pays POLE 125 (indoor 100 x1.25), whichever way the approach turned.
+  assert.deepEqual(orb(rigPoleLap(false, 1.1)), [[125, 1]], 'approach turning against the lap');
+  assert.deepEqual(orb(rigPoleLap(true, 1.1)), [[125, 1]], 'approach turning with the lap (round 4 paid it as a wide orbit)');
+  // Must not pay the pole price: 3/4 of a lap that only reaches 360 with the approach arc is not a pole lap.
+  const part = paid(rigPoleLap(true, 0.75).A, 'orbit');
+  assert.ok(part.every((r) => !r.pole && r.pts < 125), JSON.stringify(part.map((r) => [r.pts, r.note])));
 });
 
 test('through createTricks on an Angle run (bf): the detector finds the piers; the run score is the ledger\'s; each pay pops NAME +POINTS', () => {

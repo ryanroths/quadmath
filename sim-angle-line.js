@@ -31,6 +31,8 @@
 //  F3 One pass under an object that sits on authored gap volumes (the bridge
 //     deck on its piers) pays once, the larger: Thread total vs Under. A Skim of
 //     that object (its underside) in the same pass counts as its Under side.
+// Misfires fixed after the round-4 matrices (round4-report.md, "Misfires found"):
+//  M1 Orbit is priced on the tightest 360 of the sweep, not on the approach arc (the Rig pole lap paid 45 or 94).
 //
 // The page hands in what the maps know (createTricks o.angle): the Playground's
 // perch pads (PLAYGROUND.perches), each map's start (freestyleStart) and the
@@ -89,6 +91,11 @@ export const ORBIT_WIN_S = 8, ORBIT_MAX_R = 6, ORBIT_MIN_H = 1.0, ORBIT_MAX_SIDE
 export const ORBIT_POLE_W = 0.5, ORBIT_POLE_R = 1.6, ORBIT_POLE_MUL = 1.25;
 export const ORBIT_DECAY = Object.freeze([1, 0.75, 0.5]);
 export const ORBIT_CLEAR_M = 0.15, ORBIT_BELOW_FRAC = 0.6, ORBIT_PLACE_M = 3.0, ORBIT_TICK_S = 0.04, ORBIT_CD_S = 1.0;
+// The lap is priced on its own 360, not on the approach arc (Rig: the same pole lap paid 45 or 94 by the side
+// the pilot curved in from). Once a track winds 360 it is held while the sweep goes on, up to ORBIT_HOLD_EXTRA
+// more, ORBIT_HOLD_S, or a stall (no ORBIT_HOLD_STEP more in ORBIT_HOLD_STALL_S), then priced (radius, speed,
+// beside-share) on the tightest 360 of the sweep.
+export const ORBIT_HOLD_EXTRA = Math.PI, ORBIT_HOLD_S = 3.0, ORBIT_HOLD_STALL_S = 0.5, ORBIT_HOLD_STEP = 0.05;
 // --- One pass, two elements (Under / Skim / Orbit on one object): the later pays the difference ---
 export const SAME_OBJ_S = 1.0, SAME_OBJ_M = 2.0;
 export const PASS_MEMORY = 20;                     // recent passes kept for the merges above
@@ -419,7 +426,7 @@ export function createAngleLine(opt) {
     st.under = null; st.underPaid = Object.create(null); st.underN = 0;
     st.skimT = 0; st.skimOff = 0; st.skimCd = 0; st.skimFace = Object.create(null); st.skimN = 0; st.skimHold = null;
     st.ride = null; st.slidePaid = Object.create(null);
-    st.orb = new Map(); st.orbPaid = []; st.orbN = 0; st.orbCd = 0; st.orbPaidAt = []; st.skimRamp = 0; st.skimT0 = 0;
+    st.orb = new Map(); st.orbHold = null; st.orbPaid = []; st.orbN = 0; st.orbCd = 0; st.orbPaidAt = []; st.skimRamp = 0; st.skimT0 = 0;
     st.lastCrash = -1e9; st.vzH = []; st.wasArmed = false; st.disarmAt = null; st.boxT = []; st.lastRamp = -1e9; st.wasFloor = false; st.lastFloor = -1e9;
     st.t = 0; st.recent = []; st.passes = [];
     st.disarmBy = ''; st.total = 0; st.on = true;
@@ -772,8 +779,9 @@ export function createAngleLine(opt) {
     // ---- Perch (createPerch above: settled contact on a pad, any throttle)
     if (o.perchOn !== false) perch.step(Object.assign({}, c, { sample: Object.assign({}, s, { contactFlags: cf }) }), B, tags, (k, key, base, tt, p, note) => pay(k, key, base, tt, p, note), refuse, () => st.lastCrash);
 
-    // ---- Orbit (winds 360 beside one object)
+    // ---- Orbit (winds 360 beside one object; held on, then priced on the tightest 360 of the sweep)
     if (st.orbCd > 0) st.orbCd -= c.dt;
+    if (st.orbHold && !armed) closeOrbit(t, running);
     if (armed && orbC) {
       st.orbTick = (st.orbTick || 0) + c.dt;
       if (st.orbTick >= ORBIT_TICK_S) {
@@ -790,40 +798,70 @@ export function createAngleLine(opt) {
           if (!e) { e = { acc: 0, prev: a, hist: [] }; st.orb.set(i, e); }
           let da = a - e.prev; if (da > Math.PI) da -= 2 * Math.PI; if (da < -Math.PI) da += 2 * Math.PI;
           e.acc += da; e.prev = a; e.hist.push([t, e.acc, r, spd, py <= b[4] ? 1 : 0]);
-          while (e.hist.length && e.hist[0][0] < t - ORBIT_WIN_S) e.hist.shift();
+          if (!st.orbHold || st.orbHold.i !== i) while (e.hist.length && e.hist[0][0] < t - ORBIT_WIN_S) e.hist.shift();   // a held sweep keeps its start
           let lo = Infinity, hi = -Infinity, k0 = -1;
           for (let k = 0; k < e.hist.length; k++) { const h = e.hist[k]; if (h[1] < lo) lo = h[1]; if (h[1] > hi) hi = h[1]; }
           e.wound = hi - lo; e.t = t;
+          const oh = st.orbHold;
+          if (oh) {
+            // One track held at a time: it closes ORBIT_HOLD_EXTRA past its 360, ORBIT_HOLD_S after it, or on a stall.
+            if (oh.i !== i) continue;
+            oh.pos = pos;
+            const sw = (e.acc - oh.from) * oh.dir;
+            if (sw > oh.sw + ORBIT_HOLD_STEP) { oh.sw = sw; oh.tSw = t; }
+            if (sw >= 2 * Math.PI + ORBIT_HOLD_EXTRA || t - oh.t >= ORBIT_HOLD_S || t - oh.tSw >= ORBIT_HOLD_STALL_S) { closeOrbit(t, running); break; }
+            continue;
+          }
           if (Math.abs(e.acc - lo) >= 2 * Math.PI || Math.abs(e.acc - hi) >= 2 * Math.PI) {
             const from = Math.abs(e.acc - lo) >= 2 * Math.PI ? lo : hi;
             for (let k = 0; k < e.hist.length; k++) if (e.hist[k][1] === from) { k0 = k; break; }
             const seg = e.hist.slice(k0);
-            const mr = seg.reduce((q, h) => q + h[2], 0) / seg.length;
             const ms = seg.reduce((q, h) => q + h[3], 0) / seg.length;
-            const below = seg.reduce((q, h) => q + h[4], 0) / seg.length;
-            const w = Math.max(b[3] - b[0], b[5] - b[2]);
-            if (ms >= ORBIT_MIN_SPD && st.orbCd <= 0 && running) {
-              const key = 'obj' + i + '@' + cx.toFixed(1) + ',' + cz.toFixed(1);
-              st.orbCd = ORBIT_CD_S;
-              for (const v of st.orb.values()) { v.hist.length = 0; v.acc = 0; }
-              if (mr < w / 2 + ORBIT_CLEAR_M) { refuse('orbit', key, t, 'over the top, not round it (R ' + mr.toFixed(2) + ' m)'); break; }
-              if (below < ORBIT_BELOW_FRAC) { refuse('orbit', key, t, 'above the top (' + Math.round(below * 100) + '% beside it)'); break; }
-              if (st.orbPaid.some((q) => Math.hypot(q[0] - cx, q[1] - cz) <= ORBIT_PLACE_M)) { refuse('orbit', key, t, 'same place again'); break; }
-              st.orbPaid.push([cx, cz]);
-              const dec = ORBIT_DECAY[st.orbN++] || 0;
-              const pole = w <= ORBIT_POLE_W && mr <= ORBIT_POLE_R;
-              let wk = 1; for (const [lim, k] of ORBIT_WIDE) if (mr <= lim) { wk = k; break; }
-              const base = (c.indoor ? ORBIT_PTS_IN : ORBIT_PTS) * wk * (pole ? ORBIT_POLE_MUL : 1) * dec;
-              st.orbPaidAt.push({ g: bgrp[i], t });
-              if (dec) payPass('orbit', key, base, t, 'R ' + mr.toFixed(2) + ' m @' + ms.toFixed(1) + (pole ? ' POLE' : '') + ' in ' + (t - seg[0][0]).toFixed(1) + ' s', bgrp[i], seg[0][0], [pos], pole ? { pole: 1 } : null);
-              else refuse('orbit', key, t, 'orbits spent');
-              break;
-            }
+            if (ms >= ORBIT_MIN_SPD && st.orbCd <= 0 && running) st.orbHold = { i, from, dir: e.acc >= from ? 1 : -1, t, pos, indoor: !!c.indoor, sw: Math.abs(e.acc - from), tSw: t };
           }
         }
+        if (st.orbHold && !seen.has(st.orbHold.i)) closeOrbit(t, running);
         for (const k of [...st.orb.keys()]) if (!seen.has(k)) st.orb.delete(k);
       }
     }
+  }
+  // A held orbit track: its sweep runs from the extreme its 360 was counted from to now; the lap priced is the
+  // sweep's tightest 360 (least mean radius; the later on a tie), so an approach or exit arc is not in the price.
+  function closeOrbit(t, running) {
+    const oh = st.orbHold; st.orbHold = null;
+    const e = st.orb.get(oh.i), H = e ? e.hist : [];
+    if (!running || !H.length) return;
+    const i = oh.i, b = B[i], pos = oh.pos;
+    const cx = (b[0] + b[3]) / 2, cz = (b[2] + b[5]) / 2;
+    let k0 = 0;
+    for (let k = 1; k < H.length; k++) if ((H[k][1] - H[k0][1]) * oh.dir < 0) k0 = k;
+    let best = null;
+    for (let j = k0; j < H.length; j++) {
+      let sr = 0;
+      for (let m = j; m < H.length; m++) {
+        sr += H[m][2];
+        if ((H[m][1] - H[j][1]) * oh.dir >= 2 * Math.PI) { const mr = sr / (m - j + 1); if (!best || mr <= best.mr) best = { j, m, mr }; break; }
+      }
+    }
+    const seg = best ? H.slice(best.j, best.m + 1) : H.slice(k0);
+    const mr = seg.reduce((q, h) => q + h[2], 0) / seg.length;
+    const ms = seg.reduce((q, h) => q + h[3], 0) / seg.length;
+    const below = seg.reduce((q, h) => q + h[4], 0) / seg.length;
+    const w = Math.max(b[3] - b[0], b[5] - b[2]);
+    const key = 'obj' + i + '@' + cx.toFixed(1) + ',' + cz.toFixed(1);
+    st.orbCd = ORBIT_CD_S;
+    for (const v of st.orb.values()) { v.hist.length = 0; v.acc = 0; }
+    if (mr < w / 2 + ORBIT_CLEAR_M) return refuse('orbit', key, t, 'over the top, not round it (R ' + mr.toFixed(2) + ' m)');
+    if (below < ORBIT_BELOW_FRAC) return refuse('orbit', key, t, 'above the top (' + Math.round(below * 100) + '% beside it)');
+    if (st.orbPaid.some((q) => Math.hypot(q[0] - cx, q[1] - cz) <= ORBIT_PLACE_M)) return refuse('orbit', key, t, 'same place again');
+    st.orbPaid.push([cx, cz]);
+    const dec = ORBIT_DECAY[st.orbN++] || 0;
+    const pole = w <= ORBIT_POLE_W && mr <= ORBIT_POLE_R;
+    let wk = 1; for (const [lim, k] of ORBIT_WIDE) if (mr <= lim) { wk = k; break; }
+    const base = (oh.indoor ? ORBIT_PTS_IN : ORBIT_PTS) * wk * (pole ? ORBIT_POLE_MUL : 1) * dec;
+    st.orbPaidAt.push({ g: bgrp[i], t });
+    if (dec) payPass('orbit', key, base, t, 'R ' + mr.toFixed(2) + ' m @' + ms.toFixed(1) + (pole ? ' POLE' : '') + ' in ' + (seg[seg.length - 1][0] - seg[0][0]).toFixed(1) + ' s', bgrp[i], seg[0][0], [pos], pole ? { pole: 1 } : null);
+    else refuse('orbit', key, t, 'orbits spent');
   }
   // Run end (finishRun, before its bank): what is still open pays now.
   function flush(t) {
@@ -831,6 +869,7 @@ export function createAngleLine(opt) {
     if (st.under) { const u = st.under; st.under = null; finishUnder(u, t, true); }
     if (st.skimHold) { const h = st.skimHold; st.skimHold = null; finishSkim(h, t, true); }
     if (st.ride) { const r = st.ride; st.ride = null; finishRide(r, t, true); }
+    if (st.orbHold) closeOrbit(t, true);
   }
   return {
     step, reset, flush, log: () => log.slice(), total: () => st.total,
