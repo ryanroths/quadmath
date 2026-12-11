@@ -278,6 +278,26 @@ test('Bando roof deck: a low fast pass over a floor or roof slab is not a Skim (
   assert.deepEqual(paid(R.A, 'skim').map((r) => [r.key.slice(0, 2), r.pts]), [['x-', 50]]);
 });
 
+test('Gap tiers: an opening at a tier edge pays that tier (float edge); one past the edge pays the next tier down', () => {
+  // House "under the slide" and "trampoline zipper" measure 0.45000000000000007 / 0.4500000000000008 m and Bando
+  // "shaft top" 1.6000000000000003, "second floor rebar gap, 45 cm" 0.4500000000000003 (box sizes over WS 3.5):
+  // round 4 paid each one tier low.
+  const gap = (m, name) => MAPS[m].gaps.find((g) => g.name === name);
+  const pass = (m, name) => {
+    const g = gap(m, name), R = mk({ map: m });
+    const c = [(g.min.x + g.max.x) / 2 / ws, (g.min.y + g.max.y) / 2 / ws, (g.min.z + g.max.z) / 2 / ws];
+    R.step(c[0], c[1], c[2], { spd: 3, pass: g }); R.hold(c[0], c[1], c[2], 1.2);
+    return paid(R.A, 'thread').map((r) => r.pts);
+  };
+  assert.deepEqual(pass('house', 'under the slide'), [50]);
+  assert.deepEqual(pass('house', 'trampoline zipper'), [50]);
+  assert.deepEqual(pass('bando', 'shaft top'), [20]);
+  assert.deepEqual(pass('bando', 'second floor rebar gap, 45 cm, z 2.33'), [50]);
+  // Must not pay the higher tier: a real opening past an edge, and the Playground piers at 0.7999999999999992 stay 30.
+  assert.deepEqual([0.45, 0.45000000000000007, 0.4501, 0.8, 0.8000000000000003, 0.81, 1.6000000000000003, 1.61].map(L.threadBase), [50, 50, 30, 30, 30, 20, 20, 10]);
+  assert.deepEqual(pass('playground', 'bridge-pier-1'), [30]);
+});
+
 test('Slide: flown down 40, ridden out later the same slide +20 (to 60), a third time nothing', () => {
   const R = mk();
   const bedX = [-1.3, -0.3, 0.9, 2.1, 3.3, 5.0], bedY = [3.10, 2.43, 1.73, 1.17, 0.71, 0.26];

@@ -37,6 +37,7 @@
 //  M3 A floor, ceiling or roof slab (SLAB_M2) is never an Under object, and its underside never a Skim face
 //     (a high pass under the House ceiling and roof slab paid Under and Skim).
 //  M4 A slab's top is ground, as the floor is: never a Skim face (a low fast pass over the Bando roof deck paid Skim).
+//  M5 A Thread opening at a tier edge pays that tier (THREAD_TIER_EPS: two House and two Bando gaps paid one low).
 //
 // The page hands in what the maps know (createTricks o.angle): the Playground's
 // perch pads (PLAYGROUND.perches), each map's start (freestyleStart) and the
@@ -52,6 +53,7 @@ export const ANGLE_OLD_PAY = Object.freeze({ yawspin: 1, cradle: 1, dive: 1 }); 
 export const ANGLE_YAWSPIN_PER_RUN = 1;            // F1: Yaw Spins paid in one Angle run; more are called, 0
 // --- Thread (R3) ---
 export const THREAD_PTS = Object.freeze([[0.45, 50], [0.8, 30], [1.6, 20], [Infinity, 10]]);   // base by the opening's smaller side
+export const THREAD_TIER_EPS = 1e-6;               // M5: an opening within 1 micron over a tier edge is at the edge (box size / WS float)
 export const THREAD_MIN_SPD = 1.5;                 // m/s through the volume
 export const THREAD_MERGE_S = 0.8;                 // volumes of one family passed within this are one pass
 export const THREAD_MERGE2 = 1.5, THREAD_MERGE3 = 2.0;   // x for a 2 / 3+ volume pass
@@ -365,6 +367,12 @@ export function createShaper(S0) {
   return { apply, reset };
 }
 
+// Thread base by the opening's smaller side (m): its THREAD_PTS tier, an edge read with THREAD_TIER_EPS (M5).
+export function threadBase(side) {
+  for (const [lim, pts] of THREAD_PTS) if (side <= lim + THREAD_TIER_EPS) return pts;
+  return THREAD_PTS[THREAD_PTS.length - 1][1];
+}
+
 export function family(name) {
   let s = String(name || '').split(',')[0].replace(/\s*\(.*?\)\s*/g, ' ').trim();
   const tok = /^([NSEW]{1,2}\d*[lu]?|[A-Z]?\d+(\.\d+)?[a-z]?|top|begin|single|west|east|middle|front|back)$/i;
@@ -608,8 +616,7 @@ export function createAngleLine(opt) {
     const dec = THREAD_FAM_DECAY[k] || 0;
     st.famN[p.fam] = k + 1;
     if (!dec) return refuse('thread', lab, now, 'family spent');
-    let base = THREAD_PTS[THREAD_PTS.length - 1][1];
-    for (const [lim, pts] of THREAD_PTS) if (p.side <= lim) { base = pts; break; }
+    const base = threadBase(p.side);
     const nv = p.names.length;
     const m = nv >= 3 ? THREAD_MERGE3 : nv === 2 ? THREAD_MERGE2 : 1;
     let val = base * m * dec, note = 'opening ' + p.side.toFixed(2) + ' m, ' + nv + ' vol';
