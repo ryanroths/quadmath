@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later. Part of the QuadMath simulator; see SIM-NOTICE.txt.
 // The Angle line (sim-angle-line.js; owner rulings 2026-12-10, round 4:
 // notes/freestyle-board/angle-touch/round4-report.md, ledger/CHANGES.md).
 // What an Angle run on the bf core scores: Gap (Thread), Under, Close Pass
@@ -418,6 +419,7 @@ test('the pop queue: two pays inside one pop window both show, first in first ou
   assert.equal(first.length, 1);
   const ys = Math.round(E.tr._award('yawspin', { dt: 0.004 }));
   assert.deepEqual(E.tr.popQueue(), [L.angleRowPop(first[0]), 'YAW SPIN +' + ys]);
+  // Pier 1 alone under the deck: thread 30 = Under 30, a tie F3 settles either way (one pays).
   assert.match(E.tr.popQueue()[0], /^(GAP|UNDER) \+30$/);
   // An Acro run keeps the one slot: the last trick called is what shows.
   const ac = T.createTricks({ document: null, storage: memStore(), muted: () => true, now: () => 1, runs: true });
