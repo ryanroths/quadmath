@@ -36,6 +36,7 @@
 //  M2 One Skim a surface: coplanar faces within SKIM_JOIN_M are one (a Warehouse rack face paid two in one pass).
 //  M3 A floor, ceiling or roof slab (SLAB_M2) is never an Under object, and its underside never a Skim face
 //     (a high pass under the House ceiling and roof slab paid Under and Skim).
+//  M4 A slab's top is ground, as the floor is: never a Skim face (a low fast pass over the Bando roof deck paid Skim).
 //
 // The page hands in what the maps know (createTricks o.angle): the Playground's
 // perch pads (PLAYGROUND.perches), each map's start (freestyleStart) and the
@@ -85,9 +86,10 @@ export const SKIM_GROUND_M = 0.12;                 // not within 0.12 m of the g
 // uprights, beams and pallet stacks 0.20-0.28 m apart; the detector's own face groups join within 5 cm only).
 export const SKIM_PLANE_M = 0.1, SKIM_JOIN_M = 0.3;
 // A floor, ceiling or roof slab: a band group (same top and bottom, touching) whose boxes' footprints sum to
-// >= SLAB_M2. Its underside is never an Under object nor a Skim face (the House ceiling and roof slab, 222 m2
-// each; the Rig ceiling 307; the Warehouse roof and mezzanine; the Bando floors 558-578). The largest Under
-// object paid in the round-4 matrices is 16.7 m2; the Playground bridge deck is 23 m2.
+// >= SLAB_M2. It is never an Under object (M3); its underside (M3) and its top (M4: ground, as the floor is)
+// are never Skim faces (the House ceiling and roof slab, 222 m2 each; the Rig ceiling 307; the Warehouse roof
+// and mezzanine; the Bando floors and roof deck 558-578). The largest Under object paid in the round-4
+// matrices is 16.7 m2; the Playground bridge deck is 23 m2.
 export const SLAB_M2 = 100;
 export const SKIM_DECAY = Object.freeze([1, 0.75, 0.5, 0.5, 0.5, 0.5]);
 export const CIRCLING_WOUND = 1.25 * Math.PI;      // a Skim on an object wound 5/8 of a lap (or orbited in ORBIT_WIN_S) is refused
@@ -532,8 +534,9 @@ export function createAngleLine(opt) {
     }
     return f(i);
   }
-  // M3: is the face of box k nearest a quad at height py a slab face that is never a Skim (a slab's underside)?
-  function slabFace(k, py) { return !!slab && slab[k] === 1 && py < B[k][1]; }
+  // M3 / M4: is the face of box k nearest a quad at height py a slab face that is never a Skim: a slab's
+  // underside (M3), or its top, which is ground as the floor is (M4)?
+  function slabFace(k, py) { return !!slab && slab[k] === 1 && (py < B[k][1] || py > B[k][4]); }
   function emit(row) {
     if (!st.on) return 0;
     row.id = ++rowId;
@@ -790,7 +793,7 @@ export function createAngleLine(opt) {
     if (st.skimCd > 0) st.skimCd -= c.dt;
     let nearM = d.clr ? d.clr.near / ws : 50, nearI = d.clr ? d.clr.nearI : -1;
     if (nearI >= 0 && slabFace(nearI, py)) {
-      // M3: a slab's underside is not a Skim face: the nearest box but those faces (scanClearance's distance).
+      // M3 / M4: a slab's underside or top is not a Skim face: the nearest box but those faces (scanClearance's distance).
       nearM = 50; nearI = -1;
       const C = s.colliders || [];
       for (let k = 0; k < C.length; k++) {

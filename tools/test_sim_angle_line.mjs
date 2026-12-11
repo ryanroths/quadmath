@@ -265,6 +265,19 @@ test('House ceiling and roof slab: a high pass under them pays no Under and no S
   assert.equal(mk().A.slabCount(), 0);
 });
 
+test('Bando roof deck: a low fast pass over a floor or roof slab is not a Skim (the slab top is ground); the parapet beside it still pays', () => {
+  // The roof deck (band group from box 170, 578 m2, top 10.50 m): round 4 paid Skim y+170 at 0.42-0.49 m over
+  // it in 14 of 120 Bando runs. A slab's top is ground, as the floor is.
+  let R = mk({ map: 'bando' });
+  R.path([[8.24, 10.95, 3.4], [8.24, 10.95, -3.5]], 4.5, { clearance: 'scan' }); R.hold(8.24, 11.4, -3.5, 1.0, { clearance: 'scan' });
+  assert.deepEqual(paid(R.A, 'skim').map((r) => [r.key, r.pts]), []);
+  // Must still pay: along the east parapet (x 14.75) 0.4 m off it and 0.3 m over the deck: the deck is the
+  // nearer box, the parapet is the Skim.
+  R = mk({ map: 'bando' });
+  R.path([[14.35, 10.8, 2.0], [14.35, 10.8, -10.0]], 5.0, { clearance: 'scan' }); R.hold(13.0, 11.4, -10.0, 1.0, { clearance: 'scan' });
+  assert.deepEqual(paid(R.A, 'skim').map((r) => [r.key.slice(0, 2), r.pts]), [['x-', 50]]);
+});
+
 test('Slide: flown down 40, ridden out later the same slide +20 (to 60), a third time nothing', () => {
   const R = mk();
   const bedX = [-1.3, -0.3, 0.9, 2.1, 3.3, 5.0], bedY = [3.10, 2.43, 1.73, 1.17, 0.71, 0.26];
