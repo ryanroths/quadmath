@@ -34,6 +34,8 @@
 // Misfires fixed after the round-4 matrices (round4-report.md, "Misfires found"):
 //  M1 Orbit is priced on the tightest 360 of the sweep, not on the approach arc (the Rig pole lap paid 45 or 94).
 //  M2 One Skim a surface: coplanar faces within SKIM_JOIN_M are one (a Warehouse rack face paid two in one pass).
+//  M3 A floor, ceiling or roof slab (SLAB_M2) is never an Under object, and its underside never a Skim face
+//     (a high pass under the House ceiling and roof slab paid Under and Skim).
 //
 // The page hands in what the maps know (createTricks o.angle): the Playground's
 // perch pads (PLAYGROUND.perches), each map's start (freestyleStart) and the
@@ -82,6 +84,11 @@ export const SKIM_GROUND_M = 0.12;                 // not within 0.12 m of the g
 // extents come within SKIM_JOIN_M of each other in that plane are one Skim surface (a Warehouse rack face is
 // uprights, beams and pallet stacks 0.20-0.28 m apart; the detector's own face groups join within 5 cm only).
 export const SKIM_PLANE_M = 0.1, SKIM_JOIN_M = 0.3;
+// A floor, ceiling or roof slab: a band group (same top and bottom, touching) whose boxes' footprints sum to
+// >= SLAB_M2. Its underside is never an Under object nor a Skim face (the House ceiling and roof slab, 222 m2
+// each; the Rig ceiling 307; the Warehouse roof and mezzanine; the Bando floors 558-578). The largest Under
+// object paid in the round-4 matrices is 16.7 m2; the Playground bridge deck is 23 m2.
+export const SLAB_M2 = 100;
 export const SKIM_DECAY = Object.freeze([1, 0.75, 0.5, 0.5, 0.5, 0.5]);
 export const CIRCLING_WOUND = 1.25 * Math.PI;      // a Skim on an object wound 5/8 of a lap (or orbited in ORBIT_WIN_S) is refused
 // --- Slide (R6: 20 / 40 / 60) ---
@@ -423,7 +430,7 @@ export function createAngleLine(opt) {
   const shaper = createShaper(o.shape || SHAPE);
   const perch = createPerch({ perches: o.perches, start: o.start });
   let memoCols = null, memoMap = null, memoN = -1, B = null, tags = null, grp = null, bgrp = null, orbC = null, roofed = null, memoGaps = null, chain = null;
-  let never = null, gapOver = null, overGapG = null, skimSurf = null;
+  let never = null, gapOver = null, overGapG = null, skimSurf = null, slab = null;
   const st = {};
   let rowId = 0;
   function reset() {
@@ -475,6 +482,12 @@ export function createAngleLine(opt) {
       }
       st.neverN = never.reduce((a, v) => a + v, 0);
       skimSurf = Object.create(null);
+      // M3: the slabs (SLAB_M2), by band group.
+      const ga = new Map();
+      for (let i = 0; i < B.length; i++) if (B[i][0] === B[i][0]) ga.set(bgrp[i], (ga.get(bgrp[i]) || 0) + (B[i][3] - B[i][0]) * (B[i][5] - B[i][2]));
+      slab = new Uint8Array(B.length);
+      for (let i = 0; i < B.length; i++) if (B[i][0] === B[i][0] && ga.get(bgrp[i]) >= SLAB_M2) slab[i] = 1;
+      st.slabN = slab.reduce((a, v) => a + v, 0);
     }
     if (memoGaps !== gaps) { memoGaps = gaps; chain = chainIds(gaps, ws); gapOver = null; }
     if (colsNew || !gapOver) {
@@ -519,6 +532,8 @@ export function createAngleLine(opt) {
     }
     return f(i);
   }
+  // M3: is the face of box k nearest a quad at height py a slab face that is never a Skim (a slab's underside)?
+  function slabFace(k, py) { return !!slab && slab[k] === 1 && py < B[k][1]; }
   function emit(row) {
     if (!st.on) return 0;
     row.id = ++rowId;
@@ -754,7 +769,7 @@ export function createAngleLine(opt) {
     const nearVol = o.nearAuthored ? o.nearAuthored(s.gaps, s.wx, s.wy, s.wz, UNDER_NEAR_VOL_M * ws) : 0;
     if (armed && !inVol && !nearVol && t - st.lastRamp > UNDER_RAMP_QUIET_S) {
       for (let i = 0; i < B.length; i++) {
-        if (never[i]) continue;   // F2: a tree canopy is never an Under object
+        if (never[i] || slab[i]) continue;   // F2: a tree canopy is never an Under object; M3: nor a slab
         const b = B[i];
         if (!(px >= b[0] && px <= b[3] && pz >= b[2] && pz <= b[5])) continue;
         const gap = b[1] - py;
@@ -773,7 +788,21 @@ export function createAngleLine(opt) {
 
     // ---- Skim (held to the end of the close stretch)
     if (st.skimCd > 0) st.skimCd -= c.dt;
-    const nearM = d.clr ? d.clr.near / ws : 50;
+    let nearM = d.clr ? d.clr.near / ws : 50, nearI = d.clr ? d.clr.nearI : -1;
+    if (nearI >= 0 && slabFace(nearI, py)) {
+      // M3: a slab's underside is not a Skim face: the nearest box but those faces (scanClearance's distance).
+      nearM = 50; nearI = -1;
+      const C = s.colliders || [];
+      for (let k = 0; k < C.length; k++) {
+        const q = C[k];
+        if (!q || !q.min || !q.max || slabFace(k, py)) continue;
+        const dx = s.wx < q.min.x ? q.min.x - s.wx : (s.wx > q.max.x ? s.wx - q.max.x : 0);
+        const dy = s.wy < q.min.y ? q.min.y - s.wy : (s.wy > q.max.y ? s.wy - q.max.y : 0);
+        const dz = s.wz < q.min.z ? q.min.z - s.wz : (s.wz > q.max.z ? s.wz - q.max.z : 0);
+        const dist = Math.sqrt(dx * dx + dy * dy + dz * dz) / ws;
+        if (dist < nearM) { nearM = dist; nearI = k; }
+      }
+    }
     const groundOk = s.clearance == null || s.clearance > SKIM_GROUND_M;
     const closeNow = armed && !inVol && !nearVol && nearM < SKIM_M && spd >= SKIM_SPD && groundOk && t - lastBox > UNDER_BOX_QUIET_S;
     const overSlide = rampTop != null || overG >= 0 || t - st.lastRamp <= SLIDE_LATCH_S;
@@ -781,9 +810,9 @@ export function createAngleLine(opt) {
     else if (st.skimT > 0 || st.skimT0) { st.skimOff += c.dt; if (st.skimOff > SKIM_GRACE_S) { st.skimT = 0; st.skimT0 = 0; st.skimRamp = 0; } }
     if (!st.skimHold && st.skimT >= SKIM_HOLD_S && st.skimCd <= 0) {
       st.skimCd = SKIM_CD_S;
-      let face = o.proxFace ? o.proxFace(s.colliders, d.clr.nearI, s.wx, s.wy, s.wz, ws) : 'n' + d.clr.nearI;
-      if (face && /^[xyz][+-]\d+$/.test(face) && B[d.clr.nearI] && B[d.clr.nearI][0] === B[d.clr.nearI][0]) face = face.slice(0, 2) + skimRoot(face.slice(0, 2), d.clr.nearI);   // M2
-      st.skimHold = { key: face || ('box' + d.clr.nearI), obj: bgrp[d.clr.nearI] != null ? bgrp[d.clr.nearI] : -1, nearI: d.clr.nearI, t0: st.skimT0 || t, h0: t, pos, note: nearM.toFixed(2) + ' m @' + spd.toFixed(1), lastClose: t, ramp: !!st.skimRamp };
+      let face = o.proxFace ? o.proxFace(s.colliders, nearI, s.wx, s.wy, s.wz, ws) : 'n' + nearI;
+      if (face && /^[xyz][+-]\d+$/.test(face) && B[nearI] && B[nearI][0] === B[nearI][0]) face = face.slice(0, 2) + skimRoot(face.slice(0, 2), nearI);   // M2
+      st.skimHold = { key: face || ('box' + nearI), obj: bgrp[nearI] != null ? bgrp[nearI] : -1, nearI, t0: st.skimT0 || t, h0: t, pos, note: nearM.toFixed(2) + ' m @' + spd.toFixed(1), lastClose: t, ramp: !!st.skimRamp };
       st.skimT = 0;
     }
     if (st.skimHold) {
@@ -906,6 +935,7 @@ export function createAngleLine(opt) {
     step, reset, flush, log: () => log.slice(), total: () => st.total,
     off() { st.on = false; },
     neverCount: () => st.neverN || 0,
+    slabCount: () => st.slabN || 0,
     noteCrash(t) { st.lastCrash = t; flowReset(t, 'crash'); },
     noteDisarm(by) { st.disarmBy = by || ''; },
     // An old trick paid on an Angle run (got > 0: Yaw Spin, Cradle or Dive): a flow link.

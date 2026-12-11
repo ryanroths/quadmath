@@ -54,9 +54,9 @@ function nearAuthored(vols, x, y, z, m) {
   return (vols || []).some((v) => x >= v.min.x - m && x <= v.max.x + m && y >= v.min.y - m && y <= v.max.y + m && z >= v.min.z - m && z <= v.max.z + m) ? 1 : 0;
 }
 
-// The ledger alone on the Playground (round4/ledger/neg/kin.mjs): positions in
-// metres, the detector's clearance scan for the Skim, a gap volume fed as
-// angPassed where a check passes one (o.pass).
+// The ledger alone on the Playground (round4/ledger/neg/kin.mjs), or on o.map: positions
+// in metres, the detector's clearance scan for the Skim, a gap volume fed as
+// angPassed where a check passes one (o.pass); clearance 'scan' reads the box top under the quad.
 function mk(opt = {}) {
   const mapId = opt.map || 'playground', M = MAPS[mapId];
   const A = L.createAngleLine({
@@ -75,7 +75,7 @@ function mk(opt = {}) {
       t, dt, running: o.running !== false, indoor: T.mapIsIndoor(mapId), ev: null, mapId,
       sample: {
         ws, wx: x * ws, wy: y * ws, wz: z * ws, vz, speed: spd, contactFlags: o.cf || 0, armed: o.armed !== false, disarmBy: o.by || '',
-        colliders: M.colliders, clearance: o.clearance != null ? o.clearance : Math.max(0, y - 0.03), gaps: M.gaps, qx: 0, qy: 0, ox: 0, oy: 0, oz: 0,
+        colliders: M.colliders, clearance: o.clearance === 'scan' ? Math.max(0, Math.min(y, clr.over / ws) - 0.03) : o.clearance != null ? o.clearance : Math.max(0, y - 0.03), gaps: M.gaps, qx: 0, qy: 0, ox: 0, oy: 0, oz: 0,
       },
       det: { gapFace: [], clr, angPassed: o.pass || null },
     });
@@ -246,6 +246,23 @@ test('Close pass (Warehouse rack): one straight pass along a rack face pays one 
   R.path([[-14.5, 1.2, 0.5], [-14.5, 1.2, -2.95]], 2.0); R.hold(-14.5, 1.2, -2.95, 3.0);
   R.path([[-14.0, 1.2, -2.95], [1.0, 1.2, -2.95]], 4.5); R.hold(1.5, 1.2, -4.5, 1.0);
   assert.deepEqual(paid(R.A, 'skim').map((r) => [r.key.slice(0, 2), r.pts]), [['z+', 50], ['z-', 38]]);
+});
+
+test('House ceiling and roof slab: a high pass under them pays no Under and no Skim; the shelf under the ceiling still pays', () => {
+  // The House's ceiling (box 251) and roof slab (box 265) span the whole house (222 m2 each, underside 2.70 m):
+  // a pass at 2.2-2.4 m over the kitchen island (top 0.90) is 0.3-0.5 m under them, a squeeze of 1.8 m.
+  for (const y of [2.2, 2.4]) {
+    const R = mk({ map: 'house' });
+    R.path([[-0.5, y, 3.8], [7.5, y, 3.8]], 4.5, { clearance: 'scan' }); R.hold(7.5, y, 3.8, 1.0, { clearance: 'scan' });
+    // (the rack frame's top bar, 1.80 m, is a real object under the line: its Skim from above may pay)
+    assert.deepEqual(paid(R.A).filter((r) => r.kind === 'under' || r.key.startsWith('y-')).map((r) => [r.kind, r.key, r.pts]), [], 'y ' + y);
+  }
+  // Must still pay: under the shelf (box 91, underside 2.29 m, 0.3 m2) at 1.88 m, over the bench (top 0.85).
+  const R = mk({ map: 'house' });
+  R.path([[0.5, 1.88, 2.2], [4.0, 1.88, 2.2]], 3.5, { clearance: 'scan' }); R.hold(4.5, 1.88, 3.5, 1.0, { clearance: 'scan' });
+  assert.deepEqual(paid(R.A, 'under').map((r) => [r.key, r.pts]), [['obj91', 30]]);
+  // The slabs (band groups of >= SLAB_M2 footprint, summed): none on the Playground.
+  assert.equal(mk().A.slabCount(), 0);
 });
 
 test('Slide: flown down 40, ridden out later the same slide +20 (to 60), a third time nothing', () => {
