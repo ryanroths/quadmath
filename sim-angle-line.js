@@ -1,0 +1,875 @@
+// SPDX-License-Identifier: GPL-3.0-or-later. Part of the QuadMath simulator; see SIM-NOTICE.txt.
+// QuadMath sim -- the Angle line: what an Angle run scores (round 4, owner
+// rulings 2026-12-10; notes/freestyle-board/angle-touch/round4/ledger/CHANGES.md).
+// Units: metres, seconds.
+//
+// Elements: Thread (an authored gap volume passed), Under (an overhead object,
+// not an authored volume), Skim (a close pass at thumb speed), Slide (an armed
+// ride or a fly-down on a slide), Perch (settled on a perch pad), Orbit (the
+// path winds 360 beside an object). Paid only on a run begun on an Angle board
+// on the bf core (sim-tricks.js run.angle), straight into the run score: a flat
+// ledger, no comboMul, never lost to a crash.
+//
+// The DETECTORS below decide WHAT paid and its base points (once a key, family
+// decay, merges, refusals): each paid element is a ROW { kind, key, base, t }.
+// The SHAPER (createShaper) turns rows into points (run-level decay of a kind,
+// the flow multiplier). It is causal and pure over the row list.
+//
+// Rulings carried (CHANGES.md section 1):
+//  R1 On an Angle run only ANGLE_OLD_PAY (Yaw Spin, Cradle, Dive) of the old
+//     tricks pay; every other old trick pays 0 and is not called (no pop). The
+//     old Orbit is replaced by the Angle Orbit below. (sim-tricks.js award.)
+//  R2 Angle runs only; Acro unchanged. R3 Thread (gaps) scores on Angle only.
+//  R4 Old Proximity pays 0 on Angle: a close pass is the Skim (50).
+//  R5 bf core only (ANGLE_CORE): a js-core run (the 85, or before the bf core
+//     loads) keeps the old rules and has no ledger. step() also does nothing on
+//     a sample without contactFlags (the js core's).
+//  R6 Slide stays 20 / 40 / 60.
+//  F1 Yaw Spin pays once a run on Angle (ANGLE_YAWSPIN_PER_RUN; sim-tricks.js).
+//  F2 Under never pays under a tree canopy (UNDER_NEVER: those boxes are not
+//     Under objects at any height, over the perimeter wall too).
+//  F3 One pass under an object that sits on authored gap volumes (the bridge
+//     deck on its piers) pays once, the larger: Thread total vs Under. A Skim of
+//     that object (its underside) in the same pass counts as its Under side.
+//
+// The page hands in what the maps know (createTricks o.angle): the Playground's
+// perch pads (PLAYGROUND.perches), each map's start (freestyleStart) and the
+// map box lists the never-Under boxes are read from (underNeverBoxes). This
+// file imports nothing.
+
+// =====================================================================
+// ANGLE RULES: every number the ledger reads.
+// =====================================================================
+// --- Which runs, which old tricks (sim-tricks.js reads these) ---
+export const ANGLE_CORE = 'bf';                    // R5: the ledger runs on this core only
+export const ANGLE_OLD_PAY = Object.freeze({ yawspin: 1, cradle: 1, dive: 1 });   // R1: old tricks still paid on Angle (Orbit -> Angle Orbit)
+export const ANGLE_YAWSPIN_PER_RUN = 1;            // F1: Yaw Spins paid in one Angle run; more are called, 0
+// --- Thread (R3) ---
+export const THREAD_PTS = Object.freeze([[0.45, 50], [0.8, 30], [1.6, 20], [Infinity, 10]]);   // base by the opening's smaller side
+export const THREAD_MIN_SPD = 1.5;                 // m/s through the volume
+export const THREAD_MERGE_S = 0.8;                 // volumes of one family passed within this are one pass
+export const THREAD_MERGE2 = 1.5, THREAD_MERGE3 = 2.0;   // x for a 2 / 3+ volume pass
+export const CLEAN_S = 0.3;                        // a box contact or crash this close before / after a pass refuses it (Thread, Under, Skim)
+export const THREAD_FAM_DECAY = Object.freeze([1, 0.75, 0.5, 0.25]);   // by the family's passes in the run
+export const CHAIN_AXIS_M = 1.0, CHAIN_OVERLAP = 0.4;   // volumes chained into one key (the tube's 14 pieces)
+// --- Under ---
+export const UNDER_PTS = 30;
+export const UNDER_MIN_GAP = 0.03, UNDER_MAX_ABOVE = 0.6;   // underside 0.03-0.6 m above the quad
+export const UNDER_MAX_GAP = 2.0;                  // ... and at most 2.0 m above the surface under the quad (a squeeze)
+export const UNDER_OFF_S = 0.3, UNDER_MIN_PATH = 0.6, UNDER_MIN_SPD = 2.0;
+export const UNDER_DECAY = Object.freeze([1, 0.75, 0.5, 0.5, 0.5]);
+export const UNDER_NEAR_VOL_M = 0.3;               // no Under inside or within 0.3 m of an authored volume (Thread pays there)
+export const UNDER_RAMP_QUIET_S = 0.5;             // no Under within 0.5 s of a ramp contact (Slide pays)
+export const UNDER_BOX_QUIET_S = 0.2;              // no Under / Skim within 0.2 s of a box contact
+// F2: boxes that are never an Under object (tree canopies), by map, from the map's own box list.
+export const UNDER_NEVER = Object.freeze({
+  playground: (b) => b.col === 'canopy',                                        // PLAYGROUND.boxes T1-T4 leaf + crown
+  house: (b) => b.feature === 'citrus tree' && b.part === 'canopy',             // HOUSE_YARD.boxes, the yard's citrus
+});
+// F3: one pass under an object sitting on authored volumes pays once, the larger.
+export const PASS_OVER_M = 0.3;                    // the object's underside within 0.3 m above the volume's top ...
+export const PASS_OVER_XZ = 0.05;                  // ... over it by > 5 cm on x and z
+// F3 applies to these gap families only (the ruling names the bridge). null = every volume with an object over it
+// (rails, tube, tower, monkey, gcube, arch, peek, swing, slide-under, gate-single, culvert, H1-H3 too): NOT ruled.
+export const PASS_ONCE_FAMILIES = Object.freeze(['bridge-pier']);
+// --- Skim (R4: the close pass; old Proximity pays 0 on Angle) ---
+export const SKIM_PTS = 50, SKIM_M = 0.5, SKIM_SPD = 3.5, SKIM_HOLD_S = 0.35, SKIM_GRACE_S = 0.12, SKIM_CD_S = 1.5, SKIM_TAIL_S = 0.3, SKIM_MAX_WAIT_S = 2.5;
+export const SKIM_GROUND_M = 0.12;                 // not within 0.12 m of the ground
+export const SKIM_DECAY = Object.freeze([1, 0.75, 0.5, 0.5, 0.5, 0.5]);
+export const CIRCLING_WOUND = 1.25 * Math.PI;      // a Skim on an object wound 5/8 of a lap (or orbited in ORBIT_WIN_S) is refused
+// --- Slide (R6: 20 / 40 / 60) ---
+export const SLIDE_SIT = 20, SLIDE_FLY = 40, SLIDE_RIDE = 60;
+export const SLIDE_BED_S = 0.5, SLIDE_MIN_M = 3.0, SLIDE_LATCH_S = 0.3, SLIDE_OVER_M = 1.5, SLIDE_MIN_DROP = 1.0;
+export const RIDE_EXIT_SPD = 1.2, RIDE_EXIT_CLR = 0.08;   // ride-out: armed, > 0.08 m clear, >= 1.2 m/s, 0.3 s off the slide
+export const SLIDE_ARMED_FRAC = 0.5, SLIDE_CRASH_S = 0.5;
+// --- Orbit (Angle Orbit; replaces the old Orbit on Angle) ---
+export const ORBIT_PTS = 75, ORBIT_PTS_IN = 100;
+export const ORBIT_WIDE = Object.freeze([[1.6, 1], [3.0, 0.6], [Infinity, 1 / 3]]);   // x by mean radius
+export const ORBIT_WIN_S = 8, ORBIT_MAX_R = 6, ORBIT_MIN_H = 1.0, ORBIT_MAX_SIDE = 5, ORBIT_MIN_SPD = 1.0;
+export const ORBIT_POLE_W = 0.5, ORBIT_POLE_R = 1.6, ORBIT_POLE_MUL = 1.25;
+export const ORBIT_DECAY = Object.freeze([1, 0.75, 0.5]);
+export const ORBIT_CLEAR_M = 0.15, ORBIT_BELOW_FRAC = 0.6, ORBIT_PLACE_M = 3.0, ORBIT_TICK_S = 0.04, ORBIT_CD_S = 1.0;
+// --- One pass, two elements (Under / Skim / Orbit on one object): the later pays the difference ---
+export const SAME_OBJ_S = 1.0, SAME_OBJ_M = 2.0;
+export const PASS_MEMORY = 20;                     // recent passes kept for the merges above
+// --- Geometry and timing details (round 3 values, named in round 4) ---
+export const ORBIT_BAND_M = 0.5;                   // an Orbit object counts while the quad is within 0.5 m of its height range
+export const CIRCLING_RECENT_S = 1.0;              // the wound test reads an orbit track updated in the last 1 s
+export const ROOFED_GAP_M = 0.3;                   // a slide with a slice > 0.3 m over another (the tube) is roofed: no fly-over Slide
+export const SLIDE_TOP_TOL_M = 0.05;               // slice top under the quad: within 5 cm above it still counts as under
+export const VZ_WINDOW_S = 0.1;                    // the floor-hit vz is the min over the 0.1 s before the contact
+export const BOX_HISTORY_S = 4;                    // box-contact times kept for the hit refusals
+export const BAND_TOL_M = 0.05, GROUP_TOL_M = 0.03; // band group: same top/bottom within 5 cm; touching within 3 cm
+export const OVERLAP_TOL_M = 0.05;                 // roofed slide: slices overlap > 5 cm; F3: the object's underside may sit 5 cm into the volume
+export const NEVER_MATCH_M = 0.02;                 // F2: a collider is a never-Under box when every corner is within 2 cm
+// --- Flow resets ---
+export const HIT_SPD = 2.0, HIT_GAP_S = 0.3;       // a box contact at >= 2 m/s, 0.3 s after the last one, is a hard hit
+export const FLOOR_VZ = -2.5;                      // a new floor contact at vz < -2.5 m/s
+export const DISARM_WAIT_S = 0.1, PERCH_DISARM_GRACE_S = 2;
+export const ANGLE_DT_FALLBACK = 0.004;            // sim-tricks.js: a step dt outside (0, 0.12) s is read as the 4 ms sample
+// --- Shaper ---
+export const SHAPE = Object.freeze({
+  run: Object.freeze({
+    thread: Object.freeze([1, 1, 1, 1, 1, 0.5, 0.5, 0.5, 0.5, 0.5, 0]),   // the 11th thread on pays 0
+  }),
+  cap: Object.freeze({ thread: 300 }),             // Thread base x run decay a run, before flow
+  flow: 'variety', flowStep: 0.2, flowCap: 1.6, flowGapS: 6, flowMinBase: 10,   // x(1 + 0.2 per extra kind in a 6 s chain), cap 1.6; rows under 10 neither link nor get flow
+  noFlow: Object.freeze({ perch: 1 }),
+  scale: Object.freeze({}),
+});
+// ---------------- Perch (round 2's rule, unchanged in round 4) ----------------
+// PERCH from settled contact. Replaces round 1's Perch,
+// which was keyed to the detector's 'land' (sim-tricks.js:3932: stick
+// throttle < 0.2 for 0.28 s), so a touch pilot who sets down with the thumb
+// just under hover sat armed and got nothing.
+//
+// Rule (every 4 ms trick sample, any throttle, armed or not):
+//   touching = box contact (contactFlags bit 1, value 2; sim-core-adapter.js:233)
+//              or clearance <= 0.03 m (a resting quad reads 0.000-0.002; the
+//              detector's own 0.08 m, sim-tricks.js:3710, would pay a 6 cm hover).
+//   settled  = touching (any box), speed < 0.25 m/s, |omega| < 1.0 rad/s, upright (body
+//              up-z >= 0.9, tilt <= 26 deg), CG 0..0.25 m over a PERCH PAD top.
+//   A perch pays when settled holds for settleS (0.5 s; 60 ms grace), if:
+//     - it came in by air (airborne >= airS within the 3 s before the pay),
+//     - it was armed within 0.5 s of the settle (a dead fall is not a landing),
+//     - no crash / hard box hit (the ledger's lastCrash) since 1.5 s before,
+//     - touchdown speed <= maxTouch (3.0 m/s: the fastest airborne sample in the
+//       0.25 s before each contact since the last >= airS flight; bounces count),
+//     - it left the last perch by air (>= airS, and >= 0.3 m up or down or >= 1 m across),
+//     - no ramp/slide contact (contactFlags bit 4) while settling,
+//     - the pad has not paid this run, and fewer than 4 perches have paid.
+// Pads (sittable boxes only: smaller side >= 0.3 m, so spokes, rims, crown posts,
+// gate bars, rails never count):
+//   Playground: only PLAYGROUND.perches (sim-playground.js:1198-1209). Pad = the
+//   sittable boxes at perch.top (+-3 cm) under (x, z), grown over touching
+//   sittable boxes at the same top. Key = the perch's name.
+//   Other maps: same-top sittable boxes within 0.5 m are one pad (a rack row);
+//   kept if it stands >= 0.8 m over the surface under it (the highest >= 4 m2 slab
+//   under its footprint, else the floor; the height bonus uses this too), group extent
+//   <= 4 m on its long side, no touching box rising 0.03-0.6 m over it (a step
+//   or ledge, not a summit), not the start pad. Key = the group's seed box.
+// Points by pad area (union of its sittable boxes) and height:
+//   area <= 0.5 m2: 50; <= 1.0 m2: 40; else 25;  + 5 per full metre over 2 m (cap +20).
+//   Decay by order paid in the run: [1, 0.75, 0.5, 0.25], 0 after the 4th.
+//   No flow multiplier on a perch (it is a stop): SHAPE.noFlow.
+export const PP = Object.freeze({
+  settleS: 0.5, graceS: 0.06, maxSpd: 0.25, maxOmega: 1.0, minUpZ: 0.9, clr: 0.03,
+  overMax: 0.25, overMin: -0.05, edge: 0.2,   // CG within 0.2 m of a sittable box (a hub-side spoke counts, a rim 1.8 m out does not)
+  airS: 0.5, maxTouch: 3.0, touchWinS: 0.25, armedWithinS: 0.5, cleanS: 1.5,
+  areaSmall: 0.5, areaMid: 1.0, ptsSmall: 50, ptsMid: 40, ptsBig: 25,
+  hPer: 5, hFrom: 2, hCap: 20,
+  decay: Object.freeze([1, 0.75, 0.5, 0.25, 0]),
+  minTop: 0.8, minSide: 0.3, maxGroup: 4.0, ledgeDh: 0.6, mergeGap: 0.5, slabArea: 4.0,
+});
+
+export function perchPoints(area, top) {
+  const base = area <= PP.areaSmall ? PP.ptsSmall : area <= PP.areaMid ? PP.ptsMid : PP.ptsBig;
+  return base + Math.min(PP.hCap, PP.hPer * Math.max(0, Math.floor(top - PP.hFrom)));
+}
+
+// A pad's extent on x and z, [x0, z0, x1, z1].
+function unionExt(B, boxes) {
+  let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9;
+  for (const j of boxes) { x0 = Math.min(x0, B[j][0]); x1 = Math.max(x1, B[j][3]); z0 = Math.min(z0, B[j][2]); z1 = Math.max(z1, B[j][5]); }
+  return [x0, z0, x1, z1];
+}
+// Its area (the union of its boxes, on a 2 cm grid) and extent.
+function unionArea(B, boxes) {
+  const [x0, z0, x1, z1] = unionExt(B, boxes);
+  const g = 0.02; let n = 0;
+  for (let x = x0 + g / 2; x < x1; x += g) for (let z = z0 + g / 2; z < z1; z += g) {
+    for (const j of boxes) { const b = B[j]; if (x >= b[0] && x <= b[3] && z >= b[2] && z <= b[5]) { n++; break; } }
+  }
+  return { area: n * g * g, ext: [x0, z0, x1, z1] };
+}
+
+export function buildPads(B, tags, mapId, perches, start) {
+  const ok = (i) => B[i] && B[i][0] === B[i][0] && tags[i] !== 'rampProxy' && tags[i] !== 'gate' && Math.min(B[i][3] - B[i][0], B[i][5] - B[i][2]) >= PP.minSide;
+  const sameTop = (i, top) => ok(i) && Math.abs(B[i][4] - top) <= 0.03;
+  const near = (a, b, g) => b[0] <= a[3] + g && b[3] >= a[0] - g && b[2] <= a[5] + g && b[5] >= a[2] - g;
+  const touch = (a, b) => near(a, b, 0.02);
+  let gap = 0.02;   // the Playground: touching boxes; other maps: same-top boxes within mergeGap are one pad (a rack row)
+  const grow = (seed, top) => {
+    const pad = new Set(seed); let grew = true;
+    while (grew) { grew = false; for (let i = 0; i < B.length; i++) { if (pad.has(i) || !sameTop(i, top)) continue; for (const j of pad) if (near(B[j], B[i], gap)) { pad.add(i); grew = true; break; } } }
+    return pad;
+  };
+  const pads = [], byBox = new Map(), refused = [];
+  const add = (pad) => { const u = unionArea(B, pad.boxes); pad.area = u.area; pad.ext = u.ext; pad.pts = perchPoints(pad.area, pad.hAbove != null ? pad.hAbove : pad.top); pads.push(pad); for (const i of pad.boxes) byBox.set(i, pad); };
+  if (mapId === 'playground' && perches) {
+    for (const p of perches) {
+      const seed = [];
+      for (let i = 0; i < B.length; i++) if (sameTop(i, p.top) && p.x >= B[i][0] - 0.01 && p.x <= B[i][3] + 0.01 && p.z >= B[i][2] - 0.01 && p.z <= B[i][5] + 0.01) seed.push(i);
+      if (!seed.length) { refused.push({ top: p.top, r: 'no sittable box under ' + p.name }); continue; }
+      add({ key: p.name, name: p.name, fam: p.f, top: p.top, boxes: grow(seed, p.top) });
+    }
+    return { pads, byBox, refused };
+  }
+  gap = PP.mergeGap;
+  const seen = new Set();
+  const order = [...B.keys()].filter(ok).sort((a, b) => B[b][4] - B[a][4]);
+  for (const i of order) {
+    if (seen.has(i)) continue;
+    const top = B[i][4];
+    const boxes = grow([i], top);
+    for (const j of boxes) seen.add(j);
+    const ext = unionExt(B, boxes);   // the extent only: the area is read for a kept pad alone (add)
+    const long = Math.max(ext[2] - ext[0], ext[3] - ext[1]);
+    let base = 0;
+    for (let k = 0; k < B.length; k++) { const b = B[k]; if (!b || !(b[0] === b[0]) || boxes.has(k) || b[4] > top - 0.05) continue; if ((b[3] - b[0]) * (b[5] - b[2]) < PP.slabArea) continue; if (b[0] < ext[2] && b[3] > ext[0] && b[2] < ext[3] && b[5] > ext[1]) base = Math.max(base, b[4]); }
+    const hAbove = top - base;
+    let r = hAbove < PP.minTop ? 'low' : long > PP.maxGroup ? 'long top' : null;
+    if (!r) {
+      outer: for (let k = 0; k < B.length; k++) {
+        const b = B[k];
+        if (!b || !(b[0] === b[0]) || boxes.has(k) || tags[k] === 'gate') continue;
+        const dh = b[4] - top;
+        if (dh > 0.03 && dh <= PP.ledgeDh) for (const j of boxes) if (touch(B[j], b)) { r = 'ledge/step'; break outer; }
+      }
+    }
+    if (!r && start && Math.abs(top - start.y) < 0.3 && start.x >= ext[0] - 1 && start.x <= ext[2] + 1 && start.z >= ext[1] - 1 && start.z <= ext[3] + 1) r = 'start pad';
+    if (r) { refused.push({ top, r, n: boxes.size, ext, hAbove }); continue; }
+    add({ key: 'top' + i + '@' + top.toFixed(2), name: 'top@' + top.toFixed(2) + ' (+' + hAbove.toFixed(2) + ') ' + (ext[2] - ext[0]).toFixed(1) + 'x' + (ext[3] - ext[1]).toFixed(1), top, boxes, hAbove });
+  }
+  return { pads, byBox, refused };
+}
+
+export function createPerch(opt) {
+  const o = opt || {};
+  let memo = null, memoMap = null, P = null;
+  const st = {};
+  function reset() { st.paid = Object.create(null); st.n = 0; st.ep = null; st.airT = 0; st.lastAirLong = -1e9; st.lastArmed = -1e9; st.leftOk = true; st.lift = null; st.lastPerch = -1e9; st.spdHist = []; st.wasContact = false; st.touchMax = 0; }
+  reset();
+  function step(c, B, tags, pay, refuse, lastCrash) {
+    if (memo !== B || memoMap !== c.mapId) { memo = B; memoMap = c.mapId; P = buildPads(B, tags, c.mapId, o.perches, o.start ? o.start(c.mapId) : null); }
+    const s = c.sample, t = c.t, ws = s.ws || 3.5, dt = c.dt;
+    const px = s.wx / ws, py = s.wy / ws, pz = s.wz / ws;
+    const spd = s.speed || 0, om = Math.hypot(s.ox || 0, s.oy || 0, s.oz || 0);
+    const upZ = 1 - 2 * ((s.qx || 0) ** 2 + (s.qy || 0) ** 2);
+    const cf = s.contactFlags | 0;
+    const contact = (s.clearance != null ? s.clearance : 1) <= PP.clr || (cf & 2) !== 0;
+    if (s.armed) st.lastArmed = t;
+    if (!contact) { st.spdHist.push([t, spd]); while (st.spdHist.length && st.spdHist[0][0] < t - PP.touchWinS) st.spdHist.shift(); }
+    if (contact && !st.wasContact) {
+      const v = st.spdHist.reduce((m, h) => Math.max(m, h[1]), spd);
+      if (st.airT >= PP.airS) st.touchMax = v; else st.touchMax = Math.max(st.touchMax, v);
+      st.spdHist.length = 0;
+    }
+    st.wasContact = contact;
+    if (!contact) { st.airT += dt; if (st.airT >= PP.airS) st.lastAirLong = t; } else st.airT = 0;
+    if (!st.leftOk && st.lift && !contact && st.airT >= PP.airS && (Math.abs(py - st.lift[1]) >= 0.3 || Math.hypot(px - st.lift[0], pz - st.lift[2]) >= 1.0)) st.leftOk = true;
+    let pad = null, box = -1;
+    if (contact) {
+      for (const [i, pd] of P.byBox) {
+        const b = B[i];
+        if (px >= b[0] - PP.edge && px <= b[3] + PP.edge && pz >= b[2] - PP.edge && pz <= b[5] + PP.edge && py - b[4] >= PP.overMin && py - b[4] <= PP.overMax) {
+          if (!pad || b[4] > B[box][4]) { pad = pd; box = i; }
+        }
+      }
+    }
+    const still = spd < PP.maxSpd && om < PP.maxOmega && upZ >= PP.minUpZ;
+    if (contact && pad && still && !(cf & 4)) {   // never on a slide/ramp contact (round 1 guard)
+      if (!st.ep || st.ep.key !== pad.key) st.ep = { key: pad.key, pad, box, t0: t, held: 0, off: 0, pos: [px, py, pz] };
+      st.ep.held += dt; st.ep.off = 0;
+      if (st.ep.held >= PP.settleS && !st.ep.done) { st.ep.done = true; settle(st.ep, t); }
+    } else if (st.ep) {
+      st.ep.off += dt;
+      if (st.ep.off > PP.graceS) st.ep = null;
+    }
+    function settle(ep, now) {
+      if (!c.running) return;
+      const k = ep.key, pd = ep.pad;
+      const note = 'top ' + pd.top.toFixed(2) + ' m, area ' + pd.area.toFixed(2) + ' m2, thr ' + (s.throttle || 0).toFixed(2) + (s.armed ? ' armed' : ' disarmed') + ', v ' + spd.toFixed(2) + ', touch ' + st.touchMax.toFixed(1) + ' m/s';
+      const leftOk = st.leftOk;
+      st.leftOk = false; st.lift = ep.pos;
+      if (now - st.lastAirLong > 3 + PP.settleS) return refuse('perch', k, now, 'not flown in (no air in 3 s)');
+      if (ep.t0 - st.lastArmed > PP.armedWithinS) return refuse('perch', k, now, 'disarmed fall');
+      if (lastCrash() >= ep.t0 - PP.cleanS) return refuse('perch', k, now, 'crash / hard hit before');
+      if (st.touchMax > PP.maxTouch) return refuse('perch', k, now, 'hard landing ' + st.touchMax.toFixed(1) + ' m/s');
+      if (!leftOk) return refuse('perch', k, now, 'never left the last perch');
+      if (st.paid[k]) return refuse('perch', k, now, 'same perch again');
+      const dec = PP.decay[Math.min(st.n, PP.decay.length - 1)];
+      if (!dec) return refuse('perch', k, now, 'perches spent (4 a run)');
+      st.n++; st.paid[k] = 1; st.lastPerch = now;
+      pay('perch', k, pd.pts * dec, now, ep.pos, note + ', base ' + pd.pts + ' x' + dec);
+    }
+  }
+  return { step, reset, pads: () => P, settling: () => !!st.ep, lastPerch: () => st.lastPerch };
+}
+
+// ---------------- The shaper (run-level decay + flow) ----------------
+// S.run[kind]: multiplier by the kind's paid count in the run (index = count
+// before this one; past the end, the last value). S.flow: 'variety' (x by the
+// distinct kinds in the current chain), 'links' (round 1: x by links), 'none'.
+// S.cap[kind]: the most that kind's base x run decay can add up to in a run.
+export function createShaper(S0) {
+  const S = S0 || SHAPE;
+  const st = {};
+  function reset() { st.n = Object.create(null); st.sum = Object.create(null); st.kinds = new Map(); st.last = -1e9; st.k = 0; st.paid = new Map(); st.lid = 0; }
+  reset();
+  function flowMul(t, kind, id) {
+    if (S.flow === 'none') return 1;
+    if (t - st.last > S.flowGapS) { st.kinds = new Map(); st.k = 0; }
+    st.last = t;
+    if (S.flow === 'links') { st.k += 1; return Math.min(S.flowCap, 1 + S.flowStep * (st.k - 1)); }
+    if (!st.kinds.has(kind)) st.kinds.set(kind, new Set());
+    st.kinds.get(kind).add(id);
+    return Math.min(S.flowCap, 1 + S.flowStep * (st.kinds.size - 1));
+  }
+  // row: { id, kind, base, t } | { kind: 'void', ref } | { kind: 'reset', t } | { kind: 'link', t, what }
+  // (round 4 writes no 'void' row: only Proximity and Trippy voided, and both pay 0 on Angle.)
+  function apply(row) {
+    if (row.kind === 'reset') { st.kinds = new Map(); st.k = 0; st.last = -1e9; return 0; }
+    if (row.kind === 'link') { flowMul(row.t, 'trick', 'L' + (++st.lid)); return 0; }
+    if (row.kind === 'void') {
+      const p = st.paid.get(row.ref) || 0; st.paid.set(row.ref, 0);
+      for (const [k, ids] of st.kinds) if (ids.delete(row.ref) && !ids.size) st.kinds.delete(k);
+      return -p;
+    }
+    const tab = S.run[row.kind];
+    const n = st.n[row.kind] || 0; st.n[row.kind] = n + 1;
+    const rd = tab ? (n < tab.length ? tab[n] : tab[tab.length - 1]) : 1;
+    const sc = S.scale && S.scale[row.kind] != null ? S.scale[row.kind] : 1;
+    let b = row.base * rd * sc;
+    const cap = S.cap && S.cap[row.kind];
+    if (cap != null) { const had = st.sum[row.kind] || 0; b = Math.max(0, Math.min(b, cap - had)); st.sum[row.kind] = had + b; }
+    const minB = S.flowMinBase || 0;
+    const mul = b > 0 && b >= minB ? (S.noFlow[row.kind] ? 1 : flowMul(row.t, row.kind, row.id)) : 1;
+    const raw = b * mul;
+    const pts = raw > 0 ? Math.max(1, Math.round(raw)) : 0;
+    st.paid.set(row.id, pts);
+    row.rd = rd; row.mul = +mul.toFixed(2);
+    return pts;
+  }
+  return { apply, reset };
+}
+
+export function family(name) {
+  let s = String(name || '').split(',')[0].replace(/\s*\(.*?\)\s*/g, ' ').trim();
+  const tok = /^([NSEW]{1,2}\d*[lu]?|[A-Z]?\d+(\.\d+)?[a-z]?|top|begin|single|west|east|middle|front|back)$/i;
+  for (let k = 0; k < 4; k++) {
+    const m = s.match(/^(.*?)[-\s]+([^-\s]+)$/);
+    if (!m || !tok.test(m[2])) break;
+    s = m[1];
+  }
+  return s.toLowerCase();
+}
+
+function unionFind(n) {
+  const par = new Int32Array(n); for (let i = 0; i < n; i++) par[i] = i;
+  const f = (i) => { while (par[i] !== i) { par[i] = par[par[i]]; i = par[i]; } return i; };
+  return { f, join: (a, b) => { const ra = f(a), rb = f(b); if (ra !== rb) par[rb] = ra; } };
+}
+// Touching boxes of one tag (the slide's slices are one).
+function groupIds(B, tags, band) {
+  const n = B.length, U = unionFind(n);
+  const ord = [...Array(n).keys()].sort((a, b) => B[a][0] - B[b][0]);
+  const e = GROUP_TOL_M;
+  for (let u = 0; u < n; u++) {
+    const a = B[ord[u]];
+    for (let v = u + 1; v < n; v++) {
+      const b = B[ord[v]];
+      if (b[0] > a[3] + e) break;
+      if (tags[ord[u]] !== tags[ord[v]]) continue;
+      if (b[1] > a[4] + e || b[4] < a[1] - e || b[2] > a[5] + e || b[5] < a[2] - e) continue;
+      // band: same top and bottom (+-5 cm) too (a deck run is one object; a post is not its deck)
+      if (band && tags[ord[u]] !== 'rampProxy' && (Math.abs(a[4] - b[4]) > BAND_TOL_M || Math.abs(a[1] - b[1]) > BAND_TOL_M)) continue;
+      U.join(ord[u], ord[v]);
+    }
+  }
+  const g = new Int32Array(n);
+  for (let i = 0; i < n; i++) g[i] = U.f(i);
+  return g;
+}
+// Thread chains: same family, same pass axis, overlapping >= CHAIN_OVERLAP of the
+// smaller cross-section on both other axes, <= CHAIN_AXIS_M apart along the axis.
+export function chainIds(gaps, ws) {
+  const V = (gaps || []).map((g) => ({ fam: family(g.name), ax: 'xyz'.indexOf(g.axis), b: [g.min.x / ws, g.min.y / ws, g.min.z / ws, g.max.x / ws, g.max.y / ws, g.max.z / ws] }));
+  const U = unionFind(V.length);
+  for (let i = 0; i < V.length; i++) for (let j = i + 1; j < V.length; j++) {
+    const a = V[i], c = V[j];
+    if (a.fam !== c.fam || a.ax !== c.ax || a.ax < 0) continue;
+    let ok = true;
+    for (let k = 0; k < 3 && ok; k++) {
+      if (k === a.ax) { const gap = Math.max(0, c.b[k] - a.b[k + 3], a.b[k] - c.b[k + 3]); if (gap > CHAIN_AXIS_M) ok = false; continue; }
+      const ov = Math.min(a.b[k + 3], c.b[k + 3]) - Math.max(a.b[k], c.b[k]);
+      const sm = Math.min(a.b[k + 3] - a.b[k], c.b[k + 3] - c.b[k]);
+      if (!(ov >= CHAIN_OVERLAP * sm)) ok = false;
+    }
+    if (ok) U.join(i, j);
+  }
+  const byName = Object.create(null);
+  (gaps || []).forEach((g, i) => { byName[g.name] = 'c' + U.f(i); });
+  return byName;
+}
+
+// o: { perches, start(mapId) -> {x, y, z} metres | null, perchOn, proxFace, nearAuthored,
+//      onPay(pts, kind, row), shape, underNever(mapId) -> [[x0, y0, z0, x1, y1, z1], ...] metres (F2) }
+export function createAngleLine(opt) {
+  const o = opt || {};
+  const log = [];
+  const shaper = createShaper(o.shape || SHAPE);
+  const perch = createPerch({ perches: o.perches, start: o.start });
+  let memoCols = null, memoMap = null, memoN = -1, B = null, tags = null, grp = null, bgrp = null, orbC = null, roofed = null, memoGaps = null, chain = null;
+  let never = null, gapOver = null, overGapG = null;
+  const st = {};
+  let rowId = 0;
+  function reset() {
+    st.paidChain = Object.create(null); st.famN = Object.create(null); st.pend = null;
+    st.under = null; st.underPaid = Object.create(null); st.underN = 0;
+    st.skimT = 0; st.skimOff = 0; st.skimCd = 0; st.skimFace = Object.create(null); st.skimN = 0; st.skimHold = null;
+    st.ride = null; st.slidePaid = Object.create(null);
+    st.orb = new Map(); st.orbPaid = []; st.orbN = 0; st.orbCd = 0; st.orbPaidAt = []; st.skimRamp = 0; st.skimT0 = 0;
+    st.lastCrash = -1e9; st.vzH = []; st.wasArmed = false; st.disarmAt = null; st.boxT = []; st.lastRamp = -1e9; st.wasFloor = false; st.lastFloor = -1e9;
+    st.t = 0; st.recent = []; st.passes = [];
+    st.disarmBy = ''; st.total = 0; st.on = true;
+    perch.reset(); shaper.reset();
+    log.length = 0;
+  }
+  reset();
+  function prep(cols, ws, gaps, mapId) {
+    // The page's colliders are one array refilled in place (sim.html restoreColliders): its length is in the memo too.
+    const nCols = cols ? cols.length : 0;
+    const colsNew = memoCols !== cols || memoMap !== mapId || memoN !== nCols;
+    if (colsNew) {
+      memoCols = cols; memoMap = mapId; memoN = nCols; B = []; tags = [];
+      for (const c of cols || []) {
+        if (!c || !c.min || !c.max || c._tag === 'gate') { B.push([NaN, NaN, NaN, NaN, NaN, NaN]); tags.push('x'); continue; }
+        B.push([c.min.x / ws, c.min.y / ws, c.min.z / ws, c.max.x / ws, c.max.y / ws, c.max.z / ws]);
+        tags.push(c._tag || 'map');
+      }
+      grp = groupIds(B, tags, false);
+      bgrp = groupIds(B, tags, true);
+      roofed = new Set();
+      const R = []; for (let i = 0; i < B.length; i++) if (tags[i] === 'rampProxy') R.push(i);
+      for (const i of R) for (const j of R) {
+        if (i === j || grp[i] !== grp[j] || roofed.has(grp[i])) continue;
+        const a = B[i], b = B[j];
+        if (Math.min(a[3], b[3]) - Math.max(a[0], b[0]) > OVERLAP_TOL_M && Math.min(a[5], b[5]) - Math.max(a[2], b[2]) > OVERLAP_TOL_M && b[1] - a[4] > ROOFED_GAP_M) roofed.add(grp[i]);
+      }
+      orbC = [];
+      for (let i = 0; i < B.length; i++) {
+        const b = B[i];
+        if (!(b[0] === b[0]) || tags[i] === 'rampProxy') continue;
+        const w = Math.max(b[3] - b[0], b[5] - b[2]), h = b[4] - b[1];
+        if (h >= ORBIT_MIN_H && w <= ORBIT_MAX_SIDE) orbC.push(i);
+      }
+      // F2: the map's never-Under boxes (tree canopies), matched to colliders by their corners (+-2 cm).
+      never = new Uint8Array(B.length);
+      const nv = o.underNever ? o.underNever(mapId) || [] : [];
+      for (const q of nv) for (let i = 0; i < B.length; i++) {
+        const b = B[i];
+        if (Math.abs(b[0] - q[0]) <= NEVER_MATCH_M && Math.abs(b[1] - q[1]) <= NEVER_MATCH_M && Math.abs(b[2] - q[2]) <= NEVER_MATCH_M && Math.abs(b[3] - q[3]) <= NEVER_MATCH_M && Math.abs(b[4] - q[4]) <= NEVER_MATCH_M && Math.abs(b[5] - q[5]) <= NEVER_MATCH_M) never[i] = 1;
+      }
+      st.neverN = never.reduce((a, v) => a + v, 0);
+    }
+    if (memoGaps !== gaps) { memoGaps = gaps; chain = chainIds(gaps, ws); gapOver = null; }
+    if (colsNew || !gapOver) {
+      // F3: gapOver[name] = the band groups whose underside sits 0..PASS_OVER_M over the volume's top, over it on x and z.
+      gapOver = Object.create(null); overGapG = new Set();
+      for (const g of gaps || []) {
+        if (PASS_ONCE_FAMILIES && !PASS_ONCE_FAMILIES.includes(family(g.name))) continue;
+        const v = [g.min.x / ws, g.min.y / ws, g.min.z / ws, g.max.x / ws, g.max.y / ws, g.max.z / ws];
+        const s = new Set();
+        for (let i = 0; i < B.length; i++) {
+          const b = B[i];
+          if (!(b[0] === b[0]) || never[i]) continue;
+          const dy = b[1] - v[4];
+          if (dy < -OVERLAP_TOL_M || dy > PASS_OVER_M) continue;
+          if (Math.min(v[3], b[3]) - Math.max(v[0], b[0]) > PASS_OVER_XZ && Math.min(v[5], b[5]) - Math.max(v[2], b[2]) > PASS_OVER_XZ) { s.add(bgrp[i]); overGapG.add(bgrp[i]); }
+        }
+        if (s.size) gapOver[g.name] = s;
+      }
+    }
+  }
+  function emit(row) {
+    if (!st.on) return 0;
+    row.id = ++rowId;
+    const pts = shaper.apply(row);
+    row.pts = pts;
+    st.total += pts;
+    log.push(row);
+    if (pts && o.onPay) o.onPay(pts, row.kind, row);
+    return pts;
+  }
+  function pay(kind, key, base, t, pos, note, extra) {
+    const row = Object.assign({ t: +t.toFixed(2), kind, key, base: +base.toFixed(2), pos: (pos || []).map((v) => +v.toFixed(2)), note: note || '' }, extra || {});
+    emit(row);
+    return row;
+  }
+  function refuse(kind, key, t, why) { if (st.on) log.push({ t: +t.toFixed(2), kind, key, pts: 0, note: why, refused: 1 }); }
+  function flowReset(t, why) { emit({ t: +t.toFixed(2), kind: 'reset', key: why, note: why }); }
+  // Under/Skim/Orbit on one object within SAME_OBJ_S: the later pays what it beats the earlier by.
+  function sameObj(kind, obj, t0, t1, ends) {
+    for (let k = st.recent.length - 1; k >= 0; k--) {
+      const r = st.recent[k];
+      if (r.kind === kind) continue;
+      if (!(r.t1 >= t0 - SAME_OBJ_S && t1 >= r.t0 - SAME_OBJ_S)) continue;
+      let near = r.obj === obj && obj >= 0;
+      for (const a of r.ends) for (const b of ends) if (Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) <= SAME_OBJ_M) near = true;
+      if (near) return r;
+    }
+    return null;
+  }
+  function payPass(kind, key, base, t, note, obj, t0, ends, extra) {
+    const prev = sameObj(kind, obj, t0, t, ends);
+    const rec = { kind, obj, t0, t1: t, ends, base, key };
+    st.recent.push(rec); if (st.recent.length > PASS_MEMORY) st.recent.shift();
+    if (prev) {
+      const up = base - prev.base;
+      rec.base = Math.max(base, prev.base);
+      if (up <= 0) { refuse(kind, key, t, 'same pass as ' + prev.kind + ' (' + prev.key + ')'); return null; }
+      return pay(kind, key, up, t, ends[0], note + ' (upgrade of ' + prev.kind + ' ' + prev.key + ')', extra);
+    }
+    return pay(kind, key, base, t, ends[0], note, extra);
+  }
+  // F3: the pass record under an object that sits on authored volumes: { gs, t0, t1, thr, under, paid }.
+  // Each Thread / Under of the pass adds to it; the pass pays max(thread total, Under), so each pays its increase.
+  function passOf(gs, t0, t1) {
+    for (const r of st.passes) {
+      if (!(t0 <= r.t1 + SAME_OBJ_S && t1 >= r.t0 - SAME_OBJ_S)) continue;
+      let hit = false; for (const g of gs) if (r.gs.has(g)) { hit = true; break; }
+      if (!hit) continue;
+      for (const g of gs) r.gs.add(g);
+      r.t0 = Math.min(r.t0, t0); r.t1 = Math.max(r.t1, t1);
+      return r;
+    }
+    const r = { gs: new Set(gs), t0, t1, thr: 0, under: 0, paid: 0 };
+    st.passes.push(r); if (st.passes.length > PASS_MEMORY) st.passes.shift();
+    return r;
+  }
+
+  // ---- Thread
+  function finishThread(p, now, running) {
+    if (!running) return;
+    const lab = p.names.join('+');
+    if (st.boxT.some((x) => x >= p.first - CLEAN_S && x <= p.last + CLEAN_S)) return refuse('thread', lab, now, 'scraped');
+    if (st.lastCrash >= p.first - CLEAN_S) return refuse('thread', lab, now, 'crash');
+    const ch = [...new Set(p.names.map((n) => chain[n] || n))];
+    const fresh = ch.filter((c) => !st.paidChain[c]);
+    if (!fresh.length) return refuse('thread', lab, now, 'same gate again');
+    for (const c of ch) st.paidChain[c] = 1;
+    const k = st.famN[p.fam] || 0;
+    const dec = THREAD_FAM_DECAY[k] || 0;
+    st.famN[p.fam] = k + 1;
+    if (!dec) return refuse('thread', lab, now, 'family spent');
+    let base = THREAD_PTS[THREAD_PTS.length - 1][1];
+    for (const [lim, pts] of THREAD_PTS) if (p.side <= lim) { base = pts; break; }
+    const nv = p.names.length;
+    const m = nv >= 3 ? THREAD_MERGE3 : nv === 2 ? THREAD_MERGE2 : 1;
+    let val = base * m * dec, note = 'opening ' + p.side.toFixed(2) + ' m, ' + nv + ' vol';
+    // F3: a volume under an object: this pass's Thread total vs its Under, the larger.
+    const gs = new Set(); for (const n of p.names) if (gapOver && gapOver[n]) for (const g of gapOver[n]) gs.add(g);
+    if (gs.size) {
+      const r = passOf(gs, p.first, now);
+      r.thr += val;
+      const inc = Math.max(r.thr, r.under) - r.paid;
+      r.paid += Math.max(0, inc);
+      if (inc <= 1e-9) return refuse('thread', p.fam + ':' + lab, now, 'same pass as Under (one pass pays once, the larger)');
+      if (inc < val - 1e-9) note += ' (pass: threads ' + r.thr.toFixed(0) + ' over Under ' + r.under.toFixed(0) + ')';
+      val = inc;
+    }
+    pay('thread', p.fam + ':' + lab, val, now, p.pos, note, { vols: nv });
+  }
+  // A5: a box contact or a crash in [t0 - CLEAN_S, t] refuses Under and Skim, as it does Thread.
+  function hitIn(t0, t) { return st.boxT.some((x) => x >= t0 - CLEAN_S && x <= t) || st.lastCrash >= t0 - CLEAN_S; }
+  // A4: is the quad circling the object of box nearI?
+  function circling(nearI, t) {
+    if (nearI == null || nearI < 0 || !bgrp) return false;
+    const g = bgrp[nearI];
+    if (st.orbPaidAt.some((q) => q.g === g && t - q.t <= ORBIT_WIN_S)) return true;
+    for (const [i, e] of st.orb) if (bgrp[i] === g && e.wound >= CIRCLING_WOUND && t - (e.t || 0) <= CIRCLING_RECENT_S) return true;
+    return false;
+  }
+  function finishUnder(u, t, running) {
+    if (!running || u.len < UNDER_MIN_PATH) return;
+    if (st.underPaid[u.g]) return refuse('under', 'obj' + u.g, t, 'same object again');
+    if (hitIn(u.t0, t)) return refuse('under', 'obj' + u.g, t, 'hit in the pass');
+    st.underPaid[u.g] = 1;
+    const dec = UNDER_DECAY[st.underN] || 0;
+    if (!dec) return refuse('under', 'obj' + u.g, t, 'unders spent');
+    let base = UNDER_PTS * dec, note = u.len.toFixed(1) + ' m under';
+    // F3: an object on authored volumes (the bridge deck): this pass pays max(thread total, Under).
+    if (overGapG && overGapG.has(u.g)) {
+      const r = passOf([u.g], u.t0, t);
+      r.under = Math.max(r.under, base);
+      const inc = Math.max(r.thr, r.under) - r.paid;
+      if (inc <= 1e-9) return refuse('under', 'obj' + u.g, t, 'same pass as Thread ' + r.thr.toFixed(0) + ' (one pass pays once, the larger)');
+      r.paid += inc;
+      if (inc < base - 1e-9) note += ' (pass: Under over threads ' + r.thr.toFixed(0) + ')';
+      base = inc;
+    }
+    st.underN++;
+    payPass('under', 'obj' + u.g, base, t, note, u.g, u.t0, [u.pos, [u.x, u.pos[1], u.z]]);
+  }
+  function finishSkim(h, t, running) {
+    if (!running) return;
+    if (h.ramp) return refuse('skim', h.key, t, 'over a slide (Slide pays the descent)');   // A1
+    if (hitIn(h.t0, t)) return refuse('skim', h.key, t, 'hit in the pass');                  // A5
+    if (circling(h.nearI, t)) return refuse('skim', h.key, t, 'circling this object (Orbit pays)');   // A4
+    if (st.skimFace[h.key]) return refuse('skim', h.key, t, 'same surface');
+    st.skimFace[h.key] = 1;
+    const dec = SKIM_DECAY[st.skimN] || 0;
+    if (!dec) { st.skimN++; return refuse('skim', h.key, t, 'skims spent'); }
+    let base = SKIM_PTS * dec, note = h.note;
+    // F3: a Skim of an object on authored volumes (the bridge deck's underside) is that pass's Under side.
+    if (overGapG && overGapG.has(h.obj)) {
+      const r = passOf([h.obj], h.t0, t);
+      r.under = Math.max(r.under, base);
+      const inc = Math.max(r.thr, r.under) - r.paid;
+      if (inc <= 1e-9) return refuse('skim', h.key, t, 'same pass as Thread ' + r.thr.toFixed(0) + ' (one pass pays once, the larger)');
+      r.paid += inc;
+      if (inc < base - 1e-9) note += ' (pass: over threads ' + r.thr.toFixed(0) + ')';
+      base = inc;
+    }
+    st.skimN++;
+    payPass('skim', h.key, base, t, note, h.obj, h.t0, [h.pos, h.endPos || h.pos]);
+  }
+  function finishRide(r, t, running) {
+    if (!running) return;
+    const drop = r.top0 != null && r.topMin != null ? r.top0 - r.topMin : 0;
+    const g = r.g;
+    const key = 'ramp' + g;
+    if (g < 0) return refuse('slide', key, t, 'no slide under the ride');
+    if (r.net < SLIDE_MIN_M) return refuse('slide', key, t, 'short ride ' + r.net.toFixed(1) + ' m along');
+    if (drop < SLIDE_MIN_DROP) return refuse('slide', key, t, 'not down the slide (drop ' + drop.toFixed(1) + ' m)');
+    if (r.armedT < SLIDE_ARMED_FRAC * r.allT) return refuse('slide', key, t, 'dead ride (Slide Disarm, #383)');
+    if (st.lastCrash > r.t0 - SLIDE_CRASH_S) return refuse('slide', key, t, 'crash');
+    const bed = r.bedT >= SLIDE_BED_S;
+    const out = bed && r.exit && r.exit.armed && r.exit.clr > RIDE_EXIT_CLR && r.exit.spd >= RIDE_EXIT_SPD;
+    const typ = bed ? (out ? 'ride' : 'sit') : 'fly';
+    const val = typ === 'ride' ? SLIDE_RIDE : typ === 'sit' ? SLIDE_SIT : SLIDE_FLY;
+    const had = st.slidePaid[g] || 0;
+    if (had >= val) return refuse('slide', key, t, 'same slide again (' + typ + ')');
+    st.slidePaid[g] = val;
+    pay('slide', key, val - had, t, r.pos, (typ === 'ride' ? 'ridden out ' : typ === 'sit' ? 'sat down ' : 'flown down ') + r.net.toFixed(1) + ' m along, drop ' + drop.toFixed(1) + (r.easyT > 0 ? ', Easy-landed ' + r.easyT.toFixed(2) + ' s' : '') + (r.exit ? ', exit ' + r.exit.spd.toFixed(1) + ' m/s clr ' + r.exit.clr.toFixed(2) : '') + (had ? ' (upgrade of ' + had + ')' : ''), { sub: typ });
+  }
+
+  // Per step. ctx: { t, dt, sample, det, ev, indoor, running, mapId }
+  function step(c) {
+    const s = c.sample, d = c.det, t = c.t, ws = s.ws || 3.5;
+    if (s.contactFlags == null) return;   // R5: a js-core sample (no contact flags): no ledger
+    st.t = t;
+    prep(s.colliders, ws, s.gaps, c.mapId);
+    const px = s.wx / ws, py = s.wy / ws, pz = s.wz / ws, spd = s.speed || 0;
+    const pos = [px, py, pz];
+    const running = c.running;
+    let inVol = 0;
+    if (d.gapFace) for (let i = 0; i < d.gapFace.length; i++) if (d.gapFace[i] !== -1) { inVol = 1; break; }
+    // Ramp slice under the quad (Slide).
+    let overG = -1, rampTop = null, rampG = -1;
+    for (let i = 0; i < B.length; i++) {
+      if (tags[i] !== 'rampProxy') continue;
+      const b = B[i];
+      if (!(px >= b[0] && px <= b[3] && pz >= b[2] && pz <= b[5])) continue;
+      if (b[4] <= py + SLIDE_TOP_TOL_M && (rampTop == null || b[4] > rampTop)) { rampTop = b[4]; rampG = grp[i]; }
+      if (!inVol && !roofed.has(grp[i]) && py - b[4] >= -SLIDE_TOP_TOL_M && py - b[4] <= SLIDE_OVER_M) overG = grp[i];
+    }
+    const cf = s.contactFlags | 0;
+    if (cf & 4) st.lastRamp = t;
+    else if (cf & 2) {
+      const prevBox = st.boxT.length ? st.boxT[st.boxT.length - 1] : -1e9;
+      if (t - prevBox > HIT_GAP_S && spd >= HIT_SPD) { st.lastCrash = t; flowReset(t, 'hard hit ' + spd.toFixed(1) + ' m/s'); }
+      st.boxT.push(t);
+    }
+    while (st.boxT.length && st.boxT[0] < t - BOX_HISTORY_S) st.boxT.shift();
+    const floor = !!(cf & 1);
+    if (floor) st.lastFloor = t;
+    if (!floor) { st.vzH.push([t, s.vz || 0]); while (st.vzH.length && st.vzH[0][0] < t - VZ_WINDOW_S) st.vzH.shift(); }
+    if (floor && !st.wasFloor) {
+      const vzMin = st.vzH.reduce((m, h) => Math.min(m, h[1]), s.vz || 0);
+      st.vzH.length = 0;
+      if (t - st.lastRamp > UNDER_RAMP_QUIET_S && vzMin < FLOOR_VZ) flowReset(t, 'floor hit ' + vzMin.toFixed(1) + ' m/s');
+    }
+    st.wasFloor = floor;
+    if (!s.armed && s.disarmBy) st.disarmBy = s.disarmBy;
+    if (st.wasArmed && !s.armed) st.disarmAt = t;
+    if (st.disarmAt != null && t - st.disarmAt >= DISARM_WAIT_S) {
+      const by = st.disarmBy || '';
+      st.disarmAt = null;
+      if (by === 'easy-stuck' || by === 'easy-crash' || by === 'easy-turtle' || by === 'pond') flowReset(t, by);
+      else if (!perch.settling() && t - perch.lastPerch() > PERCH_DISARM_GRACE_S && by !== 'easy-landed') flowReset(t, 'disarm ' + (by || 'button'));
+    }
+    if (s.armed) { st.disarmBy = ''; st.disarmAt = null; }
+    st.wasArmed = !!s.armed;
+    const armed = !!s.armed;
+    const armedish = armed || st.disarmBy === 'easy-landed';
+
+    // ---- Thread
+    const pv = d.angPassed;
+    if (pv && armed && spd >= THREAD_MIN_SPD) {
+      const fam = family(pv.name);
+      const ch = chain[pv.name] || pv.name;
+      const p = st.pend;
+      if (p && p.fam === fam && t - p.last <= THREAD_MERGE_S && p.chains.has(ch)) { if (!p.names.includes(pv.name)) p.names.push(pv.name); p.last = t; }
+      else {
+        if (p) finishThread(p, t, running);
+        const ex = [(pv.max.x - pv.min.x) / ws, (pv.max.y - pv.min.y) / ws, (pv.max.z - pv.min.z) / ws];
+        const ax = 'xyz'.indexOf(pv.axis);
+        const side = Math.min(...ex.filter((_, k) => k !== ax));
+        st.pend = { fam, names: [pv.name], chains: new Set([ch]), first: t, last: t, side, pos };
+      }
+    }
+    if (st.pend && t - st.pend.last > THREAD_MERGE_S) { finishThread(st.pend, t, running); st.pend = null; }
+
+    // ---- Under
+    let over = -1;
+    const nearVol = o.nearAuthored ? o.nearAuthored(s.gaps, s.wx, s.wy, s.wz, UNDER_NEAR_VOL_M * ws) : 0;
+    if (armed && !inVol && !nearVol && t - st.lastRamp > UNDER_RAMP_QUIET_S) {
+      for (let i = 0; i < B.length; i++) {
+        if (never[i]) continue;   // F2: a tree canopy is never an Under object
+        const b = B[i];
+        if (!(px >= b[0] && px <= b[3] && pz >= b[2] && pz <= b[5])) continue;
+        const gap = b[1] - py;
+        const squeeze = b[1] - (py - (s.clearance != null ? Math.max(0, s.clearance) : py));
+        if (gap > UNDER_MIN_GAP && gap <= UNDER_MAX_ABOVE && squeeze <= UNDER_MAX_GAP) { over = bgrp[i]; break; }
+      }
+    }
+    const lastBox = st.boxT.length ? st.boxT[st.boxT.length - 1] : -1e9;
+    if (over >= 0 && spd >= UNDER_MIN_SPD && t - lastBox > UNDER_BOX_QUIET_S) {
+      if (!st.under || st.under.g !== over) { if (st.under) finishUnder(st.under, t, running); st.under = { g: over, x: px, z: pz, len: 0, off: 0, pos, t0: t }; }
+      else { st.under.len += Math.hypot(px - st.under.x, pz - st.under.z); st.under.x = px; st.under.z = pz; st.under.off = 0; }
+    } else if (st.under) {
+      st.under.off += c.dt;
+      if (st.under.off > UNDER_OFF_S) { const u = st.under; st.under = null; finishUnder(u, t, running); }
+    }
+
+    // ---- Skim (held to the end of the close stretch)
+    if (st.skimCd > 0) st.skimCd -= c.dt;
+    const nearM = d.clr ? d.clr.near / ws : 50;
+    const groundOk = s.clearance == null || s.clearance > SKIM_GROUND_M;
+    const closeNow = armed && !inVol && !nearVol && nearM < SKIM_M && spd >= SKIM_SPD && groundOk && t - lastBox > UNDER_BOX_QUIET_S;
+    const overSlide = rampTop != null || overG >= 0 || t - st.lastRamp <= SLIDE_LATCH_S;
+    if (closeNow) { st.skimT += c.dt; st.skimOff = 0; if (!st.skimT0) st.skimT0 = t; if (overSlide) st.skimRamp = 1; }
+    else if (st.skimT > 0 || st.skimT0) { st.skimOff += c.dt; if (st.skimOff > SKIM_GRACE_S) { st.skimT = 0; st.skimT0 = 0; st.skimRamp = 0; } }
+    if (!st.skimHold && st.skimT >= SKIM_HOLD_S && st.skimCd <= 0) {
+      st.skimCd = SKIM_CD_S;
+      const face = o.proxFace ? o.proxFace(s.colliders, d.clr.nearI, s.wx, s.wy, s.wz, ws) : 'n' + d.clr.nearI;
+      st.skimHold = { key: face || ('box' + d.clr.nearI), obj: bgrp[d.clr.nearI] != null ? bgrp[d.clr.nearI] : -1, nearI: d.clr.nearI, t0: st.skimT0 || t, h0: t, pos, note: nearM.toFixed(2) + ' m @' + spd.toFixed(1), lastClose: t, ramp: !!st.skimRamp };
+      st.skimT = 0;
+    }
+    if (st.skimHold) {
+      if (closeNow) { st.skimHold.lastClose = t; st.skimHold.endPos = pos; if (overSlide) st.skimHold.ramp = true; }
+      if (t - st.skimHold.lastClose > SKIM_TAIL_S || t - st.skimHold.h0 > SKIM_MAX_WAIT_S) { const h = st.skimHold; st.skimHold = null; finishSkim(h, t, running); }
+    }
+
+    // ---- Slide (armed ride on the bed, or flown down over it)
+    if (overG >= 0) st.lastOver = t;
+    const onRamp = t - st.lastRamp <= SLIDE_LATCH_S || t - (st.lastOver || -1e9) <= SLIDE_LATCH_S;
+    if (onRamp) {
+      const g = overG >= 0 ? overG : ((cf & 4) && rampG >= 0 ? rampG : -1);
+      if (!st.ride) st.ride = { g, x0: px, z0: pz, x: px, z: pz, net: 0, armedT: 0, allT: 0, bedT: 0, easyT: 0, pos, top0: rampTop, topMin: rampTop, t0: t };
+      else {
+        const r = st.ride;
+        if (r.g < 0 && g >= 0) r.g = g;
+        r.x = px; r.z = pz; r.net = Math.max(r.net, Math.hypot(px - r.x0, pz - r.z0));
+        r.allT += c.dt; if (armedish) r.armedT += c.dt; if (!armed && armedish) r.easyT += c.dt;
+        if ((cf & 4) && armedish) r.bedT += c.dt;
+        if (rampTop != null && (r.top0 == null || g === rampG)) { if (r.top0 == null) r.top0 = rampTop; if (r.topMin == null || rampTop < r.topMin) r.topMin = rampTop; }
+      }
+    } else if (st.ride) { const r = st.ride; st.ride = null; r.exit = { armed, clr: s.clearance != null ? s.clearance : 1, spd }; finishRide(r, t, running); }
+
+    // ---- Perch (createPerch above: settled contact on a pad, any throttle)
+    if (o.perchOn !== false) perch.step(Object.assign({}, c, { sample: Object.assign({}, s, { contactFlags: cf }) }), B, tags, (k, key, base, tt, p, note) => pay(k, key, base, tt, p, note), refuse, () => st.lastCrash);
+
+    // ---- Orbit (winds 360 beside one object)
+    if (st.orbCd > 0) st.orbCd -= c.dt;
+    if (armed && orbC) {
+      st.orbTick = (st.orbTick || 0) + c.dt;
+      if (st.orbTick >= ORBIT_TICK_S) {
+        st.orbTick = 0;
+        const seen = new Set();
+        for (const i of orbC) {
+          const b = B[i];
+          const cx = (b[0] + b[3]) / 2, cz = (b[2] + b[5]) / 2;
+          const r = Math.hypot(px - cx, pz - cz);
+          if (r > ORBIT_MAX_R || py < b[1] - ORBIT_BAND_M || py > b[4] + ORBIT_BAND_M) continue;
+          seen.add(i);
+          const a = Math.atan2(pz - cz, px - cx);
+          let e = st.orb.get(i);
+          if (!e) { e = { acc: 0, prev: a, hist: [] }; st.orb.set(i, e); }
+          let da = a - e.prev; if (da > Math.PI) da -= 2 * Math.PI; if (da < -Math.PI) da += 2 * Math.PI;
+          e.acc += da; e.prev = a; e.hist.push([t, e.acc, r, spd, py <= b[4] ? 1 : 0]);
+          while (e.hist.length && e.hist[0][0] < t - ORBIT_WIN_S) e.hist.shift();
+          let lo = Infinity, hi = -Infinity, k0 = -1;
+          for (let k = 0; k < e.hist.length; k++) { const h = e.hist[k]; if (h[1] < lo) lo = h[1]; if (h[1] > hi) hi = h[1]; }
+          e.wound = hi - lo; e.t = t;
+          if (Math.abs(e.acc - lo) >= 2 * Math.PI || Math.abs(e.acc - hi) >= 2 * Math.PI) {
+            const from = Math.abs(e.acc - lo) >= 2 * Math.PI ? lo : hi;
+            for (let k = 0; k < e.hist.length; k++) if (e.hist[k][1] === from) { k0 = k; break; }
+            const seg = e.hist.slice(k0);
+            const mr = seg.reduce((q, h) => q + h[2], 0) / seg.length;
+            const ms = seg.reduce((q, h) => q + h[3], 0) / seg.length;
+            const below = seg.reduce((q, h) => q + h[4], 0) / seg.length;
+            const w = Math.max(b[3] - b[0], b[5] - b[2]);
+            if (ms >= ORBIT_MIN_SPD && st.orbCd <= 0 && running) {
+              const key = 'obj' + i + '@' + cx.toFixed(1) + ',' + cz.toFixed(1);
+              st.orbCd = ORBIT_CD_S;
+              for (const v of st.orb.values()) { v.hist.length = 0; v.acc = 0; }
+              if (mr < w / 2 + ORBIT_CLEAR_M) { refuse('orbit', key, t, 'over the top, not round it (R ' + mr.toFixed(2) + ' m)'); break; }
+              if (below < ORBIT_BELOW_FRAC) { refuse('orbit', key, t, 'above the top (' + Math.round(below * 100) + '% beside it)'); break; }
+              if (st.orbPaid.some((q) => Math.hypot(q[0] - cx, q[1] - cz) <= ORBIT_PLACE_M)) { refuse('orbit', key, t, 'same place again'); break; }
+              st.orbPaid.push([cx, cz]);
+              const dec = ORBIT_DECAY[st.orbN++] || 0;
+              const pole = w <= ORBIT_POLE_W && mr <= ORBIT_POLE_R;
+              let wk = 1; for (const [lim, k] of ORBIT_WIDE) if (mr <= lim) { wk = k; break; }
+              const base = (c.indoor ? ORBIT_PTS_IN : ORBIT_PTS) * wk * (pole ? ORBIT_POLE_MUL : 1) * dec;
+              st.orbPaidAt.push({ g: bgrp[i], t });
+              if (dec) payPass('orbit', key, base, t, 'R ' + mr.toFixed(2) + ' m @' + ms.toFixed(1) + (pole ? ' POLE' : '') + ' in ' + (t - seg[0][0]).toFixed(1) + ' s', bgrp[i], seg[0][0], [pos], pole ? { pole: 1 } : null);
+              else refuse('orbit', key, t, 'orbits spent');
+              break;
+            }
+          }
+        }
+        for (const k of [...st.orb.keys()]) if (!seen.has(k)) st.orb.delete(k);
+      }
+    }
+  }
+  // Run end (finishRun, before its bank): what is still open pays now.
+  function flush(t) {
+    if (st.pend) { finishThread(st.pend, t, true); st.pend = null; }
+    if (st.under) { const u = st.under; st.under = null; finishUnder(u, t, true); }
+    if (st.skimHold) { const h = st.skimHold; st.skimHold = null; finishSkim(h, t, true); }
+    if (st.ride) { const r = st.ride; st.ride = null; finishRide(r, t, true); }
+  }
+  return {
+    step, reset, flush, log: () => log.slice(), total: () => st.total,
+    off() { st.on = false; },
+    neverCount: () => st.neverN || 0,
+    noteCrash(t) { st.lastCrash = t; flowReset(t, 'crash'); },
+    noteDisarm(by) { st.disarmBy = by || ''; },
+    // An old trick paid on an Angle run (got > 0: Yaw Spin, Cradle or Dive): a flow link.
+    noteTrick(t, id) { emit({ t: +t.toFixed(2), kind: 'link', what: id, key: id, note: 'old trick' }); },
+  };
+}
+
+// ---------------- What the page hands in, and the pops ----------------
+// F2's never-Under boxes of a map, in metres, from the map's own box list
+// (lists: { playground: PLAYGROUND.boxes, house: HOUSE_YARD.boxes }, boxes
+// { min: [x, y, z], max: [x, y, z] } in metres), as UNDER_NEVER picks them.
+export function underNeverBoxes(mapId, lists) {
+  const f = UNDER_NEVER[mapId], L = lists && lists[mapId];
+  return f && L ? L.filter(f).map((b) => [b.min[0], b.min[1], b.min[2], b.max[0], b.max[1], b.max[2]]) : [];
+}
+
+// The pop on a pay: NAME +POINTS, the points the row paid (a slide's upgrade
+// pays, and pops, the difference). The flow multiplier is in the row's points;
+// the HUD shows it beside the pop (#trickMul), never as its own pay.
+export const ANGLE_POP_NAMES = Object.freeze({
+  thread: 'GAP', under: 'UNDER', skim: 'CLOSE PASS', perch: 'PERCH', orbit: 'ORBIT',
+});
+export const ANGLE_THREAD_POPS = Object.freeze(['GAP', 'DOUBLE GAP', 'TRIPLE GAP']);   // 1, 2, 3+ volumes in the pass
+export const ANGLE_SLIDE_POPS = Object.freeze({ sit: 'SLIDE SIT', fly: 'SLIDE DOWN', ride: 'SLIDE RIDE' });
+export const ANGLE_POLE_ORBIT_POP = 'POLE ORBIT';
+// The old tricks still paid on Angle (ANGLE_OLD_PAY), by the name they pop.
+export const ANGLE_OLD_POPS = Object.freeze({ yawspin: 'YAW SPIN', cradle: 'CRADLE', dive: 'DIVE' });
+export const ANGLE_SPIN_AGAIN_POP = 'SPIN AGAIN +0';   // F1: a Yaw Spin past the limit
+export function angleRowName(row) {
+  if (!row) return '';
+  if (row.kind === 'thread') return ANGLE_THREAD_POPS[Math.min(2, Math.max(1, row.vols || 1) - 1)];
+  if (row.kind === 'slide') return ANGLE_SLIDE_POPS[row.sub] || 'SLIDE';
+  if (row.kind === 'orbit' && row.pole) return ANGLE_POLE_ORBIT_POP;
+  return ANGLE_POP_NAMES[row.kind] || String(row.kind || '').toUpperCase();
+}
+export function angleRowPop(row) { return angleRowName(row) + ' +' + Math.round((row && row.pts) || 0); }
+export function angleOldPop(id, pts) { return (ANGLE_OLD_POPS[id] || String(id).toUpperCase()) + ' +' + Math.round(pts || 0); }

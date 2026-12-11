@@ -2,16 +2,16 @@
 // Headless Chrome: the freestyle run on the page (sim.html fsRunTick,
 // fsRunResult; sim-tricks.js beginRun, the HUD's run line).
 //   - Desktop, keyboard, the Rig on the bf core, Angle. Before a takeoff the
-//     HUD's line is BRONZE AT 200. The takeoff starts a run on the board
-//     f.rig.<geometry>.65.angle.p<PHYS_VER>; the line is the clock and the
-//     run's score, the live combo in it.
+//     HUD's line is BRONZE AT 85. The takeoff starts a run on the board
+//     f.rig.<geometry>.65.angle.p<PHYS_VER>.s<SCORE_VER> (the Angle line);
+//     the line is the clock and the run's score, the live combo in it.
 //   - The race offer is held while the run flies: past 30 s in the air it is
 //     due and not shown. At the run's time (run out with the test hook) the
-//     run is done: one toast (RUN n · BRONZE! · SILVER AT 500), the offer
+//     run is done: one toast (RUN n · BRONZE! · SILVER AT 400), the offer
 //     up beside it, the line RUN n · LAND TO GO AGAIN, and no new run while
 //     the quad stays up. The best and the medal are stored once, at the end.
 //   - Landed and disarmed: ready again; the line BEST n · BRONZE · SILVER AT
-//     500.
+//     400.
 //   - A second run flown on in Acro goes on the Acro board. R ends it early
 //     (respawn), its score kept: no run toast for a run that scored nothing
 //     (RESET says it).
@@ -30,7 +30,7 @@ import { readFileSync, existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { dirname, join, extname } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
-import { RUN_S, MEDAL_NAMES, medalRank, nextMedal, formatScoreFull, TRICKS_KEY } from '../sim-tricks.js';
+import { RUN_S, MEDAL_NAMES, medalRank, nextMedal, formatScoreFull, TRICKS_KEY, SCORE_VER } from '../sim-tricks.js';
 import { PHYS_VER } from '../sim-retention.js';
 import { TEST_CLOCK } from './sim_test_clock.mjs';
 
@@ -231,20 +231,22 @@ test('the freestyle run on the page: the line before, in and after a run; the ra
     let s = await until(async () => { const v = await snap(); return v.line ? v : null; }, 10000, 'the HUD line');
     assert.equal(s.state, 'idle');
     assert.equal(s.mode, 'angle', 'the keyboard flies Angle');
-    assert.equal(s.line, 'BRONZE AT 200');
+    assert.equal(s.line, 'BRONZE AT 85');
 
     // The takeoff starts a run on the Rig's Angle board for the 65.
     s = await takeOff(1.0);
     const angleKey = s.key;
-    assert.match(angleKey, new RegExp('^f\\.rig\\.[0-9a-f]{8}\\.65\\.angle\\.p' + PHYS_VER + '$'));
+    assert.match(angleKey, new RegExp('^f\\.rig\\.[0-9a-f]{8}\\.65\\.angle\\.p' + PHYS_VER + '\\.s' + SCORE_VER + '$'));
+    const acroKey = angleKey.replace('.angle.', '.acro.').replace(/\.s\d+$/, '');
     assert.match(s.line, /^[01]:\d\d · \d/, 'the clock and the score: ' + s.line);
     // Tricks in it (the test hook, as the detector calls them): the live
-    // combo counts on the line.
-    const pts = JSON.parse(await evaluate(ws, `JSON.stringify([window._tricks._award('yawspin', {}), window._tricks._award('prox', { face: 'x+1' }), window._tricks._award('yawspin', {})])`));
+    // combo counts on the line. An Angle run on the bf core pays the Yaw
+    // Spin, the Cradle and the Dive of the old tricks (the Angle line, R1).
+    const pts = JSON.parse(await evaluate(ws, `JSON.stringify([window._tricks._award('yawspin', {}), window._tricks._award('cradle', {}), window._tricks._award('dive', {})])`));
     assert.ok(pts.every((p) => p > 0), 'each pays: ' + pts);
     s = await snap();
     const live = s.score;
-    assert.ok(live >= 200, 'a bronze run: ' + live);
+    assert.ok(live >= 85, 'a bronze run: ' + live);
     await until(async () => { const v = await snap(); return v.line.endsWith(' · ' + formatScoreFull(live)) ? v : null; }, 5000, 'the live combo on the line');
 
     // The race offer is held while the run flies: due past 30 s in the air,
@@ -291,14 +293,14 @@ test('the freestyle run on the page: the line before, in and after a run; the ra
     assert.equal(s.key, angleKey, 'an Angle takeoff');
     await evaluate(ws, `(window._qp.setFlightMode('acro'), true)`);
     s = await until(async () => { const v = await snap(); return v.key.endsWith('.acro.p' + PHYS_VER) ? v : null; }, 5000, 'the Acro board');
-    assert.equal(s.key, angleKey.replace('.angle.', '.acro.'));
+    assert.equal(s.key, acroKey);
     await evaluate(ws, `(window._qp.setFlightMode('angle'), true)`);
     await sleep(500);
     s = await snap();
-    assert.equal(s.key, angleKey.replace('.angle.', '.acro.'), 'Acro once is Acro for the run');
+    assert.equal(s.key, acroKey, 'Acro once is Acro for the run');
     await key('r', 'KeyR', 82);
     s = await until(async () => { const v = await snap(); return v.result && v.result.end === 'respawn' ? v : null; }, 5000, 'R ends it');
-    assert.equal(s.result.key, angleKey.replace('.angle.', '.acro.'));
+    assert.equal(s.result.key, acroKey);
     // R on the bf core toasts RESET, then the respawn's DISARMED; the only
     // run toast in the whole list is still the first run's.
     await sleep(800);

@@ -27,7 +27,7 @@ import { createCountPings } from '../sim-retention.js';
 import * as T from '../sim-tricks.js';
 import {
   createTricks, MEDAL_LINES, MEDAL_NAMES, medalLines, medalRank, nextMedal, geoHash, runBoardKey, medalKey, runClock,
-  RUN_S, runBest, recordRun, medalFor, recordMedal, emptyStore, mapIsIndoor,
+  RUN_S, runBest, recordRun, medalFor, recordMedal, emptyStore, mapIsIndoor, SCORE_VER,
 } from '../sim-tricks.js';
 
 function memStore() {
@@ -40,12 +40,14 @@ const box = (x0, y0, z0, x1, y1, z1, tag) => {
   return b;
 };
 
-test('medal lines per mode and map: Angle 200 / 500 / 1,300 (House 1,100; the Playground 180 / 450 / 1,100); no lines, no medal', () => {
+test('medal lines per mode and map: Angle the round-4 Angle line (Playground 130 / 275 / 425, Rig 85 / 400 / 500, Warehouse 80 / 375 / 425, House 75 / 450 / 575, Bando 100 / 475 / 600); no lines, no medal', () => {
   assert.deepEqual(MEDAL_NAMES, ['', 'BRONZE', 'SILVER', 'GOLD']);
-  for (const map of ['rig', 'depot', 'bando']) assert.deepEqual([...medalLines(map, 'angle')], [200, 500, 1300], map);
-  assert.deepEqual([...medalLines('house', 'angle')], [200, 500, 1100]);
-  // The Playground's lines are its routes on the outdoor points column.
-  assert.deepEqual([...medalLines('playground', 'angle')], [180, 450, 1100]);
+  // Owner rulings 2026-12-10 (notes/freestyle-board/angle-touch/round4-report.md C).
+  assert.deepEqual([...medalLines('playground', 'angle')], [130, 275, 425]);
+  assert.deepEqual([...medalLines('rig', 'angle')], [85, 400, 500]);
+  assert.deepEqual([...medalLines('depot', 'angle')], [80, 375, 425]);
+  assert.deepEqual([...medalLines('house', 'angle')], [75, 450, 575]);
+  assert.deepEqual([...medalLines('bando', 'angle')], [100, 475, 600]);
   assert.equal(mapIsIndoor('playground'), false, 'the Playground scores outdoors');
   assert.equal(medalLines('city', 'angle'), null);
   assert.equal(medalLines('toString', 'angle'), null, 'no prototype keys');
@@ -55,8 +57,9 @@ test('medal lines per mode and map: Angle 200 / 500 / 1,300 (House 1,100; the Pl
       assert.ok(l[0] > 0 && l[0] < l[1] && l[1] < l[2], mode + ' ' + map + ' rises');
     }
   }
-  assert.deepEqual([0, 199, 200, 499, 500, 1299, 1300, 9000].map((s) => medalRank('rig', 'angle', s)), [0, 0, 1, 1, 2, 2, 3, 3]);
-  assert.equal(medalRank('house', 'angle', 1100), 3);
+  assert.deepEqual([0, 84, 85, 399, 400, 499, 500, 9000].map((s) => medalRank('rig', 'angle', s)), [0, 0, 1, 1, 2, 2, 3, 3]);
+  assert.equal(medalRank('house', 'angle', 575), 3);
+  assert.equal(medalRank('house', 'angle', 574), 2);
   assert.equal(medalRank('city', 'angle', 9000), 0);
   // Acro has its own lines (600 / 2,000 / 5,000; House 4,000), above
   // Angle's on every map; a map without them has no medal.
@@ -68,7 +71,7 @@ test('medal lines per mode and map: Angle 200 / 500 / 1,300 (House 1,100; the Pl
     for (let i = 0; i < 3; i++) assert.ok(c[i] > a[i], map + ' Acro above Angle');
   }
   assert.equal(medalRank('city', 'acro', 9000), 0, 'no lines, no medal');
-  assert.deepEqual([179, 180, 449, 450, 1099, 1100].map((v) => medalRank('playground', 'angle', v)), [0, 1, 1, 2, 2, 3]);
+  assert.deepEqual([129, 130, 274, 275, 424, 425].map((v) => medalRank('playground', 'angle', v)), [0, 1, 1, 2, 2, 3]);
   assert.deepEqual([499, 500, 1699, 1700, 4499, 4500].map((v) => medalRank('playground', 'acro', v)), [0, 1, 1, 2, 2, 3]);
   assert.deepEqual([599, 600, 1999, 2000, 4999, 5000].map((v) => medalRank('depot', 'acro', v)), [0, 1, 1, 2, 2, 3]);
   assert.equal(medalRank('house', 'acro', 4000), 3);
@@ -76,12 +79,12 @@ test('medal lines per mode and map: Angle 200 / 500 / 1,300 (House 1,100; the Pl
 });
 
 test('the next medal counts from the one held, never below it', () => {
-  assert.deepEqual(nextMedal('rig', 'angle', 0, 0), { rank: 1, at: 200 });
-  assert.deepEqual(nextMedal('rig', 'angle', 350, 0), { rank: 2, at: 500 });
-  assert.deepEqual(nextMedal('rig', 'angle', 120, 2), { rank: 3, at: 1300 }, 'silver held: gold next, whatever this run scored');
-  assert.equal(nextMedal('rig', 'angle', 120, 3), null, 'gold held');
-  assert.equal(nextMedal('rig', 'angle', 1400, 0), null);
-  assert.deepEqual(nextMedal('house', 'angle', 600, 1), { rank: 3, at: 1100 });
+  assert.deepEqual(nextMedal('rig', 'angle', 0, 0), { rank: 1, at: 85 });
+  assert.deepEqual(nextMedal('rig', 'angle', 350, 0), { rank: 2, at: 400 });
+  assert.deepEqual(nextMedal('rig', 'angle', 60, 2), { rank: 3, at: 500 }, 'silver held: gold next, whatever this run scored');
+  assert.equal(nextMedal('rig', 'angle', 60, 3), null, 'gold held');
+  assert.equal(nextMedal('rig', 'angle', 600, 0), null);
+  assert.deepEqual(nextMedal('house', 'angle', 500, 1), { rank: 3, at: 575 });
   assert.equal(nextMedal('city', 'angle', 0, 0), null, 'no lines');
 });
 
@@ -100,9 +103,13 @@ test('geoHash: the boxes a trick reads, gates left out, in any order; a box move
   assert.equal(geoHash([]), geoHash(null));
 });
 
-test('board and medal keys: store keys; the board moves with map, geometry, class, mode and physics, the medal with map and mode', () => {
+test('board and medal keys: store keys; the board moves with map, geometry, class, mode and physics (and on Angle the scoring version), the medal with map and mode', () => {
   const k = runBoardKey('playground', 'deadbeef', 85, 'angle', 8);
-  assert.equal(k, 'f.playground.deadbeef.85.angle.p8');
+  // SCORE_VER 1 (the Angle line, 2026-12-10) on the Angle key only: Angle bests start empty.
+  assert.equal(SCORE_VER, 1);
+  assert.equal(k, 'f.playground.deadbeef.85.angle.p8.s1');
+  assert.equal(runBoardKey('playground', 'deadbeef', 65, 'angle', 9), 'f.playground.deadbeef.65.angle.p9.s1');
+  assert.equal(runBoardKey('playground', 'deadbeef', 65, 'acro', 9), 'f.playground.deadbeef.65.acro.p9', 'Acro keys unchanged');
   assert.equal(runBoardKey('rig', '0a0b0c0d', 65, 'horizon', 9), 'f.rig.0a0b0c0d.65.acro.p9', 'anything but Angle is Acro');
   assert.equal(medalKey('depot', 'angle'), 'm.depot.angle');
   assert.equal(medalKey('depot', 'acro'), 'm.depot.acro');
@@ -124,7 +131,7 @@ test('the HUD line: before, in, after a run; the live combo in the score; the me
   const key = runBoardKey('depot', 'abcdef01', 65, 'angle', 8);
   const medal = medalKey('depot', 'angle');
   tr.setRunInfo({ key, medal, map: 'depot', mode: 'angle' });
-  assert.equal(tr.runHudLine(), 'BRONZE AT 200');
+  assert.equal(tr.runHudLine(), 'BRONZE AT 80');
   assert.equal(tr.beginRun(key), true);
   assert.equal(tr.runHudLine(), '1:00 · 0');
   tr._award('yawspin', { dt: 2 });
@@ -147,7 +154,7 @@ test('the HUD line: before, in, after a run; the live combo in the score; the me
   assert.equal(tr.runHudLine(), want.join(' · '));
   // A medal earned stays on the line, the next past it, after a worse run.
   tr.recordMedal(medal, 2);
-  assert.equal(tr.runHudLine(), 'BEST ' + live.toLocaleString('en-US') + ' · SILVER · GOLD AT 1,300');
+  assert.equal(tr.runHudLine(), 'BEST ' + live.toLocaleString('en-US') + ' · SILVER · GOLD AT 425');
   // A map with no lines: the best alone.
   tr.setRunInfo({ key: 'f.city.00000000.65.angle.p8', medal: 'm.city.angle', map: 'city', mode: 'angle' });
   assert.equal(tr.runHudLine(), '');
@@ -359,12 +366,16 @@ test('sim.html: a gate run does not begin at its gate 0 from a held flying start
 
 test('a class switched in the close: the run ends by the time on its board; its fsrun and medal counts carry the class and core it flew on', () => {
   for (const how of ['bf 65 to 85 (the js core: a fresh frame)', 'js core 65 to 75 (no respawn: the close ends in the frame)']) {
-    const p = pageRun();
+    // No Angle run on the js core (rulings 2026-12-10, R5): the js case flies
+    // Acro. The bf case is an Angle run: only the Yaw Spin, the Cradle and
+    // the Dive of the old tricks pay there (R1).
+    const p = pageRun(how.startsWith('js') ? { own: { qp: { flightMode: 'acro' } } } : {});
     if (how.startsWith('js')) p.page.core = { kind: 'js' };
     const kind = p.page.core.kind;
     p.fsRunTick(16); // takeoff on the 65: a run
     const key = p.tricks.runKey();
-    for (const e of ['yawspin', 'flip', 'roll', 'yawspin', 'flip', 'roll']) p.tricks._award(e, { dt: e === 'yawspin' ? 8 : 0.5 });
+    const seq = how.startsWith('js') ? ['barani', 'powerloop', 'trippy', 'matty'] : ['yawspin', 'cradle', 'dive'];
+    for (const e of seq) p.tricks._award(e, { dt: 18 / seq.length, obj: 1 });
     p.tricks._pend(true); // a call waiting at the time
     p.tricks.step(null, 42); // 0:00 (18 s of tricks flown)
     assert.equal(p.tricks.runState(), 'running', how + ': in the close');
@@ -391,4 +402,27 @@ test('a class switched in the close: the run ends by the time on its board; its 
       assert.equal(b.map, 'rig');
     }
   }
+});
+
+// Rulings 2026-12-10 (R5): the Angle line is the bf core's. On the js core
+// (the 85, or any run before Betaflight loads) no Angle run begins: its
+// tricks keep the old rules, with no Angle best or medal. Acro is unchanged.
+test('sim.html: an Angle run begins on the bf core only, with the Angle line; none on the js core; Acro on the js core as before', () => {
+  let p = pageRun();
+  p.fsRunTick(16);
+  assert.equal(p.tricks.runState(), 'running', 'bf, Angle: a run');
+  assert.equal(p.tricks.angleRun(), true, 'flying the Angle line');
+  assert.match(p.tricks.runKey(), /\.angle\.p8\.s1$/);
+  p = pageRun();
+  p.page.core = { kind: 'js' };
+  for (let i = 0; i < 40; i++) p.fsRunTick(16);
+  assert.equal(p.tricks.runState(), 'idle', 'js core, Angle: no run');
+  assert.equal(p.tricks._award('flip', { dt: 1 }) > 0, true, 'its tricks keep the old rules');
+  assert.equal(p.tricks.runScore(), 0, 'on no board');
+  p = pageRun({ own: { qp: { flightMode: 'acro' } } });
+  p.page.core = { kind: 'js' };
+  p.fsRunTick(16);
+  assert.equal(p.tricks.runState(), 'running', 'js core, Acro: a run');
+  assert.equal(p.tricks.angleRun(), false);
+  assert.match(p.tricks.runKey(), /\.acro\.p8$/);
 });

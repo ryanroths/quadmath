@@ -1772,9 +1772,13 @@ import {
   isLineTrackId, afterLinePass, ghostSampleDue, downsampleGhost, interpolateGhostPose,
   LINE_GHOST_HZ, LINE_GHOST_MAX, lineDeltaMs, fmtSignedDelta, visibleSplits,
   trackLink, trackCodeFromHash, trackFromLinkCode,
-  sprintForMap, sprintLoopOf, isSprintTrackId,
+  sprintForMap, sprintLoopOf, isSprintTrackId, freestyleStart,
 } from "./sim-tracks.js?v=6dece9758b66";
 import {buildMap, MAP_ORBIT, MAP_LOOKS, makeFlagMesh, setIndoorLights, installCityExploreColliders} from "./sim-maps.js?v=ca9c48d457c7";
+// The Angle line's map data (sim-tricks.js createTricks o.angle): the Playground's
+// perch pads, and the box lists its never-Under tree canopies are read from.
+import {PLAYGROUND} from "./sim-playground.js?v=c6b136b71cec";
+import {HOUSE_YARD} from "./sim-house-yard.js?v=838a7388b284";
 import {
   ROOM_KEY, ROOM_TRACK_ID, DEFAULT_ROOM,
   normalizeRoomSpec, loadRoom, saveRoom, planRoom, roomSignature,
@@ -1810,7 +1814,7 @@ import {
 import {
   TRICKS_KEY, createTricks, trickLineupText,
   MEDAL_NAMES, medalRank, nextMedal, geoHash, runBoardKey, medalKey, formatScoreFull,
-} from "./sim-tricks.js?v=b7729132368d";
+} from "./sim-tricks.js?v=144b65194a0d";
 import {
   DAILY_KEY, DAILY_LINE_KEY, BOARD_KEY, SKIN_KEY, SHARE_PREFIX as QM2_PREFIX, DUEL_KIND,
   utcDateId, utcWeekId, dailyTrackFor, weeklyTrackFor, trackFromRetentionId,
@@ -5080,8 +5084,13 @@ function fsRunTick(ms){
     if(heldStart.on)sayHeldStart(true); // not from a held flying start: down first
     else{
       const mode=fsMode();
-      fsRun.acro=mode!=='angle';fsRun.map=currentMap;fsRun.build=currentBuild;fsRun.core=core.kind;fsRun.landMs=0;
-      tricks.beginRun(fsKey(mode));
+      // An Angle run flies the Angle line, on the bf core only (rulings
+      // 2026-12-10, R5): on the js core (the 85, or before Betaflight loads)
+      // none begins. Its tricks keep the old rules; no Angle best or medal.
+      if(mode!=='angle'||core.kind==='bf'){
+        fsRun.acro=mode!=='angle';fsRun.map=currentMap;fsRun.build=currentBuild;fsRun.core=core.kind;fsRun.landMs=0;
+        tricks.beginRun(fsKey(mode),{core:core.kind});
+      }
     }
   }
   fsRunShow();
@@ -5165,6 +5174,7 @@ function yardWatch(){
     hitEffects(true,into);                  // before the disarm: it notes the crash while armed
     simAudio.contact(into/WS,true);         // m/s, as the bf core's contact events
     yardSt.muteDisarm=core.kind==='bf'&&cs.armed; // bfArmWatch: no DISARMED over the splash
+    noteTrickDisarm('pond');
     coreDisarm();
     // With a radio Betaflight reads the radio's ARM switch, not the page's
     // intent: hold that switch's channels off until the radio shows it off.
@@ -5318,6 +5328,7 @@ function tickEasyArmSwitch(gp){
   easySwOff=true;
   if(coreArmed()||(core.kind!=='bf'&&jsTurtle)){
     jsTurtle=null;
+    noteTrickDisarm('switch');
     coreDisarm();
     if(core.kind!=='bf')toast('DISARMED');
     syncTouchModeBtn();
@@ -7110,7 +7121,7 @@ function tickArming(gp,dt){
     armSwitchBlocked=!!out.blocked;
     if(out.blocked)toast('Lower throttle to arm');
     else if(out.arm)tryArm();
-    else if(out.disarm&&coreArmed()){coreDisarm();if(core.kind!=='bf')toast('DISARMED');}
+    else if(out.disarm&&coreArmed()){noteTrickDisarm('switch');coreDisarm();if(core.kind!=='bf')toast('DISARMED');}
   }else if(easyMode()){
     armSwitchBlocked=false;
     tickEasyArm(dt);
@@ -7159,6 +7170,7 @@ function tickEasyArm(dt){
     // stick held into the wall that propped it is not a turtle mid-air).
     if(out.reason==='stuck'){stuckState={};bfStuckDisarm=core.kind==='bf'&&!!cs.armed;}
     if(core.kind!=='bf')toast(out.reason==='stuck'?'STUCK — DISARMED':'DISARMED');
+    noteTrickDisarm('easy-'+out.reason);
     coreDisarm();
     syncTouchModeBtn();
   }
@@ -7238,7 +7250,7 @@ function turtleRearmed(){
 function easyTurtleBusy(){return core.kind==='bf'?(core.turtlePhase!=null&&core.turtleEasy):!!jsTurtle;}
 function toggleArm(){
   if(bfRadio()){toast('ARM ON THE RADIO (AUX'+(pilotAux('arm')||'?')+')');return;}
-  if(coreArmed()){coreDisarm();if(core.kind!=='bf')toast('DISARMED');}
+  if(coreArmed()){noteTrickDisarm('button');coreDisarm();if(core.kind!=='bf')toast('DISARMED');}
   else tryArm();
   syncTouchModeBtn();
 }
@@ -12277,6 +12289,13 @@ function watchTuneHold(){
 // The HUD draws once a frame (tricks.frame() in the loop).
 const trickCs=emptyState();
 let trickLastUs=null;
+// Why the quad last disarmed, for the Angle line's flow resets (sim-angle-line.js):
+// 'easy-landed', 'easy-crash', 'easy-stuck', 'button', 'switch', 'pond'; ''
+// for any other. Set where the page disarms (noteTrickDisarm), read at the
+// sample the core is first seen disarmed (its intent and the core's own arm
+// can be a few samples apart), then cleared.
+let trickDisarmBy='',trickDisarmSeen='',trickWasArmed=false;
+function noteTrickDisarm(by){trickDisarmBy=by||'';}
 function trickSampling(){return !!(tricks&&tricks.isActive()&&!(coach&&coach.isActive()));}
 // The flying quad's width across, metres, for the generic gap rule: on the
 // bf core the airframe's (wheelbase over root 2, and a duct each side), on the
@@ -12326,6 +12345,10 @@ function onTrickSample(){
     // The core's own contact (the bf core's: the floor, a box; null on the
     // js core): the loop gate's touch.
     trickSample.contactFlags=s.contactFlags;
+    // The disarm's source (noteTrickDisarm), from the sample it is first seen.
+    if(trickWasArmed&&!s.armed){trickDisarmSeen=trickDisarmBy;trickDisarmBy='';tricks.noteDisarm(trickDisarmSeen);}
+    trickWasArmed=!!s.armed;
+    trickSample.disarmBy=s.armed?'':trickDisarmSeen;
     // A gap in the samples (the first, a pause, a respawn, a coach drill):
     // start the detector over from this pose.
     if(!(dt>0&&dt<=0.05)){tricks.resetDetector(trickSample);dt=SAMPLE_US/1e6;}
@@ -13633,6 +13656,14 @@ tricks=createTricks({
   now:()=>performance.now()*0.001,
   debug:(()=>{try{return new URLSearchParams(location.search).get('trickdebug')==='1';}catch(e){return false;}})(),
   runs:true, // the HUD's line is the freestyle run's (fsRunTick)
+  // The Angle line (sim-angle-line.js): the Playground's perch pads, each
+  // map's start pad in metres (no perch on it), and the map box lists its
+  // never-Under boxes (tree canopies) are read from.
+  angle:{
+    perches:PLAYGROUND.perches,
+    start:(m)=>{const q=freestyleStart(m);return q?{x:q.x/WS,y:q.y/WS,z:q.z/WS}:null;},
+    underNever:{playground:PLAYGROUND.boxes,house:HOUSE_YARD.boxes},
+  },
 });
 try{tricks.setActive(isFreeFlight(currentTrackObj,activeTrackId),currentMap);}catch(e){}
 window._tricks=tricks;
@@ -13643,7 +13674,7 @@ window._tricks=tricks;
 // the file is never fetched.
 try{
   if(new URLSearchParams(location.search).get('tricks')==='debug'){
-    import('./sim-tricks-debug.js?v=9b8aa629f3fd').then((m)=>{
+    import('./sim-tricks-debug.js?v=7559e2a7a0c8').then((m)=>{
       trickDebug=m.createTrickDebug({document,tricks,now:()=>performance.now()*0.001,info:()=>({core:cs.kind,map:currentMap,camDeg:CFG.camDeg})});
       window._trickDebug=trickDebug;
       trickDebug.paint();

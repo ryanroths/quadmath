@@ -8,7 +8,12 @@
 // Style is Neon Current (docs/sim-art-direction.md): magenta / cyan / ember.
 // Definitions + decision boundaries: docs/sim-tricks.md.
 // New localStorage key only: quadmathSimTricks. Do not write old ryfly* keys.
-// This file has no sim-*.js imports. Do not change flight physics.
+// Its one sim-*.js import is sim-angle-line.js (the Angle line, which imports
+// nothing). Do not change flight physics.
+import {
+  createAngleLine, ANGLE_CORE, ANGLE_OLD_PAY, ANGLE_YAWSPIN_PER_RUN, ANGLE_DT_FALLBACK, ANGLE_SPIN_AGAIN_POP,
+  angleRowPop, angleOldPop, underNeverBoxes,
+} from './sim-angle-line.js?v=bd26944f8a04';
 
 export const TRICKS_KEY = 'quadmathSimTricks';
 // 2 (2026-11-14): a gap no longer scores. Bests saved under an older version
@@ -27,6 +32,10 @@ export const TRICKS_KEY = 'quadmathSimTricks';
 // go with them; a medal earned (medals) is never dropped.
 export const STORE_VER = 6;
 export const COMBO_WINDOW_S = 2.8;
+// A pop's time on the HUD, and its time while another waits behind it (the
+// Angle line's queue, pushPop).
+export const POP_S = 1.05;
+export const POP_QUEUED_S = 0.55;
 export const MUL_CAP = 6;
 export const LOCKOUT_S = 0.45;
 export const RATE_START = 0.95;
@@ -185,9 +194,12 @@ export const RUN_CLOSE_S = 4;
 export const PROX_FACE_M = 0.1;
 export const PROX_TOUCH_M = 0.05;
 // A run's medal lines per mode and map: [bronze, silver, gold] run scores.
-// Angle cannot flip, roll or loop, so its lines come from what Angle flies
-// (Yaw Spin, Proximity, Orbit and Trippy round an object, the Cradle, the
-// Dive). Acro's from its tiers (notes/freestyle-board): bronze the basic
+// Angle flies the Angle line (sim-angle-line.js; owner rulings 2026-12-10):
+// gaps, Under, close passes, slides, perches and orbits, and of the old
+// tricks only the Yaw Spin (once a run), the Cradle and the Dive. Its lines
+// (round 4, notes/freestyle-board/angle-touch/round4/lines/lines.md): bronze
+// where a new phone pilot earns it about one run in four, silver just above
+// every decent run, gold what a very good run reaches. Acro's from its tiers (notes/freestyle-board): bronze the basic
 // tricks with variety, silver chains of 3 to 5 of them, gold an object or a
 // hard trick in each combo; the House, with one tight post, lower. The
 // Playground scores on the outdoor points column (mapIsIndoor), so its lines
@@ -197,11 +209,11 @@ export const PROX_TOUCH_M = 0.05;
 // (recordMedal never lowers one).
 export const MEDAL_LINES = Object.freeze({
   angle: Object.freeze({
-    rig: Object.freeze([200, 500, 1300]),
-    house: Object.freeze([200, 500, 1100]),
-    depot: Object.freeze([200, 500, 1300]),
-    bando: Object.freeze([200, 500, 1300]),
-    playground: Object.freeze([180, 450, 1100]),
+    rig: Object.freeze([85, 400, 500]),
+    house: Object.freeze([75, 450, 575]),
+    depot: Object.freeze([80, 375, 425]),
+    bando: Object.freeze([100, 475, 600]),
+    playground: Object.freeze([130, 275, 425]),
   }),
   acro: Object.freeze({
     rig: Object.freeze([600, 2000, 5000]),
@@ -256,12 +268,20 @@ export function geoHash(colliders) {
   return (h >>> 0).toString(16).padStart(8, '0');
 }
 
-// A run board's key (the run's best): map, geometry, class, mode, physics.
-// A medal's key: map and mode only, so neither a map edit nor a physics
-// release takes one away.
+// The Angle board's scoring version (runBoardKey: '.s' + SCORE_VER on the
+// Angle key only). 1 (2026-12-10): the Angle line (sim-angle-line.js). An
+// Angle best scored before it is on the old key, so Angle bests start empty;
+// Acro bests and every medal are untouched.
+export const SCORE_VER = 1;
+// A run board's key (the run's best): map, geometry, class, mode, physics
+// (and on Angle the scoring version). A medal's key: map and mode only, so
+// neither a map edit nor a physics release takes one away.
 export function runBoardKey(map, geo, cls, mode, physVer) {
-  return 'f.' + map + '.' + geo + '.' + cls + '.' + (mode === 'angle' ? 'angle' : 'acro') + '.p' + physVer;
+  return 'f.' + map + '.' + geo + '.' + cls + '.' + (mode === 'angle' ? 'angle' : 'acro') + '.p' + physVer
+    + (mode === 'angle' ? '.s' + SCORE_VER : '');
 }
+// A run board key's mode ('angle', 'acro'; '' for none).
+function boardMode(key) { return String(key || '').split('.')[4] || ''; }
 export function medalKey(map, mode) {
   return 'm.' + map + '.' + (mode === 'angle' ? 'angle' : 'acro');
 }
@@ -3861,6 +3881,7 @@ export function stepDetector(d, sample, dt) {
   // disarm on that step is returned now; a scored gap used to hide it.)
   d.clock += step;
   const passed = authoredGapStep(d, sample.gaps, d.gx, d.gy, d.gz, wx, wy, wz);
+  d.angPassed = passed;   // the Angle line's Thread (sim-angle-line.js)
   // The authored gaps passed lately, on the gate's clock (the step's).
   if (passed && d.gapPassI >= 0) {
     d.gapLog.push({ i: d.gapPassI, t: d.clock - step });
@@ -3961,12 +3982,14 @@ export function flushCalls(d) {
   return d.clock;
 }
 
-const HUD_CSS = '#trickHud{position:fixed;left:50%;top:20%;transform:translateX(-50%);z-index:14;pointer-events:none;text-align:center;display:none;font-family:Inter,system-ui,sans-serif}'
+const HUD_CSS = '#trickHud{position:fixed;left:50%;top:20%;transform:translateX(-50%);z-index:14;pointer-events:none;text-align:center;display:none;font-family:Inter,system-ui,sans-serif;'
+  + 'width:max-content;white-space:nowrap;max-width:calc(100vw - 16px)}'
   + '#trickHud.on{display:block}'
   + '#trickPop{font-size:26px;font-weight:700;letter-spacing:.18em;color:#ff2bd6;text-transform:uppercase;'
   + 'text-shadow:0 0 16px rgba(255,43,214,.5),0 1px 8px rgba(0,0,0,.8);opacity:0;transform:scale(.94);'
   + 'transition:opacity 90ms linear,transform 140ms ease-out}'
   + '#trickPop.show{opacity:1;transform:scale(1)}'
+  + '@media (max-width:400px) and (orientation:portrait){#trickPop{font-size:22px}}'
   + '#trickMul{font-family:\'JetBrains Mono\',ui-monospace,monospace;font-size:18px;font-weight:600;color:#00f0ff;'
   + 'text-shadow:0 0 12px rgba(0,240,255,.4),0 1px 6px rgba(0,0,0,.75);margin-top:4px;opacity:0}'
   + '#trickMul.show{opacity:1}'
@@ -4107,6 +4130,49 @@ export function createTricks(opts) {
   const runInfo = { key: '', medal: '', map: '', mode: 'angle' };
   let popName = '';
   let popUntil = 0;
+  // The Angle line's pops (pushPop), first in, first out: a pop that lands
+  // while one shows waits for it, and each shows POP_S, or POP_QUEUED_S while
+  // another waits behind it. Its flow (the row's multiplier) shows on #trickMul.
+  const popQ = [];
+  let popStart = 0;
+  let popFlow = 0;
+  let popFlowUntil = -1;
+  function pushPop(name, t, flow) {
+    if (t < popUntil) {
+      popQ.push({ name, flow: flow || 0 });
+      const cut = Math.min(popUntil, Math.max(t, popStart + POP_QUEUED_S));
+      if (popFlowUntil === popUntil) popFlowUntil = cut;
+      popUntil = cut;
+      return;
+    }
+    popName = name; popStart = t; popUntil = t + POP_S;
+    popFlow = flow || 0; popFlowUntil = popUntil;
+  }
+  function advancePop(t) {
+    while (popQ.length && t >= popUntil) {
+      const n = popQ.shift();
+      popName = n.name; popStart = t; popUntil = t + (popQ.length ? POP_QUEUED_S : POP_S);
+      popFlow = n.flow; popFlowUntil = popUntil;
+    }
+  }
+  // The Angle line (sim-angle-line.js) on a run begun on an Angle board on the
+  // bf core (run.angle), until a re-key to Acro. o.angle, from the page: the
+  // Playground's perches, each map's start, the map box lists for UNDER_NEVER.
+  const ao = o.angle || {};
+  const angleRun = () => run.state === 'running' && run.angle === true;
+  const angleBoard = () => angleRun() && !(run.cut >= 0);
+  const aline = createAngleLine({
+    perches: ao.perches || null,
+    start: ao.start || null,
+    proxFace,
+    nearAuthored,
+    underNever: (m) => underNeverBoxes(m, ao.underNever),
+    onPay: (pts, kind, row) => {
+      session += pts;
+      if (run.state === 'running') run.score += pts;
+      pushPop(angleRowPop(row), nowFn(), row.mul);
+    },
+  });
   let scoreShown = '';
   let lastHudOn = -1;
   let lastDbgOn = -1;
@@ -4238,7 +4304,8 @@ export function createTricks(opts) {
       const showPop = t < popUntil;
       if (hudEls.pop.textContent !== popName) hudEls.pop.textContent = popName;
       hudEls.pop.className = showPop ? 'show' : '';
-      const mulTxt = combo.live ? ('×' + combo.mul.toFixed(1)) : (bankFlashUntil > t ? 'BANKED' : '');
+      const flowOn = showPop && popFlow > 1 && popFlowUntil === popUntil;
+      const mulTxt = combo.live ? ('×' + combo.mul.toFixed(1)) : flowOn ? ('FLOW ×' + popFlow.toFixed(1)) : (bankFlashUntil > t ? 'BANKED' : '');
       if (hudEls.mul.textContent !== mulTxt) hudEls.mul.textContent = mulTxt;
       hudEls.mul.className = mulTxt ? 'show' : '';
       hudEls.bar.className = combo.live ? 'show' : '';
@@ -4292,6 +4359,9 @@ export function createTricks(opts) {
 
   function award(id) {
     const t = nowFn();
+    // R1: on an Angle run only ANGLE_OLD_PAY pays; every other old trick
+    // scores 0, counts as nothing and is not called (no pop).
+    if (angleRun() && !ANGLE_OLD_PAY[id]) return 0;
     if (run.state === 'done') return callOnly(id, t);
     // After the time, only a trick flown before it scores.
     if (run.state === 'running' && run.cut >= 0 && det.callAt > run.cut + 2e-3) return callOnly(id, t);
@@ -4310,6 +4380,11 @@ export function createTricks(opts) {
     if ((id === 'orbit' || id === 'trippy') && !det.lastObj) {
       callOnly(id, t);
       popName += ' · NO OBJECT';
+      return 0;
+    }
+    // F1: a Yaw Spin pays once an Angle run; the next is called, SPIN AGAIN +0.
+    if (id === 'yawspin' && angleRun() && (sessionCount[id] || 0) >= ANGLE_YAWSPIN_PER_RUN) {
+      pushPop(ANGLE_SPIN_AGAIN_POP, t, 0);
       return 0;
     }
     const prior = sessionCount[id] || 0;
@@ -4340,9 +4415,13 @@ export function createTricks(opts) {
     sessionLast = id;
     if (got > 0) streak = nextStreak(streak, trickPoints(id, indoor));
     if (bump) streak = Math.max(1, streak * 0.5);
-    popName = trickName(id, det.lastDir, loops) + (pole ? ' · POLE' : '') + (gapBack ? ' · GAP' : '');
-    popUntil = t + 1.05;
+    if (angleRun()) pushPop(angleOldPop(id, got), t, 0);
+    else {
+      popName = trickName(id, det.lastDir, loops) + (pole ? ' · POLE' : '') + (gapBack ? ' · GAP' : '');
+      popUntil = t + 1.05;
+    }
     if (got > 0) playBlip(audio, muted, 'trick', combo.mul);
+    if (got > 0 && angleRun()) aline.noteTrick(simT, id);
     recordBest(store, mapId, combo.points, session);
     saveStore(store, storage);
     if (sloppy || bump || b2b > 0) bank('exec');
@@ -4355,8 +4434,10 @@ export function createTricks(opts) {
   // kept; at RUN_S the step ends it ('time'). Both bank a live combo first.
   // voidRun(why): nothing kept (a map, class or build change; past the time
   // it ends the run by the time instead). runReady():
-  // 'done' back to 'idle', so the next takeoff can begin one.
-  function beginRun(key) {
+  // 'done' back to 'idle', so the next takeoff can begin one. opts.core: the
+  // flying core's kind (the page's core.kind); only an Angle board on the bf
+  // core (ANGLE_CORE) flies the Angle line (R5). With none, the old rules.
+  function beginRun(key, opts) {
     if (run.state !== 'idle') return false;
     // A board key the store would not keep: no run (its best could not be).
     if (key != null && key !== '' && !okKey(String(key))) return false;
@@ -4364,6 +4445,8 @@ export function createTricks(opts) {
     if (combo.live) bank('run');
     resetCombo(combo);
     clearSessionHits();
+    aline.reset();
+    run.angle = boardMode(key) === 'angle' && !!opts && opts.core === ANGLE_CORE;
     run.state = 'running';
     run.t = 0;
     run.score = 0;
@@ -4376,6 +4459,8 @@ export function createTricks(opts) {
 
   function finishRun(why) {
     if (run.state !== 'running') return null;
+    // An open Thread, Under, Skim or Slide pays before the bank.
+    if (angleRun() && !(run.cut >= 0)) aline.flush(simT);
     // Past its time (calls still coming): ended by the time, whatever ends it.
     if (run.cut >= 0) why = 'time';
     run.cut = -1;
@@ -4454,6 +4539,7 @@ export function createTricks(opts) {
   const stepWrapped = function (sample, dt) {
     lastEv = null;
     try {
+      advancePop(nowFn());
       if (dt > 0 && dt < 1e3) {
         simT += dt;
         if (run.state === 'running') {
@@ -4462,6 +4548,7 @@ export function createTricks(opts) {
           // first (flushCalls; RUN_CLOSE_S at the most); then the live combo
           // banks. A trick flown after it is called, but scores nothing.
           if (run.t >= RUN_S && run.cut < 0) {
+            if (angleRun()) aline.flush(simT);
             if (active && waiting()) run.cut = flushCalls(det);
             else finishRun('time');
           }
@@ -4471,6 +4558,7 @@ export function createTricks(opts) {
       if (active && sample) {
         const ev = stepDetector(det, sample, dt);
         lastEv = ev;
+        if (angleRun()) aline.step({ t: simT, dt: dt > 0 && dt < 0.12 ? dt : ANGLE_DT_FALLBACK, sample, det, ev, indoor, running: angleBoard(), mapId });
         if (ev === 'land' || ev === 'disarm') bank(ev);
         else if (ev && BY_ID[ev]) award(ev);
       }
@@ -4484,6 +4572,7 @@ export function createTricks(opts) {
     try {
       const t = nowFn();
       if (combo.live && comboRemain(combo, simT) <= 0) bank('timeout');
+      advancePop(t);
       paintHud(t);
     } catch (err) {
       try { if (typeof console !== 'undefined') console.warn('tricks', err); } catch (e) { /* #198: never blank the FPV frame */ }
@@ -4499,6 +4588,7 @@ export function createTricks(opts) {
     try {
       if (!active) return 0;
       streak = 1;
+      if (angleRun()) aline.noteCrash(simT);
       if (det.live) {
         det.live = 0;
         resetFeat(det.feat);
@@ -4580,6 +4670,17 @@ export function createTricks(opts) {
     setMap,
     tick: tickWrapped,
     step: stepWrapped,
+    // The Angle line (sim-angle-line.js): its rows, its total, whether this
+    // run flies it, the never-Under boxes matched; the disarm's source
+    // (the page: 'easy-landed', 'easy-crash', 'easy-stuck', 'button',
+    // 'switch', 'pond'); the pop showing and those waiting, for tests.
+    angleLog: () => aline.log(),
+    angleTotal: () => aline.total(),
+    angleRun: () => angleRun(),
+    angleNever: () => aline.neverCount(),
+    noteDisarm: (by) => aline.noteDisarm(by),
+    popText: () => popName,
+    popQueue: () => [popName, ...popQ.map((p) => p.name)],
     frame: frameWrapped,
     noteCrash,
     noteReset,
@@ -4626,6 +4727,8 @@ export function createTricks(opts) {
     // the one it flew its 60 s on.
     setRunKey: function (key) {
       if (run.state !== 'running' || run.cut >= 0 || !key) return false;
+      // Re-keyed to Acro: the Angle line's points come off and it stops.
+      if (run.angle && boardMode(key) !== 'angle') { const lt = aline.total(); run.score -= lt; session -= lt; aline.off(); run.angle = false; }
       run.key = String(key);
       return true;
     },

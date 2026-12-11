@@ -93,7 +93,7 @@ function pageOn(core, { frameMs = 1000 / 60 } = {}) {
     gpConnected: true, radioSwitches: { arm: { ch: 5 } }, sw: 0, easySwPrev: null, easySwOff: false, easyCrashAt: -Infinity,
     armSwitchValue: () => env.sw, jsTurtle: null, toast: () => {}, syncTouchModeBtn: () => {},
     // coreArmed as the page has it (sim.html): Betaflight's state, the page's intent or a turtle.
-    coreArmed: () => !!(env.cs.armed || core.aux.arm || core.turtlePhase != null), coreDisarm: () => core.setArm(false),
+    coreArmed: () => !!(env.cs.armed || core.aux.arm || core.turtlePhase != null), coreDisarm: () => core.setArm(false), noteTrickDisarm: () => {},
     tryArm: (o) => { env.armTries.push({ at: env.simClockMs, o }); core.setArm(true, { holdThrottle: true }); return true; },
     armTries: [],
   };

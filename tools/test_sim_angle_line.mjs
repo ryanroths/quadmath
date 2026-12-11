@@ -1,0 +1,484 @@
+// The Angle line (sim-angle-line.js; owner rulings 2026-12-10, round 4:
+// notes/freestyle-board/angle-touch/round4-report.md, ledger/CHANGES.md).
+// What an Angle run on the bf core scores: Gap (Thread), Under, Close Pass
+// (Skim), Slide, Perch and Orbit, and of the old tricks only the Yaw Spin
+// (once a run), the Cradle and the Dive. Node only.
+//
+// The ledger is checked two ways on the Playground's real colliders and gap
+// volumes (buildMap), positions scripted (no flight physics), as the round-4
+// kinematic checks flew it (round4/ledger/neg/kin.mjs): createAngleLine alone
+// (mk), and through createTricks' own step (the detector finds the gaps). The
+// expected numbers are the round-4 outputs (out/neg4 R_kin_v0, R_kin_f3,
+// A_kin), which the port reproduced row for row.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import * as THREE from '../vendor/three.module.min.js';
+import { buildMap } from '../sim-maps.js';
+import { PLAYGROUND } from '../sim-playground.js';
+import { HOUSE_YARD } from '../sim-house-yard.js';
+import { freestyleStart } from '../sim-tracks.js';
+import * as T from '../sim-tricks.js';
+import * as L from '../sim-angle-line.js';
+
+const read = (p) => readFileSync(new URL('../' + p, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+const ws = 3.5, dt = 0.004;
+
+// buildMap draws its decals on a canvas: a stand-in document for the build only.
+const hadDoc = 'document' in globalThis;
+if (!hadDoc) {
+  globalThis.document = {
+    createElement: () => {
+      const ctx = new Proxy({}, { get: (t, k) => (k in t ? t[k] : () => ({ addColorStop() {} })), set: (t, k, v) => { t[k] = v; return true; } });
+      return { width: 0, height: 0, getContext: () => ctx };
+    },
+  };
+}
+const PG = buildMap(THREE, 'playground');
+if (!hadDoc) delete globalThis.document;
+
+const NEVER_LISTS = { playground: PLAYGROUND.boxes, house: HOUSE_YARD.boxes };
+const startOf = (m) => { const q = freestyleStart(m); return q ? { x: q.x / ws, y: q.y / ws, z: q.z / ws } : null; };
+// What the page hands createTricks (sim.html o.angle).
+const ANGLE = { perches: PLAYGROUND.perches, start: startOf, underNever: NEVER_LISTS };
+
+function memStore() {
+  const m = new Map();
+  return { getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => { m.set(k, String(v)); }, removeItem: (k) => { m.delete(k); } };
+}
+function nearAuthored(vols, x, y, z, m) {
+  return (vols || []).some((v) => x >= v.min.x - m && x <= v.max.x + m && y >= v.min.y - m && y <= v.max.y + m && z >= v.min.z - m && z <= v.max.z + m) ? 1 : 0;
+}
+
+// The ledger alone on the Playground (round4/ledger/neg/kin.mjs): positions in
+// metres, the detector's clearance scan for the Skim, a gap volume fed as
+// angPassed where a check passes one (o.pass).
+function mk(opt = {}) {
+  const A = L.createAngleLine({
+    proxFace: T.proxFace, nearAuthored, perches: opt.perches, start: () => null,
+    underNever: opt.noNever ? null : (m) => L.underNeverBoxes(m, NEVER_LISTS), onPay: () => {},
+  });
+  let t = 0, prev = null;
+  const clr = { up: 50, dn: 50, px: 50, nx: 50, pz: 50, nz: 50, near: 50, over: 50, nearI: -1 };
+  const step = (x, y, z, o = {}) => {
+    t += dt;
+    const spd = o.spd != null ? o.spd : prev ? Math.hypot(x - prev[0], y - prev[1], z - prev[2]) / dt : 0;
+    const vz = prev ? (y - prev[1]) / dt : 0;
+    prev = [x, y, z];
+    T.scanClearance(x * ws, y * ws, z * ws, PG.colliders, clr);
+    A.step({
+      t, dt, running: o.running !== false, indoor: false, ev: null, mapId: 'playground',
+      sample: {
+        ws, wx: x * ws, wy: y * ws, wz: z * ws, vz, speed: spd, contactFlags: o.cf || 0, armed: o.armed !== false, disarmBy: o.by || '',
+        colliders: PG.colliders, clearance: o.clearance != null ? o.clearance : Math.max(0, y - 0.03), gaps: PG.gaps, qx: 0, qy: 0, ox: 0, oy: 0, oz: 0,
+      },
+      det: { gapFace: [], clr, angPassed: o.pass || null },
+    });
+  };
+  const path = (pts, v, o = {}) => {
+    for (let k = 1; k < pts.length; k++) {
+      const a = pts[k - 1], b = pts[k];
+      const n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]) / (v * dt)));
+      for (let i = 1; i <= n; i++) step(a[0] + (b[0] - a[0]) * i / n, a[1] + (b[1] - a[1]) * i / n, a[2] + (b[2] - a[2]) * i / n, Object.assign({ spd: v }, o));
+    }
+  };
+  const circle = (cx, cy, cz, r, v, laps) => {
+    const n = Math.ceil(laps * 2 * Math.PI * r / (v * dt));
+    for (let i = 0; i <= n; i++) { const a = i / n * laps * 2 * Math.PI; step(cx + r * Math.cos(a), cy, cz + r * Math.sin(a), { spd: v }); }
+  };
+  const hold = (x, y, z, s, o = {}) => { const n = Math.ceil(s / dt); for (let i = 0; i < n; i++) step(x, y, z, Object.assign({ spd: 0 }, o)); };
+  return { A, step, path, circle, hold };
+}
+const paid = (A, kind) => A.log().filter((r) => r.pts > 0 && (!kind || r.kind === kind));
+const refused = (A, kind) => A.log().filter((r) => r.refused && (!kind || r.kind === kind));
+
+// The bridge (x -3 .. -19.4 at z -9): fly x0 -> x1 at height y, feeding each
+// pier's gap volume for the step the quad crosses its centre.
+const pier = (n) => PG.gaps.find((g) => g.name === 'bridge-pier-' + n);
+function bridge(R, x0, x1, y, v) {
+  const n = Math.max(1, Math.ceil(Math.abs(x1 - x0) / (v * dt)));
+  let px = x0;
+  for (let i = 1; i <= n; i++) {
+    const x = x0 + (x1 - x0) * i / n;
+    let pass = null;
+    for (let k = 1; k <= 4; k++) { const g = pier(k); const cx = (g.min.x + g.max.x) / 2 / ws; if ((px - cx) * (x - cx) <= 0 && px !== x) pass = g; }
+    R.step(x, y, -9.0, { spd: v, pass });
+    px = x;
+  }
+}
+
+// createTricks as the page makes it, an Angle run begun on core (the page's core.kind).
+function engine(mode = 'angle', core = 'bf', map = 'playground') {
+  let clock = 0;
+  const tr = T.createTricks({ document: null, storage: memStore(), muted: () => true, now: () => clock, runs: true, angle: ANGLE });
+  tr.setActive(true, map);
+  const ok = tr.beginRun(T.runBoardKey(map, 'deadbeef', core === 'js' ? 85 : 65, mode, 9), { core });
+  let prev = null;
+  // One 4 ms sample through tricks.step, as the page's onTrickSample sends it.
+  const S = (x, y, z, o = {}) => {
+    clock += dt;
+    const vz = prev ? (y - prev[1]) / dt : 0;
+    prev = [x, y, z];
+    tr.step({
+      qx: 0, qy: 0, qz: 0, qw: 1, ox: 0, oy: 0, oz: 0, wx: x * ws, wy: y * ws, wz: z * ws, alt: y, speed: o.spd || 0, vx: 0, vy: 0, vz,
+      clearance: Math.max(0, y - 0.03), throttle: 0.5, armed: true, colliders: PG.colliders, ws, gaps: PG.gaps, frameW: 0.1,
+      camDeg: 30, vfov: 90, aspect: 2, contactFlags: core === 'js' ? null : 0, disarmBy: '',
+    }, dt);
+  };
+  const path = (pts, v) => {
+    for (let k = 1; k < pts.length; k++) {
+      const a = pts[k - 1], b = pts[k];
+      const n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]) / (v * dt)));
+      for (let i = 1; i <= n; i++) S(a[0] + (b[0] - a[0]) * i / n, a[1] + (b[1] - a[1]) * i / n, a[2] + (b[2] - a[2]) * i / n, { spd: v });
+    }
+  };
+  const hold = (x, y, z, s) => { const n = Math.ceil(s / dt); for (let i = 0; i < n; i++) S(x, y, z); };
+  return { tr, ok, S, path, hold, tick: (s) => { clock += s; tr.step(null, s); }, get clock() { return clock; } };
+}
+
+test('the Angle line\'s rules are named constants: old tricks paid, the core, the Yaw Spin limit, the element values', () => {
+  assert.deepEqual(Object.keys(L.ANGLE_OLD_PAY).sort(), ['cradle', 'dive', 'yawspin'], 'R1: only these old tricks pay on Angle');
+  assert.equal(L.ANGLE_CORE, 'bf', 'R5');
+  assert.equal(L.ANGLE_YAWSPIN_PER_RUN, 1, 'F1');
+  assert.deepEqual([L.SLIDE_SIT, L.SLIDE_FLY, L.SLIDE_RIDE], [20, 40, 60], 'R6');
+  assert.deepEqual([L.UNDER_PTS, L.SKIM_PTS, L.ORBIT_PTS, L.ORBIT_PTS_IN], [30, 50, 75, 100]);
+  assert.deepEqual(L.THREAD_PTS.map((r) => r[1]), [50, 30, 20, 10]);
+  assert.deepEqual([...L.PASS_ONCE_FAMILIES], ['bridge-pier'], 'F3: the bridge only, as ruled');
+  assert.ok(Object.isFrozen(L.SHAPE) && Object.isFrozen(L.SHAPE.run.thread) && Object.isFrozen(L.PP), 'the tables are frozen');
+  // This file imports nothing and reads no environment: the page hands it the maps' data.
+  const src = read('sim-angle-line.js');
+  assert.ok(!/^\s*import\s/m.test(src), 'no imports');
+  assert.ok(!/process\.env/.test(src), 'no environment switches');
+});
+
+test('Gap (Thread): the bridge\'s four piers in one pass pay 30, 23, 15, 8 (family decay); the deck\'s Under that pass pays nothing (F3: the larger, once)', () => {
+  const R = mk();
+  bridge(R, -3.0, -19.4, 1.1, 3);
+  R.hold(-19.4, 1.1, -6.5, 1.5);
+  assert.deepEqual(paid(R.A).map((r) => [r.kind, r.key, r.pts]), [
+    ['thread', 'bridge-pier:bridge-pier-1', 30], ['thread', 'bridge-pier:bridge-pier-2', 23],
+    ['thread', 'bridge-pier:bridge-pier-3', 15], ['thread', 'bridge-pier:bridge-pier-4', 8],
+  ]);
+  assert.ok(paid(R.A).every((r) => r.vols === 1), 'one volume a pass');
+  assert.deepEqual(refused(R.A).map((r) => r.kind), ['under'], 'the deck: same pass as the threads');
+  assert.equal(R.A.total(), 76);
+});
+
+test('F3: one bridge pass pays once, the larger of its threads and its Under; two passes 3 s apart pay apart', () => {
+  // Pier 1 alone (30); 3 s later pier 3 under the deck: pier 3 (the family's
+  // 2nd, 22.5) against the Under (30): the pass pays the Under.
+  let R = mk();
+  bridge(R, -4.5, -7.5, 0.8, 3); R.hold(-7.5, 1.3, -6.5, 3); bridge(R, -10.6, -15.4, 1.1, 3); R.hold(-15.4, 1.1, -6.5, 1.5);
+  assert.deepEqual(paid(R.A).map((r) => [r.kind, r.pts]), [['thread', 30], ['under', 36]], 'Under 30 x flow 1.2');
+  assert.deepEqual(refused(R.A).map((r) => r.kind), ['thread']);
+  assert.equal(R.A.total(), 66);
+  // The same second pass alone: thread 30 = Under 30: one of them.
+  R = mk();
+  bridge(R, -10.6, -15.4, 1.1, 3); R.hold(-15.4, 1.1, -6.5, 1.5);
+  assert.equal(R.A.total(), 30);
+  assert.equal(paid(R.A).length, 1);
+  // Piers 1 and 2, then 3 s later the deck alone: separate passes.
+  R = mk();
+  bridge(R, -4.5, -11.0, 0.8, 3); R.hold(-11, 1.3, -6.5, 3); bridge(R, -10.6, -13.6, 1.1, 3); R.hold(-13.6, 1.1, -6.5, 1.5);
+  assert.deepEqual(paid(R.A).map((r) => [r.kind, r.pts]), [['thread', 30], ['thread', 23], ['under', 36]]);
+  assert.equal(R.A.total(), 89);
+});
+
+test('Under: the bridge deck with no pier passed pays 30; tree canopies never pay (F2), over the wall at any height', () => {
+  let R = mk();
+  R.path([[-3.0, 1.2, -9.0], [-19.4, 1.2, -9.0]], 3.0); R.hold(-19.4, 1.2, -9.0, 0.6);
+  assert.deepEqual(paid(R.A).map((r) => [r.kind, r.pts]), [['under', 30]]);
+  assert.equal(R.A.neverCount(), 8, 'the Playground\'s 8 canopy boxes (T1-T4 leaf and crown) matched to colliders');
+  for (const y of [1.85, 2.0, 2.15]) {
+    R = mk();
+    R.path([[-22.25, y, -0.8], [-22.25, y, -5.2]], 2.5, { clearance: y - 1.0 - 0.03 });
+    R.path([[-22.25, y, -5.2], [-18, y, -6]], 2.5); R.hold(-18, y, -6, 0.6);
+    assert.equal(R.A.total(), 0, 'canopy over the west wall, y ' + y);
+  }
+  // Without the never list the same pass paid (round 3): the list is what stops it.
+  R = mk({ noNever: true });
+  R.path([[-22.25, 2.0, -0.8], [-22.25, 2.0, -5.2]], 2.5, { clearance: 2.0 - 1.0 - 0.03 });
+  R.path([[-22.25, 2.0, -5.2], [-18, 2.0, -6]], 2.5); R.hold(-18, 2.0, -6, 0.6);
+  assert.equal(paid(R.A, 'under').length, 1, 'control: a canopy Under without F2');
+  // House: the yard's two citrus canopies.
+  assert.equal(L.underNeverBoxes('house', NEVER_LISTS).length, 2);
+  assert.deepEqual(L.underNeverBoxes('rig', NEVER_LISTS), []);
+});
+
+test('Close pass (Skim): 50 a surface, decaying; the second lap of the same walls pays nothing', () => {
+  const lap = [[-18, 0.5, -14.6], [18, 0.5, -14.6], [21.6, 0.5, -11], [21.6, 0.5, 11], [18, 0.5, 14.6], [-18, 0.5, 14.6], [-21.6, 0.5, 11], [-21.6, 0.5, -11], [-18, 0.5, -14.6]];
+  let R = mk();
+  R.path(lap, 4.0); R.hold(-16, 0.8, -12, 1);
+  assert.deepEqual(paid(R.A).map((r) => [r.kind, r.key, r.pts]), [['skim', 'z+0', 50], ['skim', 'x-3', 38], ['skim', 'z-1', 25], ['skim', 'x+2', 25]]);
+  assert.equal(R.A.total(), 138);
+  R = mk();
+  R.path(lap, 4.0); R.path(lap, 4.0); R.hold(-16, 0.8, -12, 1);
+  assert.equal(R.A.total(), 138, 'two laps: the same 138');
+  // A skim that ends in a 4 m/s wall hit pays nothing.
+  R = mk();
+  R.path([[-6, 0.5, -14.6], [-2, 0.5, -14.6]], 4);
+  R.path([[-2, 0.5, -14.6], [-1.6, 0.5, -14.96]], 4); R.step(-1.58, 0.5, -14.97, { cf: 2, spd: 4 }); R.hold(-1.58, 0.5, -14.97, 0.6, { cf: 2 });
+  R.hold(-1, 0.5, -12, 1.0);
+  assert.equal(R.A.total(), 0);
+  assert.deepEqual(refused(R.A, 'skim').map((r) => r.note), ['hit in the pass']);
+});
+
+test('Slide: flown down 40, ridden out later the same slide +20 (to 60), a third time nothing', () => {
+  const R = mk();
+  const bedX = [-1.3, -0.3, 0.9, 2.1, 3.3, 5.0], bedY = [3.10, 2.43, 1.73, 1.17, 0.71, 0.26];
+  const bed = (x) => { if (x <= bedX[0]) return bedY[0]; for (let i = 1; i < bedX.length; i++) if (x <= bedX[i]) { const f = (x - bedX[i - 1]) / (bedX[i] - bedX[i - 1]); return bedY[i - 1] + f * (bedY[i] - bedY[i - 1]); } return bedY[5]; };
+  const fly = (x0, x1, h, spd, cf) => { const n = Math.ceil(Math.abs(x1 - x0) / (spd * dt)); for (let i = 0; i <= n; i++) { const x = x0 + (x1 - x0) * i / n; R.step(x, (x <= 5 ? bed(x) : 0.26) + h, -9.0, { spd, cf: cf(x), clearance: 1 }); } };
+  const rest = () => R.hold(9, 1.5, -5, 2, { clearance: 1 });
+  fly(-1.3, 7.5, 1.0, 4, () => 0); rest();
+  fly(-1.2, 6.5, 0.12, 3, (x) => (x < 5.0 ? 6 : 0)); rest();
+  fly(-1.3, 7.5, 1.2, 4, () => 0); rest();
+  const rows = R.A.log().filter((r) => r.kind === 'slide');
+  assert.deepEqual(rows.map((r) => [r.sub || '', r.pts, !!r.refused]), [['fly', 40, false], ['ride', 20, false], ['', 0, true]]);
+  assert.equal(R.A.total(), 60);
+  assert.deepEqual(rows.slice(0, 2).map(L.angleRowPop), ['SLIDE DOWN +40', 'SLIDE RIDE +20'], 'the upgrade pops the difference');
+});
+
+test('Perch: a flower head pays 40 once; a second pad 30 (x0.75); the same pad again nothing', () => {
+  const by = (n) => PLAYGROUND.perches.find((p) => p.name.startsWith(n));
+  const perchAt = (R, p) => {
+    R.path([[p.x + 1.5, p.top + 0.6, p.z], [p.x, p.top + 0.15, p.z]], 1.5, { clearance: 0.5 });
+    R.path([[p.x, p.top + 0.15, p.z], [p.x, p.top + 0.03, p.z]], 0.4, { clearance: 0.1 });
+    R.hold(p.x, p.top + 0.02, p.z, 0.8, { cf: 2, clearance: 0 });
+  };
+  const R = mk({ perches: PLAYGROUND.perches });
+  R.hold(0, 1.5, 12, 0.5);
+  for (let i = 0; i < 2; i++) { perchAt(R, by('F1')); perchAt(R, by('F3')); }
+  assert.deepEqual(paid(R.A).map((r) => [r.kind, r.key, r.pts]), [['perch', 'F1 flower head (2.3 m)', 40], ['perch', 'F3 flower head (2.5 m)', 30]]);
+  assert.deepEqual(refused(R.A, 'perch').map((r) => r.note), ['same perch again', 'same perch again']);
+  assert.equal(R.A.total(), 70);
+  // Without the page's perches the Playground falls to the other maps' generic
+  // pad rule (perch keys 'top...'): the page must hand them in (sim.html o.angle).
+  const N = mk();
+  N.hold(0, 1.5, 12, 0.5); perchAt(N, by('F1'));
+  assert.deepEqual(paid(N.A).map((r) => r.key.slice(0, 3)), ['top'], 'no perches handed in: the generic rule');
+});
+
+test('Orbit: a lap of the cactus pole pays 94 (POLE x1.25 of 75); laps after it, and a Skim of it, pay nothing; a 1.2 m box 75', () => {
+  let R = mk();
+  R.path([[21.32, 1.2, 0.8], [21.32, 1.2, -2.2]], 3.6); R.circle(20.6, 1.2, -2.2, 0.72, 3.6, 5);
+  R.path([[21.32, 1.2, -2.2], [24.32, 1.2, -0.2]], 3.6); R.hold(24.32, 1.2, -0.2, 1.5);
+  assert.deepEqual(paid(R.A).map((r) => [r.kind, r.pts, r.pole]), [['orbit', 94, 1]]);
+  assert.equal(L.angleRowPop(paid(R.A)[0]), 'POLE ORBIT +94');
+  assert.ok(refused(R.A, 'skim').length >= 1, 'its Skim refused');
+  R = mk();
+  R.path([[-19.2, 1.55, -6.0], [-19.2, 1.55, -9.0]], 3.5); R.circle(-20.2, 1.55, -9.0, 1.0, 3.5, 1.05);
+  R.path([[-19.2, 1.55, -9.0], [-18.9, 1.55, -12.0]], 3.5); R.hold(-18.9, 1.55, -12.0, 1.5);
+  assert.deepEqual(paid(R.A).map((r) => [r.kind, r.pts, r.pole || 0]), [['orbit', 75, 0]]);
+  assert.equal(L.angleRowPop(paid(R.A)[0]), 'ORBIT +75');
+});
+
+test('through createTricks on an Angle run (bf): the detector finds the piers; the run score is the ledger\'s; each pay pops NAME +POINTS', () => {
+  const E = engine();
+  assert.equal(E.ok, true);
+  assert.equal(E.tr.angleRun(), true);
+  E.path([[-3.0, 1.2, -9.0], [-19.4, 1.2, -9.0]], 3.0); E.hold(-19.4, 1.2, -9.0, 0.6);
+  assert.deepEqual(E.tr.angleLog().filter((r) => r.pts > 0).map((r) => [r.kind, r.pts]), [['thread', 30], ['thread', 23], ['thread', 15], ['thread', 8]]);
+  assert.equal(E.tr.angleTotal(), 76);
+  assert.equal(E.tr.runScore(), 76, 'straight into the run score');
+  assert.equal(E.tr.popText(), 'GAP +8', 'the last pay showing');
+  E.tick(T.RUN_S);
+  assert.equal(E.tr.runResult().score, 76);
+  // On Acro, and on an Angle run on the js core (no contact flags), the same flight pays no ledger row.
+  for (const [mode, core] of [['acro', 'bf'], ['angle', 'js']]) {
+    const F = engine(mode, core);
+    assert.equal(F.tr.angleRun(), false, mode + ' ' + core);
+    F.path([[-3.0, 1.2, -9.0], [-19.4, 1.2, -9.0]], 3.0); F.hold(-19.4, 1.2, -9.0, 0.6);
+    assert.equal(F.tr.angleLog().length, 0, mode + ' ' + core + ': no ledger');
+    assert.equal(F.tr.angleTotal(), 0);
+  }
+  // No core named (beginRun(key) alone): the old rules.
+  const tr = T.createTricks({ document: null, storage: memStore(), muted: () => true, now: () => 1, runs: true, angle: ANGLE });
+  tr.setActive(true, 'playground');
+  tr.beginRun(T.runBoardKey('playground', 'deadbeef', 65, 'angle', 9));
+  assert.equal(tr.angleRun(), false);
+});
+
+test('re-keyed to Acro mid-run: the Angle line\'s points come off the run and it stops', () => {
+  const E = engine();
+  E.path([[-3.0, 1.2, -9.0], [-11.0, 1.2, -9.0]], 3.0); E.hold(-11.0, 1.2, -9.0, 1.2);
+  const lt = E.tr.angleTotal();
+  assert.equal(lt, 53, 'piers 1 and 2');
+  const before = E.tr.runScore();
+  assert.equal(E.tr.setRunKey(T.runBoardKey('playground', 'deadbeef', 65, 'acro', 9)), true);
+  assert.equal(E.tr.runScore(), before - lt);
+  assert.equal(E.tr.angleRun(), false);
+  E.path([[-11.0, 1.2, -9.0], [-19.4, 1.2, -9.0]], 3.0); E.hold(-19.4, 1.2, -9.0, 0.6);
+  assert.equal(E.tr.angleTotal(), lt, 'nothing more on the ledger');
+  assert.equal(E.tr.runScore(), before - lt, 'and nothing more in the run');
+});
+
+// Round-4 engine negatives (round4/ledger/neg/r4_engine.mjs, out/neg4/R_engine.txt).
+function award(mode, core, id, o) {
+  const tr = T.createTricks({ document: null, storage: memStore(), muted: () => true, now: () => 1, runs: true, angle: ANGLE });
+  tr.setActive(true, 'playground');
+  tr.beginRun(T.runBoardKey('playground', 'deadbeef', core === 'js' ? 85 : 65, mode, 9), { core });
+  tr.step(null, 5);
+  const before = tr.popText();
+  const got = tr._award(id, Object.assign({ obj: 1, face: 'z+0', dt: 0.5 }, o || {}));
+  return { tr, got, popped: tr.popText() !== before };
+}
+
+test('R1 / R4: on an Angle run (bf) every old trick but the Yaw Spin, Cradle and Dive pays 0 and is not called; Acro and a js-core Angle run keep the old rules', () => {
+  const want = { flip: 50, roll: 50, yawspin: 50, maverick: 100, splits: 100, immelmann: 100, dive: 100, cradle: 150, orbit: 75, prox: 150, powerloop: 200, sideloop: 200, matty: 200, juicyflick: 200, snapback: 200, rubik: 325, halfmatty: 350, halfmavvy: 400, cubik: 350, ham: 300, trippy: 500, barani: 750 };
+  assert.deepEqual(T.TRICK_LIST.map((d) => d.id).sort(), Object.keys(want).sort(), 'every trick checked');
+  for (const id of Object.keys(want)) {
+    const a = award('angle', 'bf', id);
+    if (L.ANGLE_OLD_PAY[id]) {
+      assert.equal(Math.round(a.got), want[id], id + ' pays on Angle');
+      assert.equal(a.tr.popText(), L.ANGLE_OLD_POPS[id] + ' +' + want[id], id + ' pops');
+    } else {
+      assert.equal(a.got, 0, id + ': 0 on Angle');
+      assert.equal(a.popped, false, id + ': not called');
+    }
+    for (const [mode, core] of [['acro', 'bf'], ['angle', 'js']]) {
+      const b = award(mode, core, id);
+      assert.equal(Math.round(b.got), want[id], id + ' on ' + mode + ' ' + core);
+      assert.equal(b.tr.popText(), T.trickName(id, 1, 1), id + ': the old pop');
+    }
+  }
+  // Proximity on Angle pays 0 (the close pass is the Skim, 50: above); on Acro 150.
+  const p = award('angle', 'bf', 'prox', { face: 'x+3' }); p.tr.step(null, 10);
+  assert.equal(p.tr.runScore(), 0);
+  const q = award('acro', 'bf', 'prox', { face: 'x+3' }); q.tr.step(null, 10);
+  assert.equal(q.tr.runScore(), 150);
+});
+
+test('F1: a Yaw Spin pays once an Angle run; the next pops SPIN AGAIN +0; on Acro and the js core each pays as before', () => {
+  let clock = 1;
+  const tr = T.createTricks({ document: null, storage: memStore(), muted: () => true, now: () => clock, runs: true, angle: ANGLE });
+  tr.setActive(true, 'playground');
+  tr.beginRun(T.runBoardKey('playground', 'deadbeef', 65, 'angle', 9), { core: 'bf' });
+  const got = [];
+  for (let k = 0; k < 3; k++) { clock += 4; got.push(Math.round(tr._award('yawspin', { dt: 4 }))); got.push(tr.popText()); }
+  assert.deepEqual(got, [50, 'YAW SPIN +50', 0, 'SPIN AGAIN +0', 0, 'SPIN AGAIN +0']);
+  tr.step(null, 10);
+  assert.equal(tr.runScore(), 50);
+  for (const [mode, core] of [['acro', 'bf'], ['angle', 'js']]) {
+    const a = award(mode, core, 'yawspin', { dt: 4 });
+    a.tr._award('yawspin', { dt: 4 }); a.tr._award('yawspin', { dt: 4 });
+    a.tr.step(null, 10);
+    assert.equal(a.tr.runScore(), 113, mode + ' ' + core + ': 50 + 38 + 25');
+  }
+});
+
+test('pops: every element\'s string; the old tricks Angle still pays; a slide upgrade pops what it paid', () => {
+  const pop = (row) => L.angleRowPop(row);
+  assert.equal(pop({ kind: 'thread', vols: 1, pts: 50 }), 'GAP +50');
+  assert.equal(pop({ kind: 'thread', vols: 2, pts: 75 }), 'DOUBLE GAP +75');
+  assert.equal(pop({ kind: 'thread', vols: 3, pts: 100 }), 'TRIPLE GAP +100');
+  assert.equal(pop({ kind: 'thread', vols: 14, pts: 100 }), 'TRIPLE GAP +100', '3+ volumes');
+  assert.equal(pop({ kind: 'under', pts: 30 }), 'UNDER +30');
+  assert.equal(pop({ kind: 'skim', pts: 50 }), 'CLOSE PASS +50');
+  assert.equal(pop({ kind: 'slide', sub: 'sit', pts: 20 }), 'SLIDE SIT +20');
+  assert.equal(pop({ kind: 'slide', sub: 'fly', pts: 40 }), 'SLIDE DOWN +40');
+  assert.equal(pop({ kind: 'slide', sub: 'ride', pts: 60 }), 'SLIDE RIDE +60');
+  assert.equal(pop({ kind: 'perch', pts: 65 }), 'PERCH +65');
+  assert.equal(pop({ kind: 'orbit', pts: 100 }), 'ORBIT +100');
+  assert.equal(pop({ kind: 'orbit', pole: 1, pts: 125 }), 'POLE ORBIT +125');
+  assert.equal(pop({ kind: 'under', pts: 36.4 }), 'UNDER +36', 'whole points');
+  assert.equal(L.angleOldPop('yawspin', 75), 'YAW SPIN +75');
+  assert.equal(L.angleOldPop('cradle', 150), 'CRADLE +150');
+  assert.equal(L.angleOldPop('dive', 100), 'DIVE +100', 'not "Building Dive"');
+  assert.equal(L.ANGLE_SPIN_AGAIN_POP, 'SPIN AGAIN +0');
+  // The longest (TRIPLE GAP +100) is 16 characters: no "· ONCE A RUN" form (414 px at 360 wide).
+  assert.ok(!read('sim-tricks.js').includes('ONCE A RUN') && !read('sim-angle-line.js').includes('ONCE A RUN'));
+});
+
+test('the pop queue: two pays inside one pop window both show, first in first out, each shortened while one waits', () => {
+  let clock = 10;
+  const tr = T.createTricks({ document: null, storage: memStore(), muted: () => true, now: () => clock, runs: true, angle: ANGLE });
+  tr.setActive(true, 'playground');
+  tr.beginRun(T.runBoardKey('playground', 'deadbeef', 65, 'angle', 9), { core: 'bf' });
+  // Each pops what it paid (the combo's points for it).
+  const y = Math.round(tr._award('yawspin', { dt: 1 }));
+  assert.deepEqual(tr.popQueue(), ['YAW SPIN +' + y]);
+  clock += 0.1;
+  const d = Math.round(tr._award('dive', { dt: 0.1 }));
+  clock += 0.1;
+  const c = Math.round(tr._award('cradle', { dt: 0.1 }));
+  assert.ok(y > 0 && d > 0 && c > 0);
+  assert.deepEqual(tr.popQueue(), ['YAW SPIN +' + y, 'DIVE +' + d, 'CRADLE +' + c], 'both wait, in order');
+  const at = (s) => { clock += s; tr.step(null, s); return tr.popText(); };
+  assert.equal(at(0.3), 'YAW SPIN +' + y, `shown ${T.POP_QUEUED_S} s while others wait`);
+  assert.equal(at(0.1), 'DIVE +' + d, 'the next at 0.55 s');
+  assert.equal(at(T.POP_QUEUED_S), 'CRADLE +' + c, 'shortened too: one still waited behind it');
+  assert.deepEqual(tr.popQueue(), ['CRADLE +' + c]);
+  assert.equal(at(T.POP_S - 0.05), 'CRADLE +' + c, 'the last shows the whole POP_S');
+  // A ledger pay and an old trick in one window: both, as NAME +POINTS.
+  const E = engine();
+  E.path([[-3.0, 1.2, -9.0], [-6.5, 1.2, -9.0]], 3.0);
+  // The pier's gap pays once the pass is over (THREAD_MERGE_S): hover till it does.
+  for (let i = 0; i < 500 && !E.tr.angleLog().some((r) => r.pts > 0); i++) E.S(-6.5, 1.2, -9.0);
+  const first = E.tr.angleLog().filter((r) => r.pts > 0);
+  assert.equal(first.length, 1);
+  const ys = Math.round(E.tr._award('yawspin', { dt: 0.004 }));
+  assert.deepEqual(E.tr.popQueue(), [L.angleRowPop(first[0]), 'YAW SPIN +' + ys]);
+  assert.match(E.tr.popQueue()[0], /^(GAP|UNDER) \+30$/);
+  // An Acro run keeps the one slot: the last trick called is what shows.
+  const ac = T.createTricks({ document: null, storage: memStore(), muted: () => true, now: () => 1, runs: true });
+  ac.setActive(true, 'playground');
+  ac.beginRun(T.runBoardKey('playground', 'deadbeef', 65, 'acro', 9), { core: 'bf' });
+  ac._award('flip', { dt: 1 }); ac._award('roll', { dt: 0.1 });
+  assert.deepEqual(ac.popQueue(), ['Roll']);
+});
+
+test('the HUD: the pop box is one line as wide as its text, never past the screen; 22 px on a narrow portrait screen, landscape keeps 20 px', () => {
+  const src = read('sim-tricks.js');
+  const css = src.slice(src.indexOf('const HUD_CSS'), src.indexOf('function ensureHud'));
+  assert.ok(css.includes('width:max-content;white-space:nowrap;max-width:calc(100vw - 16px)}'), '#trickHud');
+  assert.ok(css.includes('@media (max-width:400px) and (orientation:portrait){#trickPop{font-size:22px}}'));
+  const html = read('sim.html');
+  assert.ok(html.includes('body.land-touch #trickPop{font-size:20px}'), 'landscape row 3 at 20 px (more specific than the portrait rule)');
+  // The flow multiplier shows beside a ledger pop (#trickMul), never as its own pay.
+  assert.ok(src.includes("flowOn ? ('FLOW ×' + popFlow.toFixed(1))"));
+});
+
+test('sim.html hands the Angle line what the maps know, the core it flies, and why the quad disarmed', () => {
+  const html = read('sim.html');
+  assert.ok(html.includes('perches:PLAYGROUND.perches,'));
+  assert.ok(html.includes('start:(m)=>{const q=freestyleStart(m);return q?{x:q.x/WS,y:q.y/WS,z:q.z/WS}:null;},'));
+  assert.ok(html.includes('underNever:{playground:PLAYGROUND.boxes,house:HOUSE_YARD.boxes},'));
+  assert.match(html, /import \{PLAYGROUND\} from "\.\/sim-playground\.js\?v=[0-9a-f]{12}";/);
+  assert.match(html, /import \{HOUSE_YARD\} from "\.\/sim-house-yard\.js\?v=[0-9a-f]{12}";/);
+  assert.ok(html.includes("if(mode!=='angle'||core.kind==='bf'){"), 'no Angle run on the js core');
+  assert.ok(html.includes('tricks.beginRun(fsKey(mode),{core:core.kind});'));
+  // The disarm's source, read at the sample the core is first seen disarmed.
+  assert.ok(html.includes("if(trickWasArmed&&!s.armed){trickDisarmSeen=trickDisarmBy;trickDisarmBy='';tricks.noteDisarm(trickDisarmSeen);}"));
+  assert.ok(html.includes("trickSample.disarmBy=s.armed?'':trickDisarmSeen;"));
+  for (const by of ["noteTrickDisarm('easy-'+out.reason);", "noteTrickDisarm('button');", "noteTrickDisarm('switch');", "noteTrickDisarm('pond');"]) assert.ok(html.includes(by), by);
+  // Every sample field the ledger reads is one onTrickSample sets.
+  const body = html.slice(html.indexOf('function onTrickSample(){'), html.indexOf('function onGhostSample(){'));
+  for (const f of ['wx', 'wy', 'wz', 'speed', 'vz', 'clearance', 'armed', 'colliders', 'ws', 'gaps', 'contactFlags', 'disarmBy', 'qx', 'qy', 'ox', 'oy', 'oz', 'throttle']) {
+    assert.ok(body.includes('trickSample.' + f + '='), f);
+  }
+});
+
+test('a disarm\'s source reaches the ledger: easy-landed keeps the flow, a button disarm resets it', () => {
+  for (const [by, resets] of [['easy-landed', false], ['button', true], ['easy-crash', true]]) {
+    const R = mk();
+    R.hold(0, 1.5, 12, 0.3);
+    R.hold(0, 1.5, 12, 0.3, { armed: false, by });
+    const rs = R.A.log().filter((r) => r.kind === 'reset').map((r) => r.key);
+    assert.equal(rs.length > 0, resets, by + ': ' + JSON.stringify(rs));
+  }
+});
+
+test('it is registered as sim-tricks.js is: imported by it, stamped, published', () => {
+  assert.match(read('sim-tricks.js'), /\} from '\.\/sim-angle-line\.js\?v=[0-9a-f]{12}';/);
+  assert.match(read('scripts/ci/stamp_asset_cache.py'), /"sim-angle-line\.js",/);
+});
+
+test('the Angle board key carries SCORE_VER; Acro keys do not', () => {
+  assert.equal(T.SCORE_VER, 1);
+  assert.equal(T.runBoardKey('bando', '0a0b0c0d', 75, 'angle', 9), 'f.bando.0a0b0c0d.75.angle.p9.s1');
+  assert.equal(T.runBoardKey('bando', '0a0b0c0d', 75, 'acro', 9), 'f.bando.0a0b0c0d.75.acro.p9');
+  const s = T.emptyStore();
+  assert.equal(T.recordRun(s, T.runBoardKey('playground', 'deadbeef', 65, 'angle', 9), 130), true, 'a key the store keeps');
+  assert.deepEqual({ playground: [...T.medalLines('playground', 'angle')], rig: [...T.medalLines('rig', 'angle')], depot: [...T.medalLines('depot', 'angle')], house: [...T.medalLines('house', 'angle')], bando: [...T.medalLines('bando', 'angle')] },
+    { playground: [130, 275, 425], rig: [85, 400, 500], depot: [80, 375, 425], house: [75, 450, 575], bando: [100, 475, 600] });
+});
