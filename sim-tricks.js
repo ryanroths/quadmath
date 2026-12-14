@@ -3989,7 +3989,6 @@ const HUD_CSS = '#trickHud{position:fixed;left:50%;top:20%;transform:translateX(
   + 'text-shadow:0 0 16px rgba(255,43,214,.5),0 1px 8px rgba(0,0,0,.8);opacity:0;transform:scale(.94);'
   + 'transition:opacity 90ms linear,transform 140ms ease-out}'
   + '#trickPop.show{opacity:1;transform:scale(1)}'
-  + '@media (max-width:400px) and (orientation:portrait){#trickHud.ang #trickPop{font-size:22px}}'
   + '#trickMul{font-family:\'JetBrains Mono\',ui-monospace,monospace;font-size:18px;font-weight:600;color:#00f0ff;'
   + 'text-shadow:0 0 12px rgba(0,240,255,.4),0 1px 6px rgba(0,0,0,.75);margin-top:4px;opacity:0}'
   + '#trickMul.show{opacity:1}'
@@ -4312,7 +4311,8 @@ export function createTricks(opts) {
     if (!hudEls) hudEls = ensureHud(doc);
     if (!hudEls) return;
     const on = hudWanted();
-    // .ang while an Angle run flies (the narrow-portrait pop size).
+    // .ang while an Angle run flies (the page's portrait touch column sizes
+    // every pop alike: sim.html placeTrickCol).
     const hudCls = on ? (angleRun() ? 'on ang' : 'on') : '';
     if (hudCls !== lastHudOn) {
       lastHudOn = hudCls;
@@ -4784,5 +4784,15 @@ export function createTricks(opts) {
     },
     // Tests only: a call waiting (pendingCalls), or none.
     _pend: function (on) { testPend = !!on; },
+    // Tests only: an Angle pop shown now (name as the line pops it, NAME +pts;
+    // flow, its FLOW ×n on #trickMul), the queue and the one showing dropped.
+    _pop: function (name, flow) {
+      popQ.length = 0;
+      popUntil = 0;
+      pushPop(String(name), nowFn(), flow || 0);
+      lastHudOn = -1;
+      try { paintHud(nowFn()); } catch (e) { /* ignore */ }
+      return popName;
+    },
   };
 }

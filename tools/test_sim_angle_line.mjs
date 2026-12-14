@@ -764,13 +764,13 @@ function hudDoc() {
   return doc;
 }
 
-test('the HUD: the pop box as wide as its text, wrapping only past the screen; 22 px on a narrow portrait screen on an Angle run only (#trickHud.ang), landscape keeps 20 px', () => {
+test('the HUD: the pop box as wide as its text, wrapping only past the screen; no size of its own for a narrow portrait screen (the page\'s portrait touch column, sim.html body.port-touch, sizes every pop); #trickHud.ang while an Angle run flies', () => {
   const src = read('sim-tricks.js');
   const css = src.slice(src.indexOf('const HUD_CSS'), src.indexOf('function ensureHud'));
   assert.ok(css.includes("sans-serif;'\n  + 'width:max-content;max-width:calc(100vw - 16px)}'"), '#trickHud');
   assert.ok(!css.includes('nowrap'), 'a pop wider than the screen wraps');
-  assert.ok(css.includes('@media (max-width:400px) and (orientation:portrait){#trickHud.ang #trickPop{font-size:22px}}'));
-  assert.ok(!/\{#trickPop\{font-size:22px\}/.test(css), 'never on an Acro pop');
+  assert.ok(!css.includes('orientation:portrait') && !css.includes('font-size:22px'), 'no portrait pop size here');
+  assert.ok(read('sim.html').includes('body.port-touch #trickPop{font-size:18px;letter-spacing:.12em;line-height:22px}'), 'the portrait touch column sizes the pop');
   // The class is on while an Angle run flies, off otherwise.
   for (const [mode, core, on] of [['angle', 'bf', true], ['acro', 'bf', false], ['angle', 'js', false]]) {
     let clock = 1;

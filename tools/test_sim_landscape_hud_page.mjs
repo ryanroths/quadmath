@@ -36,6 +36,16 @@
 //   - A phone upright at 360x677, a first visit: no toast over the launch
 //     card's buttons from boot on (the core's toasts are not said over it);
 //     the rates toast, said once, waits for the flight.
+//   - A phone upright on the touch sticks (body.port-touch, placeTrickCol) at
+//     360x677 (Ryan's S25+ in Brave upright), 375x667, 390x844, 412x915 and
+//     320x568: the trick score line and the trick call in a column left of
+//     the status card, each in view and over no other piece: on the pad (the
+//     longest line between runs, the longest Acro call, Trippy Spin round no
+//     object, the arm hint up); in an Angle run (its clock and score, and
+//     DOUBLE GAP +120, POLE ORBIT +200, TRIPLE GAP +160 with FLOW x1.6, each
+//     one line, its points in view); at the run's end with the race offer
+//     under the line (the call gives way) and at its second showing on a
+//     disarm (the arm hint up, RACE THE PLAYGROUND). Boxes in the log.
 // Requires Chrome (CHROME, as tools/test_sim_map_boot.mjs); SKIP_CHROME_BOOT=1
 // skips it all (the Node checks are tools/test_sim_landscape_hud.mjs).
 import test from 'node:test';
@@ -1040,4 +1050,219 @@ test('Android fullscreen: a go-fly tap asks (Fly, Resume), ARM and a stick never
       assert.equal(f.land, false);
     } finally { await P.close(); }
   } finally { await new Promise((r) => server.close(r)); }
+});
+
+// Upright on the touch sticks (sim.html placeTrickCol, body.port-touch): the
+// trick score line and the trick call in a column left of the status card,
+// under the touch bar, the top-left readouts and the rotate note. Every piece
+// of the HUD a check reads there, by its box; the pieces the column places
+// (MINE) must be clear of all of them. Out of this check's scope (another
+// pass): #osdTL under the touch bar, #osdTR under the card and the note.
+const PORTRAIT = [[360, 677], [375, 667], [390, 844], [412, 915], [320, 568]];
+const PORT = String.raw`(() => {
+  const L = window.__lh;
+  const PP = { card: '#feelHud .feel-meta', armSlot: '#hudArmSlot', armHint: '#hudArmHint.show', touchBtns: '#touchBtns', note: '#touchLandscape', hudBtns: '#hudBtns',
+    osdTL: '#osdTL', osdTR: '#osdTR', osdLap: '#osdLap', osdLand: '#osdLand', packHint: '#packHint', raceOffer: '#raceOffer', stickL: '#touchLayer .vstick.left',
+    stickR: '#touchLayer .vstick.right', stickOverlay: '#stickOverlay', firstFlight: '#firstFlight', trickScore: '#trickScore', trickHud: '#trickHud:has(.show)' };
+  const MINE = ['trickScore', 'trickHud', 'raceOffer'];
+  const ALLOW = [['osdTL', 'touchBtns'], ['osdTR', 'card'], ['osdTR', 'note']];
+  const allowed = (a, b) => { const k = (x) => x.replace(/^osdTR\d+$/, 'osdTR'); a = k(a); b = k(b); return ALLOW.some(([x, y]) => (x === a && y === b) || (x === b && y === a)); };
+  const box = (b) => ({ l: Math.round(b.left), t: Math.round(b.top), r: Math.round(b.right), b: Math.round(b.bottom) });
+  const inter = (a, b) => Math.min(a.r, b.r) - Math.max(a.l, b.l) > 1 && Math.min(a.b, b.b) - Math.max(a.t, b.t) > 1;
+  // #osdTR by its lines (text, right-aligned: the short ones end over the
+  // card), every other piece by its box.
+  const lineBoxes = (el) => {
+    const rg = document.createRange();
+    rg.selectNodeContents(el);
+    const by = {};
+    for (const r of rg.getClientRects()) {
+      if (r.width < 1 || r.height < 1) continue;
+      const k = Math.round(r.top), b = by[k] || (by[k] = { l: Infinity, t: k, r: -Infinity, b: k });
+      b.l = Math.min(b.l, Math.round(r.left)); b.r = Math.max(b.r, Math.round(r.right)); b.b = Math.max(b.b, Math.round(r.bottom));
+    }
+    return Object.values(by);
+  };
+  function pieces() {
+    const out = {};
+    for (const [k, sel] of Object.entries(PP)) {
+      const el = document.querySelector(sel);
+      if (!L.shown(el)) continue;
+      if (k === 'osdTR') lineBoxes(el).forEach((b, i) => { out['osdTR' + i] = b; });
+      else out[k] = box(el.getBoundingClientRect());
+    }
+    return out;
+  }
+  // MINE on screen, each over no other piece (o.need: these shown).
+  function check(o = {}) {
+    const P = pieces(), bad = [];
+    for (const m of MINE) {
+      const b = P[m];
+      if (!b) continue;
+      if (b.l < 0 || b.t < 0 || b.r > innerWidth || b.b > innerHeight) bad.push(m + ' off screen ' + JSON.stringify(b));
+      for (const [k, q] of Object.entries(P)) {
+        if (k === m || (MINE.includes(k) && MINE.indexOf(k) < MINE.indexOf(m)) || allowed(m, k)) continue;
+        if (inter(b, q)) bad.push(m + ' over ' + k + ' ' + JSON.stringify([b, q]));
+      }
+    }
+    for (const m of o.need || []) if (!P[m]) bad.push(m + ' not shown');
+    return { bad, P };
+  }
+  // A text of an element whole in view: on screen, under no piece, and what
+  // is drawn at its centre is the element (pointer events on for the test:
+  // the HUD takes none). Returns [what is wrong or null, its box].
+  function textIn(sel, needle) {
+    const el = document.querySelector(sel);
+    if (!L.shown(el)) return [sel + ' not shown', null];
+    const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    let n = null;
+    while (w.nextNode()) if (w.currentNode.nodeValue.includes(needle)) { n = w.currentNode; break; }
+    if (!n) return [sel + ' has no "' + needle + '": ' + el.textContent, null];
+    const r = document.createRange();
+    const i = n.nodeValue.indexOf(needle);
+    r.setStart(n, i); r.setEnd(n, i + needle.length);
+    const t = box(r.getBoundingClientRect());
+    if (t.l < 0 || t.t < 0 || t.r > innerWidth || t.b > innerHeight) return [sel + ' "' + needle + '" off screen ' + JSON.stringify(t), t];
+    for (const [k, q] of Object.entries(PP)) {
+      const p = document.querySelector(q);
+      if (!p || p === el || p.contains(el) || el.contains(p) || !L.shown(p)) continue;
+      for (const pb of k === 'osdTR' ? lineBoxes(p) : [box(p.getBoundingClientRect())]) if (inter(t, pb)) return [sel + ' "' + needle + '" under ' + k + ' ' + JSON.stringify([t, pb]), t];
+    }
+    const pe = el.style.pointerEvents;
+    el.style.pointerEvents = 'auto';
+    const hit = document.elementFromPoint((t.l + t.r) / 2, (t.t + t.b) / 2);
+    el.style.pointerEvents = pe;
+    if (!hit || !(hit === el || el.contains(hit))) return [sel + ' "' + needle + '" covered by ' + (hit ? hit.id || hit.className || hit.tagName : 'nothing'), t];
+    return [null, t];
+  }
+  const lines = (sel) => { const el = document.querySelector(sel); const lh = parseFloat(getComputedStyle(el).lineHeight); return Math.round(el.getBoundingClientRect().height / lh * 10) / 10; };
+  const T = () => window._tricks;
+  const state = () => ({ view: [innerWidth, innerHeight], cls: document.body.className, run: T().runState(), angle: T().angleRun(), line: document.getElementById('trickScore').textContent,
+    pop: document.getElementById('trickPop').textContent, mul: document.getElementById('trickMul').textContent, offer: window._sim.raceOffer().shown,
+    vars: ['--trk-top', '--trk-left', '--trk-w', '--trk-pop'].map((v) => document.body.style.getPropertyValue(v)) });
+  window.__pt = { pieces, check, textIn, lines, state };
+  return true;
+})()`;
+
+test('a phone upright on the touch sticks, 360x677 (Ryan\'s S25+) and 375x667, 390x844, 412x915, 320x568: the run line and the trick call in a column left of the status card, clear of every piece; the longest Angle pops one line, whole; the longest Acro call whole; the run\'s end with the race offer, clear', { timeout: 15 * 60 * 1000 }, async (t) => {
+  if (process.env.SKIP_CHROME_BOOT === '1') { t.skip('SKIP_CHROME_BOOT'); return; }
+  const { server, port } = await serveRoot();
+  const P = await openPage(port, { view: PORTRAIT[0], mobile: true, storage: phoneStorage({ [BF_RATES_TOAST_KEY]: 'cruise' }) });
+  try {
+    await P.tap('#menuFly');
+    await sleep(800);
+    await P.tap('#menuLayer .fly-map.on');
+    await P.until(`!document.body.classList.contains('menu-open') && window._sim.map() === 'rig'`, 15000, 'flying the Rig');
+    await P.evaluate(PORT);
+    await P.evaluate(`${RUN}.then(() => true)`);
+    const fails = [];
+    const st = async () => JSON.parse(await P.evaluate(`JSON.stringify(window.__pt.state())`));
+    const ev = async (expr) => JSON.parse(await P.evaluate(`JSON.stringify(${expr})`));
+    // Placed again: the column's next tick (250 ms at most) and the pop's
+    // scale-in (140 ms).
+    const placed = async () => { await P.frames(3); await sleep(350); await P.frames(2); };
+    const at = async (W, H) => { await P.resize(W, H); await placed(); };
+    const look = async (what, o, texts) => {
+      const c = await ev(`window.__pt.check(${JSON.stringify(o || {})})`);
+      for (const e of c.bad) fails.push(what + ': ' + e);
+      const boxes = {};
+      for (const [sel, needle] of texts) {
+        const [e, b] = await ev(`window.__pt.textIn(${JSON.stringify(sel)}, ${JSON.stringify(needle)})`);
+        if (e) fails.push(what + ': ' + e);
+        boxes[needle] = b;
+      }
+      t.diagnostic(what + ' ' + JSON.stringify({ state: await st(), pieces: c.P, texts: boxes }));
+      return c.P;
+    };
+    // 1. On the pad before the first takeoff, the arm hint up: the longest
+    // line between runs (4-digit scores) and the longest Acro call, Trippy
+    // Spin round no object (two lines in the column).
+    for (const [W, H] of PORTRAIT) {
+      await at(W, H);
+      await P.evaluate(`(document.getElementById('trickScore').textContent = 'BEST 1,234 · SILVER · GOLD AT 1,450', window._tricks._award('trippy', {}), true)`);
+      await placed();
+      const s = await st();
+      assert.equal(s.cls.includes('port-touch'), true, W + 'x' + H + ': the column is on');
+      assert.equal(s.pop, 'Trippy Spin · NO OBJECT', W + 'x' + H + ': the Acro call');
+      await look(`on the pad ${W}x${H}`, { need: ['trickScore', 'trickHud', 'armHint'] }, [['#trickScore', 'BEST 1,234'], ['#trickScore', 'GOLD AT 1,450'], ['#trickPop', 'Trippy Spin · NO OBJECT']]);
+    }
+    // 2. A run on Angle: its clock and score, and the widest Angle pops, each
+    // one line with its points and FLOW ×1.6.
+    await at(...PORTRAIT[0]);
+    await P.evaluate(`window.__run.hover(2)`);
+    assert.ok(await P.armUp(), 'armed: ' + JSON.stringify(await P.state()));
+    await P.until(`window._tricks.angleRun()`, 15000, 'an Angle run');
+    for (const [W, H] of PORTRAIT) {
+      await at(W, H);
+      let s = await st();
+      assert.equal(s.run, 'running', W + 'x' + H + ': the run still flies ' + JSON.stringify(s));
+      const clock = (s.line.match(/^\d:\d\d · [\d,]+$/) || [null])[0];
+      if (!clock) fails.push(`${W}x${H}: the run line reads ${s.line}`);
+      await look(`the run ${W}x${H}`, { need: ['trickScore'] }, clock ? [['#trickScore', clock]] : []);
+      for (const [pop, pts] of [['DOUBLE GAP +120', '+120'], ['POLE ORBIT +200', '+200'], ['TRIPLE GAP +160', '+160']]) {
+        await P.evaluate(`(window._tricks._pop(${JSON.stringify(pop)}, 1.6), true)`);
+        await P.frames(2);
+        await sleep(200);
+        s = await st();
+        if (s.pop !== pop || s.mul !== 'FLOW ×1.6') fails.push(`${W}x${H}: ${pop} reads ${s.pop} / ${s.mul}`);
+        await look(`${pop} ${W}x${H}`, { need: ['trickScore', 'trickHud'] }, [['#trickPop', pop], ['#trickPop', pts], ['#trickMul', 'FLOW ×1.6']]);
+        const n = await ev(`window.__pt.lines('#trickPop')`);
+        if (n > 1.2) fails.push(`${W}x${H}: ${pop} on ${n} lines`);
+      }
+    }
+    // 3. The run's end (run out at once, as the race test does) and the race
+    // offer beside its result, after 30 s in the air: RUN n · LAND TO GO
+    // AGAIN, the offer under it, RACE takes a tap; a call while the offer is
+    // up gives way.
+    await at(...PORTRAIT[0]);
+    let offerUp = false;
+    for (const t0 = Date.now(); !offerUp && Date.now() - t0 < 240000;) {
+      offerUp = await P.evaluate(`(window._tricks.runState() === 'running' && window._tricks.step(null, 60), window._sim.raceOffer().shown)`);
+      if (!offerUp) await sleep(250);
+    }
+    assert.ok(offerUp, 'the race offer: ' + JSON.stringify(await P.state()));
+    let sized = 0;
+    for (const [W, H] of PORTRAIT) {
+      await at(W, H);
+      const s = await st();
+      if (!s.offer) { t.diagnostic(`the offer's 10 s ran out before ${W}x${H}`); break; }
+      sized++;
+      assert.match(s.line, /^RUN [\d,]+ · LAND TO GO AGAIN$/, W + 'x' + H + ': the run line');
+      await look(`the run's end ${W}x${H}`, { need: ['trickScore', 'raceOffer'] }, [['#trickScore', 'LAND TO GO AGAIN'], ['#trickScore', s.line.split(' · ')[0]]]);
+      const tap = await P.evaluate(`window.__lh.taps('#raceOfferGo')`);
+      if (tap) fails.push(`${W}x${H}: ${tap}`);
+      await P.evaluate(`(window._tricks._pop('DOUBLE GAP +120', 1.6), true)`);
+      await P.frames(2);
+      const c = await ev(`window.__pt.check({ need: ['trickScore', 'raceOffer'] })`);
+      for (const e of c.bad) fails.push(`the run's end, a call ${W}x${H}: ${e}`);
+      if (c.P.trickHud) fails.push(`${W}x${H}: the call shows with the race offer up`);
+    }
+    assert.ok(sized >= 2, 'the offer checked at 360x677 and 375x667 at least: ' + sized);
+    // 4. Its second showing, at a disarm (the arm hint up), between runs:
+    // the longest line between runs and the longest map's name
+    // (RACE THE PLAYGROUND, 19 gates), each size; the call gives way.
+    await at(...PORTRAIT[0]);
+    await P.until(`!window._sim.raceOffer().shown`, 20000, 'the first showing gone');
+    await P.tap('#touchArm');
+    await P.until(`window._sim.raceOffer().shown && !window._sim.coreState().armed`, 15000, 'the second showing, disarmed');
+    await P.evaluate(`(window.__run.stop(), true)`);
+    sized = 0;
+    for (const [W, H] of PORTRAIT) {
+      await at(W, H);
+      await P.evaluate(`(document.getElementById('trickScore').textContent = 'BEST 1,234 · SILVER · GOLD AT 1,450', document.getElementById('raceOfferMap').textContent = 'RACE THE PLAYGROUND', document.getElementById('raceOfferGates').textContent = '19 gates', true)`);
+      await placed();
+      const s = await st();
+      if (!s.offer) { t.diagnostic(`the second showing's 10 s ran out before ${W}x${H}`); break; }
+      sized++;
+      await look(`the second showing ${W}x${H}`, { need: ['trickScore', 'raceOffer', 'armHint'] }, [['#trickScore', 'BEST 1,234'], ['#trickScore', 'GOLD AT 1,450'], ['#raceOfferMap', 'PLAYGROUND'], ['#raceOfferGates', '19 gates']]);
+      const tap = await P.evaluate(`window.__lh.taps('#raceOfferGo')`);
+      if (tap) fails.push(`the second showing ${W}x${H}: ${tap}`);
+      const go = await ev(`(() => { const b = document.getElementById('raceOfferGo').getBoundingClientRect(); return [Math.round(b.width), Math.round(b.height)]; })()`);
+      if (go[0] < 44 || go[1] < 44) fails.push(`the second showing ${W}x${H}: RACE ${go}`);
+    }
+    assert.ok(sized >= 2, 'the second showing checked at 360x677 and 375x667 at least: ' + sized);
+    assert.deepEqual(fails, []);
+  } finally {
+    await P.close();
+    await new Promise((r) => server.close(r));
+  }
 });

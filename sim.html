@@ -247,6 +247,31 @@
   body.touch-on #hudArmSlot{bottom:auto;top:calc(100% + 6px);align-items:flex-start}
   body.touch-on:has(#coachHud.show) #hudArmSlot,body.touch-on:has(#feelTutorial.show) #hudArmSlot{visibility:hidden}
   body.touch-on #osdLap{max-width:46vw;z-index:12}
+  /* Upright on the touch sticks (body.port-touch, placeTrickCol): the trick
+     score line and the trick call in a column left of the status card, under
+     the touch bar, the top-left readouts and the rotate note; the line first,
+     the call under it, both from measured boxes. Every pop one size (18 px,
+     15 px on a phone 350 px wide or less), so DOUBLE GAP +120 is one line;
+     FLOW and the combo bar tight under it, clear of the arm hint's slot below
+     the card. While the race offer shows (under the line, placeRaceOffer) the
+     call gives way; the Coach card and the tutorial come down the middle. */
+  body.port-touch #trickScore{top:var(--trk-top, 118px);left:var(--trk-left, 12px);transform:none;
+    width:var(--trk-w, 216px);text-align:center;line-height:16px}
+  body.port-touch #trickHud{top:var(--trk-pop, 156px);left:var(--trk-left, 12px);transform:none;
+    width:var(--trk-w, 216px);max-width:none}
+  body.port-touch #trickPop{font-size:18px;letter-spacing:.12em;line-height:22px}
+  body.port-touch #trickMul{font-size:15px;line-height:18px;margin-top:2px}
+  body.port-touch #trickBar{margin-top:5px}
+  @media (max-width:350px){body.port-touch #trickPop{font-size:15px;line-height:19px}}
+  /* The race offer there, under the line: RACE beside the name and the gate
+     count (they wrap), so it ends above the arm hint's slot; no wider than
+     the column. */
+  body.port-touch #raceOffer{min-height:54px;justify-content:center;padding:4px 86px 4px 10px;
+    max-width:var(--trk-ro-w, 212px);white-space:normal}
+  body.port-touch #raceOfferGo{position:absolute;right:5px;top:50%;transform:translateY(-50%);margin:0}
+  body.port-touch:has(#raceOffer:not([hidden])) #trickHud,
+    body.port-touch:has(#coachHud.show) :is(#trickScore,#trickHud),
+    body.port-touch:has(#feelTutorial.show) :is(#trickScore,#trickHud){visibility:hidden}
   #crosshair{position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);pointer-events:none;width:14px;height:14px;opacity:.7;display:none}
   #crosshair.on{display:block}
   #crosshair::before,#crosshair::after{content:"";position:absolute;background:var(--green)}
@@ -1814,7 +1839,7 @@ import {
 import {
   TRICKS_KEY, createTricks, trickLineupText,
   MEDAL_NAMES, medalRank, nextMedal, geoHash, runBoardKey, medalKey, formatScoreFull,
-} from "./sim-tricks.js?v=46777a7409f6";
+} from "./sim-tricks.js?v=f5e996b5e36b";
 import {
   DAILY_KEY, DAILY_LINE_KEY, BOARD_KEY, SKIN_KEY, SHARE_PREFIX as QM2_PREFIX, DUEL_KIND,
   utcDateId, utcWeekId, dailyTrackFor, weeklyTrackFor, trackFromRetentionId,
@@ -2060,8 +2085,9 @@ function syncRaceOfferLabel(){
 }
 // Off to the side, its left edge with the left stick's on touch: above that
 // stick in landscape, in portrait under the top-left readouts (#osdTL,
-// #osdLap, the rotate note); without touch under the top-right readouts
-// (#osdTR), at the right edge.
+// #osdLap, the rotate note) and the trick score line (placeTrickCol: the
+// trick call gives way while it shows); without touch under the top-right
+// readouts (#osdTR), at the right edge.
 function placeRaceOffer(){
   if(!raceOfferEl||raceOfferEl.hidden)return;
   raceOffer.placedAt=performance.now();
@@ -2082,7 +2108,9 @@ function placeRaceOffer(){
     if(innerHeight>innerWidth){
       const under=(id)=>{const el=document.getElementById(id);const b=el&&!el.hidden?el.getBoundingClientRect():null;return b&&b.height?b.bottom:0;};
       st.bottom='';
-      st.top=Math.round(Math.max(56,under('osdTL'),under('osdLap'),under('touchLandscape'))+10)+'px';
+      const port=document.body.classList.contains('port-touch');
+      if(port)document.body.style.setProperty('--trk-ro-w',Math.max(160,trkRight-Math.round(r.left))+'px');
+      st.top=Math.round(Math.max(56,under('osdTL'),under('osdLap'),under('touchLandscape'),port?under('trickScore'):0)+10)+'px';
     }else{
       st.top='';
       st.bottom=Math.round(innerHeight-r.top+10)+'px';
@@ -2093,6 +2121,58 @@ function placeRaceOffer(){
   st.left=st.bottom='';
   st.right='16px';
   st.top=Math.round(Math.max(tr.bottom,56)+10)+'px';
+}
+// Upright on the touch sticks (not the short-landscape layout): the trick
+// score line (#trickScore) and the trick call (#trickHud) in a column from
+// 12 px to 10 px short of the status card, its top 6 px under the touch bar,
+// #osdTL, #osdLap, the rotate note and the lines of #osdTR that reach the
+// column (its short lines, right-aligned, end over the card);
+// the call 6 px under the line as the line reads now (one line in a run, two
+// between). The CSS is body.port-touch's. Placed again on a resize, the
+// touch sticks on or off, the line's text or the race offer changing, and
+// every 250 ms (tickTrickCol: the readouts change with no resize).
+let trkAt=0,trkSeen='',trkRight=0;
+function placeTrickCol(){
+  const b=document.body,cl=b.classList;
+  const on=!!(touchCtl&&touchCtl.enabled&&!landOn&&innerHeight>innerWidth);
+  if(!on){
+    if(cl.contains('port-touch')){
+      cl.remove('port-touch');
+      for(const v of ['--trk-top','--trk-left','--trk-w','--trk-pop','--trk-ro-w'])b.style.removeProperty(v);
+      placeRaceOffer();
+    }
+    return;
+  }
+  trkAt=performance.now();
+  cl.add('port-touch');
+  const box=(sel)=>{const el=document.querySelector(sel);if(!el||el.hidden)return null;const r=el.getBoundingClientRect();return r.width&&r.height?r:null;};
+  const card=box('#feelHud .feel-meta');
+  const left=12,right=Math.round((card?card.left:innerWidth-132)-10);
+  let top=56;
+  for(const sel of ['#touchBtns','#osdTL','#osdLap','#touchLandscape']){const r=box(sel);if(r)top=Math.max(top,r.bottom);}
+  const tr=document.getElementById('osdTR');
+  if(box('#osdTR')){
+    const rg=document.createRange();
+    rg.selectNodeContents(tr);
+    for(const r of rg.getClientRects())if(r.width&&r.left<right&&r.right>left)top=Math.max(top,r.bottom);
+  }
+  top=Math.round(top+6);
+  const set=(k,v)=>{if(b.style.getPropertyValue(k)!==v)b.style.setProperty(k,v);};
+  set('--trk-top',top+'px');
+  set('--trk-left',left+'px');
+  set('--trk-w',Math.max(120,right-left)+'px');
+  trkRight=right;
+  const line=box('#trickScore');
+  set('--trk-pop',Math.round(Math.max(line?line.bottom:0,top+16)+6)+'px');
+  placeRaceOffer();
+}
+// Once a frame: placeTrickCol when the line's text or class or the race
+// offer has changed, or 250 ms on.
+function tickTrickCol(){
+  if(!touchCtl||!touchCtl.enabled){if(document.body.classList.contains('port-touch'))placeTrickCol();return;}
+  const sc=document.getElementById('trickScore');
+  const k=(sc?sc.className+'|'+sc.textContent:'')+'|'+(raceOfferEl&&!raceOfferEl.hidden?1:0);
+  if(k!==trkSeen||performance.now()-trkAt>250){trkSeen=k;placeTrickCol();}
 }
 // The prompt on screen now (T flies the race while it is, armed or not).
 function raceOfferUp(){return !!raceOffer.until&&!!raceOfferEl&&!raceOfferEl.hidden;}
@@ -13190,6 +13270,7 @@ function loop(now){
     }catch(e){}
   }
   syncStickOverlay();
+  tickTrickCol();
   const live=!replayOn&&!simPaused();
   updateMotorSound(live);
   simAudio.update(live?cs:null);
@@ -13414,6 +13495,7 @@ function syncLandLayout(){
     b.style.removeProperty('--land-bc-r');
     cl.remove('land-m1','land-col','land-motors','land-run','land-res','land-free','land-toast-wide');
   }
+  placeTrickCol();
   if(on===was)return;
   // The other layout's markup goes now, paused or not.
   lapOsdHtml=null;
@@ -13687,7 +13769,7 @@ window._tricks=tricks;
 // the file is never fetched.
 try{
   if(new URLSearchParams(location.search).get('tricks')==='debug'){
-    import('./sim-tricks-debug.js?v=73313d5e33ba').then((m)=>{
+    import('./sim-tricks-debug.js?v=129939bd9157').then((m)=>{
       trickDebug=m.createTrickDebug({document,tricks,now:()=>performance.now()*0.001,info:()=>({core:cs.kind,map:currentMap,camDeg:CFG.camDeg})});
       window._trickDebug=trickDebug;
       trickDebug.paint();

@@ -208,7 +208,12 @@ const PAGE = `(() => {
       landTouch: document.body.classList.contains('land-touch'), landCol: document.body.classList.contains('land-col'),
       landVis: getComputedStyle(land).visibility, tl: rect(document.getElementById('osdTL')),
       landNowTL: ((e) => e ? { text: e.textContent, rect: rect(e), shown: shown(e) } : null)(document.querySelector('#osdTL .land-now')),
-      armSlotVis: getComputedStyle(document.getElementById('hudArmSlot')).visibility };
+      armSlotVis: getComputedStyle(document.getElementById('hudArmSlot')).visibility,
+      // Upright on touch (body.port-touch): the trick score line and the trick
+      // call, in their column left of the card.
+      portTouch: document.body.classList.contains('port-touch'),
+      trick: shown(document.getElementById('trickScore')) ? rect(document.getElementById('trickScore')) : null,
+      trickHud: document.querySelector('#trickHud .show') && shown(document.getElementById('trickHud')) ? rect(document.getElementById('trickHud')) : null };
   }
   // A nearly empty pack where the quad stands (as tools/test_sim_fresh_pack.mjs).
   async function lowPack(soc, v) {
@@ -704,6 +709,18 @@ for (const [w, h] of [[844, 390], [667, 375], [390, 844]]) {
       else assert.ok(!landed.armSlot || !P_overlap(landed.hintRect, landed.armSlot), 'clear of the arm hint: ' + JSON.stringify([landed.hintRect, landed.armSlot]));
       for (const x of [inAir, landed]) assert.ok(!x.overlay || !P_overlap(x.hintRect, x.overlay), 'clear of the stick overlay: ' + JSON.stringify([x.hintRect, x.overlay]));
       assert.ok(landed.hintRect.b <= h, 'on screen');
+      // Upright: the trick score line and the trick call clear of LAND NOW,
+      // the pack hint, the card, the touch buttons, the arm hint, the stick
+      // overlay and the sticks.
+      if (h > w) for (const x of [inAir, landed]) {
+        assert.ok(x.portTouch && x.trick, 'upright: the trick column, the run line shown: ' + JSON.stringify([x.portTouch, x.trick]));
+        for (const k of ['trick', 'trickHud']) {
+          const r = x[k];
+          if (!r) continue;
+          for (const [what, o] of [['LAND NOW', x.land ? x.landRect : null], ['the pack hint', x.hint ? x.hintRect : null], ['the card', x.card], ['the touch buttons', page.btns],
+            ['the arm hint', x.armSlot], ['the stick overlay', x.overlay], ...page.sticks.map((st) => ['a stick', st])]) assert.ok(!P_overlap(r, o), k + ' clear of ' + what + ': ' + JSON.stringify([r, o]));
+        }
+      }
       assert.equal(after.v.toFixed(1), '4.2', 'tapped landed: a new pack: ' + JSON.stringify(after));
       assert.equal(after.hint, null, JSON.stringify(after));
       // Tune on a phone: the bf boxes are 16 px (no iOS zoom), inside the
