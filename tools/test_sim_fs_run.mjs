@@ -34,6 +34,7 @@ import {
   createTricks, MEDAL_LINES, MEDAL_NAMES, medalLines, medalRank, nextMedal, geoHash, runBoardKey, medalKey, runClock,
   RUN_S, runBest, recordRun, medalFor, recordMedal, emptyStore, mapIsIndoor, SCORE_VER,
 } from '../sim-tricks.js';
+import { throttleSafeToArm } from '../sim-3d.js';
 
 function memStore() {
   const m = new Map();
@@ -342,7 +343,7 @@ test('sim.html: a race offer due under a 60 s run shows when Tune voids the run 
     lines: ['const RACE_OFFER_AIR_MS=', 'const RACE_OFFER_SHOW_MS=', 'const raceOffer={'], fns: ['tickRaceOffer', 'showRaceOffer', 'syncRaceOfferLabel'], ret: 'raceOffer, tickRaceOffer',
     own: {
       raceOfferTrack: () => ({ id: 'rig-sprint', map: 'rig', gates: [{}, {}, {}] }), raceOfferEl: el, MAPS: [{ id: 'rig', name: 'The Rig' }],
-      document: { getElementById: () => ({}) }, placeRaceOffer: () => {}, panel: { classList: { contains: () => false } },
+      document: { getElementById: () => ({}), body: { classList: { contains: () => false } } }, placeRaceOffer: () => {}, panel: { classList: { contains: () => false } },
       landOn: false, trackLabel: (id) => id, // the offer's label outside the short-landscape layout: RACE
     },
   });
@@ -365,6 +366,37 @@ test('sim.html: a race offer due under a 60 s run shows when Tune voids the run 
   assert.equal(p.tricks.runState(), 'running', 'a takeoff after landing: a run');
   step(16);
   assert.equal(el.hidden, true, 'the run takes it down (the next step: tickRaceOffer runs first)');
+});
+
+// Upright on touch (body.port-touch) the offer takes the trick call's place:
+// one due at a run's end waits for the last pop (a call paid in the close),
+// then comes; a showing up is not taken down for a pop. Elsewhere, no wait.
+test('sim.html: upright on touch, a race offer due at the run\'s end waits for the last call to show; never taken down for one; no wait elsewhere', () => {
+  for (const port of [true, false]) {
+    const el = { hidden: true };
+    let busy = false;
+    const p = pageRun({
+      lines: ['const RACE_OFFER_AIR_MS=', 'const RACE_OFFER_SHOW_MS=', 'const raceOffer={'], fns: ['tickRaceOffer', 'showRaceOffer', 'syncRaceOfferLabel'], ret: 'raceOffer, tickRaceOffer',
+      own: {
+        raceOfferTrack: () => ({ id: 'rig-sprint', map: 'rig', gates: [{}, {}, {}] }), raceOfferEl: el, MAPS: [{ id: 'rig', name: 'The Rig' }],
+        document: { getElementById: () => ({}), body: { classList: { contains: (c) => port && c === 'port-touch' } } }, placeRaceOffer: () => {}, panel: { classList: { contains: () => false } },
+        landOn: false, trackLabel: (id) => id,
+      },
+    });
+    p.tricks.popBusy = () => busy;
+    const step = (ms) => { p.page.simClockMs += ms; p.tickHeldStart(ms); p.tickRaceOffer(ms); p.fsRunTick(ms); };
+    step(16); step(30000);
+    assert.ok(p.raceOffer.due && el.hidden, 'due under the run');
+    p.tricks.step(null, 60);
+    busy = true;
+    step(16); step(16);
+    assert.equal(p.tricks.runState(), 'done');
+    assert.equal(el.hidden, port, port ? 'a call showing: the offer waits' : 'not upright on touch: no wait');
+    busy = false; step(16);
+    assert.equal(el.hidden, false, 'then it comes');
+    busy = true; for (let i = 0; i < 10; i++) step(16);
+    assert.equal(el.hidden, false, 'a pop never takes a showing down');
+  }
 });
 
 test('sim.html: a gate run does not begin at its gate 0 from a held flying start (heldStart): gate 0 again once down, said each time; heldStart stepped before the gates and the runs read it', () => {
@@ -541,21 +573,24 @@ test('sim.html: the idle line is empty in Angle on the js core, the medal line o
 // on a full pack. sim.html's fsPackTick, each step after fsRunTick: a pack
 // flown since it was fresh swaps once the run is ready and the quad is
 // down; on the bf core a respawn in place (AUTO_FRESH: no toast, no pack2),
-// only disarmed and upright; landed armed, the next run waits (DISARM FOR A
-// NEW PACK); the js core refills, armed or not, where a run could begin.
+// only disarmed and upright, or in Easy mode armed where Easy will not disarm
+// (not raised) with the throttle down; landed armed otherwise, the next run
+// waits, its toast saying what held the swap; the js core refills, armed or
+// not, where a run could begin. packRun is a switch pilot unless o.page.easy.
 function packRun(o = {}) {
   const placed = [];
   let p = null;
   p = pageRun({
-    lines: ['const STALE_PACK_TOAST=', 'const AUTO_FRESH='], fns: ['fsPackTick'], ret: 'fsPackTick',
+    lines: ['const STALE_PACK_TOASTS=', 'const AUTO_FRESH='], fns: ['fsPackTick'], ret: 'fsPackTick',
     own: {
       coreArmed: () => !!p.page.cs.armed, isLanded: () => !!p.page.rest && !p.page.air, stuckNow: () => false, bodyUpZ: () => p.page.upZ, EASY_TURTLE_UP_Z: 0.5, slideHoldOn: () => !!p.page.slide,
       curHeading: () => 0.3, state: { pos: { x: 1, y: 2, z: 3 } }, BATT_FULL: 4.2,
+      easyMode: () => !!p.page.easy, throttleSafeToArm,
       placeQuadAt: (x, y, z, yaw, opts) => { placed.push(opts); if (opts && opts.freshPack) p.page.packFlown = false; },
       ...(o.own || {}),
     },
   });
-  Object.assign(p.page, { packFlown: false, upZ: 1, slide: false, rest: true, battCharge: 0.3, battV: 3.45 }, o.page || {});
+  Object.assign(p.page, { packFlown: false, upZ: 1, slide: false, rest: true, battCharge: 0.3, battV: 3.45, easy: false, easyArmState: { raised: true }, stick: { t: 0 } }, o.page || {});
   Object.assign(p.page.cs, { velocity: { x: 0, y: 0, z: 0 }, omega: { x: 0, y: 0, z: 0 }, clearance: 0 });
   const step = (ms) => { for (let t = 0; t < ms; t += 16) { p.tickHeldStart(16); p.fsRunTick(16); p.fsPackTick(16); } };
   const runOut = () => p.tricks.step(null, RUN_S - p.tricks.runTime() + 0.01);
@@ -595,6 +630,46 @@ test('sim.html: the fresh-pack rule (bf): a flown pack swaps once the run is rea
   p.page.cs.armed = true; p.page.air = true; p.step(16);
   assert.equal(p.tricks.runState(), 'running', 'the next run, on the fresh pack');
   assert.equal(said(), 1);
+});
+
+// Review 2026-12-14: Easy mode down armed where Easy will not disarm (a
+// turtle's own re-arm, Space on the ground: not raised), the throttle at the
+// bottom: the swap's reboot disarms it, and the next takeoff is a run.
+test('sim.html: the fresh-pack rule (bf, Easy): down armed, not raised, throttle down: swapped at rest; throttle up: held (THROTTLE DOWN); disarmed then off before the rest: SIT STILL', () => {
+  let p = packRun({ page: { easy: true } });
+  p.step(16); p.runOut(); p.step(16);
+  p.page.air = false; p.page.easyArmState = { raised: false }; p.step(320);
+  assert.deepEqual(p.placed, [], 'down under 500 ms: none');
+  p.step(480);
+  assert.equal(p.tricks.runState(), 'idle', 'ready, landed armed (a turtle re-armed)');
+  assert.deepEqual(p.placed, [{ freshPack: true, auto: true }], 'swapped armed: the reboot disarms it');
+  p.page.cs.armed = false; p.step(16);
+  p.page.cs.armed = true; p.page.air = true; p.step(16);
+  assert.equal(p.tricks.runState(), 'running', 'the next takeoff: a run');
+  assert.deepEqual(p.toasts.filter((x) => /NEW PACK/.test(x)), []);
+  // The throttle up on the ground (a touch thumb off the bottom): held, and said.
+  p = packRun({ page: { easy: true } });
+  p.step(16); p.runOut(); p.step(16);
+  p.page.air = false; p.page.easyArmState = { raised: false }; p.page.stick = { t: 0.2 }; p.step(800);
+  assert.deepEqual(p.placed, [], 'throttle up: no swap');
+  p.page.air = true; p.step(16);
+  assert.equal(p.tricks.runState(), 'idle');
+  assert.deepEqual(p.toasts.filter((x) => /NEW PACK/.test(x)), ['THROTTLE DOWN FOR A NEW PACK']);
+  // Raised (Easy disarms that landing itself): no swap armed, Easy's own disarm first.
+  p = packRun({ page: { easy: true } });
+  p.step(16); p.runOut(); p.step(16);
+  p.page.air = false; p.step(800);
+  assert.deepEqual(p.placed, [], 'raised: Easy\'s landed disarm comes first');
+  // Down disarmed, armed again and off before 500 ms at rest (a slide, a quick
+  // raise): SIT STILL, not DISARM.
+  p = packRun();
+  p.step(16); p.runOut(); p.step(16);
+  p.page.air = false; p.page.cs.armed = false; p.step(240);
+  p.page.cs.armed = true; p.step(32);
+  p.page.air = true; p.step(16);
+  assert.equal(p.tricks.runState(), 'idle');
+  assert.deepEqual(p.placed, []);
+  assert.deepEqual(p.toasts.filter((x) => /NEW PACK/.test(x)), ['SIT STILL FOR A NEW PACK']);
 });
 
 test('sim.html: the fresh-pack rule: nothing for a pack never flown or out of free flight; R in the run ends it and the pack swaps at the ready', () => {
@@ -649,5 +724,6 @@ test('sim.html: fsPackTick each step after fsRunTick; no pack hint while a timed
   assert.ok(src.includes('  if(opts&&opts.freshPack)packFlown=false;'), 'any fresh placement');
   assert.ok(src.includes('  if(freestyleOnBf()&&packFlown&&tricks&&tricks.isActive())placeQuadAt(pad.x,pad.y,pad.z,pad.yaw,AUTO_FRESH);\n  else if(freestyleOnBf())placeQuadAt(pad.x,pad.y,pad.z,pad.yaw);'), 'R on a flown pack in bf free flight: the swap there, one reboot; a pack never flown kept');
   assert.ok(src.includes('  if(world)packFlown=false; // a world sent is a configure: a full pack'), 'a world resend at a respawn');
-  assert.ok(src.includes("  packFlown=core.kind==='bf'&&cs.kind==='bf'&&cs.soc!=null&&cs.soc<0.99;"), 'a class core back on a used pack counts as flown');
+  assert.ok(src.includes("  packFlown=core.kind==='bf'&&cs.kind==='bf'&&((packFlown&&packCore===core)||(cs.soc!=null&&cs.soc<0.99));\n  packCore=core;"), 'a class core back on a used pack counts as flown; a part changed on the core it was flown on keeps the flag');
+  assert.ok(src.includes('  if(cs.armed&&inTheAir()){packFlown=true;packCore=core;}'), 'flown: on this core');
 });

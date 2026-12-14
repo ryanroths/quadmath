@@ -4701,6 +4701,9 @@ export function createTricks(opts) {
     angleNever: () => aline.neverCount(),
     noteDisarm: (by) => aline.noteDisarm(by),
     popText: () => popName,
+    // A pop showing or waiting (the page holds the race offer's showing for it
+    // where the offer would cover it: sim.html tickRaceOffer).
+    popBusy: () => popQ.length > 0 || nowFn() < popUntil,
     popQueue: () => [popName, ...popQ.map((p) => p.name)],
     frame: frameWrapped,
     noteCrash,

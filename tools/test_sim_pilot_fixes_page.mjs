@@ -675,7 +675,13 @@ for (const [w, h] of [[844, 390], [667, 375], [390, 844]]) {
       const lowRest = await run(b, `return JSON.stringify(await P.lowPack(0.02, 3.32));`);
       await run(b, `s.setTestStick({ r: 0, p: 0, y: 0, t: 0 }); await P.heldLow(); s.setTestStick({ r: 0, p: 0, y: 0, t: 0.5 });
         for (let i = 0; i < 100 && !P.snap().land; i++) await P.wait(100); return JSON.stringify(1);`);
-      const inAir = await run(b, `const a = P.snap(); P.key('p'); await P.wait(250); a.after = P.snap(); return JSON.stringify(a);`);
+      // Then, still up, the tricks on for a look at the column in the air: no
+      // run begins there (the pack is flown: sim.html fsPackTick's stale), the
+      // line between runs and a scoring call shown; off again before P.
+      const inAir = await run(b, `const a = P.snap();
+        if (window._tricks) { window._tricks.setActive(true); await P.wait(200); window._tricks._pop('DOUBLE GAP +120', 1.6); await P.wait(250);
+          a.col = P.snap(); a.col.run = window._tricks.runState(); window._tricks.setActive(false); await P.wait(100); }
+        P.key('p'); await P.wait(250); a.after = P.snap(); return JSON.stringify(a);`);
       // Landed: the timed runs back on, the run line with the button (a low
       // pack never flown: no swap).
       await run(b, `s.setTestStick({ r: 0, p: 0, y: 0, t: 0 }); for (let i = 0; i < 100 && (s.coreState().airborne || s.coreState().armed); i++) await P.wait(100);
@@ -721,10 +727,14 @@ for (const [w, h] of [[844, 390], [667, 375], [390, 844]]) {
       assert.ok(landed.hintRect.b <= h, 'on screen');
       // Upright: the trick score line and the trick call clear of LAND NOW,
       // the pack hint, the card, the touch buttons, the arm hint, the stick
-      // overlay and the sticks. In the air the timed runs are off (lowPack),
-      // so the run line shows landed only.
-      if (h > w) for (const x of [inAir, landed]) {
-        assert.ok(x.portTouch && (x.trick || x === inAir), 'upright: the trick column, the run line shown: ' + JSON.stringify([x.portTouch, x.trick]));
+      // overlay and the sticks. In the air the tricks on with no run (inAir.col):
+      // the line and a scoring call; landed, the run line.
+      if (h > w) for (const x of [inAir.col, landed]) {
+        assert.ok(x && x.portTouch && x.trick, 'upright: the trick column, the run line shown: ' + JSON.stringify(x && [x.portTouch, x.trick]));
+        if (x === inAir.col) {
+          assert.equal(x.run, 'idle', 'no run begun in the air on the flown pack');
+          assert.ok(x.trickHud && x.airborne && x.land, 'in the air at LAND NOW: the call shown: ' + JSON.stringify([x.trickHud, x.airborne, x.land]));
+        }
         for (const k of ['trick', 'trickHud']) {
           const r = x[k];
           if (!r) continue;

@@ -10,7 +10,10 @@
 //     time run out (the test hook), down and disarmed: the pack is full
 //     again before the next takeoff (sim.html fsPackTick), silently, and
 //     the next run starts on it. That run flown a few seconds, then landed
-//     and disarmed: full again. Its rules: tools/test_sim_fs_run.mjs (Node).
+//     and disarmed: full again. Each arm is one Space. Then a run landed
+//     armed where Easy will not disarm (a turtle's own re-arm): the swap at
+//     rest disarms it, full, and the next takeoff is a run. Its rules:
+//     tools/test_sim_fs_run.mjs (Node).
 // "Down to LAND NOW": the pack is first set nearly empty through sim-core's
 // battery carry (reinit { battery }), then flown until the page shows LAND
 // NOW, so the test takes seconds rather than minutes of hover; Retry is
@@ -109,12 +112,18 @@ const PAGE = String.raw`(() => {
   const soc = () => s.coreState().soc;
   const T = window._tricks;
   async function until(fn, ms) { const t0 = performance.now(); while (performance.now() - t0 < ms) { const v = fn(); if (v) return v; await wait(50); } return fn(); }
+  // One Space: a first arm refused after the swap's reboot (NOT ARMED) is
+  // a failure, not a retry.
   async function arm() {
     s.setTestStick({ r: 0, p: 0, y: 0, t: 0 });
     await wait(100);
     const t0 = performance.now();
-    for (let i = 0; i < 8 && !s.coreState().armed; i++) { key(' '); await until(() => s.coreState().armed, 1000); }
-    return { armed: !!s.coreState().armed, ms: Math.round(performance.now() - t0) };
+    const toasts = [];
+    const seen = setInterval(() => { const x = toast(); if (x && toasts[toasts.length - 1] !== x) toasts.push(x); }, 20);
+    key(' ');
+    await until(() => s.coreState().armed, 2000);
+    clearInterval(seen);
+    return { armed: !!s.coreState().armed, ms: Math.round(performance.now() - t0), refused: toasts.filter((x) => /NOT ARMED/.test(x)) };
   }
   // Down with the throttle off; Easy disarms there by itself, else Space.
   async function landDisarm() {
@@ -312,7 +321,8 @@ test('the bf core: Coach Retry and R, Daily R give a fresh pack (vbat 4.2); Free
     // swap: no dead throttle after it. The swap came 300 ms before this, at
     // least 500 ms at rest after the landing.
     assert.ok(r.ground.lowS > 0.75, `the throttle-low count kept (${r.ground.lowS} s)`);
-    assert.ok(r.armed.armed, `armed again (${r.armed.ms} ms)`);
+    assert.ok(r.armed.armed, `armed again, one Space (${r.armed.ms} ms)`);
+    assert.deepEqual(r.armed.refused, [], 'no NOT ARMED after the swap');
     assert.ok(r.began, 'the next run begins');
     assert.ok(r.socBegin > 0.99, `on the full pack (soc ${r.socBegin})`);
 
@@ -332,6 +342,36 @@ test('the bf core: Coach Retry and R, Daily R give a fresh pack (vbat 4.2); Free
     assert.ok(!r.down.armed && !r.down.air, 'down and disarmed: ' + JSON.stringify(r.down));
     assert.ok(r.full, `full again (soc ${r.soc}, ${r.state})`);
     assert.equal(r.vbat.toFixed(1), '4.2');
+
+    // A run landed armed where Easy will not disarm by itself (a turtle's own
+    // re-arm: not raised), the throttle down: the swap at rest disarms it.
+    r = await run(`
+      const armed = await P.arm();
+      window._sim.setTestStick({ r: 0, p: 0, y: 0, t: 0.5 });
+      const began = await P.until(() => P.T.runState() === 'running', 5000);
+      await P.wait(1500);
+      P.T.step(null, ${RUN_S} - P.T.runTime() + 0.01);
+      window._sim.setTestStick({ r: 0, p: 0, y: 0, t: 0 });
+      await P.until(() => !window._sim.coreState().airborne && window._sim.coreState().clearance < 0.05, 8000);
+      window._sim.turtleRearmed();
+      const downArmed = !!window._sim.coreState().armed;
+      const used = P.soc();
+      const swapped = await P.until(() => P.T.runState() === 'idle' && !window._sim.coreState().armed && P.soc() > 0.99, 4000);
+      await P.wait(300);
+      const again = await P.arm();
+      window._sim.setTestStick({ r: 0, p: 0, y: 0, t: 0.5 });
+      const next = await P.until(() => P.T.runState() === 'running', 5000);
+      const toasts = P.toast();
+      window._sim.setTestStick({ r: 0, p: 0, y: 0, t: 0 });
+      await P.wait(800);
+      window._sim.setTestStick(null);
+      return JSON.stringify({ armed, began: !!began, downArmed, used, swapped: !!swapped, soc: P.soc(), again, next: !!next, toasts });`);
+    console.log('run 4 (Easy, landed armed): ' + JSON.stringify(r));
+    assert.ok(r.armed.armed && r.began, 'a run');
+    assert.ok(r.downArmed, 'down armed, not raised');
+    assert.ok(r.swapped, `swapped at rest, disarmed (soc ${r.used} to ${r.soc})`);
+    assert.ok(r.again.armed, 'armed again, one Space');
+    assert.ok(r.next, 'the next takeoff: a run');
   } finally {
     try { if (ws) ws.close(); } catch (e) { /* ignore */ }
     killTree(child);

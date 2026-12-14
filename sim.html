@@ -269,6 +269,7 @@
   body.port-touch #raceOffer{min-height:54px;justify-content:center;padding:4px 86px 4px 10px;
     max-width:var(--trk-ro-w, 212px);white-space:normal}
   body.port-touch #raceOfferGo{position:absolute;right:5px;top:50%;transform:translateY(-50%);margin:0}
+  body.port-touch #firstFlight{top:var(--trk-ff, 40%)}
   body.port-touch:has(#raceOffer:not([hidden])) #trickHud,
     body.port-touch:has(#coachHud.show) :is(#trickScore,#trickHud),
     body.port-touch:has(#feelTutorial.show) :is(#trickScore,#trickHud){visibility:hidden}
@@ -1839,7 +1840,7 @@ import {
 import {
   TRICKS_KEY, createTricks, trickLineupText,
   MEDAL_NAMES, medalRank, nextMedal, geoHash, runBoardKey, medalKey, formatScoreFull,
-} from "./sim-tricks.js?v=256fb607b517";
+} from "./sim-tricks.js?v=4b92d765d3ce";
 import {
   DAILY_KEY, DAILY_LINE_KEY, BOARD_KEY, SKIN_KEY, SHARE_PREFIX as QM2_PREFIX, DUEL_KIND,
   utcDateId, utcWeekId, dailyTrackFor, weeklyTrackFor, trackFromRetentionId,
@@ -2051,7 +2052,11 @@ function tickRaceOffer(ms){
   // end, so the first comes at its TIME, beside the result.
   const held=!!(tricks&&tricks.runState()==='running');
   if(held&&raceOffer.until)showRaceOffer(null);
-  if(raceOffer.due&&!tune&&!held){raceOffer.due=false;showRaceOffer(t);}
+  // Upright on touch the offer takes the trick call's place (placeTrickCol):
+  // one due waits for the last pop to show (a run's close pays its open
+  // lines at its time), then comes. A showing up is never taken down for one.
+  const popHold=!!(tricks&&tricks.popBusy&&document.body.classList.contains('port-touch')&&tricks.popBusy());
+  if(raceOffer.due&&!tune&&!held&&!popHold){raceOffer.due=false;showRaceOffer(t);}
   if(!raceOffer.until)return;
   if(tune){raceOffer.until+=ms;return;}
   if(simClockMs>=raceOffer.until)showRaceOffer(null);
@@ -2129,8 +2134,9 @@ function placeRaceOffer(){
 // column (its short lines, right-aligned, end over the card);
 // the call 6 px under the line as the line reads now (one line in a run, two
 // between). The CSS is body.port-touch's. Placed again on a resize, the
-// touch sticks on or off, the line's text or the race offer changing, and
-// every 250 ms (tickTrickCol: the readouts change with no resize).
+// touch sticks on or off, the line's text or the race offer changing, a
+// readout above it or the card changing size (a ResizeObserver), and every
+// 250 ms (tickTrickCol).
 let trkAt=0,trkSeen='',trkRight=0;
 function placeTrickCol(){
   const b=document.body,cl=b.classList;
@@ -2138,7 +2144,7 @@ function placeTrickCol(){
   if(!on){
     if(cl.contains('port-touch')){
       cl.remove('port-touch');
-      for(const v of ['--trk-top','--trk-left','--trk-w','--trk-pop','--trk-ro-w'])b.style.removeProperty(v);
+      for(const v of ['--trk-top','--trk-left','--trk-w','--trk-pop','--trk-ro-w','--trk-ff'])b.style.removeProperty(v);
       placeRaceOffer();
     }
     return;
@@ -2163,7 +2169,19 @@ function placeTrickCol(){
   set('--trk-w',Math.max(120,right-left)+'px');
   trkRight=right;
   const line=box('#trickScore');
-  set('--trk-pop',Math.round(Math.max(line?line.bottom:0,top+16)+6)+'px');
+  // The call's tallest block: two lines of the pop, the multiplier (×n,
+  // BANKED, FLOW ×n) and the bar (body.port-touch's sizes). It ends 4 px over
+  // the arm hint's slot: pulled up toward the line (2 px under it) if the
+  // readouts above push it down that far.
+  const lineB=line?line.bottom:0;
+  let pop=Math.round(Math.max(lineB,top+16)+6);
+  const slot=box('#hudArmSlot');
+  const tall=2*(innerWidth<=350?19:22)+20+8;
+  if(slot&&slot.left<right&&pop+tall>slot.top-4)pop=Math.round(Math.max(lineB+2,slot.top-4-tall));
+  set('--trk-pop',pop+'px');
+  // The first-flight card under the call and the arm hint's slot, not on the
+  // run clock (the run starts at the takeoff it asks for).
+  set('--trk-ff',Math.round(Math.max(pop+tall,slot?slot.bottom:0)+8)+'px');
   placeRaceOffer();
 }
 // Once a frame: placeTrickCol when the line's text or class or the race
@@ -4957,7 +4975,8 @@ let battHoverS=180,battSagDrop=0.25;
 let battCharge=1,battV=BATT_FULL;
 // The pack has been flown (armed in the air) since it was last fresh: the
 // fresh-pack rule's flag (fsPackTick). Cleared where a pack is made fresh.
-let packFlown=false;
+// packCore: the core it was flown on (a Tune change keeps it on that core).
+let packFlown=false,packCore=null;
 // The House's backyard, page-side (yardWatch below): edge states, cleared on
 // every placement, so a respawn or a map change starts in the yard, dry.
 // armHold: the pool's motor cut on the bf core with a radio (yardHoldArm).
@@ -5008,9 +5027,10 @@ function placeQuadAt(x,y,z,yaw,opts){
 // Retry, Next and R), and a Daily, Boards or sprint run (Fly, R). On the bf core
 // placeQuadAt(..., FRESH) reinits sim-core with a full SoC; the js core's
 // battery refills. Freestyle keeps its draining pack on the bf core: R there
-// respawns on the same pack, and P (newPack) swaps it. A timed freestyle run
-// starts on a full pack all the same (fsPackTick): a pack flown since it was
-// fresh swaps (AUTO_FRESH) once the run is ready and the quad is down.
+// respawns on a pack never flown (one set by hand), and P (newPack) swaps it.
+// A timed freestyle run starts on a full pack all the same (fsPackTick): a
+// pack flown since it was fresh swaps (AUTO_FRESH) once the run is ready and
+// the quad is down, and R on it with the runs on swaps it there (resetQuad).
 const FRESH={freshPack:true};
 const AUTO_FRESH={freshPack:true,auto:true};
 // A sprint too: R (and P) is a new attempt from its pad.
@@ -5095,7 +5115,7 @@ function newPack(){
 // instead, on the board it flew its 60 s on. The result is a toast: nothing
 // waits on the pilot, and the race offer waits for the run (tickRaceOffer).
 const FS_READY_LAND_MS=500;
-const fsRun={landMs:0,acro:false,map:'',build:null,core:'',shown:null,geoMap:'',geo:'',info:'',stale:false,staleSaid:false,restMs:0};
+const fsRun={landMs:0,acro:false,map:'',build:null,core:'',shown:null,geoMap:'',geo:'',info:'',stale:false,staleSaid:false,staleWhy:'armed',downOff:false,restMs:0};
 // No timed run begins from a held, lined-up flying start (rulings
 // 2026-12-08, 2026-12-14): once any clock-holder has held the flight off the
 // ground (holdBegins, watchTuneHold, openNamedBoard), neither the 60 s
@@ -5183,7 +5203,7 @@ function fsRunTick(ms){
     if(heldStart.on)sayHeldStart(true); // not from a held flying start: down first
     // Nor on a flown pack, armed since the last run (fsPackTick sets stale):
     // disarmed on the ground first, where the pack swaps.
-    else if(fsRun.stale){if(!fsRun.staleSaid){fsRun.staleSaid=true;toast(STALE_PACK_TOAST);}}
+    else if(fsRun.stale){if(!fsRun.staleSaid){fsRun.staleSaid=true;toast(STALE_PACK_TOASTS[fsRun.staleWhy]||STALE_PACK_TOASTS.armed);}}
     else{
       const mode=fsMode();
       // An Angle run flies the Angle line, on the bf core only (rulings
@@ -5211,22 +5231,34 @@ function fsRunTick(ms){
 // pose upright, its speed zeroed), so it waits for a disarmed quad at rest
 // (Easy mode's landed, FS_READY_LAND_MS), upright, not stuck and off a slide
 // (Easy disarms on landing by itself, and keeps its throttle-low count
-// through the swap); landed armed (a switch), the next run waits instead
-// (fsRun.stale: DISARM FOR A NEW PACK). The js core refills its own pack,
-// armed or not. Each step of the core, after fsRunTick: a takeoff's begin
-// reads the flag from before it, then the flight sets it.
-const STALE_PACK_TOAST='DISARM FOR A NEW PACK';
+// through the swap). In Easy mode a quad down armed that Easy will not disarm
+// (not raised: a turtle's own re-arm, Space on the ground), its throttle at
+// the bottom, swaps too: the reboot disarms it as Easy's landed disarm would,
+// and the next raise arms. Landed armed otherwise (a switch, or Easy with the
+// throttle up), or taken off before the swap, the next run waits instead
+// (fsRun.stale), its toast saying what held the swap (fsRun.staleWhy). The js
+// core refills its own pack, armed or not. Each step of the core, after
+// fsRunTick: a takeoff's begin reads the flag from before it, then the flight
+// sets it.
+const STALE_PACK_TOASTS={armed:'DISARM FOR A NEW PACK',throttle:'THROTTLE DOWN FOR A NEW PACK',rest:'SIT STILL FOR A NEW PACK'};
 function fsPackTick(ms){
   if(!tricks)return;
   const down=!inTheAir();
   if(down)fsRun.staleSaid=false;
+  // Disarmed at some point since this landing: what held the swap was the rest.
+  fsRun.downOff=down&&(fsRun.downOff||!coreArmed());
   const rest=isLanded({clearanceM:cs.clearance,speed:Math.hypot(cs.velocity.x,cs.velocity.y,cs.velocity.z),omega:Math.hypot(cs.omega.x,cs.omega.y,cs.omega.z)});
   fsRun.restMs=rest?fsRun.restMs+ms:0;
   if(packFlown&&down&&tricks.isActive()&&tricks.runState()==='idle'&&!(coach&&coach.isActive())&&!threeD&&!replayOn&&!builderOn&&(fsMode()!=='angle'||core.kind==='bf')){
     if(core.kind==='js'){battCharge=1;battV=BATT_FULL;packFlown=false;}
-    else if(!coreArmed()&&fsRun.restMs>=FS_READY_LAND_MS&&bodyUpZ(cs.quaternion)>=EASY_TURTLE_UP_Z&&!stuckNow()&&!slideHoldOn())placeQuadAt(state.pos.x,state.pos.y,state.pos.z,curHeading(),AUTO_FRESH);
+    else{
+      const armed=coreArmed(),easy=easyMode();
+      const easyArmed=armed&&easy&&!easyArmState.raised&&core.turtlePhase==null&&throttleSafeToArm(stick.t,threeD);
+      if((!armed||easyArmed)&&fsRun.restMs>=FS_READY_LAND_MS&&bodyUpZ(cs.quaternion)>=EASY_TURTLE_UP_Z&&!stuckNow()&&!slideHoldOn())placeQuadAt(state.pos.x,state.pos.y,state.pos.z,curHeading(),AUTO_FRESH);
+      else fsRun.staleWhy=fsRun.downOff||easyArmed?'rest':easy?'throttle':'armed';
+    }
   }
-  if(cs.armed&&inTheAir())packFlown=true;
+  if(cs.armed&&inTheAir()){packFlown=true;packCore=core;}
   fsRun.stale=packFlown&&core.kind==='bf';
 }
 // A run's end: its medal kept, its counts, and one toast (RUN 420 · BEST
@@ -9496,8 +9528,10 @@ function applyPackFromBuild(b){
   battHoverS=pack.hoverS;battSagDrop=pack.sagDrop;
   // The js core's pack refills here; a bf core's is the plant's, and a class
   // core flown before comes back on the pack it had: not full, it counts as
-  // flown (fsPackTick swaps it before a run).
-  packFlown=core.kind==='bf'&&cs.kind==='bf'&&cs.soc!=null&&cs.soc<0.99;
+  // flown (fsPackTick swaps it before a run). A part changed on the core it
+  // was flown on keeps the flag, a short hop's soc 0.995 too.
+  packFlown=core.kind==='bf'&&cs.kind==='bf'&&((packFlown&&packCore===core)||(cs.soc!=null&&cs.soc<0.99));
+  packCore=core;
   battCharge=1;battV=BATT_FULL;
 }
 function shareTrackParam(){
@@ -13637,6 +13671,10 @@ if(typeof ResizeObserver==='function'){
   const ro=new ResizeObserver(()=>{measureFooter();placeStickOverlay();});
   for(const id of ['legend','feelHud','hudArmSlot','osdBC']){const el=document.getElementById(id);if(el)ro.observe(el);}
   if(footerEl)ro.observe(footerEl);
+  // The upright touch column (placeTrickCol) at once when what it sits under
+  // or beside changes size, not at its next 250 ms.
+  const col=new ResizeObserver(()=>{if(document.body.classList.contains('port-touch'))placeTrickCol();});
+  for(const sel of ['#osdTL','#osdLap','#osdTR','#touchLandscape','#touchBtns','#hudArmSlot','#feelHud .feel-meta']){const el=document.querySelector(sel);if(el)col.observe(el);}
 }
 // Test hook: the stick overlay, what it is showing and why.
 Object.assign(window._sim,{
@@ -13819,7 +13857,7 @@ window._tricks=tricks;
 // the file is never fetched.
 try{
   if(new URLSearchParams(location.search).get('tricks')==='debug'){
-    import('./sim-tricks-debug.js?v=bcae7a976769').then((m)=>{
+    import('./sim-tricks-debug.js?v=d529cf4a4225').then((m)=>{
       trickDebug=m.createTrickDebug({document,tricks,now:()=>performance.now()*0.001,info:()=>({core:cs.kind,map:currentMap,camDeg:CFG.camDeg})});
       window._trickDebug=trickDebug;
       trickDebug.paint();
@@ -14132,6 +14170,8 @@ Object.assign(window._sim,{usingGltf:()=>usingGltf,confirmSaves:()=>looks&&looks
     choice:feel?feel.loadInputChoice():null,kind:stickInputKind(),aside:[...padsAside]}),
   // The arm switch on and not armed (tickArmStall): what the hint and the console line say, or null.
   armStall:()=>armStall?JSON.parse(JSON.stringify(armStall)):null,
+  // A turtle's own re-arm, page-side (Easy's state cleared: not raised).
+  turtleRearmed:()=>turtleRearmed(),
   easy:()=>({mode:easyMode(),switches:radioSwitches,wizard:switchWiz?{step:switchWiz.step,picks:switchWiz.picks}:null,flightMode,arm:easyArmState,jsTurtle,crashAt:easyCrashAt,disarmReason:easyDisarmReason,stickHold:turtleStickHold,stuck:{...stuckState},turtleFailed,turtleRetryWait,armSwitchOff:easySwOff}),
   encodeBuild,decodeBuild,BUILD_KEY,ROOM_KEY,COACH_KEY,DAILY_KEY,BOARD_KEY,SKIN_KEY,applyRoomSpec,planRoom,
   encodeDuel,dailyTrackFor,weeklyTrackFor,DUEL_KIND,unlockedSkins,allSkins,loadSecrets,
