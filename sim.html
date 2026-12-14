@@ -269,7 +269,10 @@
   body.port-touch #raceOffer{min-height:54px;justify-content:center;padding:4px 86px 4px 10px;
     max-width:var(--trk-ro-w, 212px);white-space:normal}
   body.port-touch #raceOfferGo{position:absolute;right:5px;top:50%;transform:translateY(-50%);margin:0}
+  /* The first-flight card under the call and the arm hint's slot (--trk-ff,
+     placeTrickCol); the stick overlay steps aside while it is up, as on its side. */
   body.port-touch #firstFlight{top:var(--trk-ff, 40%)}
+  body.port-touch:has(#firstFlight.show) #stickOverlay{visibility:hidden}
   body.port-touch:has(#raceOffer:not([hidden])) #trickHud,
     body.port-touch:has(#coachHud.show) :is(#trickScore,#trickHud),
     body.port-touch:has(#feelTutorial.show) :is(#trickScore,#trickHud){visibility:hidden}
