@@ -427,6 +427,52 @@ test('Perch on touch: a 0.4 m/s glide on a touched pad pays; a 2 cm hover pass n
   assert.equal(N.A.total(), 0);
 });
 
+// Review 2026-12-14: 'flown in' is read from the quad's way into the band over the pad,
+// not from the pay; a still sit held by something else says what; a paid pad writes no row.
+test('Perch on touch: a 3.5 s float in the band before the first box contact pays; sat long then a hop is still not flown in; a slide-held sit says so', () => {
+  const by = (n) => PLAYGROUND.perches.find((p) => p.name.startsWith(n));
+  const inbound = (R, p) => {
+    R.hold(0, 1.5, 12, 0.5);
+    R.path([[p.x + 1.5, p.top + 0.6, p.z], [p.x + 0.3, p.top + 0.15, p.z]], 1.5, { clearance: 0.5 });
+  };
+  const rows = (R) => R.A.log().filter((r) => r.kind === 'perch').map((r) => [r.key, r.pts, r.refused || 0, r.refused ? r.note : '']);
+  const f1 = by('F1');
+  // A slow float 1 cm over the F1 head (no box contact) for 3.5 s, then the touch and a sit: pays 40.
+  const F = mk({ perches: PLAYGROUND.perches });
+  inbound(F, f1);
+  F.hold(f1.x, f1.top + 0.02, f1.z, 3.5, { cf: 0, clearance: 0.01 });
+  F.hold(f1.x, f1.top + 0.02, f1.z, 1.0, { cf: 2, clearance: 0 });
+  assert.deepEqual(rows(F), [[f1.name, 40, 0, '']]);
+  // Down on the ground by the start for 5 s, a 0.3 s hop (under the 0.5 s of a real flight)
+  // onto nothing, then a sit on F1 reached along the band: not flown in.
+  const S = mk({ perches: PLAYGROUND.perches });
+  inbound(S, f1);
+  S.path([[f1.x + 0.3, f1.top + 0.02, f1.z], [f1.x + 0.3, f1.top + 0.02, f1.z + 0.01]], 0.4, { cf: 4, clearance: 0 });
+  S.hold(f1.x + 0.3, f1.top + 0.02, f1.z, 5, { cf: 4, clearance: 0 });
+  S.hold(f1.x + 0.3, f1.top + 0.2, f1.z, 0.3, { clearance: 0.15 });
+  S.hold(f1.x, f1.top + 0.02, f1.z, 1.0, { cf: 2, clearance: 0 });
+  assert.deepEqual(rows(S).map((r) => r[3]), ['not flown in (no air in 3 s)']);
+  // Touched, then still on a slide contact (cf bit 2) 0.8 s, then away by air: held by the slide.
+  const L2 = mk({ perches: PLAYGROUND.perches });
+  inbound(L2, f1);
+  L2.hold(f1.x, f1.top + 0.02, f1.z, 0.01, { cf: 2, clearance: 0 });
+  L2.hold(f1.x, f1.top + 0.02, f1.z, 0.8, { cf: 6, clearance: 0 });
+  L2.path([[f1.x, f1.top + 0.02, f1.z], [f1.x, f1.top + 1.5, f1.z]], 1, { clearance: 0.5 });
+  L2.hold(f1.x, f1.top + 1.5, f1.z, 0.7, { clearance: 0.5 });
+  assert.deepEqual(rows(L2), [[f1.name, 0, 1, 'held by slide contact']]);
+  // A pad paid, then a touched glide on it that never settles: no 'not still' row.
+  const P = mk({ perches: PLAYGROUND.perches });
+  inbound(P, f1);
+  P.hold(f1.x, f1.top + 0.02, f1.z, 1.0, { cf: 2, clearance: 0 });
+  P.path([[f1.x, f1.top + 0.02, f1.z], [f1.x, f1.top + 1.5, f1.z]], 1, { clearance: 0.5 });
+  P.hold(f1.x, f1.top + 1.5, f1.z, 0.7, { clearance: 0.5 });
+  P.path([[f1.x + 0.3, f1.top + 0.15, f1.z], [f1.x + 0.3, f1.top + 0.02, f1.z]], 1, { clearance: 0.5 });
+  P.path([[f1.x + 0.3, f1.top + 0.02, f1.z], [f1.x - 0.4, f1.top + 0.02, f1.z]], 0.7, { cf: 2, clearance: 0 });
+  P.path([[f1.x - 0.4, f1.top + 0.02, f1.z], [f1.x - 0.4, f1.top + 1.5, f1.z]], 1, { clearance: 0.5 });
+  P.hold(f1.x - 0.4, f1.top + 1.5, f1.z, 0.7, { clearance: 0.5 });
+  assert.deepEqual(rows(P), [[f1.name, 40, 0, '']]);
+});
+
 test('Orbit: a lap of the cactus pole pays 94 (POLE x1.25 of 75); laps after it, and a Skim of it, pay nothing; a 1.2 m box 75', () => {
   let R = mk();
   R.path([[21.32, 1.2, 0.8], [21.32, 1.2, -2.2]], 3.6); R.circle(20.6, 1.2, -2.2, 0.72, 3.6, 5);

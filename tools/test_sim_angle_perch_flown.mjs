@@ -13,6 +13,9 @@
 // the round-4 harness trimmed): from the start pad over to the perch, down to 0.5 m
 // over it, a final descent at 0.4 m/s, then the thumb 0.005 under the hover the pilot
 // learnt, right stick let go, for 3 s.
+// The F1 and Tower pays rest on short box-contact bursts (about 0.15 s in all on the
+// sit): red here after a sim-core release, check those bursts (cf bit 1 in r.samples)
+// before the perch rule.
 //   node --test tools/test_sim_angle_perch_flown.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';

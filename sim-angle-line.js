@@ -315,7 +315,8 @@ export function createPerch(opt) {
       }
     }
     // The touch: a box contact on this pad since the last real flight (>= airS clear of the band).
-    // A touched visit that never settles writes one 'not still' refusal when it ends.
+    // A touched visit that never settles writes one refusal when it ends: 'not still', or what
+    // held it when still (a slide contact, a tilt, a spin).
     if (pad && boxHit && st.touch !== pad.key) { endVisit(t); st.touch = pad.key; st.visit = { key: pad.key, onT: 0, win: [], best: Infinity, done: false }; }
     else if (st.touch && !contact && st.airT >= PP.airS) { endVisit(t); st.touch = null; }
     const still = spd < PP.maxSpd && om < PP.maxOmega && upZ >= PP.minUpZ;
@@ -324,6 +325,7 @@ export function createPerch(opt) {
       v.onT += dt; v.win.push([t, spd]);
       while (v.win.length && v.win[0][0] <= t - PP.settleS) v.win.shift();
       if (v.onT >= PP.settleS) v.best = Math.min(v.best, v.win.reduce((m, w) => Math.max(m, w[1]), 0));
+      if (spd < PP.maxSpd) { const why = (cf & 4) ? 'slide contact' : upZ < PP.minUpZ ? 'tilted (up ' + upZ.toFixed(2) + ')' : om >= PP.maxOmega ? 'spinning ' + om.toFixed(1) + ' rad/s' : null; if (why) v.why = why; }
     }
     if (contact && pad && still && !(cf & 4)) {   // never on a slide/ramp contact (round 1 guard)
       if (!st.ep || st.ep.key !== pad.key) st.ep = { key: pad.key, pad, box, t0: t, held: 0, off: 0, pos: [px, py, pz] };
@@ -336,7 +338,9 @@ export function createPerch(opt) {
     function endVisit(now) {
       const v = st.visit; st.visit = null;
       if (!v || v.done || v.onT < PP.settleS || !c.running) return;
-      refuse('perch', v.key, now, 'not still v ' + (v.best < Infinity ? v.best : spd).toFixed(2) + ' m/s');
+      if (st.paid[v.key] || !PP.decay[Math.min(st.n, PP.decay.length - 1)]) return;   // paid already, or spent: no row
+      const best = v.best < Infinity ? v.best : spd;
+      refuse('perch', v.key, now, v.why && best < PP.maxSpd ? 'held by ' + v.why : 'not still v ' + best.toFixed(2) + ' m/s');
     }
     function settle(ep, now) {
       if (!c.running) return;
@@ -344,7 +348,9 @@ export function createPerch(opt) {
       const note = 'top ' + pd.top.toFixed(2) + ' m, area ' + pd.area.toFixed(2) + ' m2, thr ' + (s.throttle || 0).toFixed(2) + (s.armed ? ' armed' : ' disarmed') + ', v ' + spd.toFixed(2) + ', touch ' + st.touchMax.toFixed(1) + ' m/s';
       const leftOk = st.leftOk;
       st.leftOk = false; st.lift = ep.pos;
-      if (now - st.lastAirLong > 3 + PP.settleS) return refuse('perch', k, now, 'not flown in (no air in 3 s)');
+      // Flown in: air within 3 s before the sit began (ep.t0), not before the pay, so a slow float
+      // in the band before the first box contact still pays.
+      if (ep.t0 - st.lastAirLong > 3) return refuse('perch', k, now, 'not flown in (no air in 3 s)');
       if (ep.t0 - st.lastArmed > PP.armedWithinS) return refuse('perch', k, now, 'disarmed fall');
       if (lastCrash() >= ep.t0 - PP.cleanS) return refuse('perch', k, now, 'crash / hard hit before');
       if (st.touchMax > PP.maxTouch) return refuse('perch', k, now, 'hard landing ' + st.touchMax.toFixed(1) + ' m/s');
