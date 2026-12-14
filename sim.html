@@ -5243,6 +5243,21 @@ function fsRunTick(ms){
 // core refills its own pack, armed or not. Each step of the core, after
 // fsRunTick: a takeoff's begin reads the flag from before it, then the flight
 // sets it.
+// The swap at the arm itself (tryArm, bf core): an arm on the pad (Space,
+// the ARM tap, a throttle raise) and a lift inside fsPackTick's 500 ms rest
+// would take off on the flown pack, and the run would wait (fsRun.stale).
+// Down and still at that moment (Easy mode's landed), upright, not stuck,
+// off a slide: the swap, then the arm, in the same step (Betaflight arms on
+// the reinit's first step). A switch arms past tryArm: it keeps the hold.
+function freshPackAtArm(){
+  if(core.kind!=='bf')return false;
+  if(!tricks||!packFlown||inTheAir()||!tricks.isActive()||tricks.runState()!=='idle')return false;
+  if((coach&&coach.isActive())||threeD||replayOn||builderOn)return false;
+  const speed=Math.hypot(cs.velocity.x,cs.velocity.y,cs.velocity.z),omega=Math.hypot(cs.omega.x,cs.omega.y,cs.omega.z);
+  if(!isLanded({clearanceM:cs.clearance,speed,omega})||bodyUpZ(cs.quaternion)<EASY_TURTLE_UP_Z||stuckNow()||slideHoldOn())return false;
+  placeQuadAt(state.pos.x,state.pos.y,state.pos.z,curHeading(),AUTO_FRESH);
+  return true;
+}
 const STALE_PACK_TOASTS={armed:'DISARM FOR A NEW PACK',throttle:'THROTTLE DOWN FOR A NEW PACK',rest:'SIT STILL FOR A NEW PACK'};
 function fsPackTick(ms){
   if(!tricks)return;
@@ -7178,6 +7193,8 @@ function tryArm(opts){
     // Stuck past 60 degrees where that reads off the floor (a bridge, a slot):
     // Easy mode's turtle, aimed the short way over, with its 3 s 'stuck' end.
     if(stuckTipped()&&core.startEasyTurtle(1,0,true,true)===true){toast('TURTLE');return true;}
+    // A flown pack swaps here, before the arm (freshPackAtArm).
+    freshPackAtArm();
     // An arm flies: the stuck test starts over, so a lean the arm's thrust
     // lifts off (angle mode levels it) is not disarmed as stuck on the next
     // poll. Left at idle there, it is, a second on.

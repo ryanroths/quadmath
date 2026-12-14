@@ -581,9 +581,9 @@ function packRun(o = {}) {
   const placed = [];
   let p = null;
   p = pageRun({
-    lines: ['const STALE_PACK_TOASTS=', 'const AUTO_FRESH='], fns: ['fsPackTick'], ret: 'fsPackTick',
+    lines: ['const STALE_PACK_TOASTS=', 'const AUTO_FRESH='], fns: ['fsPackTick', 'freshPackAtArm'], ret: 'fsPackTick, freshPackAtArm',
     own: {
-      coreArmed: () => !!p.page.cs.armed, isLanded: () => !!p.page.rest && !p.page.air, stuckNow: () => false, bodyUpZ: () => p.page.upZ, EASY_TURTLE_UP_Z: 0.5, slideHoldOn: () => !!p.page.slide,
+      coreArmed: () => !!p.page.cs.armed, isLanded: () => !!p.page.rest && !p.page.air, coach: null, stuckNow: () => false, bodyUpZ: () => p.page.upZ, EASY_TURTLE_UP_Z: 0.5, slideHoldOn: () => !!p.page.slide,
       curHeading: () => 0.3, state: { pos: { x: 1, y: 2, z: 3 } }, BATT_FULL: 4.2,
       easyMode: () => !!p.page.easy, throttleSafeToArm,
       placeQuadAt: (x, y, z, yaw, opts) => { placed.push(opts); if (opts && opts.freshPack) p.page.packFlown = false; },
@@ -670,6 +670,41 @@ test('sim.html: the fresh-pack rule (bf, Easy): down armed, not raised, throttle
   assert.equal(p.tricks.runState(), 'idle');
   assert.deepEqual(p.placed, []);
   assert.deepEqual(p.toasts.filter((x) => /NEW PACK/.test(x)), ['SIT STILL FOR A NEW PACK']);
+});
+
+// Page run 2026-12-14 (tools/test_sim_input_arm_page.mjs, 2 of 3 runs): down
+// disarmed, armed on the pad (s.tryArm, the ARM tap, Space) and off inside
+// the 500 ms rest took off on the flown pack, and no run began. tryArm swaps
+// first (freshPackAtArm): down and still, upright, off a slide, not stuck.
+test('sim.html: the fresh-pack rule (bf): an arm on the pad swaps a flown pack first, so a quick takeoff is a run; not in the air, moving, tipped, on a slide or mid-run', () => {
+  let p = packRun();
+  p.step(16); p.runOut(); p.step(16);
+  p.page.air = false; p.page.cs.armed = false; p.step(240);
+  assert.deepEqual(p.placed, [], 'under 500 ms at rest: fsPackTick has not swapped');
+  assert.equal(p.freshPackAtArm(), true, 'the arm swaps');
+  assert.deepEqual(p.placed, [{ freshPack: true, auto: true }], 'the auto one');
+  p.page.cs.armed = true; p.step(16);
+  p.page.air = true; p.step(16);
+  assert.equal(p.tricks.runState(), 'running', 'a quick takeoff: a run on the fresh pack');
+  assert.deepEqual(p.toasts.filter((x) => /NEW PACK/.test(x)), [], 'no hold said');
+  assert.equal(p.freshPackAtArm(), false, 'mid-run, in the air: none');
+  const no = (page, why) => {
+    const q = packRun({ page });
+    q.step(16); q.runOut(); q.step(16);
+    q.page.air = false; q.page.cs.armed = false; q.step(48);
+    Object.assign(q.page, page);
+    assert.equal(q.freshPackAtArm(), false, why);
+    assert.deepEqual(q.placed, [], why);
+  };
+  no({ rest: false }, 'still moving');
+  no({ upZ: 0.2 }, 'tipped');
+  no({ slide: true }, 'on a slide');
+  p = packRun();
+  p.page.air = false; p.page.cs.armed = false; p.step(48);
+  assert.equal(p.freshPackAtArm(), false, 'a pack never flown: kept');
+  const html = readFileSync(new URL('../sim.html', import.meta.url), 'utf8');
+  const arm = html.slice(html.indexOf('function tryArm('), html.indexOf('core.setArm(true,{holdThrottle', html.indexOf('function tryArm(')));
+  assert.ok(arm.includes('freshPackAtArm();') && arm.lastIndexOf('freshPackAtArm();') > arm.indexOf("if(core.kind==='bf'){"), 'tryArm swaps on the bf core, before its setArm');
 });
 
 test('sim.html: the fresh-pack rule: nothing for a pack never flown or out of free flight; R in the run ends it and the pack swaps at the ready', () => {
