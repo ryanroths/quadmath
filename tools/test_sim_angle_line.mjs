@@ -63,6 +63,7 @@ function mk(opt = {}) {
     proxFace: T.proxFace, nearAuthored, perches: opt.perches, start: () => null,
     underNever: opt.noNever ? null : (m) => L.underNeverBoxes(m, NEVER_LISTS), onPay: () => {},
   });
+  if (opt.warm) A.warm(M.colliders, M.gaps, mapId, ws);
   let t = 0, prev = null;
   const clr = { up: 50, dn: 50, px: 50, nx: 50, pz: 50, nz: 50, near: 50, over: 50, nearI: -1 };
   const step = (x, y, z, o = {}) => {
@@ -194,6 +195,27 @@ test('F3: one bridge pass pays once, the larger of its threads and its Under; tw
   assert.equal(R.A.total(), 89);
 });
 
+// The review's F3 misfire (review_al/bridge_cross.mjs): the deck's Under and its
+// underside's Skim in one pass were cut twice (passOf, then sameObj) and the
+// later refused, so the pass paid less than its larger element.
+test('F3: Under then the deck\'s Skim in one pass pays the larger (50) once; a decayed Skim then the Under pays the Under (30) once', () => {
+  const bases = (A) => paid(A).map((r) => [r.kind, r.key, r.base]);
+  // Sideways under the deck between piers 3 and 4 (no pier volume): Under 30, then the Skim's 50 as +20.
+  let R = mk();
+  R.path([[-16, 1.2, -11], [-16, 1.2, -7]], 4); R.hold(-16, 1.2, -7, 1.5);
+  assert.deepEqual(bases(R.A), [['under', 'obj35', 30], ['skim', 'y-9', 20]]);
+  assert.match(paid(R.A, 'skim')[0].note, /pass: /);
+  assert.equal(refused(R.A).length, 0);
+  // Two wall Skims first (50, 38), so the deck's is the third (25); along the deck, then down
+  // out of the Skim, still under it: Skim 25, then the Under's 30 as +5.
+  R = mk();
+  R.path([[-6, 0.5, -14.6], [6, 0.5, -14.6]], 4); R.path([[6, 0.5, -14.6], [6, 4, -14.6]], 4); R.hold(6, 4, -14.6, 0.6);
+  R.path([[6, 4, -14.6], [21.6, 0.5, -6], [21.6, 0.5, 6]], 4); R.path([[21.6, 0.5, 6], [21.6, 4, 6]], 4); R.hold(21.6, 4, 6, 0.6);
+  R.path([[-10, 4, -9.0], [-14.6, 1.2, -9.0], [-17.0, 1.2, -9.0], [-17.6, 0.7, -9.0], [-21, 0.7, -9.0]], 4); R.hold(-21, 0.7, -9, 1.5);
+  assert.deepEqual(bases(R.A).slice(2), [['skim', 'y-9', 25], ['under', 'obj35', 5]]);
+  assert.equal(refused(R.A, 'under').length, 0);
+});
+
 test('Under: the bridge deck with no pier passed pays 30; tree canopies never pay (F2), over the wall at any height', () => {
   let R = mk();
   R.path([[-3.0, 1.2, -9.0], [-19.4, 1.2, -9.0]], 3.0); R.hold(-19.4, 1.2, -9.0, 0.6);
@@ -231,6 +253,42 @@ test('Close pass (Skim): 50 a surface, decaying; the second lap of the same wall
   R.hold(-1, 0.5, -12, 1.0);
   assert.equal(R.A.total(), 0);
   assert.deepEqual(refused(R.A, 'skim').map((r) => r.note), ['hit in the pass']);
+});
+
+test('warm(): the map\'s one-time work (colliders, perch pads) done before a run; the first step after it builds nothing and scores the same', () => {
+  const fly = (R) => {
+    R.path([[1.0, 1.2, -1.15], [-14.0, 1.2, -1.15]], 4.5); R.hold(-14.5, 1.2, 0.5, 1.0);
+    R.path([[-14.5, 1.2, 0.5], [-14.5, 1.2, -2.95]], 2.0); R.hold(-14.5, 1.2, -2.95, 3.0);
+    R.path([[-14.0, 1.2, -2.95], [1.0, 1.2, -2.95]], 4.5); R.hold(1.5, 1.2, -4.5, 1.0);
+  };
+  const cold = mk({ map: 'depot' });
+  assert.equal(cold.A.builds(), 0, 'nothing built before a step');
+  fly(cold);
+  assert.equal(cold.A.builds(), 2, 'the first step built the colliders and the pads');
+  const warm = mk({ map: 'depot', warm: true });
+  assert.equal(warm.A.builds(), 2, 'warm() built both');
+  const pads = warm.A.pads();
+  assert.ok(pads && pads.pads.length > 0, 'the Warehouse perch pads');
+  fly(warm);
+  assert.equal(warm.A.builds(), 2, 'no build in a step after warm()');
+  assert.equal(warm.A.pads(), pads, 'the same pads');
+  assert.deepEqual(warm.A.log(), cold.A.log(), 'the same ledger, row for row');
+  assert.ok(warm.A.total() > 0);
+  // Another collider list after warm(): built again, and the step rebuilds for the list it flies.
+  const M = MAPS.depot;
+  const W2 = mk({ map: 'depot', warm: true });
+  W2.A.warm(M.colliders.slice(0, -1), M.gaps, 'depot', ws);
+  assert.equal(W2.A.builds(), 4, 'another collider list: built again');
+  W2.step(0, 1, 0);
+  assert.equal(W2.A.builds(), 6, 'the step rebuilds for the map it flies');
+  // Through createTricks (the page's angleWarm): the map's work before the run's first step.
+  const tr = T.createTricks({ document: null, storage: memStore(), muted: () => true, now: () => 1, runs: true, angle: ANGLE });
+  tr.setActive(true, 'depot');
+  assert.equal(tr.angleBuilds(), 0);
+  tr.angleWarm(M.colliders, M.gaps, ws);
+  assert.equal(tr.angleBuilds(), 2);
+  tr.angleWarm(M.colliders, M.gaps, ws);
+  assert.equal(tr.angleBuilds(), 2, 'warm again: nothing to build');
 });
 
 test('Close pass (Warehouse rack): one straight pass along a rack face pays one Skim, not one per pallet stack; the far face pays its own', () => {
@@ -547,6 +605,11 @@ test('sim.html hands the Angle line what the maps know, the core it flies, and w
   assert.match(html, /import \{HOUSE_YARD\} from "\.\/sim-house-yard\.js\?v=[0-9a-f]{12}";/);
   assert.ok(html.includes("if(mode!=='angle'||core.kind==='bf'){"), 'no Angle run on the js core');
   assert.ok(html.includes('tricks.beginRun(fsKey(mode),{core:core.kind});'));
+  // The map's one-time Angle work (angleWarm) once its colliders and gaps are set: after a map load, and at
+  // boot (the first map loads before tricks exists).
+  const warm = 'tricks.angleWarm(colliders,trickGaps,WS);';
+  assert.ok(html.includes('try{if(tricks){tricks.setMap(currentMap);tricks.setActive(isFreeFlight(currentTrackObj,activeTrackId),currentMap);' + warm + '}}catch(e){}'), 'after a map load');
+  assert.ok(html.includes('try{tricks.setActive(isFreeFlight(currentTrackObj,activeTrackId),currentMap);' + warm + '}catch(e){}'), 'at boot');
   // The disarm's source, read at the sample the core is first seen disarmed.
   assert.ok(html.includes("if(trickWasArmed&&!s.armed){trickDisarmSeen=trickDisarmBy;trickDisarmBy='';tricks.noteDisarm(trickDisarmSeen);}"));
   assert.ok(html.includes("trickSample.disarmBy=s.armed?'':trickDisarmSeen;"));

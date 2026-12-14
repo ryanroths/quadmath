@@ -38,6 +38,8 @@
 //     (a high pass under the House ceiling and roof slab paid Under and Skim).
 //  M4 A slab's top is ground, as the floor is: never a Skim face (a low fast pass over the Bando roof deck paid Skim).
 //  M5 A Thread opening at a tier edge pays that tier (THREAD_TIER_EPS: two House and two Bando gaps paid one low).
+//  M6 F3: an Under or Skim merged into a pass pays the pass's increase once (payMerged): Under then the deck's
+//     Skim in one pass paid 30, not the larger 50 (passOf, then sameObj, took the Under off twice).
 //
 // The page hands in what the maps know (createTricks o.angle): the Playground's
 // perch pads (PLAYGROUND.perches), each map's start (freestyleStart) and the
@@ -263,8 +265,13 @@ export function createPerch(opt) {
   const st = {};
   function reset() { st.paid = Object.create(null); st.n = 0; st.ep = null; st.airT = 0; st.lastAirLong = -1e9; st.lastArmed = -1e9; st.leftOk = true; st.lift = null; st.lastPerch = -1e9; st.spdHist = []; st.wasContact = false; st.touchMax = 0; }
   reset();
+  let builds = 0;
+  // The pads of a map's boxes, built once a box list (warm, or a step's first).
+  function pads(B, tags, mapId) {
+    if (memo !== B || memoMap !== mapId) { memo = B; memoMap = mapId; P = buildPads(B, tags, mapId, o.perches, o.start ? o.start(mapId) : null); builds++; }
+  }
   function step(c, B, tags, pay, refuse, lastCrash) {
-    if (memo !== B || memoMap !== c.mapId) { memo = B; memoMap = c.mapId; P = buildPads(B, tags, c.mapId, o.perches, o.start ? o.start(c.mapId) : null); }
+    pads(B, tags, c.mapId);
     const s = c.sample, t = c.t, ws = s.ws || 3.5, dt = c.dt;
     const px = s.wx / ws, py = s.wy / ws, pz = s.wz / ws;
     const spd = s.speed || 0, om = Math.hypot(s.ox || 0, s.oy || 0, s.oz || 0);
@@ -317,7 +324,7 @@ export function createPerch(opt) {
       pay('perch', k, pd.pts * dec, now, ep.pos, note + ', base ' + pd.pts + ' x' + dec);
     }
   }
-  return { step, reset, pads: () => P, settling: () => !!st.ep, lastPerch: () => st.lastPerch };
+  return { step, reset, warm: pads, builds: () => builds, pads: () => P, settling: () => !!st.ep, lastPerch: () => st.lastPerch };
 }
 
 // ---------------- The shaper (run-level decay + flow) ----------------
@@ -442,7 +449,7 @@ export function createAngleLine(opt) {
   let memoCols = null, memoMap = null, memoN = -1, B = null, tags = null, grp = null, bgrp = null, orbC = null, roofed = null, memoGaps = null, chain = null;
   let never = null, gapOver = null, overGapG = null, skimSurf = null, slab = null;
   const st = {};
-  let rowId = 0;
+  let rowId = 0, builds = 0;
   function reset() {
     st.paidChain = Object.create(null); st.famN = Object.create(null); st.pend = null;
     st.under = null; st.underPaid = Object.create(null); st.underN = 0;
@@ -461,6 +468,7 @@ export function createAngleLine(opt) {
     const nCols = cols ? cols.length : 0;
     const colsNew = memoCols !== cols || memoMap !== mapId || memoN !== nCols;
     if (colsNew) {
+      builds++;
       memoCols = cols; memoMap = mapId; memoN = nCols; B = []; tags = [];
       for (const c of cols || []) {
         if (!c || !c.min || !c.max || c._tag === 'gate') { B.push([NaN, NaN, NaN, NaN, NaN, NaN]); tags.push('x'); continue; }
@@ -589,6 +597,7 @@ export function createAngleLine(opt) {
   }
   // F3: the pass record under an object that sits on authored volumes: { gs, t0, t1, thr, under, paid }.
   // Each Thread / Under of the pass adds to it; the pass pays max(thread total, Under), so each pays its increase.
+  // r.merged: the record held an element of this pass before (it was merged, not begun).
   function passOf(gs, t0, t1) {
     for (const r of st.passes) {
       if (!(t0 <= r.t1 + SAME_OBJ_S && t1 >= r.t0 - SAME_OBJ_S)) continue;
@@ -596,9 +605,10 @@ export function createAngleLine(opt) {
       if (!hit) continue;
       for (const g of gs) r.gs.add(g);
       r.t0 = Math.min(r.t0, t0); r.t1 = Math.max(r.t1, t1);
+      r.merged = true;
       return r;
     }
-    const r = { gs: new Set(gs), t0, t1, thr: 0, under: 0, paid: 0 };
+    const r = { gs: new Set(gs), t0, t1, thr: 0, under: 0, paid: 0, merged: false };
     st.passes.push(r); if (st.passes.length > PASS_MEMORY) st.passes.shift();
     return r;
   }
@@ -634,6 +644,13 @@ export function createAngleLine(opt) {
     }
     pay('thread', p.fam + ':' + lab, val, now, p.pos, note, { vols: nv });
   }
+  // F3: an Under or Skim of a pass passOf merged pays the pass's increase (base) as it is: the pass already
+  // took off what it paid, so sameObj must not take it off again. Its record keeps the pass's Under side (full),
+  // for a later element's sameObj.
+  function payMerged(kind, key, base, full, t, note, obj, t0, ends) {
+    st.recent.push({ kind, obj, t0, t1: t, ends, base: full, key }); if (st.recent.length > PASS_MEMORY) st.recent.shift();
+    return pay(kind, key, base, t, ends[0], note);
+  }
   // A5: a box contact or a crash in [t0 - CLEAN_S, t] refuses Under and Skim, as it does Thread.
   function hitIn(t0, t) { return st.boxT.some((x) => x >= t0 - CLEAN_S && x <= t) || st.lastCrash >= t0 - CLEAN_S; }
   // A4: is the quad circling the object of box nearI?
@@ -655,12 +672,14 @@ export function createAngleLine(opt) {
     // F3: an object on authored volumes (the bridge deck): this pass pays max(thread total, Under).
     if (overGapG && overGapG.has(u.g)) {
       const r = passOf([u.g], u.t0, t);
+      const merged = r.merged;
       r.under = Math.max(r.under, base);
       const inc = Math.max(r.thr, r.under) - r.paid;
       if (inc <= 1e-9) return refuse('under', 'obj' + u.g, t, 'same pass as Thread ' + r.thr.toFixed(0) + ' (one pass pays once, the larger)');
       r.paid += inc;
       if (inc < base - 1e-9) note += ' (pass: Under over threads ' + r.thr.toFixed(0) + ')';
       base = inc;
+      if (merged) { st.underN++; payMerged('under', 'obj' + u.g, base, r.under, t, note, u.g, u.t0, [u.pos, [u.x, u.pos[1], u.z]]); return; }
     }
     st.underN++;
     payPass('under', 'obj' + u.g, base, t, note, u.g, u.t0, [u.pos, [u.x, u.pos[1], u.z]]);
@@ -678,12 +697,14 @@ export function createAngleLine(opt) {
     // F3: a Skim of an object on authored volumes (the bridge deck's underside) is that pass's Under side.
     if (overGapG && overGapG.has(h.obj)) {
       const r = passOf([h.obj], h.t0, t);
+      const merged = r.merged;
       r.under = Math.max(r.under, base);
       const inc = Math.max(r.thr, r.under) - r.paid;
       if (inc <= 1e-9) return refuse('skim', h.key, t, 'same pass as Thread ' + r.thr.toFixed(0) + ' (one pass pays once, the larger)');
       r.paid += inc;
       if (inc < base - 1e-9) note += ' (pass: over threads ' + r.thr.toFixed(0) + ')';
       base = inc;
+      if (merged) { st.skimN++; payMerged('skim', h.key, base, r.under, t, note, h.obj, h.t0, [h.pos, h.endPos || h.pos]); return; }
     }
     st.skimN++;
     payPass('skim', h.key, base, t, note, h.obj, h.t0, [h.pos, h.endPos || h.pos]);
@@ -943,8 +964,17 @@ export function createAngleLine(opt) {
     if (st.ride) { const r = st.ride; st.ride = null; finishRide(r, t, true); }
     if (st.orbHold) closeOrbit(t, true);
   }
+  // The map's one-time work (prep: the colliders' groups, slabs, gap passes; the perch pads; the Skim surfaces),
+  // before a run's first step, so it is not done inside one. step still rebuilds if the colliders change.
+  function warm(cols, gaps, mapId, ws) {
+    prep(cols, ws || 3.5, gaps, mapId);
+    if (o.perchOn !== false) perch.warm(B, tags, mapId);
+    for (const side of ['x-', 'x+', 'y-', 'y+', 'z-', 'z+']) if (!skimSurf[side] && B.length) skimRoot(side, 0);
+  }
   return {
-    step, reset, flush, log: () => log.slice(), total: () => st.total,
+    step, reset, flush, warm, log: () => log.slice(), total: () => st.total,
+    // Tests: how many times the colliders and the pads were built; the perch pads.
+    builds: () => builds + perch.builds(), pads: () => perch.pads(),
     off() { st.on = false; },
     neverCount: () => st.neverN || 0,
     slabCount: () => st.slabN || 0,

@@ -13,7 +13,7 @@
 import {
   createAngleLine, ANGLE_CORE, ANGLE_OLD_PAY, ANGLE_YAWSPIN_PER_RUN, ANGLE_DT_FALLBACK, ANGLE_SPIN_AGAIN_POP,
   angleRowPop, angleOldPop, underNeverBoxes,
-} from './sim-angle-line.js?v=ad0b472cd641';
+} from './sim-angle-line.js?v=6f9d0408c344';
 
 export const TRICKS_KEY = 'quadmathSimTricks';
 // 2 (2026-11-14): a gap no longer scores. Bests saved under an older version
@@ -4676,6 +4676,10 @@ export function createTricks(opts) {
     // 'switch', 'pond'); the pop showing and those waiting, for tests.
     angleLog: () => aline.log(),
     angleTotal: () => aline.total(),
+    // The map's one-time Angle work (sim-angle-line.js warm), before a run's
+    // first step: the page calls it once a map's colliders and gaps are set.
+    angleWarm: (cols, gaps, ws) => aline.warm(cols, gaps, mapId, ws),
+    angleBuilds: () => aline.builds(),
     angleRun: () => angleRun(),
     angleNever: () => aline.neverCount(),
     noteDisarm: (by) => aline.noteDisarm(by),
