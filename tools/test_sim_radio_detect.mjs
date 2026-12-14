@@ -449,13 +449,17 @@ test('radio detection and device picking in Chrome: USB id, headset, Classic mes
         let r = await js(`await U.until(() => U.info().includes('Gaming Keyboard'), 6000); return JSON.stringify({ info: U.info() });`);
         assert.ok(r.info.includes('Gaming Keyboard'), 'alone, it may be the pilot’s: ' + r.info);
         await key(true, 'w', 'KeyW', 87);
+        // The pass-over comes in the 500 ms pad check, the keyboard's throttle
+        // in a frame after it (kbThrottle, while W is held): wait for the
+        // throttle, not a time (#364 item 29).
         r = await js(`const gone = await U.until(() => /no gamepad/.test(U.info()), 3000);
-          return JSON.stringify({ gone, info: U.info(), toasts: U.toasts, t: U.axis().t });`);
+          const flies = gone && await U.until(() => U.axis().t > 0, 2000);
+          return JSON.stringify({ gone, flies, info: U.info(), toasts: U.toasts, t: U.axis().t });`);
         await key(false, 'w', 'KeyW', 87);
         console.log('keyboard interface: ' + JSON.stringify(r));
         assert.equal(r.gone, true, 'passed over: ' + r.info);
         assert.ok(r.toasts.some((s) => s.startsWith('NOT A CONTROLLER')), JSON.stringify(r.toasts));
-        assert.ok(r.t > 0, 'and W flies the keyboard: t ' + r.t);
+        assert.ok(r.flies, 'and W flies the keyboard within 2 s: throttle ' + r.t + ', info ' + JSON.stringify(r.info) + ', toasts ' + JSON.stringify(r.toasts));
         r = await js(`await U.wait(1200); return JSON.stringify({ info: U.info() });`);
         assert.match(r.info, /no gamepad/, 'not taken again while it has not moved');
         r = await js(`window.__pads[0].axes[0] = 0.6; const back = await U.until(() => U.info().includes('Gaming Keyboard'), 3000); return JSON.stringify({ back, info: U.info() });`);
