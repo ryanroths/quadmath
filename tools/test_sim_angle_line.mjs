@@ -391,6 +391,42 @@ test('Perch: a flower head pays 40 once; a second pad 30 (x0.75); the same pad a
   assert.deepEqual(paid(N.A).map((r) => r.key.slice(0, 3)), ['top'], 'no perches handed in: the generic rule');
 });
 
+// 2026-12-14 (tools/test_sim_angle_perch_flown.mjs flies these): settled is Easy's
+// isLanded speed and spin (0.5 m/s, 2 rad/s) in the band, on a pad really touched
+// (contactFlags bit 1) since the last flight; a touched visit that never settles
+// writes a 'not still' refusal.
+test('Perch on touch: a 0.4 m/s glide on a touched pad pays; a 2 cm hover pass never does; a 0.7 m/s glide is refused not still', () => {
+  const by = (n) => PLAYGROUND.perches.find((p) => p.name.startsWith(n));
+  const inbound = (R, p) => {
+    R.hold(0, 1.5, 12, 0.5);
+    R.path([[p.x + 1.5, p.top + 0.6, p.z], [p.x + 0.3, p.top + 0.15, p.z]], 1.5, { clearance: 0.5 });
+  };
+  // A sit gliding across the F1 head at 0.4 m/s, in box contact: round 2 (0.25 m/s) never paid it.
+  const G = mk({ perches: PLAYGROUND.perches });
+  const f1 = by('F1');
+  inbound(G, f1);
+  G.path([[f1.x + 0.3, f1.top + 0.02, f1.z], [f1.x - 0.15, f1.top + 0.02, f1.z]], 0.4, { cf: 2, clearance: 0 });
+  assert.deepEqual(G.A.log().filter((r) => r.kind === 'perch').map((r) => [r.key, r.pts, !!r.refused]), [[f1.name, 40, false]]);
+  // A hover pass 2 cm over the P3 hub (in the 3 cm band, no box contact), 0.5 s and more over it: no row.
+  for (const v of [0.4, 0.2]) {
+    const H = mk({ perches: PLAYGROUND.perches });
+    const p3 = by('P3');
+    inbound(H, p3);
+    H.path([[p3.x + 0.3, p3.top + 0.02, p3.z], [p3.x - 0.3, p3.top + 0.02, p3.z]], v, { cf: 0, clearance: 0.02 });
+    H.path([[p3.x - 0.3, p3.top + 0.02, p3.z], [p3.x - 1.5, p3.top + 0.8, p3.z]], 1.5, { clearance: 0.5 });
+    assert.deepEqual(H.A.log().filter((r) => r.kind === 'perch'), [], 'hover pass at ' + v + ' m/s');
+  }
+  // A glide over the Tower deck at 0.7 m/s in box contact, then away by air: one refusal, nothing paid.
+  const N = mk({ perches: PLAYGROUND.perches });
+  const tw = by('Tower top deck');
+  inbound(N, tw);
+  N.path([[tw.x + 0.3, tw.top + 0.02, tw.z], [tw.x - 0.5, tw.top + 0.02, tw.z]], 0.7, { cf: 2, clearance: 0 });
+  N.path([[tw.x - 0.5, tw.top + 0.02, tw.z], [tw.x - 0.6, tw.top + 1.2, tw.z]], 1.0, { clearance: 0.5 });
+  N.hold(tw.x - 0.6, tw.top + 1.2, tw.z, 0.6, { clearance: 0.5 });
+  assert.deepEqual(N.A.log().filter((r) => r.kind === 'perch').map((r) => [r.key, r.pts, r.refused, r.note]), [[tw.name, 0, 1, 'not still v 0.70 m/s']]);
+  assert.equal(N.A.total(), 0);
+});
+
 test('Orbit: a lap of the cactus pole pays 94 (POLE x1.25 of 75); laps after it, and a Skim of it, pay nothing; a 1.2 m box 75', () => {
   let R = mk();
   R.path([[21.32, 1.2, 0.8], [21.32, 1.2, -2.2]], 3.6); R.circle(20.6, 1.2, -2.2, 0.72, 3.6, 5);
