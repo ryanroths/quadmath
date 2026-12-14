@@ -57,6 +57,9 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const RYAN = [751, 260];
 const PHONES = [RYAN, [812, 319], [844, 334], [915, 356], [667, 319]];
 const STICKS = [72, 112, 168];
+// The longest a wait for no toast on the screen takes (toastGone): a 4 s toast
+// (the rates) after another one, its fade and the 700 ms it waits, with room.
+const TOAST_GONE_MS = 9000;
 
 const WS = 3.5;
 const readTrack = (id) => JSON.parse(readFileSync(join(root, 'tracks', id + '.json'), 'utf8'));
@@ -386,6 +389,29 @@ async function openPage(port, opts) {
       while (Date.now() - t0 < ms) { try { if (await evaluate(expr)) return true; } catch (e) { /* busy */ } await sleep(120); }
       return false;
     };
+    // No toast on the screen (and `also`, when given): waits for the screen,
+    // not a fixed time. A toast can come after another one: sim.html
+    // bfRatesNote says the rates once, for 4 s, once no other toast is up
+    // (tried again every 700 ms). So the wait gives a 4 s toast after another
+    // one room (TOAST_GONE_MS). Its failure names the toast still showing,
+    // and each toast seen while waiting.
+    const toastGone = async (what, ms = TOAST_GONE_MS, also) => {
+      const t0 = Date.now(), seen = [];
+      let up = '', rest = false;
+      while (Date.now() - t0 < ms) {
+        let r = null;
+        try { r = await evaluate(`(() => { const up = window.__lh.toastUp(); return { up, text: up ? document.getElementById('toast').textContent : '', rest: !!(${also || 'true'}) }; })()`); } catch (e) { /* busy */ }
+        if (r) {
+          up = r.up ? r.text : '';
+          rest = r.rest;
+          if (up && seen[seen.length - 1] !== up) seen.push(up);
+          if (!up && rest) return;
+        }
+        await sleep(120);
+      }
+      assert.fail(what + ' (waited ' + ms + ' ms): ' + (up ? 'the toast "' + up + '" still showing' : 'no toast, but not ' + also)
+        + '; seen while waiting: ' + JSON.stringify(seen) + '; ' + JSON.stringify(await evaluate(`JSON.stringify(window.__lh.state())`)));
+    };
     const frames = (n = 3) => evaluate(`window.__lh.frames(${n})`);
     // ARM, again only while not armed, up to three times (Betaflight can
     // refuse an early arm, as tools/test_sim_race_offer_page.mjs allows).
@@ -415,7 +441,7 @@ async function openPage(port, opts) {
       await until(`innerWidth === ${W} && innerHeight === ${H}`, 10000, 'resized to ' + W + 'x' + H);
       await frames(3);
     };
-    return { cdp, evaluate, tap, until, within, frames, armUp, check, state, sticks, resize, close };
+    return { cdp, evaluate, tap, until, within, toastGone, frames, armUp, check, state, sticks, resize, close };
   } catch (e) {
     await close();
     throw e;
@@ -460,7 +486,7 @@ test('a phone on its side at every size (751x260 first), sticks 72/112/168, Mode
           await P.until(`!window._sim.coreState().armed`, 5000, tag + ' disarmed on ARM');
           await P.frames(2);
           // The arm hint, once no toast is up: in view, out of the zones.
-          await P.until(`!window.__lh.toastUp()`, 6000, tag + ' the toast gone');
+          await P.toastGone(tag + ' the toast gone');
           await P.frames(2);
           const hint = await P.evaluate(`window.__lh.inView('#hudArmHint')`);
           if (hint) fails.push(tag + ' the arm hint: ' + hint);
@@ -585,7 +611,7 @@ test('loops at 751x260, sticks 112 and 168: the Rig Loop and a builder loop; the
         if (o.hint) {
           const tst = (await P.state()).toast;
           if (tst) t.diagnostic(`${what} stick ${px}: waiting out the toast "${tst}"`);
-          await P.until(`!window.__lh.toastUp()`, 8000, `${what} stick ${px}: no toast`);
+          await P.toastGone(`${what} stick ${px}: no toast`);
           await P.frames(3);
         }
         for (const e of await P.check(o)) fails.push(`${what} stick ${px}: ${e}`);
@@ -624,7 +650,7 @@ test('loops at 751x260, sticks 112 and 168: the Rig Loop and a builder loop; the
       if ((await P.state()).armed) await P.tap('#touchArm');
       await P.until(`!window._sim.coreState().armed && document.getElementById('hudArmHint').classList.contains('show')`, 8000, name + ': disarmed, the arm hint up');
       // A wide toast (DISARMED) hides the hint's column a while (land-toast-wide).
-      await P.until(`!window.__lh.toastUp()`, 6000, name + ': the DISARMED toast gone');
+      await P.toastGone(name + ': the DISARMED toast gone');
       await P.frames(3);
       assert.match((await P.state()).cls, /\bland-res\b/, name + ': the result panel stays, disarmed');
       await at(name + ': disarmed, the arm hint', { armed: false, hint: true, taps: ['#lapReplay', '#lapShare'] });
@@ -692,7 +718,7 @@ test('the cards at 751x260 and 812x319, sticks 112 and 168: the first-flight car
           await P.evaluate(`(window._coach.finish(true), true)`);
           await P.until(`document.getElementById('coachActions').classList.contains('show')`, 5000, tag + ' the Coach result');
           // Its toast, and any that follows it (the rates the drill flew), gone.
-          await P.until(`!window.__lh.toastUp()`, 15000, tag + ' the result toast gone');
+          await P.toastGone(tag + ' the result toast gone', 15000);
           await P.frames(3);
           for (const e of await P.check({ taps: ['#coachRetry', '#coachNext', '#coachExit'], big: ['#coachRetry', '#coachNext', '#coachExit'] })) fails.push(tag + ' Coach result: ' + e);
           await P.tap('#coachExit');
@@ -747,7 +773,7 @@ test('the FLIPPED toast at 751x260, 812x319 and 667x319, sticks 112 and 168, in 
       }
       await P.resize(...RYAN);
       await P.sticks(112, 2);
-      await P.until(`!window.__lh.toastUp()`, 5000, what + ': the last hint gone');
+      await P.toastGone(what + ': the last hint gone');
     };
     await sweep('free flight');
     // A loop to its finish (as the loops case), then the hints over its result.
@@ -757,7 +783,7 @@ test('the FLIPPED toast at 751x260, 812x319 and 667x319, sticks 112 and 168, in 
     await P.evaluate(`window.__run.start(${JSON.stringify(rigWaypoints(rigLoop))}, 1)`);
     assert.ok(await P.armUp(), 'armed: ' + JSON.stringify(await P.state()));
     await P.until(`window.__run.flight.over`, 600000, 'the Rig Loop\'s finish');
-    await P.until(`!window.__lh.toastUp() && document.body.classList.contains('land-res')`, 8000, 'the result panel, the finish toast gone');
+    await P.toastGone('the result panel, the finish toast gone', TOAST_GONE_MS, `document.body.classList.contains('land-res')`);
     await sweep("over the loop's result");
     // A sprint (its result one line more: the panel's top higher).
     await P.evaluate(`(window._sim.flyPickedTrack('rig', 'rig-sprint'), true)`);
@@ -766,7 +792,7 @@ test('the FLIPPED toast at 751x260, 812x319 and 667x319, sticks 112 and 168, in 
     await P.evaluate(`window.__run.start(${JSON.stringify(rigWaypoints(readTrack('rig-sprint')))}, 1)`);
     assert.ok(await P.armUp(), 'armed: ' + JSON.stringify(await P.state()));
     await P.until(`window.__run.flight.over`, 600000, "the Rig Sprint's finish");
-    await P.until(`!window.__lh.toastUp() && document.body.classList.contains('land-res')`, 8000, "the sprint's result panel, the finish toast gone");
+    await P.toastGone("the sprint's result panel, the finish toast gone", TOAST_GONE_MS, `document.body.classList.contains('land-res')`);
     t.diagnostic('the sprint result: ' + (await P.state()).lap);
     await sweep("over the sprint's result");
     assert.deepEqual(fails, []);
