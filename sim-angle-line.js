@@ -108,6 +108,11 @@ export const ORBIT_WIDE = Object.freeze([[1.6, 1], [3.0, 0.6], [Infinity, 1 / 3]
 export const ORBIT_WIN_S = 8, ORBIT_MAX_R = 6, ORBIT_MIN_H = 1.0, ORBIT_MAX_SIDE = 5, ORBIT_MIN_SPD = 1.0;
 export const ORBIT_POLE_W = 0.5, ORBIT_POLE_R = 1.6, ORBIT_POLE_MUL = 1.25;
 export const ORBIT_DECAY = Object.freeze([1, 0.75, 0.5]);
+// Rulings 2026-12-13 (2): at most 2 Orbits pay a run, all maps (a gold run should need gaps or passes, not
+// circles). An Orbit counts once it paid points; a refused one (same place, over the top, a same pass) does not.
+// The 3rd paid-worthy Orbit on is refused ('orbit cap'): no points, no pop, no flow link. Its place and object
+// are still kept, so the Skim of that object stays refused as circling.
+export const ANGLE_ORBIT_PAID_MAX = 2;
 export const ORBIT_CLEAR_M = 0.15, ORBIT_BELOW_FRAC = 0.6, ORBIT_PLACE_M = 3.0, ORBIT_TICK_S = 0.04, ORBIT_CD_S = 1.0;
 // The lap is priced on its own 360, not on the approach arc (Rig: the same pole lap paid 45 or 94 by the side
 // the pilot curved in from). Once a track winds 360 it is held while the sweep goes on, up to ORBIT_HOLD_EXTRA
@@ -455,7 +460,7 @@ export function createAngleLine(opt) {
     st.under = null; st.underPaid = Object.create(null); st.underN = 0;
     st.skimT = 0; st.skimOff = 0; st.skimCd = 0; st.skimFace = Object.create(null); st.skimN = 0; st.skimHold = null;
     st.ride = null; st.slidePaid = Object.create(null);
-    st.orb = new Map(); st.orbHold = null; st.orbPaid = []; st.orbN = 0; st.orbCd = 0; st.orbPaidAt = []; st.skimRamp = 0; st.skimT0 = 0;
+    st.orb = new Map(); st.orbHold = null; st.orbPaid = []; st.orbN = 0; st.orbPaidN = 0; st.orbCd = 0; st.orbPaidAt = []; st.skimRamp = 0; st.skimT0 = 0;
     st.lastCrash = -1e9; st.vzH = []; st.wasArmed = false; st.disarmAt = null; st.boxT = []; st.lastRamp = -1e9; st.wasFloor = false; st.lastFloor = -1e9;
     st.t = 0; st.recent = []; st.passes = [];
     st.disarmBy = ''; st.total = 0; st.on = true;
@@ -953,8 +958,11 @@ export function createAngleLine(opt) {
     st.orbPaidAt.push({ g: bgrp[i], t });
     // The pass is the lap's own: its span and its end point (one pass, two elements: SAME_OBJ_S / SAME_OBJ_M).
     const end = seg[seg.length - 1];
-    if (dec) payPass('orbit', key, base, t, 'R ' + mr.toFixed(2) + ' m @' + ms.toFixed(1) + (pole ? ' POLE' : '') + ' in ' + (end[0] - seg[0][0]).toFixed(1) + ' s', bgrp[i], seg[0][0], [end[5]], pole ? { pole: 1 } : null, end[0]);
-    else refuse('orbit', key, t, 'orbits spent');
+    if (st.orbPaidN >= ANGLE_ORBIT_PAID_MAX) refuse('orbit', key, t, 'orbit cap (' + ANGLE_ORBIT_PAID_MAX + ' paid a run)');
+    else if (dec) {
+      const row = payPass('orbit', key, base, t, 'R ' + mr.toFixed(2) + ' m @' + ms.toFixed(1) + (pole ? ' POLE' : '') + ' in ' + (end[0] - seg[0][0]).toFixed(1) + ' s', bgrp[i], seg[0][0], [end[5]], pole ? { pole: 1 } : null, end[0]);
+      if (row && row.pts > 0) st.orbPaidN++;
+    } else refuse('orbit', key, t, 'orbits spent');
   }
   // Run end (finishRun, before its bank): what is still open pays now.
   function flush(t) {

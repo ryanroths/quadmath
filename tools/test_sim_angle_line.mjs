@@ -429,6 +429,50 @@ test('Orbit (Rig pole): the lap is priced on its own 360, not the approach arc: 
   assert.ok(part.every((r) => !r.pole && r.pts < 125), JSON.stringify(part.map((r) => [r.pts, r.note])));
 });
 
+// Rulings 2026-12-13 (2): at most ANGLE_ORBIT_PAID_MAX (2) Orbits pay a run, all maps. Three lone 0.3 m poles,
+// 10 m apart outdoors (a test map): a lap of each, flown out along z 3 between them.
+const pole3 = (x) => { const h = 0.15 * ws; return { min: { x: x * ws - h, y: 0, z: -h }, max: { x: x * ws + h, y: 3 * ws, z: h } }; };
+MAPS.poles3 = { colliders: [pole3(0), pole3(10), pole3(20)], gaps: [] };
+function threePoleLaps(laps = 1.1, r = 1.0) {
+  const R = mk({ map: 'poles3', noNever: true });
+  for (const x of [0, 10, 20]) {
+    R.path([[x - 4, 1.5, 3], [x + r, 1.5, 3], [x + r, 1.5, 0]], 3.6);
+    R.circle(x, 1.5, 0, r, 3.6, laps);
+    const a = laps * 2 * Math.PI;
+    R.path([[x + r * Math.cos(a), 1.5, r * Math.sin(a)], [x + 2.5, 1.5, 3]], 3.6);
+    R.hold(x + 2.5, 1.5, 3, 1.5);
+  }
+  return R;
+}
+test('Orbit cap: three pole laps pay the first two (POLE 94, then x0.75); the third is refused (orbit cap): no points, no flow link; its Skim stays refused', () => {
+  assert.equal(L.ANGLE_ORBIT_PAID_MAX, 2);
+  const R = threePoleLaps();
+  const orb = paid(R.A, 'orbit');
+  assert.deepEqual(orb.map((r) => [r.pts, r.pole || 0]), [[94, 1], [70, 1]], JSON.stringify(R.A.log().map((r) => [r.kind, r.pts, r.note])));
+  const cap = refused(R.A, 'orbit').filter((r) => /orbit cap/.test(r.note));
+  assert.equal(cap.length, 1, 'the third refused by the cap');
+  assert.ok(cap[0].t > orb[1].t, 'after the two paid');
+  assert.equal(R.A.total(), 164, 'the two paid and nothing else');
+  assert.equal(paid(R.A, 'skim').length, 0, 'no lap paid as a Skim');
+  assert.ok(!R.A.log().some((r) => r.kind === 'link' && r.t >= cap[0].t), 'no flow link from it');
+  // Three tight laps each (R 0.6, close enough to read as Skims): the same two pay; the capped pole's laps
+  // pay no Skim either (refused as circling, as on the paid ones).
+  const M = threePoleLaps(3, 0.6);
+  assert.deepEqual(paid(M.A).map((r) => [r.kind, r.pts]), [['orbit', 94], ['orbit', 70]], JSON.stringify(M.A.log().map((r) => [r.kind, r.pts, r.note])));
+  const cap3 = refused(M.A, 'orbit').find((r) => /orbit cap/.test(r.note));
+  assert.ok(cap3, 'capped');
+  assert.ok(refused(M.A, 'skim').some((r) => r.t >= cap3.t - 3 && /circling/.test(r.note)), 'the capped pole\'s Skim refused as circling');
+});
+
+test('Orbit cap, through createTricks: an Acro run is unaffected (no Angle line; the old Orbit trick pays every time)', () => {
+  const E = engine('acro');
+  assert.equal(E.tr.angleRun(), false);
+  const got = [];
+  for (let k = 0; k < 3; k++) got.push(E.tr._award('orbit', { dt: 3, pole: 1, obj: 1 }));
+  assert.ok(got.every((g) => g > 0), JSON.stringify(got));
+  assert.equal(E.tr.angleLog().length, 0);
+});
+
 test('through createTricks on an Angle run (bf): the detector finds the piers; the run score is the ledger\'s; each pay pops NAME +POINTS', () => {
   const E = engine();
   assert.equal(E.ok, true);
