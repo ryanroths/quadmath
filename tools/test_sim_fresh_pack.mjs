@@ -297,7 +297,7 @@ test('the bf core: Coach Retry and R, Daily R give a fresh pack (vbat 4.2); Free
       const full = await P.until(() => P.T.runState() === 'idle' && P.vbat() > 4.1 && P.soc() > 0.99, 4000);
       const swapMs = Math.round(performance.now() - t0);
       await P.wait(300);
-      const ground = { state: P.T.runState(), soc: P.soc(), vbat: P.vbat(), hint: P.hint(), toast: P.toast(), armed: !!window._sim.coreState().armed };
+      const ground = { state: P.T.runState(), soc: P.soc(), vbat: P.vbat(), hint: P.hint(), toast: P.toast(), armed: !!window._sim.coreState().armed, lowS: window._sim.easy && window._sim.easy().arm ? +window._sim.easy().arm.lowS : null };
       const armed = await P.arm();
       window._sim.setTestStick({ r: 0, p: 0, y: 0, t: 0.5 });
       const began = await P.until(() => P.T.runState() === 'running', 5000);
@@ -308,6 +308,10 @@ test('the bf core: Coach Retry and R, Daily R give a fresh pack (vbat 4.2); Free
     assert.equal(r.ground.vbat.toFixed(1), '4.2', `vbat reads 4.2 before the takeoff (${r.ground.vbat})`);
     assert.equal(r.ground.hint, '', 'and no pack hint');
     assert.notEqual(r.ground.toast, 'NEW PACK', 'silently');
+    // Easy's throttle-low count (1 s before a raise arms) kept through the
+    // swap: no dead throttle after it. The swap came 300 ms before this, at
+    // least 500 ms at rest after the landing.
+    assert.ok(r.ground.lowS > 0.75, `the throttle-low count kept (${r.ground.lowS} s)`);
     assert.ok(r.armed.armed, `armed again (${r.armed.ms} ms)`);
     assert.ok(r.began, 'the next run begins');
     assert.ok(r.socBegin > 0.99, `on the full pack (soc ${r.socBegin})`);

@@ -4993,7 +4993,7 @@ function placeQuadAt(x,y,z,yaw,opts){
   thrustActual=0; // motors spool from zero on re-arm — no thrust jump
   camShake=0;
   washState=emptyWake();
-  easyArmState={};
+  if(!(opts&&opts.auto))easyArmState={}; // the fresh-pack swap keeps Easy's throttle-low count
   easyCrashAt=-Infinity;
   jsTurtle=null;
   jsTurtleDone=false;
@@ -5048,7 +5048,10 @@ function resetQuad(){
     return;
   }
   const pad=resetSpawnPos();
-  if(freestyleOnBf())placeQuadAt(pad.x,pad.y,pad.z,pad.yaw);
+  // A flown pack with timed runs on would swap at the next rest anyway
+  // (fsPackTick): fresh here, one reboot, the next run's start not held.
+  if(freestyleOnBf()&&packFlown&&tricks&&tricks.isActive())placeQuadAt(pad.x,pad.y,pad.z,pad.yaw,AUTO_FRESH);
+  else if(freestyleOnBf())placeQuadAt(pad.x,pad.y,pad.z,pad.yaw);
   else{
     placeQuadAt(pad.x,pad.y,pad.z,pad.yaw,FRESH);
     battCharge=1;battV=BATT_FULL; // fresh pack on a full map-start reset, but in bf Freestyle
@@ -5092,7 +5095,7 @@ function newPack(){
 // instead, on the board it flew its 60 s on. The result is a toast: nothing
 // waits on the pilot, and the race offer waits for the run (tickRaceOffer).
 const FS_READY_LAND_MS=500;
-const fsRun={landMs:0,acro:false,map:'',build:null,core:'',shown:null,geoMap:'',geo:'',info:'',stale:false,staleSaid:false};
+const fsRun={landMs:0,acro:false,map:'',build:null,core:'',shown:null,geoMap:'',geo:'',info:'',stale:false,staleSaid:false,restMs:0};
 // No timed run begins from a held, lined-up flying start (rulings
 // 2026-12-08, 2026-12-14): once any clock-holder has held the flight off the
 // ground (holdBegins, watchTuneHold, openNamedBoard), neither the 60 s
@@ -5204,20 +5207,24 @@ function fsRunTick(ms){
 // and Acro on either core, starts on a full pack. A pack flown since it was
 // fresh (packFlown) swaps once the run is ready (idle) and the quad is down,
 // where a run could begin, silently (no toast, no pack2 count). On the bf
-// core a swap is a respawn in place that reboots Betaflight disarmed, so it
-// waits for a disarmed quad that is upright and off a slide (Easy disarms on
-// landing by itself); landed armed (a switch), the next run waits instead
+// core a swap is a respawn in place that reboots Betaflight disarmed (its
+// pose upright, its speed zeroed), so it waits for a disarmed quad at rest
+// (Easy mode's landed, FS_READY_LAND_MS), upright, not stuck and off a slide
+// (Easy disarms on landing by itself, and keeps its throttle-low count
+// through the swap); landed armed (a switch), the next run waits instead
 // (fsRun.stale: DISARM FOR A NEW PACK). The js core refills its own pack,
 // armed or not. Each step of the core, after fsRunTick: a takeoff's begin
 // reads the flag from before it, then the flight sets it.
 const STALE_PACK_TOAST='DISARM FOR A NEW PACK';
-function fsPackTick(){
+function fsPackTick(ms){
   if(!tricks)return;
   const down=!inTheAir();
   if(down)fsRun.staleSaid=false;
+  const rest=isLanded({clearanceM:cs.clearance,speed:Math.hypot(cs.velocity.x,cs.velocity.y,cs.velocity.z),omega:Math.hypot(cs.omega.x,cs.omega.y,cs.omega.z)});
+  fsRun.restMs=rest?fsRun.restMs+ms:0;
   if(packFlown&&down&&tricks.isActive()&&tricks.runState()==='idle'&&!(coach&&coach.isActive())&&!threeD&&!replayOn&&!builderOn&&(fsMode()!=='angle'||core.kind==='bf')){
     if(core.kind==='js'){battCharge=1;battV=BATT_FULL;packFlown=false;}
-    else if(!coreArmed()&&bodyUpZ(cs.quaternion)>=EASY_TURTLE_UP_Z&&!slideHoldOn())placeQuadAt(state.pos.x,state.pos.y,state.pos.z,curHeading(),AUTO_FRESH);
+    else if(!coreArmed()&&fsRun.restMs>=FS_READY_LAND_MS&&bodyUpZ(cs.quaternion)>=EASY_TURTLE_UP_Z&&!stuckNow()&&!slideHoldOn())placeQuadAt(state.pos.x,state.pos.y,state.pos.z,curHeading(),AUTO_FRESH);
   }
   if(cs.armed&&inTheAir())packFlown=true;
   fsRun.stale=packFlown&&core.kind==='bf';
@@ -12544,7 +12551,7 @@ function stepCore(frameMs,now){
   tickHeldStart(simClockMs-simAtMs);
   tickRaceOffer(simClockMs-simAtMs);
   fsRunTick(simClockMs-simAtMs);
-  fsPackTick();
+  fsPackTick(simClockMs-simAtMs);
   if(runActive&&core.kind==='js')runSawJs=true;
   if(runActive&&core.kind==='js')runPhysMask|=physOffMask();
   armFxWatch();

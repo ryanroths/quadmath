@@ -549,14 +549,15 @@ function packRun(o = {}) {
   p = pageRun({
     lines: ['const STALE_PACK_TOAST=', 'const AUTO_FRESH='], fns: ['fsPackTick'], ret: 'fsPackTick',
     own: {
-      coreArmed: () => !!p.page.cs.armed, bodyUpZ: () => p.page.upZ, EASY_TURTLE_UP_Z: 0.5, slideHoldOn: () => !!p.page.slide,
+      coreArmed: () => !!p.page.cs.armed, isLanded: () => !!p.page.rest && !p.page.air, stuckNow: () => false, bodyUpZ: () => p.page.upZ, EASY_TURTLE_UP_Z: 0.5, slideHoldOn: () => !!p.page.slide,
       curHeading: () => 0.3, state: { pos: { x: 1, y: 2, z: 3 } }, BATT_FULL: 4.2,
       placeQuadAt: (x, y, z, yaw, opts) => { placed.push(opts); if (opts && opts.freshPack) p.page.packFlown = false; },
       ...(o.own || {}),
     },
   });
-  Object.assign(p.page, { packFlown: false, upZ: 1, slide: false, battCharge: 0.3, battV: 3.45 }, o.page || {});
-  const step = (ms) => { for (let t = 0; t < ms; t += 16) { p.tickHeldStart(16); p.fsRunTick(16); p.fsPackTick(); } };
+  Object.assign(p.page, { packFlown: false, upZ: 1, slide: false, rest: true, battCharge: 0.3, battV: 3.45 }, o.page || {});
+  Object.assign(p.page.cs, { velocity: { x: 0, y: 0, z: 0 }, omega: { x: 0, y: 0, z: 0 }, clearance: 0 });
+  const step = (ms) => { for (let t = 0; t < ms; t += 16) { p.tickHeldStart(16); p.fsRunTick(16); p.fsPackTick(16); } };
   const runOut = () => p.tricks.step(null, RUN_S - p.tricks.runTime() + 0.01);
   return { ...p, placed, step, runOut };
 }
@@ -577,37 +578,43 @@ test('sim.html: the fresh-pack rule (bf): a flown pack swaps once the run is rea
   const said = () => p.toasts.filter((x) => x === 'DISARM FOR A NEW PACK').length;
   assert.equal(said(), 1, 'said once in the air: ' + JSON.stringify(p.toasts));
   const n = p.toasts.length;
-  p.page.air = false; p.page.upZ = 0.2; p.page.cs = { armed: false }; p.step(160);
+  p.page.air = false; p.page.upZ = 0.2; p.page.cs.armed = false; p.step(160);
   assert.deepEqual(p.placed, [], 'tipped: none (no free righting)');
   p.page.upZ = 1; p.page.slide = true; p.step(32);
   assert.deepEqual(p.placed, [], 'on a slide: none');
-  p.page.slide = false; p.step(16);
-  assert.equal(p.placed.length, 1, 'down, disarmed, upright: one swap');
+  p.page.slide = false; p.page.rest = false; p.step(320);
+  assert.deepEqual(p.placed, [], 'still moving (a bounce, a tumble): none');
+  p.page.rest = true; p.step(480);
+  assert.deepEqual(p.placed, [], 'at rest under 500 ms: none');
+  p.step(32);
+  assert.equal(p.placed.length, 1, 'down, disarmed, upright, at rest 500 ms: one swap');
   assert.deepEqual(p.placed[0], { freshPack: true, auto: true }, 'the auto one');
   p.step(160);
   assert.equal(p.placed.length, 1, 'once');
   assert.equal(p.toasts.length, n, 'silent');
-  p.page.cs = { armed: true }; p.page.air = true; p.step(16);
+  p.page.cs.armed = true; p.page.air = true; p.step(16);
   assert.equal(p.tricks.runState(), 'running', 'the next run, on the fresh pack');
   assert.equal(said(), 1);
 });
 
 test('sim.html: the fresh-pack rule: nothing for a pack never flown or out of free flight; R in the run ends it and the pack swaps at the ready', () => {
   let p = packRun();
-  p.page.air = false; p.page.cs = { armed: false }; p.step(600);
+  p.page.air = false; p.page.cs.armed = false; p.step(600);
   assert.deepEqual(p.placed, [], 'never flown (a pack set by hand stays: R keeps it)');
   p = packRun();
   p.step(16); p.runOut(); p.step(16);
   p.tricks.setActive(false, 'rig');
-  p.page.air = false; p.page.cs = { armed: false }; p.step(600);
+  p.page.air = false; p.page.cs.armed = false; p.step(600);
   assert.deepEqual(p.placed, [], 'out of free flight: no run, no swap');
   p.tricks.setActive(true, 'rig'); p.step(16);
   assert.equal(p.placed.length, 1, 'back in free flight, down: swapped before a run');
   p = packRun();
   p.step(16);
   p.tricks.noteReset();
-  p.page.air = false; p.page.cs = { armed: false }; p.step(32);
+  p.page.air = false; p.page.cs.armed = false; p.step(32);
   assert.equal(p.tricks.runState(), 'idle');
+  assert.deepEqual(p.placed, [], 'not yet at rest 500 ms');
+  p.step(512);
   assert.equal(p.placed.length, 1, 'R mid-run: the run ends, the flown pack swaps at the ready');
 });
 
@@ -636,9 +643,11 @@ test('sim.html: the fresh-pack rule (js core): an Acro run\'s flown pack refills
 
 test('sim.html: fsPackTick each step after fsRunTick; no pack hint while a timed run flies; the flag cleared where a pack is made full', () => {
   const src = readFileSync(new URL('../sim.html', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
-  assert.ok(src.includes('  fsRunTick(simClockMs-simAtMs);\n  fsPackTick();\n'), 'after fsRunTick');
+  assert.ok(src.includes('  fsRunTick(simClockMs-simAtMs);\n  fsPackTick(simClockMs-simAtMs);\n'), 'after fsRunTick');
+  assert.ok(src.includes('  if(!(opts&&opts.auto))easyArmState={};'), 'the swap keeps Easy\'s throttle-low count');
   assert.ok(src.includes("syncPackHint((CFG.battSimOn||cs.kind==='bf')&&battV<=BATT_WARN&&!replayOn&&!(tricks&&tricks.runState()==='running'));"), 'the hint gated on a running run');
   assert.ok(src.includes('  if(opts&&opts.freshPack)packFlown=false;'), 'any fresh placement');
+  assert.ok(src.includes('  if(freestyleOnBf()&&packFlown&&tricks&&tricks.isActive())placeQuadAt(pad.x,pad.y,pad.z,pad.yaw,AUTO_FRESH);\n  else if(freestyleOnBf())placeQuadAt(pad.x,pad.y,pad.z,pad.yaw);'), 'R on a flown pack in bf free flight: the swap there, one reboot; a pack never flown kept');
   assert.ok(src.includes('  if(world)packFlown=false; // a world sent is a configure: a full pack'), 'a world resend at a respawn');
   assert.ok(src.includes("  packFlown=core.kind==='bf'&&cs.kind==='bf'&&cs.soc!=null&&cs.soc<0.99;"), 'a class core back on a used pack counts as flown');
 });
