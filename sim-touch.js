@@ -483,6 +483,11 @@ export function createTouchControls(ctx) {
     root.addEventListener('pointermove', onPointerMove);
     root.addEventListener('pointerup', onPointerUp);
     root.addEventListener('pointercancel', onPointerUp);
+    // A resize under a held thumb (fullscreen in or out, the bars coming back)
+    // moves clientY by the bars' height: the next sample is a first touch, so
+    // the held throttle stays where it was.
+    const view = (root.ownerDocument && root.ownerDocument.defaultView) || null;
+    if (view) view.addEventListener('resize', function () { lastPy.L = null; lastPy.R = null; });
     const arm = root.querySelector('[data-touch="arm"]');
     const mode = root.querySelector('[data-touch="mode"]');
     const respawn = root.querySelector('[data-touch="respawn"]');

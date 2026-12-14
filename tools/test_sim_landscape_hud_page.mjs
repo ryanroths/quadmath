@@ -55,7 +55,11 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // The page viewports, CSS px (see the head of this file).
 const RYAN = [751, 260];
-const PHONES = [RYAN, [812, 319], [844, 334], [915, 356], [667, 319]];
+// Ryan's S25+ in fullscreen (Android, a go-fly tap): its screen, 3120x1440
+// at ~4.0 device px per CSS px (the calibration of RYAN) = 780x360, no bars.
+// An estimate from the screen size: the phone pass's ?vp=1 readout says.
+const RYAN_FULL = [780, 360];
+const PHONES = [RYAN, [812, 319], [844, 334], [915, 356], [667, 319], RYAN_FULL];
 const STICKS = [72, 112, 168];
 // The longest a wait for no toast on the screen takes (toastGone): a 4 s toast
 // (the rates) after another one, its fade and the 700 ms it waits, with room.
@@ -351,7 +355,7 @@ async function openPage(port, opts) {
         : { width: W, height: H, deviceScaleFactor: 1, mobile: false });
     };
     if (opts.mobile) {
-      await cdp('Emulation.setUserAgentOverride', { userAgent: PHONE_UA, platform: 'Android' });
+      await cdp('Emulation.setUserAgentOverride', opts.ua ? { userAgent: opts.ua, platform: 'iPhone' } : { userAgent: PHONE_UA, platform: 'Android' });
       await cdp('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
     }
     await size(w, h);
@@ -894,4 +898,144 @@ test('untouched elsewhere: a desktop, a phone upright, a touch tablet on its sid
   } finally {
     await new Promise((r) => server.close(r));
   }
+});
+
+// A stand-in for the Fullscreen API (headless Chrome turns a real request
+// down and the page keeps its size): it records each request, with whether
+// the tap's user activation was live, and plays the browser's part. The
+// first window.__fs.deny requests are turned down; userExit() is the pilot's
+// back gesture.
+const FS_STUB = `(() => { const S = window.__fs = { calls: [], exits: 0, el: null, deny: 0 };
+  const change = () => setTimeout(() => document.dispatchEvent(new Event('fullscreenchange')), 0);
+  Object.defineProperty(Document.prototype, 'fullscreenElement', { configurable: true, get() { return S.el; } });
+  Object.defineProperty(Document.prototype, 'fullscreenEnabled', { configurable: true, get() { return true; } });
+  Element.prototype.requestFullscreen = function (o) {
+    S.calls.push({ el: this.tagName, act: navigator.userActivation ? navigator.userActivation.isActive : null, ui: o && o.navigationUI });
+    if (S.deny > 0) { S.deny--; return Promise.reject(new TypeError('denied')); }
+    S.el = this; change(); return Promise.resolve(); };
+  Document.prototype.exitFullscreen = function () { S.exits++; S.el = null; change(); return Promise.resolve(); };
+  S.userExit = () => { S.el = null; change(); }; })();`;
+const IPHONE_UA = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1';
+
+test('Android fullscreen: a go-fly tap asks (Fly, Resume), ARM and a stick never do; the pilot\'s back gesture ends the asks for the visit; turned upright, the sim leaves it; an iPhone, a phone upright and a desktop never ask', { timeout: 15 * 60 * 1000 }, async (t) => {
+  if (process.env.SKIP_CHROME_BOOT === '1') { t.skip('SKIP_CHROME_BOOT'); return; }
+  const { server, port } = await serveRoot();
+  const fs = async (P) => JSON.parse(await P.evaluate(`JSON.stringify({ calls: window.__fs.calls, exits: window.__fs.exits, on: !!document.fullscreenElement, sim: window._sim.fullscreen(),
+    land: document.body.classList.contains('land-touch'), menu: document.body.classList.contains('menu-open'), view: [innerWidth, innerHeight] })`));
+  const calls = async (P, n, what) => {
+    const t0 = Date.now();
+    let f = await fs(P);
+    while (f.calls.length !== n && Date.now() - t0 < 3000) { await sleep(120); f = await fs(P); }
+    assert.equal(f.calls.length, n, what + ': ' + JSON.stringify(f));
+    return f;
+  };
+  const flyIn = async (P) => {
+    await P.tap('#menuFly');
+    await P.until(`!!document.querySelector('#menuLayer .fly-map.on')`, 10000, 'the map chooser');
+    await P.tap('#menuLayer .fly-map.on');
+    await P.until(`!document.body.classList.contains('menu-open')`, 15000, 'flying');
+    await P.frames(3);
+  };
+  const resume = async (P) => {
+    await P.tap('#menuBtn');
+    await P.until(`document.body.classList.contains('menu-open') && !!window.__lh.shown(document.getElementById('menuResume'))`, 10000, 'the menu with Resume');
+    await P.tap('#menuResume');
+    await P.until(`!document.body.classList.contains('menu-open')`, 10000, 'flying again');
+    await P.frames(3);
+  };
+  const stickTap = async (P, side) => {
+    const c = await P.evaluate(`(() => { const b = document.querySelector('#touchLayer .vstick.${side}').getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2 }; })()`);
+    await P.cdp('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: c.x, y: c.y, id: 2 }] });
+    await sleep(60);
+    await P.cdp('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await sleep(150);
+  };
+  try {
+    // A phone on its side, Android: the first request turned down (as headless
+    // Chrome does), so ARM and a stick are taps with nothing in the way.
+    let P = await openPage(port, { view: RYAN, mobile: true, storage: phoneStorage(), init: FS_STUB });
+    try {
+      await P.evaluate(`(window.__fs.deny = 1, true)`);
+      let f = await fs(P);
+      assert.equal(f.calls.length, 0, 'nothing asked at boot: ' + JSON.stringify(f));
+      await P.tap('#menuFly');
+      f = await calls(P, 1, 'Fly asks');
+      assert.equal(f.calls[0].el, 'HTML', 'the whole page: ' + JSON.stringify(f));
+      assert.equal(f.calls[0].act, true, 'inside the tap\'s user activation: ' + JSON.stringify(f));
+      assert.equal(f.calls[0].ui, 'hide');
+      await P.until(`!!document.querySelector('#menuLayer .fly-map.on')`, 10000, 'the map chooser');
+      await P.tap('#menuLayer .fly-map.on');
+      await P.until(`!document.body.classList.contains('menu-open')`, 15000, 'flying');
+      f = await calls(P, 2, 'a Fly map asks (the first was turned down)');
+      assert.ok(f.on && f.sim.ours && !f.sim.declined, 'fullscreen, the sim\'s: ' + JSON.stringify(f));
+      // The browser's resize: the S25+ without its bars. Every piece clear.
+      await P.resize(...RYAN_FULL);
+      for (const px of [112, 168]) {
+        await P.sticks(px, 2);
+        assert.deepEqual(await P.check({ armed: false }), [], `${RYAN_FULL.join('x')} stick ${px} in fullscreen`);
+      }
+      // The pilot's back gesture: out, and the bars back.
+      await P.evaluate(`(window.__fs.userExit(), true)`);
+      await P.until(`!document.fullscreenElement && window._sim.fullscreen().declined`, 5000, 'declined after the back gesture');
+      await P.resize(...RYAN);
+      // ARM, a stick, MENU and Resume: no ask for the rest of the visit.
+      if (!(await P.armUp())) assert.fail('no arm: ' + JSON.stringify(await P.state()));
+      await stickTap(P, 'right');
+      await stickTap(P, 'left');
+      await resume(P);
+      await calls(P, 2, 'no ask after the back gesture (ARM, the sticks, Resume)');
+    } finally { await P.close(); }
+
+    // A new visit: ARM and a stick never ask (not declined, not fullscreen);
+    // Resume does; turned upright, the sim leaves fullscreen itself.
+    P = await openPage(port, { view: RYAN, mobile: true, storage: phoneStorage(), init: FS_STUB });
+    try {
+      await P.evaluate(`(window.__fs.deny = 2, true)`);
+      await flyIn(P);
+      await calls(P, 2, 'Fly and a Fly map ask, both turned down');
+      if (!(await P.armUp())) assert.fail('no arm: ' + JSON.stringify(await P.state()));
+      await stickTap(P, 'right');
+      await stickTap(P, 'left');
+      await calls(P, 2, 'ARM and the sticks never ask');
+      await resume(P);
+      let f = await calls(P, 3, 'Resume asks');
+      assert.ok(f.on && f.sim.ours, 'fullscreen: ' + JSON.stringify(f));
+      await P.resize(360, 677);
+      await P.until(`!document.fullscreenElement && !document.body.classList.contains('land-touch')`, 5000, 'upright: out of fullscreen');
+      f = await fs(P);
+      assert.equal(f.exits, 1, 'the sim left it: ' + JSON.stringify(f));
+      assert.equal(f.sim.declined, false, 'the sim\'s own exit is no decline: ' + JSON.stringify(f));
+    } finally { await P.close(); }
+
+    // Never asked: an iPhone on its side, a phone upright, a desktop (a real
+    // mouse click on Fly and a map).
+    for (const [what, opts] of [
+      ['an iPhone on its side', { view: RYAN, mobile: true, ua: IPHONE_UA, storage: phoneStorage(), init: FS_STUB }],
+      ['a phone upright', { view: [360, 677], mobile: true, storage: phoneStorage(), init: FS_STUB }],
+    ]) {
+      P = await openPage(port, opts);
+      try {
+        await flyIn(P);
+        await resume(P);
+        await calls(P, 0, what + ' never asks');
+      } finally { await P.close(); }
+    }
+    P = await openPage(port, { view: [1280, 720], mobile: false, storage: { quadmathSimFirstFlight: SEEN, quadmathSimInputChoice: 'keyboard' }, init: FS_STUB });
+    try {
+      const click = async (sel) => {
+        const c = await P.evaluate(`(() => { const b = document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2 }; })()`);
+        for (const type of ['mousePressed', 'mouseReleased']) await P.cdp('Input.dispatchMouseEvent', { type, x: c.x, y: c.y, button: 'left', clickCount: 1 });
+        await sleep(150);
+      };
+      await sleep(1500);
+      if (await P.evaluate(`document.body.classList.contains('menu-open')`)) {
+        await click('#menuFly');
+        await P.until(`!!document.querySelector('#menuLayer .fly-map.on')`, 10000, 'the map chooser');
+        await click('#menuLayer .fly-map.on');
+        await P.until(`!document.body.classList.contains('menu-open')`, 15000, 'flying');
+      }
+      const f = await calls(P, 0, 'a desktop never asks');
+      assert.equal(f.land, false);
+    } finally { await P.close(); }
+  } finally { await new Promise((r) => server.close(r)); }
 });

@@ -147,3 +147,27 @@ test('the FLIPPED / STUCK hint is marked flip-toast and drawn at 14 px on a phon
   assert.ok(fn('toast').includes("'arm-flash','flip-toast');"), 'cleared on the next toast');
   assert.ok(html.includes('body.land-touch #toast.radio-msg,body.land-touch #toast.gap-toast,body.land-touch #toast.flip-toast{font-size:14px}'));
 });
+
+test('Android fullscreen: only the go-fly taps ask, only on a phone on its side on Android; a pilot who leaves is not asked again; the sim leaves it with the layout', () => {
+  const taps = html.match(/const FS_TAPS='([^']+)';/);
+  assert.ok(taps, 'FS_TAPS');
+  assert.deepEqual(taps[1].split(','), ['#menuFly', '#menuResume', '#menuPack', '#menuFreestyle', '#menuFreestyleMap', '#menuLayer [data-fly-map]']);
+  assert.doesNotMatch(taps[1], /touch|stick|Arm|Respawn|Board|Tune|gear/i, 'no tap on the sticks, ARM, RESPAWN, Boards or Tune');
+  // One request, in fsRequest, read only: gated on the layout, the visit, Android, the API.
+  assert.equal((html.match(/requestFullscreen\(/g) || []).length, 1, 'requestFullscreen called once');
+  const req = fn('fsRequest');
+  assert.ok(req.includes("if(!landOn||fsDeclined||!/Android/i.test(navigator.userAgent||''))return;"));
+  assert.ok(req.includes("if(!d.fullscreenEnabled||d.fullscreenElement||typeof el.requestFullscreen!=='function')return;"));
+  assert.ok(req.includes("el.requestFullscreen({navigationUI:'hide'})"), 'the whole page: the HUD and sticks stay in it');
+  assert.ok(html.includes("if(e.target&&e.target.closest&&e.target.closest(FS_TAPS))fsRequest();\n},true);"), 'one capture click listener');
+  // Left by the pilot: declined for the visit, in memory only.
+  assert.ok(html.includes("if(fsOurs&&!fsSelfExit)fsDeclined=true;"));
+  assert.doesNotMatch(html, /localStorage[^;]*[Ff]ullscreen/, 'nothing stored');
+  // The layout goes (upright, a radio or pad): the sim leaves fullscreen.
+  assert.match(fn('syncLandLayout'), /cl\.toggle\('land-touch',on\);\n  if\(!on\)fsLeave\(\);/);
+  assert.equal((html.match(/\bexitFullscreen\(/g) || []).length, 1, 'exitFullscreen called once, in fsLeave');
+  assert.ok(fn('fsLeave').includes('if(!fsOurs||!d.fullscreenElement'), 'only a fullscreen the sim asked for');
+  // A resize under a held thumb leaves the held throttle where it was.
+  const touch = readFileSync(join(root, 'sim-touch.js'), 'utf8').replace(/\r\n/g, '\n');
+  assert.ok(touch.includes("view.addEventListener('resize', function () { lastPy.L = null; lastPy.R = null; });"));
+});

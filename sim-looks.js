@@ -4,7 +4,7 @@
 // Visual only. Does not touch physics, colliders, tracks, ghosts, or existing
 // localStorage keys. New keys: quadmathSimQuality, quadmathSimFpv,
 // quadmathSimCrosshair.
-import { resolveAutoQuality, gpuTier, autoQualityStep } from './sim-touch.js?v=227ed2cd16a0';
+import { resolveAutoQuality, gpuTier, autoQualityStep } from './sim-touch.js?v=9d9c9dc57565';
 import { updateSceneLighting } from './sim-lighting.js?v=db386ea7cfd2';
 import { LOOK } from './sim-look.js?v=80d078d46f9c';
 
