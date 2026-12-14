@@ -3983,13 +3983,13 @@ export function flushCalls(d) {
 }
 
 const HUD_CSS = '#trickHud{position:fixed;left:50%;top:20%;transform:translateX(-50%);z-index:14;pointer-events:none;text-align:center;display:none;font-family:Inter,system-ui,sans-serif;'
-  + 'width:max-content;white-space:nowrap;max-width:calc(100vw - 16px)}'
+  + 'width:max-content;max-width:calc(100vw - 16px)}'
   + '#trickHud.on{display:block}'
   + '#trickPop{font-size:26px;font-weight:700;letter-spacing:.18em;color:#ff2bd6;text-transform:uppercase;'
   + 'text-shadow:0 0 16px rgba(255,43,214,.5),0 1px 8px rgba(0,0,0,.8);opacity:0;transform:scale(.94);'
   + 'transition:opacity 90ms linear,transform 140ms ease-out}'
   + '#trickPop.show{opacity:1;transform:scale(1)}'
-  + '@media (max-width:400px) and (orientation:portrait){#trickPop{font-size:22px}}'
+  + '@media (max-width:400px) and (orientation:portrait){#trickHud.ang #trickPop{font-size:22px}}'
   + '#trickMul{font-family:\'JetBrains Mono\',ui-monospace,monospace;font-size:18px;font-weight:600;color:#00f0ff;'
   + 'text-shadow:0 0 12px rgba(0,240,255,.4),0 1px 6px rgba(0,0,0,.75);margin-top:4px;opacity:0}'
   + '#trickMul.show{opacity:1}'
@@ -4131,29 +4131,46 @@ export function createTricks(opts) {
   let popName = '';
   let popUntil = 0;
   // The Angle line's pops (pushPop), first in, first out: a pop that lands
-  // while one shows waits for it, and each shows POP_S, or POP_QUEUED_S while
-  // another waits behind it. Its flow (the row's multiplier) shows on #trickMul.
+  // while one shows, or while one waits, waits behind them, and each shows
+  // POP_S, or POP_QUEUED_S while another waits behind it. Its flow (the row's
+  // multiplier) shows on #trickMul. popAng: the pop showing is an Angle pop.
   const popQ = [];
   let popStart = 0;
   let popFlow = 0;
   let popFlowUntil = -1;
-  function pushPop(name, t, flow) {
-    if (t < popUntil) {
-      popQ.push({ name, flow: flow || 0 });
+  let popAng = false;
+  function pushPop(name, t, flow, ang) {
+    const a = ang !== false;
+    if (t < popUntil || popQ.length) {
+      popQ.push({ name, flow: flow || 0, ang: a });
       const cut = Math.min(popUntil, Math.max(t, popStart + POP_QUEUED_S));
       if (popFlowUntil === popUntil) popFlowUntil = cut;
       popUntil = cut;
       return;
     }
     popName = name; popStart = t; popUntil = t + POP_S;
-    popFlow = flow || 0; popFlowUntil = popUntil;
+    popFlow = flow || 0; popFlowUntil = popUntil; popAng = a;
   }
   function advancePop(t) {
     while (popQ.length && t >= popUntil) {
       const n = popQ.shift();
       popName = n.name; popStart = t; popUntil = t + (popQ.length ? POP_QUEUED_S : POP_S);
-      popFlow = n.flow; popFlowUntil = popUntil;
+      popFlow = n.flow; popFlowUntil = popUntil; popAng = n.ang;
     }
+  }
+  // An old-format pop (Acro, or a trick called outside a run): it takes the
+  // one slot at once, as it always has, unless an Angle pop shows or waits;
+  // then it waits behind them (none is cut off).
+  function oldPop(name, t) {
+    if (popQ.length || (popAng && t < popUntil)) { pushPop(name, t, 0, false); return; }
+    popName = name; popStart = t; popUntil = t + POP_S;
+    popFlow = 0; popFlowUntil = -1; popAng = false;
+  }
+  // The pops still waiting are dropped (a run begun or voided); the one
+  // showing finishes.
+  function clearPops() {
+    popQ.length = 0;
+    popFlow = 0; popFlowUntil = -1;
   }
   // The Angle line (sim-angle-line.js) on a run begun on an Angle board on the
   // bf core (run.angle), until a re-key to Acro. o.angle, from the page: the
@@ -4294,9 +4311,11 @@ export function createTricks(opts) {
     if (!hudEls) hudEls = ensureHud(doc);
     if (!hudEls) return;
     const on = hudWanted();
-    if (on !== lastHudOn) {
-      lastHudOn = on ? 1 : 0;
-      hudEls.hud.className = on ? 'on' : '';
+    // .ang while an Angle run flies (the narrow-portrait pop size).
+    const hudCls = on ? (angleRun() ? 'on ang' : 'on') : '';
+    if (hudCls !== lastHudOn) {
+      lastHudOn = hudCls;
+      hudEls.hud.className = hudCls;
       hudEls.score.className = on ? 'on' : '';
     }
     if (on) {
@@ -4350,10 +4369,12 @@ export function createTricks(opts) {
   }
 
   // Outside a run, once the page has started one (run.state 'done' until it
-  // is ready again): a trick is called, but scores nothing.
-  function callOnly(id, t) {
-    popName = trickName(id, det.lastDir, id === 'powerloop' ? Math.max(1, det.lastLoops || 1) : 1);
-    popUntil = t + 1.05;
+  // is ready again): a trick is called, but scores nothing. suffix: why
+  // (' · SAME WALL', ' · NO OBJECT'). On an Angle run (a trick flown after
+  // its time) it pops as the Angle line's do, NAME +0.
+  function callOnly(id, t, suffix) {
+    if (angleRun()) { pushPop(angleOldPop(id, 0), t, 0); return 0; }
+    oldPop(trickName(id, det.lastDir, id === 'powerloop' ? Math.max(1, det.lastLoops || 1) : 1) + (suffix || ''), t);
     return 0;
   }
 
@@ -4370,18 +4391,10 @@ export function createTricks(opts) {
     // Proximity pays once a surface: the same wall again is called, scores
     // nothing and counts as nothing.
     const face = id === 'prox' ? det.lastProxFace : '';
-    if (face && proxFaces[face]) {
-      callOnly(id, t);
-      popName += ' · SAME WALL';
-      return 0;
-    }
+    if (face && proxFaces[face]) return callOnly(id, t, ' · SAME WALL');
     // An Orbit or Trippy round no object (roundObject) is called, scores
     // nothing and counts as nothing.
-    if ((id === 'orbit' || id === 'trippy') && !det.lastObj) {
-      callOnly(id, t);
-      popName += ' · NO OBJECT';
-      return 0;
-    }
+    if ((id === 'orbit' || id === 'trippy') && !det.lastObj) return callOnly(id, t, ' · NO OBJECT');
     // F1: a Yaw Spin pays once an Angle run; the next is called, SPIN AGAIN +0.
     if (id === 'yawspin' && angleRun() && (sessionCount[id] || 0) >= ANGLE_YAWSPIN_PER_RUN) {
       pushPop(ANGLE_SPIN_AGAIN_POP, t, 0);
@@ -4416,10 +4429,7 @@ export function createTricks(opts) {
     if (got > 0) streak = nextStreak(streak, trickPoints(id, indoor));
     if (bump) streak = Math.max(1, streak * 0.5);
     if (angleRun()) pushPop(angleOldPop(id, got), t, 0);
-    else {
-      popName = trickName(id, det.lastDir, loops) + (pole ? ' · POLE' : '') + (gapBack ? ' · GAP' : '');
-      popUntil = t + 1.05;
-    }
+    else oldPop(trickName(id, det.lastDir, loops) + (pole ? ' · POLE' : '') + (gapBack ? ' · GAP' : ''), t);
     if (got > 0) playBlip(audio, muted, 'trick', combo.mul);
     if (got > 0 && angleRun()) aline.noteTrick(simT, id);
     recordBest(store, mapId, combo.points, session);
@@ -4446,6 +4456,7 @@ export function createTricks(opts) {
     resetCombo(combo);
     clearSessionHits();
     aline.reset();
+    clearPops();
     run.angle = boardMode(key) === 'angle' && !!opts && opts.core === ANGLE_CORE;
     run.state = 'running';
     run.t = 0;
@@ -4486,6 +4497,7 @@ export function createTricks(opts) {
   function voidRun(why) {
     if (run.state !== 'running') return false;
     if (run.cut >= 0) { finishRun('time'); return false; }
+    clearPops();
     run.state = 'idle';
     run.end = why || 'void';
     run.score = 0;

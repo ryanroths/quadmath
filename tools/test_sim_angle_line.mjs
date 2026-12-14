@@ -583,13 +583,117 @@ test('the pop queue: two pays inside one pop window both show, first in first ou
   ac.beginRun(T.runBoardKey('playground', 'deadbeef', 65, 'acro', 9), { core: 'bf' });
   ac._award('flip', { dt: 1 }); ac._award('roll', { dt: 0.1 });
   assert.deepEqual(ac.popQueue(), ['Roll']);
+  ac._award('prox', { dt: 2, face: 'x+1' }); ac._award('prox', { dt: 0.1, face: 'x+1' });
+  assert.deepEqual(ac.popQueue(), ['Proximity · SAME WALL'], 'a called-only pop takes the slot too');
 });
 
-test('the HUD: the pop box is one line as wide as its text, never past the screen; 22 px on a narrow portrait screen, landscape keeps 20 px', () => {
+// Angle pops in one window, queued (pushPop / advancePop).
+function angleQ(map = 'playground') {
+  const E = { clock: 10 };
+  E.tr = T.createTricks({ document: null, storage: memStore(), muted: () => true, now: () => E.clock, runs: true, angle: ANGLE });
+  E.tr.setActive(true, map);
+  E.tr.beginRun(T.runBoardKey(map, 'deadbeef', 65, 'angle', 9), { core: 'bf' });
+  return E;
+}
+
+test('the pop queue keeps its order: two pays in one step after the showing pop has had its 0.55 s show in the order paid', () => {
+  const E = angleQ();
+  const y = Math.round(E.tr._award('yawspin', { dt: 1 }));
+  E.clock += 0.7; E.tr.step(null, 0.7);
+  const d = Math.round(E.tr._award('dive', {}));
+  const c = Math.round(E.tr._award('cradle', {}));
+  assert.equal(E.tr.popText(), 'YAW SPIN +' + y, 'cut to now, not yet moved on');
+  assert.deepEqual(E.tr.popQueue(), ['YAW SPIN +' + y, 'DIVE +' + d, 'CRADLE +' + c]);
+  E.clock += 0.01; E.tr.step(null, 0.01);
+  assert.equal(E.tr.popText(), 'DIVE +' + d, 'the Dive, paid first, shows first');
+});
+
+test('a called-only pop (after an Angle run, or late in its close) waits behind the Angle pops; none is cut off', () => {
+  // The run over (respawn) with two pops queued, then Proximity called 0.1 s later.
+  let E = angleQ();
+  const d = Math.round(E.tr._award('dive', { dt: 1 }));
+  E.clock += 0.05; const c = Math.round(E.tr._award('cradle', { dt: 0.05 }));
+  E.tr.endRun('respawn');
+  E.clock += 0.1; E.tr._award('prox', { dt: 0.1, face: 'x+1' });
+  assert.equal(E.tr.popText(), 'DIVE +' + d, 'the Dive still showing');
+  assert.deepEqual(E.tr.popQueue(), ['DIVE +' + d, 'CRADLE +' + c, 'Proximity']);
+  // Two more called: each waits its turn.
+  E.clock += 0.01; E.tr._award('flip', { dt: 0.01 });
+  E.clock += 0.01; E.tr._award('roll', { dt: 0.01 });
+  assert.deepEqual(E.tr.popQueue().slice(3), [T.trickName('flip', 1, 1), T.trickName('roll', 1, 1)]);
+  // Late in the close: a Dive flown after the time is called, NAME +0, behind the queue.
+  E = angleQ();
+  const y = Math.round(E.tr._award('yawspin', { dt: 1 }));
+  E.clock += 0.05; const c2 = Math.round(E.tr._award('cradle', { dt: 0.05 }));
+  E.tr._pend(true); E.clock += 0.01; E.tr.step(null, 60);
+  assert.equal(E.tr.runState(), 'running', 'in the close');
+  E.clock += 0.05; E.tr._award('dive', { dt: 0.05, late: true });
+  assert.equal(E.tr.popText(), 'YAW SPIN +' + y);
+  assert.deepEqual(E.tr.popQueue(), ['YAW SPIN +' + y, 'CRADLE +' + c2, 'DIVE +0']);
+});
+
+test('waiting pops are dropped when a run begins or is voided; the pop showing finishes', () => {
+  let E = angleQ();
+  const y = Math.round(E.tr._award('yawspin', { dt: 1 }));
+  E.clock += 0.05; E.tr._award('dive', { dt: 0.05 });
+  assert.equal(E.tr.voidRun('map'), true);
+  assert.deepEqual(E.tr.popQueue(), ['YAW SPIN +' + y]);
+  E = angleQ();
+  E.tr._award('yawspin', { dt: 1 });
+  E.clock += 0.05; E.tr._award('dive', { dt: 0.05 });
+  E.tr.endRun('respawn');
+  E.tr.runReady();
+  const shown = E.tr.popText();
+  assert.equal(E.tr.beginRun(T.runBoardKey('playground', 'deadbeef', 65, 'acro', 9), { core: 'bf' }), true);
+  assert.deepEqual(E.tr.popQueue(), [shown], 'no Angle pop carried into the next run');
+  E.clock += 0.01; E.tr._award('flip', { dt: 0.01 });
+  assert.deepEqual(E.tr.popQueue(), [shown, T.trickName('flip', 1, 1)], 'an Acro pop waits for the Angle pop showing');
+  E.clock += 2; E.tr.step(null, 2);
+  E.clock += 0.01; E.tr._award('roll', { dt: 0.01 });
+  E.clock += 0.01; E.tr._award('flip', { dt: 0.01 });
+  assert.deepEqual(E.tr.popQueue(), [T.trickName('flip', 1, 1)], 'then the one slot, as on main');
+});
+
+// A stand-in document for the HUD (ensureHud): elements by id, the style's text.
+function hudDoc() {
+  const byId = new Map();
+  const el = (tag) => {
+    const e = { tagName: tag.toUpperCase(), id: '', className: '', textContent: '', style: {}, children: [] };
+    Object.defineProperty(e, 'innerHTML', { set(h) { for (const m of h.matchAll(/id="([^"]+)"/g)) { const c = el('div'); c.id = m[1]; byId.set(c.id, c); } } });
+    e.appendChild = (c) => { if (c.id) byId.set(c.id, c); e.children.push(c); return c; };
+    e.querySelector = (q) => (q === '#trickBar>i' ? { style: {} } : byId.get(q.slice(1)) || null);
+    e.addEventListener = () => {};
+    e.setAttribute = () => {};
+    return e;
+  };
+  const doc = { head: el('head'), body: el('body'), createElement: el, getElementById: (id) => byId.get(id) || null, addEventListener: () => {} };
+  return doc;
+}
+
+test('the HUD: the pop box as wide as its text, wrapping only past the screen; 22 px on a narrow portrait screen on an Angle run only (#trickHud.ang), landscape keeps 20 px', () => {
   const src = read('sim-tricks.js');
   const css = src.slice(src.indexOf('const HUD_CSS'), src.indexOf('function ensureHud'));
-  assert.ok(css.includes('width:max-content;white-space:nowrap;max-width:calc(100vw - 16px)}'), '#trickHud');
-  assert.ok(css.includes('@media (max-width:400px) and (orientation:portrait){#trickPop{font-size:22px}}'));
+  assert.ok(css.includes("sans-serif;'\n  + 'width:max-content;max-width:calc(100vw - 16px)}'"), '#trickHud');
+  assert.ok(!css.includes('nowrap'), 'a pop wider than the screen wraps');
+  assert.ok(css.includes('@media (max-width:400px) and (orientation:portrait){#trickHud.ang #trickPop{font-size:22px}}'));
+  assert.ok(!/\{#trickPop\{font-size:22px\}/.test(css), 'never on an Acro pop');
+  // The class is on while an Angle run flies, off otherwise.
+  for (const [mode, core, on] of [['angle', 'bf', true], ['acro', 'bf', false], ['angle', 'js', false]]) {
+    let clock = 1;
+    const doc = hudDoc();
+    const tr = T.createTricks({ document: doc, storage: memStore(), muted: () => true, now: () => clock, runs: true, angle: ANGLE });
+    tr.setActive(true, 'rig');
+    tr.setHudOn(true);
+    tr.frame();
+    const hud = doc.getElementById('trickHud');
+    assert.equal(hud.className, 'on', 'idle: ' + mode + ' ' + core);
+    tr.beginRun(T.runBoardKey('rig', 'deadbeef', 65, mode, 9), { core });
+    tr.frame();
+    assert.equal(hud.className, on ? 'on ang' : 'on', mode + ' ' + core);
+    clock += 1; tr.step(null, T.RUN_S);
+    tr.frame();
+    assert.equal(hud.className, 'on', 'done: ' + mode + ' ' + core);
+  }
   const html = read('sim.html');
   assert.ok(html.includes('body.land-touch #trickPop{font-size:20px}'), 'landscape row 3 at 20 px (more specific than the portrait rule)');
   // The flow multiplier shows beside a ledger pop (#trickMul), never as its own pay.
