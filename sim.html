@@ -4995,8 +4995,8 @@ function newPack(){
 // map's geometry (geoHash), the class, the mode and PHYS_VER (runBoardKey;
 // an Angle key also carries .s<SCORE_VER>). An Angle run begins only on the
 // bf core (it flies the Angle line); on the js core in Angle none begins and
-// the idle line is empty. A run with no Angle line that flies Acro goes on
-// the Acro board; an Angle-line run switched to Acro is voided, and the next
+// the idle line is empty. A flight-mode switch mid-run (Angle to Acro or
+// back) voids it and says so (RUN ENDED · MODE CHANGED), and the next
 // waits for a landing. Medals per map and mode (medalKey), never taken away. R or
 // a new pack ends a run early, its score kept; a change of class, build or
 // core, 3D or Coach voids it (a map change and leaving free flight void it
