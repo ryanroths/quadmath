@@ -25,7 +25,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   COUNT_EVENTS, COUNT_CLASSES, COUNT_CORES, COUNT_INPUTS, COUNT_FLEW_MS, COUNT_BODY_MAX, RATE_COUNT_MAX,
-  COUNT_FS_EVENTS, COUNT_MAPS,
+  COUNT_FS_EVENTS, COUNT_MAPS, COUNT_DEVICES, COUNT_DEVICE_EVENTS,
   normalizeCountPing, countPingsOff, countOwnerOff, COUNT_OWNER_KEY, createCountPings, utcDateId, LEADERBOARD_URL,
 } from '../sim-retention.js';
 import { handleLeaderboard } from '../workers/sim-leaderboard/src/index.js';
@@ -36,21 +36,28 @@ const read = (p) => readFileSync(join(root, p), 'utf8');
 const ORIGIN = 'https://quadmath.com';
 const PING = { event: 'ready', class: 65, core: 'bf', input: 'keyboard' };
 
-test('a ping is exactly { event, class, core, input } (and map with a freestyle event), each an allowed value', () => {
+test('a ping is exactly { event, class, core, input } (and map with a freestyle event, device with a funnel event), each an allowed value', () => {
   assert.deepEqual([...COUNT_EVENTS], [
-    'ready', 'kbd', 'arm', 'flew30', 'pack2', 'race', 'lap', 'name', 'fsrun', 'fsbronze', 'fssilver', 'fsgold', 'fsname',
+    'ready', 'touched', 'kbd', 'arm', 'flew30', 'pack2', 'race', 'lap', 'name', 'fsrun', 'fsbronze', 'fssilver', 'fsgold', 'fsname',
   ]);
   assert.deepEqual([...COUNT_FS_EVENTS], ['fsrun', 'fsbronze', 'fssilver', 'fsgold', 'fsname']);
   assert.deepEqual([...COUNT_MAPS], ['rig', 'house', 'depot', 'bando', 'playground']);
   assert.deepEqual([...COUNT_CLASSES], [65, 75, 85]);
   assert.deepEqual([...COUNT_CORES], ['bf', 'js']);
   assert.deepEqual([...COUNT_INPUTS], ['radio', 'gamepad', 'keyboard', 'touch']);
+  assert.deepEqual([...COUNT_DEVICES], ['phone', 'tablet', 'desktop']);
+  assert.deepEqual([...COUNT_DEVICE_EVENTS], ['ready', 'touched', 'arm', 'flew30']);
   assert.equal(COUNT_FLEW_MS, 30000);
   let n = 0;
   for (const event of COUNT_EVENTS) for (const c of COUNT_CLASSES) for (const core of COUNT_CORES) for (const input of COUNT_INPUTS) {
     if (!COUNT_FS_EVENTS.includes(event)) {
       assert.deepEqual(normalizeCountPing({ event, class: c, core, input }), { ok: true, event, class: c, core, input, key: event });
       n++;
+      // The new shape: the device after a colon, on the funnel's four only.
+      if (COUNT_DEVICE_EVENTS.includes(event)) for (const device of COUNT_DEVICES) {
+        assert.deepEqual(normalizeCountPing({ event, class: c, core, input, device }), { ok: true, event, class: c, core, input, device, key: event + ':' + device });
+        n++;
+      }
       continue;
     }
     for (const map of COUNT_MAPS) {
@@ -58,7 +65,7 @@ test('a ping is exactly { event, class, core, input } (and map with a freestyle 
       n++;
     }
   }
-  assert.equal(n, 192 + 5 * 5 * 24, 'at most 792 rows a day');
+  assert.equal(n, 9 * 24 + 4 * 3 * 24 + 5 * 5 * 24, 'at most 1,104 rows a day');
   const FS = { ...PING, event: 'fsrun', map: 'depot' };
   const bad = [
     [null, 'BAD PING'], ['ready', 'BAD PING'], [[], 'BAD PING'], [{}, 'BAD PING'],
@@ -72,6 +79,13 @@ test('a ping is exactly { event, class, core, input } (and map with a freestyle 
     [{ ...PING, map: 'depot' }, 'BAD PING'], [{ ...FS, map: undefined }, 'BAD MAP'], [{ event: 'fsgold', class: 65, core: 'bf', input: 'touch' }, 'BAD PING'],
     [{ ...FS, extra: 1 }, 'BAD PING'], [{ ...FS, map: 'city' }, 'BAD MAP'], [{ ...FS, map: 'Depot' }, 'BAD MAP'], [{ ...FS, map: 3 }, 'BAD MAP'],
     [{ ...FS, map: 'toString' }, 'BAD MAP'], [{ ...FS, class: 70 }, 'BAD CLASS'],
+    // device: only on ready, touched, arm, flew30, and one of COUNT_DEVICES.
+    [{ ...PING, device: 'watch' }, 'BAD DEVICE'], [{ ...PING, device: 'Phone' }, 'BAD DEVICE'], [{ ...PING, device: 3 }, 'BAD DEVICE'],
+    [{ ...PING, device: null }, 'BAD DEVICE'], [{ ...PING, device: 'toString' }, 'BAD DEVICE'],
+    [{ ...PING, event: 'pack2', device: 'phone' }, 'BAD PING'], [{ ...PING, event: 'kbd', device: 'phone' }, 'BAD PING'],
+    [{ ...FS, device: 'phone' }, 'BAD PING'], [{ ...PING, device: 'phone', extra: 1 }, 'BAD PING'],
+    [{ ...PING, device: 'phone', map: 'rig' }, 'BAD PING'], [{ ...PING, event: 'hello', device: 'phone' }, 'BAD PING'],
+    [{ ...PING, event: 'touched', device: 'phone', class: 70 }, 'BAD CLASS'],
   ];
   for (const [body, reason] of bad) assert.deepEqual(normalizeCountPing(body), { ok: false, reason }, JSON.stringify(body));
 });
@@ -127,7 +141,7 @@ test('each event counts once per page load; ready first, pack2 after an arm; off
   assert.equal(pings.note('pack2', ctx), false);
   assert.equal(pings.note('ready', ctx), true);
   assert.equal(pings.note('pack2', ctx), false, 'pack2 waits for an arm');
-  for (const e of ['kbd', 'arm', 'flew30', 'pack2', 'race', 'lap', 'name', ...COUNT_FS_EVENTS]) assert.equal(pings.note(e, ctx), true, e);
+  for (const e of ['touched', 'kbd', 'arm', 'flew30', 'pack2', 'race', 'lap', 'name', ...COUNT_FS_EVENTS]) assert.equal(pings.note(e, ctx), true, e);
   for (let i = 0; i < 3; i++) for (const e of COUNT_EVENTS) assert.equal(pings.note(e, ctx), false, e + ' again');
   assert.equal(pings.note('hello', ctx), false);
   assert.deepEqual(sent.map((b) => b.event), [...COUNT_EVENTS], 'each once, in order');
@@ -221,11 +235,15 @@ test('POST /api/count: a ping adds one to its day\'s row in one write; anything 
   assert.equal((await w.post(PING)).status, 204);
   assert.equal((await w.post(PING)).status, 204);
   assert.equal((await w.post({ ...PING, event: 'arm' })).status, 204);
+  assert.equal((await w.post({ ...PING, event: 'arm', device: 'phone' })).status, 204, 'the new shape');
+  assert.equal((await w.post({ ...PING, event: 'touched', device: 'tablet' })).status, 204);
   assert.deepEqual(w.counts(), [
     { day, event: 'arm', class: 65, core: 'bf', input: 'keyboard', n: 1 },
+    { day, event: 'arm:phone', class: 65, core: 'bf', input: 'keyboard', n: 1 },
     { day, event: 'ready', class: 65, core: 'bf', input: 'keyboard', n: 2 },
+    { day, event: 'touched:tablet', class: 65, core: 'bf', input: 'keyboard', n: 1 },
   ]);
-  assert.equal(log.length, 3, 'one statement a ping: ' + JSON.stringify(log));
+  assert.equal(log.length, 5, 'one statement a ping: ' + JSON.stringify(log));
   assert.ok(log.every((l) => /^INSERT INTO counts /.test(l.sql) && l.changes === 1), 'and it is the counts upsert, one row');
   assert.deepEqual(DB.rows('SELECT * FROM rate_limit'), [], 'no rate row: the limit is in memory');
   const before = { counts: w.counts(), statements: log.length };
@@ -237,6 +255,8 @@ test('POST /api/count: a ping adds one to its day\'s row in one write; anything 
     [{ ...PING, core: 'x' }, 'BAD CORE'],
     [{ ...PING, input: 'joystick' }, 'BAD INPUT'],
     [{ ...PING, visitor: 'abc' }, 'BAD PING'],
+    [{ ...PING, device: 'watch' }, 'BAD DEVICE'],
+    [{ ...PING, event: 'lap', device: 'phone' }, 'BAD PING'],
   ];
   for (const [body, reason] of refused) assert.deepEqual(await w.post(body), { status: 400, json: { ok: false, reason } }, reason);
   assert.deepEqual(await w.post(null, { raw: '{not json' }), { status: 400, json: { ok: false, reason: 'BAD JSON' } });
@@ -284,7 +304,7 @@ test('the safety valve: a count write that fails is dropped, still a 204, and th
 });
 
 test('the rate limit: RATE_COUNT_MAX an hour per client, in memory, never D1; a new hour starts over', async (t) => {
-  assert.equal(RATE_COUNT_MAX, 39);
+  assert.equal(RATE_COUNT_MAX, 42);
   const w = worker();
   for (let i = 0; i < RATE_COUNT_MAX; i++) assert.equal((await w.post(PING)).status, 204, 'ping ' + (i + 1));
   assert.deepEqual(await w.post(PING), { status: 429, json: { ok: false, reason: 'RATE LIMIT' } });
@@ -334,6 +354,18 @@ test('DEPLOY.md: the last 14 days as a funnel per day, and split by input, on re
     { day: day(0), input: 'radio', ready: 20, kbd: 0, arm: 15, flew30: 12, pack2: 0, race: 0, lap: 0, name: 0 },
   ]);
   assert.equal(s.length, 4);
+  // The new shape: the device after a colon folds into its event; a ping
+  // from a page before it (no device) and one after it add up.
+  add(2, 'ready', 'touch', 1);
+  add(2, 'ready:phone', 'touch', 4);
+  add(2, 'arm:tablet', 'touch', 3);
+  add(2, 'flew30:desktop', 'keyboard', 2);
+  add(2, 'touched:phone', 'touch', 9);
+  assert.deepEqual(w.DB.rows(funnel).find((r) => r.day === day(2)), { day: day(2), ready: 5, kbd: 0, arm: 3, flew30: 2, pack2: 0, race: 0, lap: 0, name: 0 });
+  assert.deepEqual(w.DB.rows(byInput).filter((r) => r.day === day(2)), [
+    { day: day(2), input: 'touch', ready: 5, kbd: 0, arm: 3, flew30: 0, pack2: 0, race: 0, lap: 0, name: 0 },
+    { day: day(2), input: 'keyboard', ready: 0, kbd: 0, arm: 0, flew30: 2, pack2: 0, race: 0, lap: 0, name: 0 },
+  ]);
 });
 
 test('DEPLOY.md: the freestyle runs per map, on real rows (event.map)', async () => {

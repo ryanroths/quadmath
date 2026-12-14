@@ -78,7 +78,9 @@ export const RATE_SHARE_MAX = 12;
 //           is the input at load: a browser lists a controller only once a
 //           stick or button moves, so controller pilots read keyboard (or
 //           touch) here; read the input from arm on.
-//   kbd     a first visit chose the keyboard (the first-run prompt's Fly
+//   touched the first trusted gesture (a pointer, a touch, a key) or the
+//           first controller seen; one before ready is sent just after it
+//   kbd    a first visit chose the keyboard (the first-run prompt's Fly
 //           with keyboard); a choice made before ready is sent just after it
 //   arm     the first arm
 //   flew30  30 s of sim time armed and in the air (COUNT_FLEW_MS): the
@@ -94,7 +96,7 @@ export const RATE_SHARE_MAX = 12;
 //   fsbronze, fssilver, fsgold  a run that scored that medal's line or more
 //   fsname  a freestyle board took a run under the pilot's name
 export const COUNT_EVENTS = Object.freeze([
-  'ready', 'kbd', 'arm', 'flew30', 'pack2', 'race', 'lap', 'name',
+  'ready', 'touched', 'kbd', 'arm', 'flew30', 'pack2', 'race', 'lap', 'name',
   'fsrun', 'fsbronze', 'fssilver', 'fsgold', 'fsname',
 ]);
 export const COUNT_FS_EVENTS = Object.freeze(['fsrun', 'fsbronze', 'fssilver', 'fsgold', 'fsname']);
@@ -102,33 +104,46 @@ export const COUNT_MAPS = Object.freeze(['rig', 'house', 'depot', 'bando', 'play
 export const COUNT_CLASSES = Object.freeze([65, 75, 85]);
 export const COUNT_CORES = Object.freeze(['bf', 'js']);
 export const COUNT_INPUTS = Object.freeze(['radio', 'gamepad', 'keyboard', 'touch']);
+// The device, by the screen's smallest side and the pointer (never the
+// agent string), on the funnel's first four events only (COUNT_DEVICE_EVENTS).
+// The Worker keeps it in the event column after a colon, 'arm:phone', so
+// counts needs no new column; a ping without one (a page from before it) is
+// kept as the event alone, 'arm'.
+export const COUNT_DEVICES = Object.freeze(['phone', 'tablet', 'desktop']);
+export const COUNT_DEVICE_EVENTS = Object.freeze(['ready', 'touched', 'arm', 'flew30']);
 export const COUNT_FLEW_MS = 30000;
-// A ping is about 60 bytes; anything past this is not one.
+// A ping is about 75 bytes; anything past this is not one.
 export const COUNT_BODY_MAX = 256;
 // Pings per client per UTC hour, counted in the Worker's memory
-// (countAllowed), never in D1: three full funnels of thirteen.
-export const RATE_COUNT_MAX = 39;
+// (countAllowed), never in D1: three full funnels of fourteen.
+export const RATE_COUNT_MAX = 42;
 const COUNT_KEYS = Object.freeze(['event', 'class', 'core', 'input']);
 const COUNT_FS_KEYS = Object.freeze(['event', 'class', 'core', 'input', 'map']);
+const COUNT_DEVICE_KEYS = Object.freeze(['event', 'class', 'core', 'input', 'device']);
 
-// A ping as the Worker takes it: exactly { event, class, core, input }, and
-// map with a freestyle event (COUNT_FS_EVENTS) and only then, each one of its
-// allowed values (class a number); anything else is refused. key: the event
-// as the counts table keeps it (event.map for a freestyle one).
+// A ping as the Worker takes it: exactly { event, class, core, input }; map
+// with a freestyle event (COUNT_FS_EVENTS) and only then; device, if at all,
+// only with a funnel event (COUNT_DEVICE_EVENTS); each one of its allowed
+// values (class a number); anything else is refused. key: the event as the
+// counts table keeps it (event.map for a freestyle one, event:device with a
+// device).
 export function normalizeCountPing(body) {
   if (!body || typeof body !== 'object' || Array.isArray(body)) return { ok: false, reason: 'BAD PING' };
   const keys = Object.keys(body);
   const fs = typeof body.event === 'string' && COUNT_FS_EVENTS.includes(body.event);
-  const want = fs ? COUNT_FS_KEYS : COUNT_KEYS;
+  const dev = !fs && keys.includes('device') && typeof body.event === 'string' && COUNT_DEVICE_EVENTS.includes(body.event);
+  const want = fs ? COUNT_FS_KEYS : dev ? COUNT_DEVICE_KEYS : COUNT_KEYS;
   if (keys.length !== want.length || !want.every((k) => keys.includes(k))) return { ok: false, reason: 'BAD PING' };
   if (typeof body.event !== 'string' || !COUNT_EVENTS.includes(body.event)) return { ok: false, reason: 'BAD EVENT' };
   if (!Number.isInteger(body.class) || !COUNT_CLASSES.includes(body.class)) return { ok: false, reason: 'BAD CLASS' };
   if (typeof body.core !== 'string' || !COUNT_CORES.includes(body.core)) return { ok: false, reason: 'BAD CORE' };
   if (typeof body.input !== 'string' || !COUNT_INPUTS.includes(body.input)) return { ok: false, reason: 'BAD INPUT' };
   if (fs && (typeof body.map !== 'string' || !COUNT_MAPS.includes(body.map))) return { ok: false, reason: 'BAD MAP' };
+  if (dev && (typeof body.device !== 'string' || !COUNT_DEVICES.includes(body.device))) return { ok: false, reason: 'BAD DEVICE' };
   const ping = { ok: true, event: body.event, class: body.class, core: body.core, input: body.input };
   if (fs) ping.map = body.map;
-  ping.key = fs ? body.event + '.' + body.map : body.event;
+  if (dev) ping.device = body.device;
+  ping.key = fs ? body.event + '.' + body.map : dev ? body.event + ':' + body.device : body.event;
   return ping;
 }
 

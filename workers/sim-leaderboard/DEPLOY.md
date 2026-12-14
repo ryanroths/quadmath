@@ -558,6 +558,7 @@ each at most once per page load (`sim-retention.js` `COUNT_EVENTS`):
 | event | when |
 |---|---|
 | `ready` | the sim has loaded and the class's core flies (Betaflight once it has taken over) |
+| `touched` | the first trusted gesture (a pointer, a touch, a key) or the first controller seen; one before `ready` is sent just after it |
 | `kbd` | a first visit chose the keyboard: the first-run prompt's Fly with keyboard |
 | `arm` | the first arm |
 | `flew30` | 30 s of sim time armed and in the air (off the ground: see below) |
@@ -567,7 +568,13 @@ each at most once per page load (`sim-retention.js` `COUNT_EVENTS`):
 | `name` | a board took a run under the pilot's name, which claims it |
 
 A ping carries only the event, the class (65/75/85), the core (bf/js) and the
-input (radio/gamepad/keyboard/touch). Nothing is stored on a visitor's device:
+input (radio/gamepad/keyboard/touch); `ready`, `touched`, `arm` and `flew30`
+may carry the device as well (phone/tablet/desktop, by the screen's smallest
+side and the pointer, never the user agent: `COUNT_DEVICES`). The Worker
+keeps the device in the event column after a colon, `arm:phone`, so `counts`
+needs no new column and no migration; a ping without one (a page from before
+it, still cached) counts as the event alone, `arm`. The queries below fold
+both into the event (`event = 'arm' OR event LIKE 'arm:%'`). Nothing is stored on a visitor's device:
 no cookie, no localStorage, no id; the flags live in the page's memory. No
 pings at all with Global Privacy Control or Do Not Track on, on localhost,
 under `?dev=1`, in a browser the owner has opted out (below), or once a test's
@@ -609,11 +616,11 @@ finer than the day. If that write fails (a D1 error, the daily limit), the
 ping is dropped and still answered 204: a count never fails a request or
 reaches the boards.
 
-Rate limit: 39 pings per client per UTC hour (`RATE_COUNT_MAX`: three full
-funnels of thirteen), counted in the Worker isolate's memory (`countAllowed`),
+Rate limit: 42 pings per client per UTC hour (`RATE_COUNT_MAX`: three full
+funnels of fourteen), counted in the Worker isolate's memory (`countAllowed`),
 never in D1. Nothing of it is stored or outlives the isolate. It is per
 isolate: a client whose pings land on several isolates (or locations) gets
-39 in each.
+42 in each.
 
 The freestyle run's events (`fsrun`, a run flown to its 60 s; `fsbronze`,
 `fssilver`, `fsgold`, a run at that medal's line or more; `fsname`, a
@@ -653,6 +660,32 @@ fails quietly):
    The first prints `204`, the second `{"ok":false,"reason":"BAD EVENT"}`
    (400). The check's own ping is one `ready` in today's counts.
 
+The device and `touched` (the Worker first, then the page): the Worker takes
+both shapes, the old ping and the new one with `device`, so it goes out
+before the page that sends the new one, and nothing is refused on the way.
+From the main checkout, once the Worker PR is merged:
+
+```bash
+git pull --ff-only
+cd workers/sim-leaderboard
+npm run predeploy
+npm run deploy
+```
+
+No migration. Then check: an old ping, a new one, and a bad device:
+
+```bash
+curl -sS -o /dev/null -w '%{http_code}\n' -X POST -H 'Origin: https://quadmath.com' --data '{"event":"ready","class":65,"core":"bf","input":"keyboard"}' https://sim-leaderboard.ryan-roths.workers.dev/api/count
+curl -sS -o /dev/null -w '%{http_code}\n' -X POST -H 'Origin: https://quadmath.com' --data '{"event":"touched","class":65,"core":"bf","input":"keyboard","device":"desktop"}' https://sim-leaderboard.ryan-roths.workers.dev/api/count
+curl -sS -X POST -H 'Origin: https://quadmath.com' --data '{"event":"pack2","class":65,"core":"bf","input":"keyboard","device":"desktop"}' https://sim-leaderboard.ryan-roths.workers.dev/api/count
+curl -sS -X POST -H 'Origin: https://quadmath.com' --data '{"event":"arm","class":65,"core":"bf","input":"keyboard","device":"watch"}' https://sim-leaderboard.ryan-roths.workers.dev/api/count
+```
+
+The first two print `204` (today: one `ready`, one `touched:desktop`), the
+third `{"ok":false,"reason":"BAD PING"}` (a device only on the four funnel
+events), the fourth `{"ok":false,"reason":"BAD DEVICE"}`. Before this deploy
+the second prints `400`: the page PR waits for the `204`.
+
 A new event (`race`, then `kbd`, each added after the first deploy): the page
 and the Worker share `COUNT_EVENTS`, and `npm run predeploy` deploys only
 main, so the Worker learns the name from the merged PR. Merge, then deploy
@@ -664,13 +697,13 @@ first curl above, `ready` put to the new name: `204`.
 The last 14 days as a funnel per day:
 
 ```bash
-npx wrangler d1 execute quadmath-sim-leaderboard --remote --command "SELECT day, SUM(CASE WHEN event = 'ready' THEN n ELSE 0 END) AS ready, SUM(CASE WHEN event = 'kbd' THEN n ELSE 0 END) AS kbd, SUM(CASE WHEN event = 'arm' THEN n ELSE 0 END) AS arm, SUM(CASE WHEN event = 'flew30' THEN n ELSE 0 END) AS flew30, SUM(CASE WHEN event = 'pack2' THEN n ELSE 0 END) AS pack2, SUM(CASE WHEN event = 'race' THEN n ELSE 0 END) AS race, SUM(CASE WHEN event = 'lap' THEN n ELSE 0 END) AS lap, SUM(CASE WHEN event = 'name' THEN n ELSE 0 END) AS name FROM counts WHERE day >= date('now', '-13 days') GROUP BY day ORDER BY day DESC"
+npx wrangler d1 execute quadmath-sim-leaderboard --remote --command "SELECT day, SUM(CASE WHEN event = 'ready' OR event LIKE 'ready:%' THEN n ELSE 0 END) AS ready, SUM(CASE WHEN event = 'kbd' THEN n ELSE 0 END) AS kbd, SUM(CASE WHEN event = 'arm' OR event LIKE 'arm:%' THEN n ELSE 0 END) AS arm, SUM(CASE WHEN event = 'flew30' OR event LIKE 'flew30:%' THEN n ELSE 0 END) AS flew30, SUM(CASE WHEN event = 'pack2' THEN n ELSE 0 END) AS pack2, SUM(CASE WHEN event = 'race' THEN n ELSE 0 END) AS race, SUM(CASE WHEN event = 'lap' THEN n ELSE 0 END) AS lap, SUM(CASE WHEN event = 'name' THEN n ELSE 0 END) AS name FROM counts WHERE day >= date('now', '-13 days') GROUP BY day ORDER BY day DESC"
 ```
 
 The same, split by input:
 
 ```bash
-npx wrangler d1 execute quadmath-sim-leaderboard --remote --command "SELECT day, input, SUM(CASE WHEN event = 'ready' THEN n ELSE 0 END) AS ready, SUM(CASE WHEN event = 'kbd' THEN n ELSE 0 END) AS kbd, SUM(CASE WHEN event = 'arm' THEN n ELSE 0 END) AS arm, SUM(CASE WHEN event = 'flew30' THEN n ELSE 0 END) AS flew30, SUM(CASE WHEN event = 'pack2' THEN n ELSE 0 END) AS pack2, SUM(CASE WHEN event = 'race' THEN n ELSE 0 END) AS race, SUM(CASE WHEN event = 'lap' THEN n ELSE 0 END) AS lap, SUM(CASE WHEN event = 'name' THEN n ELSE 0 END) AS name FROM counts WHERE day >= date('now', '-13 days') GROUP BY day, input ORDER BY day DESC, ready DESC"
+npx wrangler d1 execute quadmath-sim-leaderboard --remote --command "SELECT day, input, SUM(CASE WHEN event = 'ready' OR event LIKE 'ready:%' THEN n ELSE 0 END) AS ready, SUM(CASE WHEN event = 'kbd' THEN n ELSE 0 END) AS kbd, SUM(CASE WHEN event = 'arm' OR event LIKE 'arm:%' THEN n ELSE 0 END) AS arm, SUM(CASE WHEN event = 'flew30' OR event LIKE 'flew30:%' THEN n ELSE 0 END) AS flew30, SUM(CASE WHEN event = 'pack2' THEN n ELSE 0 END) AS pack2, SUM(CASE WHEN event = 'race' THEN n ELSE 0 END) AS race, SUM(CASE WHEN event = 'lap' THEN n ELSE 0 END) AS lap, SUM(CASE WHEN event = 'name' THEN n ELSE 0 END) AS name FROM counts WHERE day >= date('now', '-13 days') GROUP BY day, input ORDER BY day DESC, ready DESC"
 ```
 
 Days are UTC (`date('now')` in D1 is UTC). For class or core, put `class` or
@@ -685,16 +718,17 @@ npx wrangler d1 execute quadmath-sim-leaderboard --remote --command "SELECT subs
 
 For class or input, add it after `map` in the SELECT and the GROUP BY.
 
-Cost: a page load sends at most thirteen pings, so thirteen requests, and each
+Cost: a page load sends at most fourteen pings, so fourteen requests, and each
 ping is exactly one row written (measured on a local D1: the day's first row
 for a combination and every one after it, 1 each; no reads). Per 1,000
-visitors a day: 1,000 to 13,000 requests (Workers Free: 100,000 a day for the
+visitors a day: 1,000 to 14,000 requests (Workers Free: 100,000 a day for the
 account, this Worker's boards and the rooms Worker included) and 1,000 to
-13,000 rows written (D1 Free: 100,000 a day, shared with the boards: at the
+14,000 rows written (D1 Free: 100,000 a day, shared with the boards: at the
 limit D1 refuses every query, the boards' too, until 00:00 UTC; counts reach
-it alone at about 7,700 full-funnel visitors a day, 12,000 before the
-freestyle events). `counts` grows by at most 792 rows a day (8 events x 3
-classes x 2 cores x 4 inputs, and 5 freestyle events x 5 maps x 24).
+it alone at about 7,100 full-funnel visitors a day, 12,000 before the
+freestyle events). `counts` grows by at most 1,104 rows a day (9 events x 3
+classes x 2 cores x 4 inputs, the 4 funnel events again x 3 devices x 24,
+and 5 freestyle events x 5 maps x 24).
 
 ## The boards' rate limit stores no addresses
 
