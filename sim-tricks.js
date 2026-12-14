@@ -4288,10 +4288,10 @@ export function createTricks(opts) {
     }
   }
 
-  // The HUD's line while the page runs them (runHud): '0:42 · 640' in a run;
-  // 'RUN 820 · LAND TO GO AGAIN' after it; between runs 'BEST 1,020 ·
-  // SILVER · GOLD AT 450' (or 'BRONZE AT 80' before a first: the Warehouse
-  // on Angle).
+  // The HUD's line while the page runs them (runHud), on the Warehouse on
+  // Angle (80 / 375 / 450): '0:42 · 240' in a run; 'RUN 420 · LAND TO GO
+  // AGAIN' after it; between runs 'BEST 420 · SILVER · GOLD AT 450' (or
+  // 'BRONZE AT 80' before a first).
   function runLine() {
     if (run.state === 'running') {
       return runClock(RUN_S - run.t) + ' · ' + formatScoreFull(run.score + (combo.live ? combo.points : 0));
