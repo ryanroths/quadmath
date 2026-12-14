@@ -2,7 +2,15 @@
 //   - Coach drill 1, flown down to LAND NOW, then Retry: vbat reads 4.2;
 //     R in the drill: 4.2 again.
 //   - Daily: R is a new attempt, on a fresh pack.
-//   - Freestyle keeps its draining pack through R; P (new pack) swaps it.
+//   - Freestyle keeps its draining pack through R (a pack never flown; the
+//     pack hint shows, landed); P (new pack) swaps it.
+//   - The fresh-pack rule (owner, 2026-12-14): a timed freestyle run starts
+//     on a full pack. A run on the fresh pack, the pack then set nearly
+//     empty mid-run: the pack hint stays hidden while the run flies. Its
+//     time run out (the test hook), down and disarmed: the pack is full
+//     again before the next takeoff (sim.html fsPackTick), silently, and
+//     the next run starts on it. That run flown a few seconds, then landed
+//     and disarmed: full again. Its rules: tools/test_sim_fs_run.mjs (Node).
 // "Down to LAND NOW": the pack is first set nearly empty through sim-core's
 // battery carry (reinit { battery }), then flown until the page shows LAND
 // NOW, so the test takes seconds rather than minutes of hover; Retry is
@@ -17,6 +25,7 @@ import { readFileSync, existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { dirname, join, extname } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
+import { RUN_S } from '../sim-tricks.js';
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 
@@ -96,6 +105,25 @@ const PAGE = String.raw`(() => {
   const land = () => getComputedStyle(document.getElementById('osdLand')).display !== 'none';
   const vbat = () => s.coreState().battV;
   const toast = () => document.getElementById('toast').textContent;
+  const hint = () => { const h = document.getElementById('packHint'); return h && !h.hidden ? h.textContent : ''; };
+  const soc = () => s.coreState().soc;
+  const T = window._tricks;
+  async function until(fn, ms) { const t0 = performance.now(); while (performance.now() - t0 < ms) { const v = fn(); if (v) return v; await wait(50); } return fn(); }
+  async function arm() {
+    s.setTestStick({ r: 0, p: 0, y: 0, t: 0 });
+    await wait(100);
+    const t0 = performance.now();
+    for (let i = 0; i < 8 && !s.coreState().armed; i++) { key(' '); await until(() => s.coreState().armed, 1000); }
+    return { armed: !!s.coreState().armed, ms: Math.round(performance.now() - t0) };
+  }
+  // Down with the throttle off; Easy disarms there by itself, else Space.
+  async function landDisarm() {
+    s.setTestStick({ r: 0, p: 0, y: 0, t: 0 });
+    await until(() => !s.coreState().airborne && s.coreState().clearance < 0.05, 8000);
+    const auto = !(await until(() => !s.coreState().armed, 3000)) ? false : true;
+    if (s.coreState().armed) { key(' '); await until(() => !s.coreState().armed, 2000); }
+    return { auto, armed: !!s.coreState().armed, air: !!s.coreState().airborne };
+  }
   async function nearlyEmpty() {
     const cs = s.coreState();
     s.bfCore().sim.reinit({ battery: { soc: 0.02, vbatFiltered: 3.32 } });
@@ -124,11 +152,11 @@ const PAGE = String.raw`(() => {
     s.setTestStick(null);
     return { armed, seen, at, landAtThen };
   }
-  window.__pack = { wait, key, land, vbat, toast, nearlyEmpty, flyToLandNow };
+  window.__pack = { wait, key, land, vbat, toast, hint, soc, T, until, arm, landDisarm, nearlyEmpty, flyToLandNow };
   return true;
 })()`;
 
-test('the bf core: Coach Retry and R, Daily R give a fresh pack (vbat 4.2); Freestyle keeps its pack through R, P swaps it', { timeout: 5 * 60 * 1000 }, async (t) => {
+test('the bf core: Coach Retry and R, Daily R give a fresh pack (vbat 4.2); Freestyle keeps its pack through R, P swaps it; a timed run starts on a full pack, no pack hint while it flies', { timeout: 5 * 60 * 1000 }, async (t) => {
   if (process.env.SKIP_CHROME_BOOT === '1') {
     t.skip('SKIP_CHROME_BOOT');
     return;
@@ -228,13 +256,78 @@ test('the bf core: Coach Retry and R, Daily R give a fresh pack (vbat 4.2); Free
       P.key('r');
       await P.wait(800);
       const afterR = P.vbat();
+      const hintR = P.hint();
       P.key('p');
       await P.wait(800);
-      return JSON.stringify({ low, afterR, afterP: P.vbat(), toast: P.toast() });`);
+      return JSON.stringify({ low, afterR, hintR, afterP: P.vbat(), toast: P.toast() });`);
     console.log('freestyle: ' + JSON.stringify(r));
     assert.ok(r.afterR < 3.5, `R in Freestyle keeps the draining pack (${r.afterR})`);
+    assert.equal(r.hintR, 'P = new pack', 'landed on it, no run: the pack hint shows');
     assert.equal(r.afterP.toFixed(1), '4.2', `P: a new pack (${r.afterP})`);
     assert.equal(r.toast, 'NEW PACK');
+
+    // The fresh-pack rule. A run on the fresh pack; nearly empty mid-run:
+    // no pack hint while it flies (LAND NOW stays: real information).
+    r = await run(`
+      await P.wait(600);
+      const idle = P.T.runState();
+      const armed = await P.arm();
+      window._sim.setTestStick({ r: 0, p: 0, y: 0, t: 0.5 });
+      const began = await P.until(() => P.T.runState() === 'running', 5000);
+      const socBegin = P.soc();
+      await P.wait(500);
+      const low = await P.nearlyEmpty();
+      await P.wait(400);
+      const mid = { state: P.T.runState(), vbat: P.vbat(), hint: P.hint(), landNow: P.land() };
+      return JSON.stringify({ idle, armed, began, socBegin, low, mid });`);
+    console.log('run 1: ' + JSON.stringify(r));
+    assert.equal(r.idle, 'idle', 'free flight: a run ready');
+    assert.ok(r.armed.armed, 'armed');
+    assert.ok(r.began, 'a run begins at the takeoff');
+    assert.ok(r.socBegin > 0.99, `on a full pack (soc ${r.socBegin})`);
+    assert.equal(r.mid.state, 'running', 'the run still flies');
+    assert.ok(r.mid.vbat <= 3.5, `the pack low mid-run (${r.mid.vbat} V)`);
+    assert.equal(r.mid.hint, '', 'no pack hint while the run flies');
+
+    // Its time out (the test hook); down, disarmed: full before the takeoff.
+    r = await run(`
+      P.T.step(null, ${RUN_S} - P.T.runTime() + 0.01);
+      const down = await P.landDisarm();
+      const t0 = performance.now();
+      const full = await P.until(() => P.T.runState() === 'idle' && P.vbat() > 4.1 && P.soc() > 0.99, 4000);
+      const swapMs = Math.round(performance.now() - t0);
+      await P.wait(300);
+      const ground = { state: P.T.runState(), soc: P.soc(), vbat: P.vbat(), hint: P.hint(), toast: P.toast(), armed: !!window._sim.coreState().armed };
+      const armed = await P.arm();
+      window._sim.setTestStick({ r: 0, p: 0, y: 0, t: 0.5 });
+      const began = await P.until(() => P.T.runState() === 'running', 5000);
+      const socBegin = P.soc();
+      return JSON.stringify({ down, full: !!full, swapMs, ground, armed, began, socBegin });`);
+    console.log('run 2: ' + JSON.stringify(r));
+    assert.ok(r.full, 'the pack full again once down and ready: ' + JSON.stringify(r.ground));
+    assert.equal(r.ground.vbat.toFixed(1), '4.2', `vbat reads 4.2 before the takeoff (${r.ground.vbat})`);
+    assert.equal(r.ground.hint, '', 'and no pack hint');
+    assert.notEqual(r.ground.toast, 'NEW PACK', 'silently');
+    assert.ok(r.armed.armed, `armed again (${r.armed.ms} ms)`);
+    assert.ok(r.began, 'the next run begins');
+    assert.ok(r.socBegin > 0.99, `on the full pack (soc ${r.socBegin})`);
+
+    // That run flown a few seconds (the pack used), run out, landed and
+    // disarmed: full again.
+    const socRun2 = r.socBegin;
+    r = await run(`
+      await P.wait(2500);
+      const used = P.soc();
+      P.T.step(null, ${RUN_S} - P.T.runTime() + 0.01);
+      const down = await P.landDisarm();
+      const full = await P.until(() => P.T.runState() === 'idle' && P.soc() > 0.99 && P.soc() > used + 0.003, 4000);
+      window._sim.setTestStick(null);
+      return JSON.stringify({ used, down, full: !!full, soc: P.soc(), vbat: P.vbat(), state: P.T.runState() });`);
+    console.log('run 3: ' + JSON.stringify(r));
+    assert.ok(r.used < socRun2 - 0.003, `the pack used in the run (soc ${socRun2} to ${r.used})`);
+    assert.ok(!r.down.armed && !r.down.air, 'down and disarmed: ' + JSON.stringify(r.down));
+    assert.ok(r.full, `full again (soc ${r.soc}, ${r.state})`);
+    assert.equal(r.vbat.toFixed(1), '4.2');
   } finally {
     try { if (ws) ws.close(); } catch (e) { /* ignore */ }
     killTree(child);

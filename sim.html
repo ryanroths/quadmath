@@ -4955,6 +4955,9 @@ let BATT_FULL=4.2,BATT_EMPTY=3.5;
 let BATT_WARN=3.5,BATT_CRIT=3.3;
 let battHoverS=180,battSagDrop=0.25;
 let battCharge=1,battV=BATT_FULL;
+// The pack has been flown (armed in the air) since it was last fresh: the
+// fresh-pack rule's flag (fsPackTick). Cleared where a pack is made fresh.
+let packFlown=false;
 // The House's backyard, page-side (yardWatch below): edge states, cleared on
 // every placement, so a respawn or a map change starts in the yard, dry.
 // armHold: the pool's motor cut on the bf core with a radio (yardHoldArm).
@@ -4967,8 +4970,10 @@ function resetSpawnPos(){
   return startPad(t||{gates:[]});
 }
 function placeQuadAt(x,y,z,yaw,opts){
-  // A fresh pack after an arm: a second pack started.
-  if(opts&&opts.freshPack&&countPings.has('arm'))countNote('pack2');
+  // A fresh pack after an arm: a second pack started. Not the fresh-pack
+  // rule's own swap between runs (auto): pack2 is a pack the pilot chose.
+  if(opts&&opts.freshPack&&!opts.auto&&countPings.has('arm'))countNote('pack2');
+  if(opts&&opts.freshPack)packFlown=false;
   state.pos.set(x,Math.max(0.15,y),z);state.vel.set(0,0,0);state.q.identity();
   stuckState={};turtleFailed=false;turtleRetryWait=false;
   // The touchdown latch lets go; a fresh pack's hover is the seed's again.
@@ -5003,8 +5008,11 @@ function placeQuadAt(x,y,z,yaw,opts){
 // Retry, Next and R), and a Daily, Boards or sprint run (Fly, R). On the bf core
 // placeQuadAt(..., FRESH) reinits sim-core with a full SoC; the js core's
 // battery refills. Freestyle keeps its draining pack on the bf core: R there
-// respawns on the same pack, and P (newPack) swaps it.
+// respawns on the same pack, and P (newPack) swaps it. A timed freestyle run
+// starts on a full pack all the same (fsPackTick): a pack flown since it was
+// fresh swaps (AUTO_FRESH) once the run is ready and the quad is down.
 const FRESH={freshPack:true};
+const AUTO_FRESH={freshPack:true,auto:true};
 // A sprint too: R (and P) is a new attempt from its pad.
 function attemptTrack(){return isDailyTrackId(activeTrackId)||isWeeklyTrackId(activeTrackId)||isSprintTrackId(activeTrackId);}
 function freestyleOnBf(){return core.kind==='bf'&&(isFreestyleTrackId(activeTrackId)||activeTrackId==='freestyle');}
@@ -5084,7 +5092,7 @@ function newPack(){
 // instead, on the board it flew its 60 s on. The result is a toast: nothing
 // waits on the pilot, and the race offer waits for the run (tickRaceOffer).
 const FS_READY_LAND_MS=500;
-const fsRun={landMs:0,acro:false,map:'',build:null,core:'',shown:null,geoMap:'',geo:'',info:''};
+const fsRun={landMs:0,acro:false,map:'',build:null,core:'',shown:null,geoMap:'',geo:'',info:'',stale:false,staleSaid:false};
 // No timed run begins from a held, lined-up flying start (rulings
 // 2026-12-08, 2026-12-14): once any clock-holder has held the flight off the
 // ground (holdBegins, watchTuneHold, openNamedBoard), neither the 60 s
@@ -5170,6 +5178,9 @@ function fsRunTick(ms){
     if(fsRun.landMs>=FS_READY_LAND_MS)tricks.runReady();
   }else if(cs.armed&&inTheAir()&&!threeD&&!replayOn&&!builderOn){
     if(heldStart.on)sayHeldStart(true); // not from a held flying start: down first
+    // Nor on a flown pack, armed since the last run (fsPackTick sets stale):
+    // disarmed on the ground first, where the pack swaps.
+    else if(fsRun.stale){if(!fsRun.staleSaid){fsRun.staleSaid=true;toast(STALE_PACK_TOAST);}}
     else{
       const mode=fsMode();
       // An Angle run flies the Angle line, on the bf core only (rulings
@@ -5188,6 +5199,28 @@ function fsRunTick(ms){
     const mode=fsMode(),key=fsKey(mode),info=key+'|'+core.kind;
     if(info!==fsRun.info){fsRun.info=info;tricks.setRunInfo(mode==='angle'&&core.kind!=='bf'?{}:{key,medal:medalKey(currentMap,mode),map:currentMap,mode});}
   }
+}
+// The fresh-pack rule (owner, 2026-12-14): every timed freestyle run, Angle
+// and Acro on either core, starts on a full pack. A pack flown since it was
+// fresh (packFlown) swaps once the run is ready (idle) and the quad is down,
+// where a run could begin, silently (no toast, no pack2 count). On the bf
+// core a swap is a respawn in place that reboots Betaflight disarmed, so it
+// waits for a disarmed quad that is upright and off a slide (Easy disarms on
+// landing by itself); landed armed (a switch), the next run waits instead
+// (fsRun.stale: DISARM FOR A NEW PACK). The js core refills its own pack,
+// armed or not. Each step of the core, after fsRunTick: a takeoff's begin
+// reads the flag from before it, then the flight sets it.
+const STALE_PACK_TOAST='DISARM FOR A NEW PACK';
+function fsPackTick(){
+  if(!tricks)return;
+  const down=!inTheAir();
+  if(down)fsRun.staleSaid=false;
+  if(packFlown&&down&&tricks.isActive()&&tricks.runState()==='idle'&&!(coach&&coach.isActive())&&!threeD&&!replayOn&&!builderOn&&(fsMode()!=='angle'||core.kind==='bf')){
+    if(core.kind==='js'){battCharge=1;battV=BATT_FULL;packFlown=false;}
+    else if(!coreArmed()&&bodyUpZ(cs.quaternion)>=EASY_TURTLE_UP_Z&&!slideHoldOn())placeQuadAt(state.pos.x,state.pos.y,state.pos.z,curHeading(),AUTO_FRESH);
+  }
+  if(cs.armed&&inTheAir())packFlown=true;
+  fsRun.stale=packFlown&&core.kind==='bf';
 }
 // A run's end: its medal kept, its counts, and one toast (RUN 420 · BEST
 // 440 · SILVER · GOLD AT 500: the Rig on Angle), none for an early end that
@@ -7918,7 +7951,10 @@ function updateOSD(){
     if(!battLine)battLine='<br>BATT OFF';
     else if(battV<=BATT_CRIT)battLine+=' <span class="land-now">LAND NOW</span>';
   }
-  syncPackHint((CFG.battSimOn||cs.kind==='bf')&&battV<=BATT_WARN&&!replayOn);
+  // Not while a timed freestyle run flies: it started on a full pack
+  // (fsPackTick), and a punch sags a full Air65 under BATT_WARN in seconds.
+  // LAND NOW and the BATT colour stay.
+  syncPackHint((CFG.battSimOn||cs.kind==='bf')&&battV<=BATT_WARN&&!replayOn&&!(tricks&&tricks.runState()==='running'));
   osdTL.innerHTML=`<span class="osd-spd${spd?'':' off'}">SPD ${spd||''}</span><br>ALT ${alt} m${battLine}`;
   // Which core flies, always: JS CORE whenever Betaflight is not flying (the
   // 85, which has no sim-core plant, ?core=js, or the bf core still loading or
@@ -9451,6 +9487,10 @@ function applyPackFromBuild(b){
   const pack=batteryFromBuild(b);
   BATT_FULL=pack.full;BATT_EMPTY=pack.empty;BATT_WARN=pack.warn;BATT_CRIT=pack.crit;
   battHoverS=pack.hoverS;battSagDrop=pack.sagDrop;
+  // The js core's pack refills here; a bf core's is the plant's, and a class
+  // core flown before comes back on the pack it had: not full, it counts as
+  // flown (fsPackTick swaps it before a run).
+  packFlown=core.kind==='bf'&&cs.kind==='bf'&&cs.soc!=null&&cs.soc<0.99;
   battCharge=1;battV=BATT_FULL;
 }
 function shareTrackParam(){
@@ -12504,6 +12544,7 @@ function stepCore(frameMs,now){
   tickHeldStart(simClockMs-simAtMs);
   tickRaceOffer(simClockMs-simAtMs);
   fsRunTick(simClockMs-simAtMs);
+  fsPackTick();
   if(runActive&&core.kind==='js')runSawJs=true;
   if(runActive&&core.kind==='js')runPhysMask|=physOffMask();
   armFxWatch();
@@ -12734,6 +12775,7 @@ function bfSpawn(pos,q,opts){
   const world=sig!==b.worldSigSent?bfWorld():null;
   b.worldSigSent=sig;
   core.respawn(pos,q,{freshPack:!!(opts&&opts.freshPack),world});
+  if(world)packFlown=false; // a world sent is a configure: a full pack
   core.setMode(flightMode);
   bfSyncMode();
   portalInside=null;
@@ -12752,6 +12794,7 @@ function bfWorldWatch(now){
   if(sig===b.worldSigSent)return;
   b.worldSigSent=sig;
   core.respawn({...cs.position},{...cs.quaternion},{world:bfWorld()});
+  packFlown=false; // a configure: a full pack
   core.setMode(flightMode);
 }
 function bfWanted(){return CORE_KIND==='bf'&&!!BF_CLASSES[droneType];}

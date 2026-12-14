@@ -13,7 +13,8 @@
 //     run while the quad stays up. The best and the medal are stored once,
 //     at the end.
 //   - Landed and disarmed: ready again; the line BEST n · BRONZE · SILVER AT
-//     400.
+//     400; the pack the run flew on swapped for a full one before the next
+//     takeoff (the fresh-pack rule, sim.html fsPackTick).
 //   - A second run (the Angle line) switched to Acro is voided (rulings
 //     2026-12-13): RUN ENDED · MODE CHANGED said, nothing on the Acro
 //     board, and no run begins until the quad has been down (LAND TO START
@@ -289,6 +290,8 @@ test('the freestyle run on the page: the line before, in and after a run; the ra
     // Landed and disarmed: ready again, the best and the medal on the line.
     await landAndDisarm();
     s = await until(async () => { const v = await snap(); return v.state === 'idle' ? v : null; }, 5000, 'ready');
+    const flownSoc = await evaluate(ws, 'window._sim.coreState().soc');
+    await until(async () => (await evaluate(ws, '(() => { const c = window._sim.coreState(); return c.soc > 0.99 && c.battV > 4.1 && !c.armed; })()')) || null, 5000, 'a full pack before the next takeoff (soc ' + flownSoc + ' after the run)');
     const nx2 = nextMedal('rig', 'angle', live, rank);
     assert.equal(s.line, ['BEST ' + formatScoreFull(live), MEDAL_NAMES[rank]].concat(nx2 ? [MEDAL_NAMES[nx2.rank] + ' AT ' + formatScoreFull(nx2.at)] : []).join(' · '));
 

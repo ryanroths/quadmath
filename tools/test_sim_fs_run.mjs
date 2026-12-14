@@ -536,3 +536,109 @@ test('sim.html: the idle line is empty in Angle on the js core, the medal line o
   p.fsRunTick(16);
   assert.equal(p.tricks.runHudLine(), 'BRONZE AT ' + medalLines('rig', 'acro')[0].toLocaleString('en-US'), 'Acro on the js core: its line');
 });
+
+// The fresh-pack rule (owner, 2026-12-14): every timed freestyle run starts
+// on a full pack. sim.html's fsPackTick, each step after fsRunTick: a pack
+// flown since it was fresh swaps once the run is ready and the quad is
+// down; on the bf core a respawn in place (AUTO_FRESH: no toast, no pack2),
+// only disarmed and upright; landed armed, the next run waits (DISARM FOR A
+// NEW PACK); the js core refills, armed or not, where a run could begin.
+function packRun(o = {}) {
+  const placed = [];
+  let p = null;
+  p = pageRun({
+    lines: ['const STALE_PACK_TOAST=', 'const AUTO_FRESH='], fns: ['fsPackTick'], ret: 'fsPackTick',
+    own: {
+      coreArmed: () => !!p.page.cs.armed, bodyUpZ: () => p.page.upZ, EASY_TURTLE_UP_Z: 0.5, slideHoldOn: () => !!p.page.slide,
+      curHeading: () => 0.3, state: { pos: { x: 1, y: 2, z: 3 } }, BATT_FULL: 4.2,
+      placeQuadAt: (x, y, z, yaw, opts) => { placed.push(opts); if (opts && opts.freshPack) p.page.packFlown = false; },
+      ...(o.own || {}),
+    },
+  });
+  Object.assign(p.page, { packFlown: false, upZ: 1, slide: false, battCharge: 0.3, battV: 3.45 }, o.page || {});
+  const step = (ms) => { for (let t = 0; t < ms; t += 16) { p.tickHeldStart(16); p.fsRunTick(16); p.fsPackTick(); } };
+  const runOut = () => p.tricks.step(null, RUN_S - p.tricks.runTime() + 0.01);
+  return { ...p, placed, step, runOut };
+}
+
+test('sim.html: the fresh-pack rule (bf): a flown pack swaps once the run is ready, down and disarmed, silently; landed armed, no run on it (DISARM FOR A NEW PACK)', () => {
+  const p = packRun();
+  p.step(16);
+  assert.equal(p.tricks.runState(), 'running', 'a takeoff on a fresh pack: a run (the flag read from before it)');
+  assert.equal(p.page.packFlown, true, 'then flown');
+  p.runOut();
+  p.step(16);
+  assert.equal(p.tricks.runState(), 'done');
+  p.page.air = false; p.step(600);
+  assert.equal(p.tricks.runState(), 'idle', 'ready, landed armed');
+  assert.deepEqual(p.placed, [], 'no swap under an armed quad (a reboot would disarm it)');
+  p.page.air = true; p.step(160);
+  assert.equal(p.tricks.runState(), 'idle', 'no run on the flown pack');
+  const said = () => p.toasts.filter((x) => x === 'DISARM FOR A NEW PACK').length;
+  assert.equal(said(), 1, 'said once in the air: ' + JSON.stringify(p.toasts));
+  const n = p.toasts.length;
+  p.page.air = false; p.page.upZ = 0.2; p.page.cs = { armed: false }; p.step(160);
+  assert.deepEqual(p.placed, [], 'tipped: none (no free righting)');
+  p.page.upZ = 1; p.page.slide = true; p.step(32);
+  assert.deepEqual(p.placed, [], 'on a slide: none');
+  p.page.slide = false; p.step(16);
+  assert.equal(p.placed.length, 1, 'down, disarmed, upright: one swap');
+  assert.deepEqual(p.placed[0], { freshPack: true, auto: true }, 'the auto one');
+  p.step(160);
+  assert.equal(p.placed.length, 1, 'once');
+  assert.equal(p.toasts.length, n, 'silent');
+  p.page.cs = { armed: true }; p.page.air = true; p.step(16);
+  assert.equal(p.tricks.runState(), 'running', 'the next run, on the fresh pack');
+  assert.equal(said(), 1);
+});
+
+test('sim.html: the fresh-pack rule: nothing for a pack never flown or out of free flight; R in the run ends it and the pack swaps at the ready', () => {
+  let p = packRun();
+  p.page.air = false; p.page.cs = { armed: false }; p.step(600);
+  assert.deepEqual(p.placed, [], 'never flown (a pack set by hand stays: R keeps it)');
+  p = packRun();
+  p.step(16); p.runOut(); p.step(16);
+  p.tricks.setActive(false, 'rig');
+  p.page.air = false; p.page.cs = { armed: false }; p.step(600);
+  assert.deepEqual(p.placed, [], 'out of free flight: no run, no swap');
+  p.tricks.setActive(true, 'rig'); p.step(16);
+  assert.equal(p.placed.length, 1, 'back in free flight, down: swapped before a run');
+  p = packRun();
+  p.step(16);
+  p.tricks.noteReset();
+  p.page.air = false; p.page.cs = { armed: false }; p.step(32);
+  assert.equal(p.tricks.runState(), 'idle');
+  assert.equal(p.placed.length, 1, 'R mid-run: the run ends, the flown pack swaps at the ready');
+});
+
+test('sim.html: the fresh-pack rule (js core): an Acro run\'s flown pack refills down, armed or not; none in Angle (no run there)', () => {
+  let p = packRun({ own: { qp: { flightMode: 'acro' } } });
+  p.page.core = { kind: 'js' };
+  p.step(16);
+  assert.equal(p.tricks.runState(), 'running');
+  p.runOut(); p.step(16);
+  p.page.air = false; p.step(600);
+  assert.equal(p.tricks.runState(), 'idle');
+  assert.equal(p.page.battCharge, 1, 'refilled, armed on the ground');
+  assert.equal(p.page.battV, 4.2);
+  assert.equal(p.page.packFlown, false);
+  assert.deepEqual(p.placed, [], 'no respawn on the js core');
+  p.page.air = true; p.step(16);
+  assert.equal(p.tricks.runState(), 'running', 'the next run');
+  assert.deepEqual(p.toasts.filter((x) => x === 'DISARM FOR A NEW PACK'), [], 'never held on the js core');
+  p = packRun();
+  p.page.core = { kind: 'js' };
+  p.step(160);
+  assert.equal(p.page.packFlown, true);
+  p.page.air = false; p.step(600);
+  assert.equal(p.page.battCharge, 0.3, 'Angle on the js core: no run, no refill');
+});
+
+test('sim.html: fsPackTick each step after fsRunTick; no pack hint while a timed run flies; the flag cleared where a pack is made full', () => {
+  const src = readFileSync(new URL('../sim.html', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+  assert.ok(src.includes('  fsRunTick(simClockMs-simAtMs);\n  fsPackTick();\n'), 'after fsRunTick');
+  assert.ok(src.includes("syncPackHint((CFG.battSimOn||cs.kind==='bf')&&battV<=BATT_WARN&&!replayOn&&!(tricks&&tricks.runState()==='running'));"), 'the hint gated on a running run');
+  assert.ok(src.includes('  if(opts&&opts.freshPack)packFlown=false;'), 'any fresh placement');
+  assert.ok(src.includes('  if(world)packFlown=false; // a world sent is a configure: a full pack'), 'a world resend at a respawn');
+  assert.ok(src.includes("  packFlown=core.kind==='bf'&&cs.kind==='bf'&&cs.soc!=null&&cs.soc<0.99;"), 'a class core back on a used pack counts as flown');
+});
