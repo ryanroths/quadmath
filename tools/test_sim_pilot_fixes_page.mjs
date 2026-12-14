@@ -216,9 +216,16 @@ const PAGE = `(() => {
       trickHud: document.querySelector('#trickHud .show') && shown(document.getElementById('trickHud')) ? rect(document.getElementById('trickHud')) : null };
   }
   // A nearly empty pack where the quad stands (as tools/test_sim_fresh_pack.mjs).
-  async function lowPack(soc, v) {
+  // The pack hint's own rules, out of a timed run: in free flight a takeoff
+  // starts one, no hint shows while it flies, and a flown pack swaps before
+  // the next (sim.html fsPackTick; tools/test_sim_fresh_pack.mjs). So the
+  // timed runs are off (the tricks, as out of free flight) unless runs; on
+  // the ground the pack is first a fresh one, never flown, so it stays.
+  async function lowPack(soc, v, runs = false) {
+    if (window._tricks) window._tricks.setActive(runs);
     if (s.core() === 'bf') {
       const cs = s.coreState();
+      if (!cs.airborne) s.placeQuadAt(-cs.position.y * 3.5, cs.position.z * 3.5, -cs.position.x * 3.5, undefined, { freshPack: true });
       s.bfCore().sim.reinit({ battery: { soc, vbatFiltered: v } });
       s.placeQuadAt(-cs.position.y * 3.5, cs.position.z * 3.5, -cs.position.x * 3.5);
     } else s.jsPack(soc);
@@ -669,7 +676,10 @@ for (const [w, h] of [[844, 390], [667, 375], [390, 844]]) {
       await run(b, `s.setTestStick({ r: 0, p: 0, y: 0, t: 0 }); await P.heldLow(); s.setTestStick({ r: 0, p: 0, y: 0, t: 0.5 });
         for (let i = 0; i < 100 && !P.snap().land; i++) await P.wait(100); return JSON.stringify(1);`);
       const inAir = await run(b, `const a = P.snap(); P.key('p'); await P.wait(250); a.after = P.snap(); return JSON.stringify(a);`);
+      // Landed: the timed runs back on, the run line with the button (a low
+      // pack never flown: no swap).
       await run(b, `s.setTestStick({ r: 0, p: 0, y: 0, t: 0 }); for (let i = 0; i < 100 && (s.coreState().airborne || s.coreState().armed); i++) await P.wait(100);
+        await P.lowPack(0.02, 3.32, true);
         await P.until(() => { const x = P.snap(); return x.hint === 'NEW PACK' && x.hintTap; }); return JSON.stringify(1);`);
       const landed = await run(b, `const a = P.snap(); a.probe = window.__probeHint(); return JSON.stringify(a);`);
       await tap(b, landed.probe.x, landed.probe.y);
@@ -711,9 +721,10 @@ for (const [w, h] of [[844, 390], [667, 375], [390, 844]]) {
       assert.ok(landed.hintRect.b <= h, 'on screen');
       // Upright: the trick score line and the trick call clear of LAND NOW,
       // the pack hint, the card, the touch buttons, the arm hint, the stick
-      // overlay and the sticks.
+      // overlay and the sticks. In the air the timed runs are off (lowPack),
+      // so the run line shows landed only.
       if (h > w) for (const x of [inAir, landed]) {
-        assert.ok(x.portTouch && x.trick, 'upright: the trick column, the run line shown: ' + JSON.stringify([x.portTouch, x.trick]));
+        assert.ok(x.portTouch && (x.trick || x === inAir), 'upright: the trick column, the run line shown: ' + JSON.stringify([x.portTouch, x.trick]));
         for (const k of ['trick', 'trickHud']) {
           const r = x[k];
           if (!r) continue;
