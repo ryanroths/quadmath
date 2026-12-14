@@ -33,6 +33,9 @@
 //     375x812), a touch tablet on its side (1024x768) and a phone on its side
 //     flown on a radio (812x375): no land-* class, no --land-stick, the
 //     footer shown, #osdTR laid out.
+//   - A phone upright at 360x677, a first visit: no toast over the launch
+//     card's buttons from boot on (the core's toasts are not said over it);
+//     the rates toast, said once, waits for the flight.
 // Requires Chrome (CHROME, as tools/test_sim_map_boot.mjs); SKIP_CHROME_BOOT=1
 // skips it all (the Node checks are tools/test_sim_landscape_hud.mjs).
 import test from 'node:test';
@@ -44,6 +47,8 @@ import { dirname, join, extname } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { spawnBrowser } from './browser_guard.mjs';
+import { flipHintText, stuckRespawnText } from '../sim-feel.js';
+import { BF_RATES_TOAST_KEY } from '../sim-rates.js';
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -335,6 +340,8 @@ async function openPage(port, opts) {
     // window.__preFrame(ts): once a frame, before the frame's callbacks.
     await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `(() => { const raf = window.requestAnimationFrame.bind(window); let last = -1;
       window.requestAnimationFrame = (cb) => raf((ts) => { if (ts !== last) { last = ts; const h = window.__preFrame; if (h) { try { h(ts); } catch (e) { window.__preFrameError = String(e && e.stack || e); } } } cb(ts); }); })();` });
+    // opts.init: a script of the test's, before the page's own.
+    if (opts.init) await cdp('Page.addScriptToEvaluateOnNewDocument', { source: opts.init });
     const size = async (W, H) => {
       await cdp('Emulation.setDeviceMetricsOverride', opts.mobile
         ? { width: W, height: H, deviceScaleFactor: 2, mobile: true, screenOrientation: W > H ? { type: 'landscapePrimary', angle: 90 } : { type: 'portraitPrimary', angle: 0 } }
@@ -697,6 +704,120 @@ test('the cards at 751x260 and 812x319, sticks 112 and 168: the first-flight car
     }
     assert.deepEqual(fails, []);
   } finally {
+    await new Promise((r) => server.close(r));
+  }
+});
+
+// Every FLIPPED / STUCK hint a phone on its side on the touch sticks can be
+// told (sim-feel.js flipHintText, stuckRespawnText): Easy and not, armed and
+// not, the js and bf cores, a diff with and without a turtle switch, 3D.
+const FLIP_TEXTS = [...new Set([
+  ...[false, true].flatMap((easy) => [false, true].flatMap((armed) => ['js', 'bf'].flatMap((core) => [0, 5].flatMap((flipAux) => [false, true].map((stuck) =>
+    flipHintText({ touch: true, easy, armed, core, flipAux, stuck, upZ: -1, clearanceM: 0 })))))),
+  flipHintText({ touch: true, easy: true, stuck: true, upZ: 0.9, clearanceM: 0 }),
+  flipHintText({ touch: true, threeD: true }), stuckRespawnText({ touch: true }),
+])];
+
+test('the FLIPPED toast at 751x260, 812x319 and 667x319, sticks 112 and 168, in free flight and over a loop\'s result: each hint whole on the screen, out of the stick zones, clear of the result panel', { timeout: 20 * 60 * 1000 }, async (t) => {
+  if (process.env.SKIP_CHROME_BOOT === '1') { t.skip('SKIP_CHROME_BOOT'); return; }
+  t.diagnostic('hints: ' + JSON.stringify(FLIP_TEXTS));
+  const rigLoop = readTrack('rig-loop');
+  const { server, port } = await serveRoot();
+  // The rates toast said already (it waits for free flight, and would come
+  // up mid-sweep).
+  const P = await openPage(port, { view: RYAN, mobile: true, storage: phoneStorage({ quadmath_pilotName: 'LANDTEST', [BF_RATES_TOAST_KEY]: 'cruise' }) });
+  try {
+    await P.tap('#menuFly');
+    await sleep(800);
+    await P.tap('#menuLayer .fly-map.on');
+    await P.until(`!document.body.classList.contains('menu-open')`, 15000, 'flying');
+    await P.evaluate(`${RUN}.then(() => true)`);
+    const fails = [];
+    const sweep = async (what) => {
+      for (const [W, H] of [RYAN, [812, 319], [667, 319]]) {
+        await P.resize(W, H);
+        for (const px of [112, 168]) {
+          await P.sticks(px, 2);
+          for (const m of FLIP_TEXTS) {
+            await P.evaluate(`(window._sim.feelToast(${JSON.stringify(m)}), true)`);
+            await P.frames(3);
+            for (const e of await P.check({})) { fails.push(`${what} ${W}x${H} stick ${px} "${m}": ${e}`); t.diagnostic(fails[fails.length - 1]); }
+          }
+        }
+      }
+      await P.resize(...RYAN);
+      await P.sticks(112, 2);
+      await P.until(`!window.__lh.toastUp()`, 5000, what + ': the last hint gone');
+    };
+    await sweep('free flight');
+    // A loop to its finish (as the loops case), then the hints over its result.
+    await P.evaluate(`(window._sim.flyPickedTrack('rig', 'rig-loop'), true)`);
+    await P.until(`String(window._sim.track()) === 'rig-loop' && !window._sim.coreState().armed`, 30000, 'on the Rig Loop\'s pad');
+    await P.frames(3);
+    await P.evaluate(`window.__run.start(${JSON.stringify(rigWaypoints(rigLoop))}, 1)`);
+    assert.ok(await P.armUp(), 'armed: ' + JSON.stringify(await P.state()));
+    await P.until(`window.__run.flight.over`, 600000, 'the Rig Loop\'s finish');
+    await P.until(`!window.__lh.toastUp() && document.body.classList.contains('land-res')`, 8000, 'the result panel, the finish toast gone');
+    await sweep("over the loop's result");
+    // A sprint (its result one line more: the panel's top higher).
+    await P.evaluate(`(window._sim.flyPickedTrack('rig', 'rig-sprint'), true)`);
+    await P.until(`String(window._sim.track()) === 'rig-sprint' && !window._sim.coreState().armed`, 30000, "on the Rig Sprint's pad");
+    await P.frames(3);
+    await P.evaluate(`window.__run.start(${JSON.stringify(rigWaypoints(readTrack('rig-sprint')))}, 1)`);
+    assert.ok(await P.armUp(), 'armed: ' + JSON.stringify(await P.state()));
+    await P.until(`window.__run.flight.over`, 600000, "the Rig Sprint's finish");
+    await P.until(`!window.__lh.toastUp() && document.body.classList.contains('land-res')`, 8000, "the sprint's result panel, the finish toast gone");
+    t.diagnostic('the sprint result: ' + (await P.state()).lap);
+    await sweep("over the sprint's result");
+    assert.deepEqual(fails, []);
+  } finally {
+    await P.close();
+    await new Promise((r) => server.close(r));
+  }
+});
+
+// Every toast from the page's first script on: its text, whether it is up
+// (its own opacity), its box, and the launch card's buttons then (the menu
+// open). __bootToasts.over: a toast up over one of them.
+const BOOT_TOASTS = `(() => { const log = window.__bootToasts = { all: [], over: [] };
+  const box = (el) => { const r = el.getBoundingClientRect(); return { l: Math.round(r.left), t: Math.round(r.top), r: Math.round(r.right), b: Math.round(r.bottom) }; };
+  const inter = (a, b) => Math.min(a.r, b.r) - Math.max(a.l, b.l) > 1 && Math.min(a.b, b.b) - Math.max(a.t, b.t) > 1;
+  const look = () => { const t = document.getElementById('toast'); if (!t || t.style.opacity !== '1' || !t.textContent) return;
+    const menu = document.body.classList.contains('menu-open'), tb = box(t);
+    log.all.push([Math.round(performance.now()), t.textContent, menu]);
+    if (!menu) return;
+    for (const b of document.querySelectorAll('#startMenu button, #menuLayer button')) {
+      const cs = getComputedStyle(b), bb = box(b);
+      if (cs.display === 'none' || cs.visibility === 'hidden' || bb.r - bb.l < 2) continue;
+      if (inter(tb, bb)) log.over.push([t.textContent, b.id || b.textContent.trim(), tb, bb]);
+    } };
+  document.addEventListener('DOMContentLoaded', () => { const t = document.getElementById('toast');
+    if (t) new MutationObserver(look).observe(t, { childList: true, characterData: true, subtree: true, attributes: true }); });
+})();`;
+
+test('a phone upright at 360x677, a first visit: no toast over the launch card (Fly) from boot on; the rates toast waits for the flight', { timeout: 10 * 60 * 1000 }, async (t) => {
+  if (process.env.SKIP_CHROME_BOOT === '1') { t.skip('SKIP_CHROME_BOOT'); return; }
+  const { server, port } = await serveRoot();
+  const P = await openPage(port, { view: [360, 677], mobile: true, storage: {}, init: BOOT_TOASTS });
+  try {
+    // The core loads behind the launch card: give its toasts (and the rates
+    // toast, 4 s) their time.
+    await P.until(`document.body.classList.contains('menu-open')`, 10000, 'the launch card');
+    await sleep(9000);
+    let log = await P.evaluate(`JSON.stringify(window.__bootToasts)`);
+    log = JSON.parse(log);
+    t.diagnostic('over the launch card: ' + JSON.stringify(log.all));
+    assert.deepEqual(log.over, [], 'no toast over a launch card button');
+    assert.ok(!log.all.some(([, m]) => /^RATES: /.test(m)), 'the rates toast not spent on the launch card: ' + JSON.stringify(log.all));
+    await P.tap('#menuFly');
+    await sleep(800);
+    await P.tap('#menuLayer .fly-map.on');
+    await P.until(`!document.body.classList.contains('menu-open')`, 15000, 'flying');
+    await P.until(`window.__bootToasts.all.some(([, m, menu]) => !menu && m === 'RATES: CRUISE — change in Tune')`, 15000, 'the rates toast in flight');
+    log = JSON.parse(await P.evaluate(`JSON.stringify(window.__bootToasts)`));
+    assert.equal(log.all.filter(([, m]) => /^RATES: /.test(m)).length, 1, 'said once: ' + JSON.stringify(log.all));
+  } finally {
+    await P.close();
     await new Promise((r) => server.close(r));
   }
 });

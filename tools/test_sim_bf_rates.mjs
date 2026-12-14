@@ -452,7 +452,7 @@ test('sim.html: one way to Betaflight for rates, importCliToBf; applied on boot,
   assert.ok(extract(html, 'bfInputKind').includes("gpConnected?(padIsRadio({id:gpName})?'radio':'gamepad'):(touchCtl&&touchCtl.enabled?'touch':'keyboard')"));
   const note = extract(html, 'bfRatesNote');
   assert.ok(note.includes('if(said===what)return;') && note.includes('localStorage.setItem(BF_RATES_TOAST_KEY,what)'));
-  assert.ok(note.includes("if(toastEl.style.opacity==='1'){bfRatesToastTimer=setTimeout(say,700);return;}"), 'it waits for no other toast');
+  assert.ok(note.includes("if(toastEl.style.opacity==='1'||menuUp()||(coach&&coach.isActive())){bfRatesToastTimer=setTimeout(say,700);return;}"), 'it waits for no other toast, the menu (the launch card) to close and no Coach drill');
   assert.ok(note.includes("toast(what==='js'?BF_RATES_SAVED_TOAST:bfRatesDefaultToast(bfInputKind()),{ms:4000});"));
   assert.ok(extract(html, 'bfApplyRates').split('bfRatesNote();').length - 1 === 2);
   // The js core's saved rates, carried once.
