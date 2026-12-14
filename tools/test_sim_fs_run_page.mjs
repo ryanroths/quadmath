@@ -2,7 +2,7 @@
 // Headless Chrome: the freestyle run on the page (sim.html fsRunTick,
 // fsRunResult; sim-tricks.js beginRun, the HUD's run line).
 //   - Desktop, keyboard, the Rig on the bf core, Angle. Before a takeoff the
-//     HUD's line is BRONZE AT 85. The takeoff starts a run on the board
+//     HUD's line is BRONZE AT 110. The takeoff starts a run on the board
 //     f.rig.<geometry>.65.angle.p<PHYS_VER>.s<SCORE_VER> (the Angle line);
 //     the line is the clock and the run's score, the live combo in it.
 //   - The race offer is held while the run flies: past 30 s in the air it is
@@ -231,7 +231,7 @@ test('the freestyle run on the page: the line before, in and after a run; the ra
     let s = await until(async () => { const v = await snap(); return v.line ? v : null; }, 10000, 'the HUD line');
     assert.equal(s.state, 'idle');
     assert.equal(s.mode, 'angle', 'the keyboard flies Angle');
-    assert.equal(s.line, 'BRONZE AT 85');
+    assert.equal(s.line, 'BRONZE AT 110');
 
     // The takeoff starts a run on the Rig's Angle board for the 65.
     s = await takeOff(1.0);
@@ -246,7 +246,7 @@ test('the freestyle run on the page: the line before, in and after a run; the ra
     assert.ok(pts.every((p) => p > 0), 'each pays: ' + pts);
     s = await snap();
     const live = s.score;
-    assert.ok(live >= 85, 'a bronze run: ' + live);
+    assert.ok(live >= 110, 'a bronze run: ' + live);
     await until(async () => { const v = await snap(); return v.line.endsWith(' · ' + formatScoreFull(live)) ? v : null; }, 5000, 'the live combo on the line');
 
     // The race offer is held while the run flies: due past 30 s in the air,

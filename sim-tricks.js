@@ -209,10 +209,10 @@ export const PROX_TOUCH_M = 0.05;
 // (recordMedal never lowers one).
 export const MEDAL_LINES = Object.freeze({
   angle: Object.freeze({
-    rig: Object.freeze([85, 400, 500]),
-    house: Object.freeze([75, 450, 575]),
-    depot: Object.freeze([80, 375, 425]),
-    bando: Object.freeze([100, 475, 600]),
+    rig: Object.freeze([110, 400, 500]),
+    house: Object.freeze([80, 425, 575]),
+    depot: Object.freeze([80, 375, 450]),
+    bando: Object.freeze([100, 475, 575]),
     playground: Object.freeze([130, 275, 425]),
   }),
   acro: Object.freeze({

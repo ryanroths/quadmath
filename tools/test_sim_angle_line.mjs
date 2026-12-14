@@ -580,5 +580,5 @@ test('the Angle board key carries SCORE_VER; Acro keys do not', () => {
   const s = T.emptyStore();
   assert.equal(T.recordRun(s, T.runBoardKey('playground', 'deadbeef', 65, 'angle', 9), 130), true, 'a key the store keeps');
   assert.deepEqual({ playground: [...T.medalLines('playground', 'angle')], rig: [...T.medalLines('rig', 'angle')], depot: [...T.medalLines('depot', 'angle')], house: [...T.medalLines('house', 'angle')], bando: [...T.medalLines('bando', 'angle')] },
-    { playground: [130, 275, 425], rig: [85, 400, 500], depot: [80, 375, 425], house: [75, 450, 575], bando: [100, 475, 600] });
+    { playground: [130, 275, 425], rig: [110, 400, 500], depot: [80, 375, 450], house: [80, 425, 575], bando: [100, 475, 575] });
 });

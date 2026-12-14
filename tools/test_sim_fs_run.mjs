@@ -40,14 +40,14 @@ const box = (x0, y0, z0, x1, y1, z1, tag) => {
   return b;
 };
 
-test('medal lines per mode and map: Angle the round-4 Angle line (Playground 130 / 275 / 425, Rig 85 / 400 / 500, Warehouse 80 / 375 / 425, House 75 / 450 / 575, Bando 100 / 475 / 600); no lines, no medal', () => {
+test('medal lines per mode and map: Angle the round-4 Angle line (Playground 130 / 275 / 425, Rig 110 / 400 / 500, Warehouse 80 / 375 / 450, House 80 / 425 / 575, Bando 100 / 475 / 575); no lines, no medal', () => {
   assert.deepEqual(MEDAL_NAMES, ['', 'BRONZE', 'SILVER', 'GOLD']);
   // Owner rulings 2026-12-10 (notes/freestyle-board/angle-touch/round4-report.md C).
   assert.deepEqual([...medalLines('playground', 'angle')], [130, 275, 425]);
-  assert.deepEqual([...medalLines('rig', 'angle')], [85, 400, 500]);
-  assert.deepEqual([...medalLines('depot', 'angle')], [80, 375, 425]);
-  assert.deepEqual([...medalLines('house', 'angle')], [75, 450, 575]);
-  assert.deepEqual([...medalLines('bando', 'angle')], [100, 475, 600]);
+  assert.deepEqual([...medalLines('rig', 'angle')], [110, 400, 500]);
+  assert.deepEqual([...medalLines('depot', 'angle')], [80, 375, 450]);
+  assert.deepEqual([...medalLines('house', 'angle')], [80, 425, 575]);
+  assert.deepEqual([...medalLines('bando', 'angle')], [100, 475, 575]);
   assert.equal(mapIsIndoor('playground'), false, 'the Playground scores outdoors');
   assert.equal(medalLines('city', 'angle'), null);
   assert.equal(medalLines('toString', 'angle'), null, 'no prototype keys');
@@ -57,7 +57,7 @@ test('medal lines per mode and map: Angle the round-4 Angle line (Playground 130
       assert.ok(l[0] > 0 && l[0] < l[1] && l[1] < l[2], mode + ' ' + map + ' rises');
     }
   }
-  assert.deepEqual([0, 84, 85, 399, 400, 499, 500, 9000].map((s) => medalRank('rig', 'angle', s)), [0, 0, 1, 1, 2, 2, 3, 3]);
+  assert.deepEqual([0, 109, 110, 399, 400, 499, 500, 9000].map((s) => medalRank('rig', 'angle', s)), [0, 0, 1, 1, 2, 2, 3, 3]);
   assert.equal(medalRank('house', 'angle', 575), 3);
   assert.equal(medalRank('house', 'angle', 574), 2);
   assert.equal(medalRank('city', 'angle', 9000), 0);
@@ -79,7 +79,7 @@ test('medal lines per mode and map: Angle the round-4 Angle line (Playground 130
 });
 
 test('the next medal counts from the one held, never below it', () => {
-  assert.deepEqual(nextMedal('rig', 'angle', 0, 0), { rank: 1, at: 85 });
+  assert.deepEqual(nextMedal('rig', 'angle', 0, 0), { rank: 1, at: 110 });
   assert.deepEqual(nextMedal('rig', 'angle', 350, 0), { rank: 2, at: 400 });
   assert.deepEqual(nextMedal('rig', 'angle', 60, 2), { rank: 3, at: 500 }, 'silver held: gold next, whatever this run scored');
   assert.equal(nextMedal('rig', 'angle', 60, 3), null, 'gold held');
@@ -154,7 +154,7 @@ test('the HUD line: before, in, after a run; the live combo in the score; the me
   assert.equal(tr.runHudLine(), want.join(' · '));
   // A medal earned stays on the line, the next past it, after a worse run.
   tr.recordMedal(medal, 2);
-  assert.equal(tr.runHudLine(), 'BEST ' + live.toLocaleString('en-US') + ' · SILVER · GOLD AT 425');
+  assert.equal(tr.runHudLine(), 'BEST ' + live.toLocaleString('en-US') + ' · SILVER · GOLD AT 450');
   // A map with no lines: the best alone.
   tr.setRunInfo({ key: 'f.city.00000000.65.angle.p8', medal: 'm.city.angle', map: 'city', mode: 'angle' });
   assert.equal(tr.runHudLine(), '');
