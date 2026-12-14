@@ -55,9 +55,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // The page viewports, CSS px (see the head of this file).
 const RYAN = [751, 260];
-// Ryan's S25+ in fullscreen (Android, a go-fly tap): its screen, 3120x1440
-// at ~4.0 device px per CSS px (the calibration of RYAN) = 780x360, no bars.
-// An estimate from the screen size: the phone pass's ?vp=1 readout says.
+// Ryan's S25+ in fullscreen (Android, a go-fly tap): 780x360 at DPR 4, no
+// bars. Measured: the ?vp=1 readout on the phone pass (2026-12-14, Chrome).
 const RYAN_FULL = [780, 360];
 const PHONES = [RYAN, [812, 319], [844, 334], [915, 356], [667, 319], RYAN_FULL];
 const STICKS = [72, 112, 168];
