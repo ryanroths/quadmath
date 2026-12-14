@@ -14,9 +14,10 @@
 //     at the end.
 //   - Landed and disarmed: ready again; the line BEST n · BRONZE · SILVER AT
 //     400.
-//   - A second run (the Angle line) switched to Acro is voided: nothing on
-//     the Acro board, and no run begins until the quad has been down (LAND
-//     TO START A RUN). R respawns it: no run toast (RESET says it).
+//   - A second run (the Angle line) switched to Acro is voided (rulings
+//     2026-12-13): RUN ENDED · MODE CHANGED said, nothing on the Acro
+//     board, and no run begins until the quad has been down (LAND TO START
+//     A RUN, after the reason). R respawns it: no run toast (RESET says it).
 //   - A third run, landed: P ends it (pack), the score kept.
 // The run's rules are in tools/test_sim_tricks_run.mjs and the HUD line's
 // states in tools/test_sim_fs_run.mjs (Node). The race offer's own timing
@@ -138,7 +139,7 @@ const SNAP = `JSON.stringify((() => {
     mode: window._qp.flightMode, core: s.core() };
 })())`;
 
-test('the freestyle run on the page: the line before, in and after a run; the race offer held to its time; one toast, the best and the medal at its end; ready once landed; Acro mid-run on the Acro board; R and P end it early', { timeout: 15 * 60 * 1000 }, async (t) => {
+test('the freestyle run on the page: the line before, in and after a run; the race offer held to its time; one toast, the best and the medal at its end; ready once landed; a mode switch mid-run voids it; R and P end it early', { timeout: 15 * 60 * 1000 }, async (t) => {
   if (process.env.SKIP_CHROME_BOOT === '1') { t.skip('SKIP_CHROME_BOOT'); return; }
   const { server, port } = await serveRoot();
   const profile = mkdtempSync(join(tmpdir(), 'qm-fsrun-'));
@@ -291,8 +292,9 @@ test('the freestyle run on the page: the line before, in and after a run; the ra
     const nx2 = nextMedal('rig', 'angle', live, rank);
     assert.equal(s.line, ['BEST ' + formatScoreFull(live), MEDAL_NAMES[rank]].concat(nx2 ? [MEDAL_NAMES[nx2.rank] + ' AT ' + formatScoreFull(nx2.at)] : []).join(' · '));
 
-    // A second run (the Angle line) switched to Acro: voided, none of it on
-    // the Acro board; no run begins in the air (down first). R respawns it.
+    // A second run (the Angle line) switched to Acro: voided, its reason
+    // said, none of it on the Acro board; no run begins in the air (down
+    // first, said after the reason). R respawns it.
     await pilot('off');
     s = await takeOff(1.0);
     assert.equal(s.key, angleKey, 'an Angle takeoff');
@@ -300,12 +302,19 @@ test('the freestyle run on the page: the line before, in and after a run; the ra
     await evaluate(ws, `(window._qp.setFlightMode('acro'), true)`);
     s = await until(async () => { const v = await snap(); return v.state === 'idle' ? v : null; }, 5000, 'voided');
     assert.equal(s.result, null, 'no result');
+    // Back to Angle while voided: idle, so no second void (no run to end).
     await evaluate(ws, `(window._qp.setFlightMode('angle'), true)`);
     await sleep(500);
     s = await snap();
     assert.equal(s.state, 'idle', 'no run from a flying start');
     assert.equal(s.air, true);
-    assert.ok(JSON.parse(await evaluate(ws, 'JSON.stringify(window.__fs.toasts)')).includes('LAND TO START A RUN'), 'down first');
+    {
+      const ts = JSON.parse(await evaluate(ws, 'JSON.stringify(window.__fs.toasts)'));
+      const mc = ts.lastIndexOf('RUN ENDED · MODE CHANGED');
+      assert.ok(mc >= 0, 'the reason said: ' + JSON.stringify(ts));
+      assert.equal(ts.filter((x) => x === 'RUN ENDED · MODE CHANGED').length, 1, 'once: ' + JSON.stringify(ts));
+      await until(async () => (JSON.parse(await evaluate(ws, 'JSON.stringify(window.__fs.toasts)')).lastIndexOf('LAND TO START A RUN') > mc ? true : null), 8000, 'down first, after the reason');
+    }
     const voided = JSON.parse(await evaluate(ws, `localStorage.getItem('${TRICKS_KEY}') || '{}'`));
     assert.equal((voided.runs || {})[acroKey] || 0, 0, 'nothing on the Acro board');
     assert.equal(voided.runs[angleKey], live, 'the Angle best untouched');
@@ -315,7 +324,7 @@ test('the freestyle run on the page: the line before, in and after a run; the ra
     await sleep(800);
     const toastsAll = JSON.parse(await evaluate(ws, 'JSON.stringify(window.__fs.toasts)'));
     assert.ok(toastsAll.includes('RESET'), 'R toasts RESET: ' + JSON.stringify(toastsAll));
-    assert.deepEqual(toastsAll.filter((x) => x.startsWith('RUN ')), [want], 'no run toast for nothing scored: ' + JSON.stringify(toastsAll));
+    assert.deepEqual(toastsAll.filter((x) => /^RUN \d/.test(x)), [want], 'no run toast for nothing scored: ' + JSON.stringify(toastsAll));
 
     // A third run, landed: P ends it, the score kept.
     await until(async () => { const v = await snap(); return v.state === 'idle' ? v : null; }, 10000, 'ready after R');

@@ -455,7 +455,7 @@ test('through createTricks on an Angle run (bf): the detector finds the piers; t
   assert.equal(tr.angleRun(), false);
 });
 
-test('re-keyed to Acro mid-run: an Angle run is voided (mode), its waiting pops dropped; nothing reaches the Acro board', () => {
+test('a mode switch mid-run (voidRun mode): an Angle run is voided, its waiting pops dropped, its line points off the session; nothing reaches the Acro board', () => {
   const E = engine();
   const acro = T.runBoardKey('playground', 'deadbeef', 65, 'acro', 9);
   E.path([[-3.0, 1.2, -9.0], [-11.0, 1.2, -9.0]], 3.0); E.hold(-11.0, 1.2, -9.0, 1.2);
@@ -465,7 +465,9 @@ test('re-keyed to Acro mid-run: an Angle run is voided (mode), its waiting pops 
   E.tr._award('yawspin', { dt: 0.004 }); E.tr._award('dive', { dt: 0.004 });
   assert.ok(E.tr.popQueue().length >= 2, 'one showing, one waiting');
   const shown = E.tr.popText();
-  assert.equal(E.tr.setRunKey(acro), false, 'not re-keyed');
+  const sess = E.tr.session();
+  assert.equal(E.tr.voidRun('mode'), true, 'voided');
+  assert.equal(E.tr.session(), sess - lt, 'the line points off the session');
   assert.equal(E.tr.runState(), 'idle', 'voided');
   assert.equal(E.tr.runScore(), 0);
   assert.equal(E.tr.angleRun(), false);
@@ -477,13 +479,14 @@ test('re-keyed to Acro mid-run: an Angle run is voided (mode), its waiting pops 
   assert.equal(E.tr.runBest(acro), 0, 'nothing on the Acro board');
   // The review's mixed run (acrolens/rekey.mjs): Prox, two Yaw Spins, a pole
   // Trippy on Angle, then Acro: on 625911c it banked 246 on the Acro board
-  // (main 1129). Now it banks nothing; the next takeoff flies a fresh Acro run.
+  // (main 1129). Now the switch voids it (the page calls voidRun('mode'));
+  // it banks nothing; the next takeoff flies a fresh Acro run.
   const tr = T.createTricks({ document: null, storage: memStore(), muted: () => true, now: () => 1, runs: true, angle: ANGLE });
   tr.setActive(true, 'rig');
   const rAngle = T.runBoardKey('rig', '12345678', 65, 'angle', 9), rAcro = T.runBoardKey('rig', '12345678', 65, 'acro', 9);
   assert.equal(tr.beginRun(rAngle, { core: 'bf' }), true);
   tr._award('prox', { dt: 2, obj: 1, face: 'z+0' }); tr._award('yawspin', { dt: 1 }); tr._award('yawspin', { dt: 1 }); tr._award('trippy', { dt: 1, pole: 1 });
-  assert.equal(tr.setRunKey(rAcro), false);
+  assert.equal(tr.voidRun('mode'), true);
   assert.equal(tr.runState(), 'idle');
   tr._award('yawspin', { dt: 4 }); tr._award('flip', { dt: 1 });
   tr.step(null, 60);
@@ -495,7 +498,7 @@ test('re-keyed to Acro mid-run: an Angle run is voided (mode), its waiting pops 
 });
 
 // A run begun in Acro scores as on origin/main (acrolens/pure.mjs: 34038 on
-// main and on this branch), also after an Angle run voided by a re-key.
+// main and on this branch), also after an Angle run voided by a mode switch.
 test('an Acro run scores as on origin/main, also after an Angle run voided by a switch to Acro', () => {
   const ids = ['flip', 'roll', 'yawspin', 'yawspin', 'maverick', 'splits', 'immelmann', 'dive', 'cradle', 'orbit', 'prox', 'powerloop', 'sideloop', 'matty', 'juicyflick', 'snapback', 'halfmatty', 'halfmavvy', 'ham', 'trippy', 'barani', 'flip', 'flip'];
   for (const pre of [false, true]) {
@@ -506,7 +509,7 @@ test('an Acro run scores as on origin/main, also after an Angle run voided by a 
     if (pre) {
       tr.beginRun(T.runBoardKey('house', '12345678', 65, 'angle', 9), { core: 'bf' });
       tr._award('yawspin', { dt: 2 }); tr._award('cradle', { dt: 1 });
-      assert.equal(tr.setRunKey(acro), false);
+      assert.equal(tr.voidRun('mode'), true);
     }
     assert.equal(tr.beginRun(acro, { core: 'bf' }), true);
     for (const [i, id] of ids.entries()) { clock += 0.7; tr._award(id, { dt: 0.7 + (i % 3) * 0.6, pole: i % 4 === 0, obj: 1, face: 'z+0', loops: i % 5 === 0 ? 2 : 0 }); }

@@ -4173,7 +4173,7 @@ export function createTricks(opts) {
     popFlow = 0; popFlowUntil = -1;
   }
   // The Angle line (sim-angle-line.js) on a run begun on an Angle board on the
-  // bf core (run.angle), until a re-key to Acro. o.angle, from the page: the
+  // bf core (run.angle), until the run ends (a mode switch voids it). o.angle, from the page: the
   // Playground's perches, each map's start, the map box lists for UNDER_NEVER.
   const ao = o.angle || {};
   const angleRun = () => run.state === 'running' && run.angle === true;
@@ -4494,10 +4494,14 @@ export function createTricks(opts) {
   // The live combo is left alone: it still banks to the session's best (a
   // map change, leaving freestyle), never to the run's. Past its time (the
   // close: run.cut) the run is over: whatever would void it ends it by the
-  // time instead, its score kept (false: not voided).
+  // time instead, its score kept (false: not voided). 'mode': the flight
+  // mode switched mid-run (rulings 2026-12-13: void, both directions, no
+  // dual scoring); an Angle-line run's line points come off the session too,
+  // as they were scored on the Angle rules.
   function voidRun(why) {
     if (run.state !== 'running') return false;
     if (run.cut >= 0) { finishRun('time'); return false; }
+    if (why === 'mode' && run.angle) { session -= aline.total(); aline.off(); run.angle = false; }
     clearPops();
     run.state = 'idle';
     run.end = why || 'void';
@@ -4739,22 +4743,8 @@ export function createTricks(opts) {
     // The run's score so far, a live combo's points included.
     runScore: function () { return run.score + (run.state === 'running' && combo.live ? combo.points : 0); },
     runResult: function () { return run.result; },
-    // While a run flies: its board changes (a run with no Angle line flown on
-    // in Acro goes on the Acro board). An Angle-line run (run.angle) switched
-    // to Acro is voided instead ('mode'; false): it was scored on the Angle
-    // rules, so none of it may land on the Acro board; the Angle line's points
-    // come off the session too. Not past its time (the close): its board is
-    // the one it flew its 60 s on.
-    setRunKey: function (key) {
-      if (run.state !== 'running' || run.cut >= 0 || !key) return false;
-      if (run.angle && boardMode(key) !== 'angle') {
-        session -= aline.total(); aline.off(); run.angle = false;
-        voidRun('mode');
-        return false;
-      }
-      run.key = String(key);
-      return true;
-    },
+    // A run's board never changes once it flies: a flight-mode switch voids
+    // it (the page calls voidRun('mode'); rulings 2026-12-13).
     runKey: function () { return run.key; },
     // The HUD's run line as it reads now (runHud), for tests.
     runHudLine: function () { return runLine(); },

@@ -1814,7 +1814,7 @@ import {
 import {
   TRICKS_KEY, createTricks, trickLineupText,
   MEDAL_NAMES, medalRank, nextMedal, geoHash, runBoardKey, medalKey, formatScoreFull,
-} from "./sim-tricks.js?v=9068911f6193";
+} from "./sim-tricks.js?v=78b04a88f307";
 import {
   DAILY_KEY, DAILY_LINE_KEY, BOARD_KEY, SKIN_KEY, SHARE_PREFIX as QM2_PREFIX, DUEL_KIND,
   utcDateId, utcWeekId, dailyTrackFor, weeklyTrackFor, trackFromRetentionId,
@@ -5077,9 +5077,12 @@ function fsRunTick(ms){
   if(coach&&coach.isActive()){if(st==='running')tricks.voidRun('coach');return;}
   if(st==='running'){
     if(currentBuild!==fsRun.build||core.kind!==fsRun.core||threeD)tricks.voidRun('build');
-    // Acro once is Acro for the run; an Angle-line run is voided instead
-    // (tricks setRunKey, 'mode'): down first, then a fresh Acro run.
-    else if(!fsRun.acro&&fsMode()!=='angle'){if(tricks.setRunKey(fsKey('acro')))fsRun.acro=true;else if(tricks.runState()==='idle')holdStartFlying();}
+    // The flight mode switched (Angle to Acro or Horizon, or back): the run
+    // is voided, its reason said, then down first before the next. Acro and
+    // Horizon are one board (fsMode), so a switch between them is none. In
+    // its close (past its 60 s) voidRun ends it by the time on the board it
+    // flew on instead (false): no void, no toast, the result as any.
+    else if(fsRun.acro!==(fsMode()!=='angle')){if(tricks.voidRun('mode')){sayRunEnded('MODE CHANGED');holdStartFlying();}}
   }else if(st==='done'){
     if(!cs.armed)fsRun.landMs=FS_READY_LAND_MS;
     else if(inTheAir())fsRun.landMs=0;
@@ -13684,7 +13687,7 @@ window._tricks=tricks;
 // the file is never fetched.
 try{
   if(new URLSearchParams(location.search).get('tricks')==='debug'){
-    import('./sim-tricks-debug.js?v=9dfaa3fea00e').then((m)=>{
+    import('./sim-tricks-debug.js?v=c7e58cc6f5cf').then((m)=>{
       trickDebug=m.createTrickDebug({document,tricks,now:()=>performance.now()*0.001,info:()=>({core:cs.kind,map:currentMap,camDeg:CFG.camDeg})});
       window._trickDebug=trickDebug;
       trickDebug.paint();

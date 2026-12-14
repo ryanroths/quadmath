@@ -15,9 +15,12 @@
 //   - The HUD's line: BRONZE AT 80 before a first run; the clock and the
 //     score in a run (the live combo in it); RUN n · LAND TO GO AGAIN after
 //     its time; then BEST, the medal and the next one.
-//   - setRunKey: a run begun with no Angle line (no core named) flown on in
-//     Acro keeps its best on the Acro board; an Angle-line run switched to
-//     Acro is voided, and the page waits for a landing before the next.
+//   - A flight-mode switch mid-run voids the run, both directions, on the
+//     bf and the js core (rulings 2026-12-13: no dual scoring): nothing on
+//     either board, RUN ENDED · MODE CHANGED said, then LAND TO START A RUN
+//     once it has been read, and no run until the quad has been down. In
+//     the close (past its 60 s) the switch ends it by the time on the board
+//     it flew on instead. Acro and Horizon are one board: no void.
 //   - On the js core in Angle (no run begins there) the idle line is empty.
 //   - A class switched in a run's close ends it by the time; its counts go
 //     under the class and core it flew on (sim.html's own fsRunTick,
@@ -162,52 +165,57 @@ test('the HUD line: before, in, after a run; the live combo in the score; the me
   assert.equal(tr.runHudLine(), '');
 });
 
-test('setRunKey: an Angle run flown on in Acro keeps its best on the Acro board; only while a run flies', () => {
+test('voidRun(\'mode\'): a run (no Angle line) voided by a mode switch keeps nothing on either board; its board never changes; only while a run flies', () => {
   const tr = createTricks({ document: null, storage: memStore(), muted: () => true, now: () => 1, runs: true });
   tr.setActive(true, 'rig');
   const angle = runBoardKey('rig', '12345678', 75, 'angle', 8);
   const acro = runBoardKey('rig', '12345678', 75, 'acro', 8);
-  assert.equal(tr.setRunKey(acro), false, 'no run');
-  tr.beginRun(angle);
-  tr._award('yawspin', { dt: 2 });
-  assert.equal(tr.setRunKey(acro), true);
-  assert.equal(tr.runKey(), acro);
-  tr._award('flip', { dt: 1 });
-  tr.step(null, RUN_S);
-  const r = tr.runResult();
-  assert.equal(r.key, acro);
-  assert.equal(tr.runBest(acro), r.score);
-  assert.equal(tr.runBest(angle), 0, 'nothing on the Angle board');
-  assert.equal(tr.setRunKey(angle), false, 'done: the key stays');
+  assert.equal(tr.voidRun('mode'), false, 'no run');
+  assert.equal(tr.setRunKey, undefined, 'no re-key to another board any more');
+  for (const [from, to] of [[angle, acro], [acro, angle]]) {
+    assert.equal(tr.beginRun(from), true);
+    tr._award('yawspin', { dt: 2 });
+    assert.ok(tr.runScore() > 0);
+    assert.equal(tr.voidRun('mode'), true, 'voided');
+    assert.equal(tr.runState(), 'idle');
+    assert.equal(tr.runResult(), null, 'no result');
+    assert.equal(tr.runScore(), 0);
+    tr._award('flip', { dt: 1 });
+    tr.step(null, RUN_S);
+    assert.equal(tr.runResult(), null, 'still none');
+    assert.equal(tr.runBest(from), 0, 'nothing on its own board');
+    assert.equal(tr.runBest(to), 0, 'nothing on the other');
+  }
 });
 
-test('setRunKey past the time (a call waiting): refused, the run ends on the board it flew its 60 s on', () => {
-  const tr = createTricks({ document: null, storage: memStore(), muted: () => true, now: () => 1, runs: true });
-  tr.setActive(true, 'rig');
-  const angle = runBoardKey('rig', '12345678', 75, 'angle', 8);
-  const acro = runBoardKey('rig', '12345678', 75, 'acro', 8);
-  tr.beginRun(angle);
-  tr._award('yawspin', { dt: 50 });
-  tr._pend(true);
-  tr.step(null, 10);
-  assert.equal(tr.runState(), 'running', 'in the close');
-  assert.equal(tr.setRunKey(acro), false, 'refused');
-  assert.equal(tr.runKey(), angle);
-  tr._pend(false);
-  tr.step(null, 0.004);
-  const r = tr.runResult();
-  assert.equal(r.end, 'time');
-  assert.equal(r.key, angle);
-  assert.equal(tr.runBest(acro), 0, 'nothing on the Acro board');
+test('voidRun(\'mode\') past the time (a call waiting): no void, the run ends by the time on the board it flew its 60 s on', () => {
+  for (const [mode, other] of [['angle', 'acro'], ['acro', 'angle']]) {
+    const tr = createTricks({ document: null, storage: memStore(), muted: () => true, now: () => 1, runs: true });
+    tr.setActive(true, 'rig');
+    const key = runBoardKey('rig', '12345678', 75, mode, 8);
+    tr.beginRun(key);
+    tr._award('yawspin', { dt: 50 });
+    tr._pend(true);
+    tr.step(null, 10);
+    assert.equal(tr.runState(), 'running', mode + ': in the close');
+    assert.equal(tr.voidRun('mode'), false, mode + ': not voided');
+    const r = tr.runResult();
+    assert.equal(r.end, 'time');
+    assert.equal(r.key, key);
+    assert.ok(r.score > 0);
+    assert.equal(tr.runBest(key), r.score, mode + ': banked on its own board');
+    assert.equal(tr.runBest(runBoardKey('rig', '12345678', 75, other, 8)), 0, mode + ': nothing on the other');
+  }
 });
 
-test('sim.html: the Acro board (fsRun.acro, the medal mode) only once setRunKey takes it; a result shown even out of free flight', () => {
+test('sim.html: a mode switch voids the run (both directions, reason mode, its toast), down first; fsRun.acro set only at a begin; a result shown even out of free flight', () => {
   const src = readFileSync(new URL('../sim.html', import.meta.url), 'utf8');
   const i = src.indexOf('function fsRunTick(ms){');
   assert.ok(i > 0);
   const body = src.slice(i, src.indexOf('function fsRunResult(r){', i));
-  assert.ok(body.includes("else if(!fsRun.acro&&fsMode()!=='angle'){if(tricks.setRunKey(fsKey('acro')))fsRun.acro=true;else if(tricks.runState()==='idle')holdStartFlying();}"), 'acro only when taken; a voided Angle run: down first');
-  assert.ok(!/fsRun\.acro=true;tricks\.setRunKey/.test(body), 'never set before it is taken');
+  assert.ok(body.includes("else if(fsRun.acro!==(fsMode()!=='angle')){if(tricks.voidRun('mode')){sayRunEnded('MODE CHANGED');holdStartFlying();}}"), 'void both ways; its reason said as every hold says its own, held');
+  assert.ok(!/setRunKey/.test(src), 'no re-key left on the page');
+  assert.equal((body.match(/fsRun\.acro=/g) || []).length, 1, 'fsRun.acro set at the begin only');
   const show = body.indexOf('fsRunShow();');
   assert.ok(show > 0 && show < body.indexOf('if(!tricks.isActive())return;'), 'the result before the free-flight return');
   assert.ok(src.includes('function fsRunShow(){const r=tricks.runResult();if(r&&r!==fsRun.shown){fsRun.shown=r;fsRunResult(r);}}'));
@@ -240,12 +248,13 @@ function pageRun(o = {}) {
   };
   const line = (p) => { const i = html.indexOf(p); assert.ok(i > 0, p); return html.slice(i, html.indexOf('\n', i)); };
   const code = [line('const FS_READY_LAND_MS='), line('const fsRun={'), line('const HELD_START_TOAST='), line('const LANDED_UP_Z='), line('const SPAWN_DROP_M='), line('const heldStart='), line('const RUN_ENDED='), ...(o.lines || []).map(line),
-    ...['fsGeo', 'fsMode', 'fsKey', 'fsRunShow', 'fsRunTick', 'fsRunResult', 'countNote', 'landedUpright', 'landedNow', 'inSpawnDrop', 'holdStartFlying', 'tickHeldStart', 'sayHeldStart', ...(o.fns || [])].map(fn)].join('\n');
+    ...['fsGeo', 'fsMode', 'fsKey', 'fsRunShow', 'fsRunTick', 'fsRunResult', 'countNote', 'landedUpright', 'landedNow', 'inSpawnDrop', 'holdStartFlying', 'tickHeldStart', 'sayHeldStart', 'runEndedUnseen', 'sayRunEnded', ...(o.fns || [])].map(fn)].join('\n');
   const page = {
     currentBuild: { frameMm: 65 }, core: { kind: 'bf' }, cs: { armed: true }, threeD: false, replayOn: false, builderOn: false,
-    currentMap: 'rig', colliders: [box(0, 0, 0, 1, 1, 1)], flightMode: 'angle', coach: null, PHYS_VER: 8, air: true, simClockMs: 0,
+    currentMap: 'rig', colliders: [box(0, 0, 0, 1, 1, 1)], flightMode: 'angle', coach: null, PHYS_VER: 8, air: true, simClockMs: 0, runEndedHidden: '',
   };
   const toasts = [];
+  const toastEl = { style: { opacity: '' }, textContent: '' }; // up until a test takes it down
   const sent = [];
   const countPings = createCountPings({ send: (b) => sent.push(b), off: () => '' });
   const tricks = T.createTricks({ document: null, storage: memStore(), muted: () => true, now: () => 1, runs: true });
@@ -253,7 +262,8 @@ function pageRun(o = {}) {
   const own = {
     tricks, countPings, qp: { flightMode: 'angle' }, inTheAir: () => page.air,
     // Landed (heldStart): on the ground below (air false) and upright.
-    onGroundBelow: () => !page.air, bodyUpZ: () => 1, toastEl: { style: { opacity: '' }, textContent: '' }, toast: (m) => toasts.push(m), bfInputKind: () => 'radio',
+    onGroundBelow: () => !page.air, bodyUpZ: () => 1, toastEl, toast: (m) => { toasts.push(m); toastEl.textContent = m; toastEl.style.opacity = '1'; },
+    document: { hidden: false }, feel: null, bfInputKind: () => 'radio',
     classId: (mm) => (mm === 75 || mm === 85 ? mm : 65), ...(o.own || {}),
   };
   const env = new Proxy({}, {
@@ -263,7 +273,7 @@ function pageRun(o = {}) {
   });
   const api = new Function('env', 'with (env) { ' + code + '\n return { fsRunTick, holdStartFlying, tickHeldStart, heldStart' + (o.ret ? ', ' + o.ret : '') + ' }; }')(env);
   countPings.note('ready', { class: 65, core: 'bf', input: 'radio' });
-  return { page, tricks, sent, toasts, ...api };
+  return { page, tricks, sent, toasts, toastEl, ...api };
 }
 
 // Rulings 2026-12-08: no timed run begins from a held, lined-up flying
@@ -429,32 +439,82 @@ test('sim.html: an Angle run begins on the bf core only, with the Angle line; no
   assert.match(p.tricks.runKey(), /\.acro\.p8$/);
 });
 
-// An Angle run (the Angle line, bf) switched to Acro mid-run is voided
-// (tricks setRunKey, 'mode'): none of it reaches the Acro board, and the
-// next run waits for a landing (holdStartFlying), then begins on Acro.
-test('sim.html: an Angle run switched to Acro is voided; no run until the quad has been down; then a fresh Acro run', () => {
-  const p = pageRun();
+// Rulings 2026-12-13 (1): a flight-mode switch mid-run voids the run, both
+// directions, with its reason on screen (RUN ENDED · MODE CHANGED); no dual
+// scoring. The next run waits for a landing (holdStartFlying); LAND TO START
+// A RUN is said once the reason has had its time (sayHeldStart waits while RUN ENDED shows).
+const RUN_TOAST = /^RUN \d/; // a run's result toast (RUN 420 · ...), not RUN ENDED
+for (const [from, to, core] of [['angle', 'acro', 'bf'], ['acro', 'angle', 'bf'], ['acro', 'angle', 'js'], ['angle', 'horizon', 'bf']]) {
+  test(`sim.html: an ${from} run on the ${core} core switched to ${to} is voided (mode), said; no run until the quad has been down; then a fresh ${to} run`, () => {
+    const p = pageRun({ own: { qp: { flightMode: from } } });
+    p.page.core = { kind: core };
+    const step = (ms) => { for (let t = 0; t < ms; t += 16) { p.tickHeldStart(16); p.fsRunTick(16); } };
+    step(16);
+    assert.equal(p.tricks.runState(), 'running', 'a takeoff: a run');
+    assert.equal(p.tricks.angleRun(), from === 'angle', 'the Angle line on an Angle run (bf)');
+    const key0 = p.tricks.runKey();
+    p.tricks._award('yawspin', { dt: 1 });
+    assert.ok(p.tricks.runScore() > 0);
+    p.page.qp = { flightMode: to };
+    step(16);
+    assert.equal(p.tricks.runState(), 'idle', 'voided');
+    assert.equal(p.tricks.runResult(), null, 'no result');
+    assert.equal(p.heldStart.on, true, 'held: down first');
+    assert.deepEqual(p.toasts, ['RUN ENDED · MODE CHANGED'], 'the reason, alone');
+    step(1600);
+    assert.equal(p.toasts[p.toasts.length - 1], 'RUN ENDED · MODE CHANGED', 'not talked over while it is read');
+    p.toastEl.style.opacity = '0';
+    step(1200);
+    assert.deepEqual(p.toasts, ['RUN ENDED · MODE CHANGED', 'LAND TO START A RUN'], 'then down first, once');
+    assert.equal(p.tricks.runState(), 'idle', 'still up: no run');
+    assert.ok(!p.toasts.some((x) => RUN_TOAST.test(x)), 'no result toast');
+    p.page.air = false; step(600);
+    p.page.air = true; step(16);
+    const fresh = to !== 'angle' || core === 'bf'; // no Angle run on the js core (R5)
+    assert.equal(p.tricks.runState(), fresh ? 'running' : 'idle', fresh ? 'a fresh run after a landing' : 'js core, Angle: no run');
+    if (fresh) assert.match(p.tricks.runKey(), to === 'angle' ? /\.angle\.p8\.s\d+$/ : /\.acro\.p8$/);
+    assert.equal(p.tricks.runBest(key0), 0, 'nothing on its own board');
+    if (fresh) assert.equal(p.tricks.runBest(p.tricks.runKey()), 0, 'nothing on the new board');
+    assert.equal(p.tricks.runScore(), 0);
+  });
+}
+
+test('sim.html: Acro to Horizon and back is one board: no void', () => {
+  const p = pageRun({ own: { qp: { flightMode: 'acro' } } });
   p.fsRunTick(16);
-  assert.equal(p.tricks.angleRun(), true);
-  const angleKey = p.tricks.runKey();
-  p.tricks._award('yawspin', { dt: 1 });
-  p.page.qp = { flightMode: 'acro' };
-  const step = (ms) => { for (let t = 0; t < ms; t += 16) { p.tickHeldStart(16); p.fsRunTick(16); } };
-  step(16);
-  assert.equal(p.tricks.runState(), 'idle', 'voided');
-  assert.equal(p.tricks.runResult(), null, 'no result, no toast');
-  assert.equal(p.heldStart.on, true, 'held: down first');
-  step(2000);
-  assert.equal(p.tricks.runState(), 'idle', 'still up: no run');
-  assert.ok(p.toasts.includes('LAND TO START A RUN'));
-  assert.ok(!p.toasts.some((x) => x.startsWith('RUN ')));
-  p.page.air = false; step(600);
-  p.page.air = true; step(16);
-  assert.equal(p.tricks.runState(), 'running', 'a fresh run after a landing');
-  assert.match(p.tricks.runKey(), /\.acro\.p8$/);
-  assert.equal(p.tricks.runBest(angleKey), 0);
-  assert.equal(p.tricks.runBest(p.tricks.runKey()), 0, 'nothing from the Angle run on the Acro board');
-  assert.equal(p.tricks.runScore(), 0);
+  const key = p.tricks.runKey();
+  p.page.qp = { flightMode: 'horizon' }; p.fsRunTick(16);
+  p.page.qp = { flightMode: 'acro' }; p.fsRunTick(16);
+  assert.equal(p.tricks.runState(), 'running');
+  assert.equal(p.tricks.runKey(), key);
+  assert.deepEqual(p.toasts, []);
+});
+
+// In the close the run has reached its time: a switch ends it by the time on
+// the board it flew on (voidRun's rule for every void), no MODE CHANGED; the
+// result and its medal under the mode it flew.
+test('sim.html: a mode switch in the close: the run banks on its own board, no MODE CHANGED toast; then ready once landed', () => {
+  for (const [from, to] of [['angle', 'acro'], ['acro', 'angle']]) {
+    const p = pageRun({ own: { qp: { flightMode: from } } });
+    p.fsRunTick(16);
+    const key = p.tricks.runKey();
+    for (const e of ['yawspin', 'cradle', 'dive']) p.tricks._award(e, { dt: 6, obj: 1 });
+    p.tricks._pend(true);
+    p.tricks.step(null, 42);
+    assert.equal(p.tricks.runState(), 'running', from + ': in the close');
+    p.page.qp = { flightMode: to };
+    p.fsRunTick(16);
+    const r = p.tricks.runResult();
+    assert.equal(r && r.end, 'time', from + ': ended by the time');
+    assert.equal(r.key, key, from + ': its own board');
+    assert.equal(p.tricks.runBest(key), r.score);
+    assert.ok(!p.toasts.includes('RUN ENDED · MODE CHANGED'), from + ': ' + JSON.stringify(p.toasts));
+    assert.ok(p.toasts.some((x) => RUN_TOAST.test(x)), from + ': its result toast');
+    assert.equal(p.heldStart.on, false, from + ': no hold (done waits for a landing itself)');
+    for (let i = 0; i < 5; i++) p.fsRunTick(16);
+    assert.equal(p.tricks.runState(), 'done', from + ': no new run in the air');
+    assert.equal(p.toasts.filter((x) => RUN_TOAST.test(x)).length, 1, from + ': one result');
+  }
 });
 
 // Rulings 2026-12-10 (R5): no Angle run, best or medal on the js core, so no
