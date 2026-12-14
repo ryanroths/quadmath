@@ -12,11 +12,13 @@
 //   - A run board's key and a medal's key are store keys (okKey); the board
 //     key moves with the map, the class, the mode and PHYS_VER, the medal's
 //     only with the map and the mode.
-//   - The HUD's line: BRONZE AT 200 before a first run; the clock and the
+//   - The HUD's line: BRONZE AT 80 before a first run; the clock and the
 //     score in a run (the live combo in it); RUN n · LAND TO GO AGAIN after
 //     its time; then BEST, the medal and the next one.
-//   - setRunKey: an Angle run flown on in Acro keeps its best on the Acro
-//     board.
+//   - setRunKey: a run begun with no Angle line (no core named) flown on in
+//     Acro keeps its best on the Acro board; an Angle-line run switched to
+//     Acro is voided, and the page waits for a landing before the next.
+//   - On the js core in Angle (no run begins there) the idle line is empty.
 //   - A class switched in a run's close ends it by the time; its counts go
 //     under the class and core it flew on (sim.html's own fsRunTick,
 //     fsRunResult and countNote, run on the real count pings).
@@ -42,7 +44,7 @@ const box = (x0, y0, z0, x1, y1, z1, tag) => {
 
 test('medal lines per mode and map: Angle the round-4 Angle line (Playground 130 / 275 / 425, Rig 110 / 400 / 500, Warehouse 80 / 375 / 450, House 80 / 425 / 575, Bando 100 / 475 / 575); no lines, no medal', () => {
   assert.deepEqual(MEDAL_NAMES, ['', 'BRONZE', 'SILVER', 'GOLD']);
-  // Owner rulings 2026-12-10 (notes/freestyle-board/angle-touch/round4-report.md C).
+  // Owner rulings 2026-12-10 (round4-report.md C), re-pooled on the fixed ledger in commit 625911c.
   assert.deepEqual([...medalLines('playground', 'angle')], [130, 275, 425]);
   assert.deepEqual([...medalLines('rig', 'angle')], [110, 400, 500]);
   assert.deepEqual([...medalLines('depot', 'angle')], [80, 375, 450]);
@@ -204,7 +206,7 @@ test('sim.html: the Acro board (fsRun.acro, the medal mode) only once setRunKey 
   const i = src.indexOf('function fsRunTick(ms){');
   assert.ok(i > 0);
   const body = src.slice(i, src.indexOf('function fsRunResult(r){', i));
-  assert.ok(body.includes("else if(!fsRun.acro&&fsMode()!=='angle'&&tricks.setRunKey(fsKey('acro')))fsRun.acro=true;"), 'acro only when taken');
+  assert.ok(body.includes("else if(!fsRun.acro&&fsMode()!=='angle'){if(tricks.setRunKey(fsKey('acro')))fsRun.acro=true;else if(tricks.runState()==='idle')holdStartFlying();}"), 'acro only when taken; a voided Angle run: down first');
   assert.ok(!/fsRun\.acro=true;tricks\.setRunKey/.test(body), 'never set before it is taken');
   const show = body.indexOf('fsRunShow();');
   assert.ok(show > 0 && show < body.indexOf('if(!tricks.isActive())return;'), 'the result before the free-flight return');
@@ -425,4 +427,52 @@ test('sim.html: an Angle run begins on the bf core only, with the Angle line; no
   assert.equal(p.tricks.runState(), 'running', 'js core, Acro: a run');
   assert.equal(p.tricks.angleRun(), false);
   assert.match(p.tricks.runKey(), /\.acro\.p8$/);
+});
+
+// An Angle run (the Angle line, bf) switched to Acro mid-run is voided
+// (tricks setRunKey, 'mode'): none of it reaches the Acro board, and the
+// next run waits for a landing (holdStartFlying), then begins on Acro.
+test('sim.html: an Angle run switched to Acro is voided; no run until the quad has been down; then a fresh Acro run', () => {
+  const p = pageRun();
+  p.fsRunTick(16);
+  assert.equal(p.tricks.angleRun(), true);
+  const angleKey = p.tricks.runKey();
+  p.tricks._award('yawspin', { dt: 1 });
+  p.page.qp = { flightMode: 'acro' };
+  const step = (ms) => { for (let t = 0; t < ms; t += 16) { p.tickHeldStart(16); p.fsRunTick(16); } };
+  step(16);
+  assert.equal(p.tricks.runState(), 'idle', 'voided');
+  assert.equal(p.tricks.runResult(), null, 'no result, no toast');
+  assert.equal(p.heldStart.on, true, 'held: down first');
+  step(2000);
+  assert.equal(p.tricks.runState(), 'idle', 'still up: no run');
+  assert.ok(p.toasts.includes('LAND TO START A RUN'));
+  assert.ok(!p.toasts.some((x) => x.startsWith('RUN ')));
+  p.page.air = false; step(600);
+  p.page.air = true; step(16);
+  assert.equal(p.tricks.runState(), 'running', 'a fresh run after a landing');
+  assert.match(p.tricks.runKey(), /\.acro\.p8$/);
+  assert.equal(p.tricks.runBest(angleKey), 0);
+  assert.equal(p.tricks.runBest(p.tricks.runKey()), 0, 'nothing from the Angle run on the Acro board');
+  assert.equal(p.tricks.runScore(), 0);
+});
+
+// Rulings 2026-12-10 (R5): no Angle run, best or medal on the js core, so no
+// medal to chase on the idle line either; it fills in once the bf core flies.
+test('sim.html: the idle line is empty in Angle on the js core, the medal line once the bf core flies; Acro on the js core as before', () => {
+  const p = pageRun();
+  p.page.core = { kind: 'js' };
+  p.fsRunTick(16);
+  assert.equal(p.tricks.runState(), 'idle');
+  assert.equal(p.tricks.runHudLine(), '', 'js core, Angle: no medal line');
+  p.page.core = { kind: 'bf' };
+  p.page.air = false;
+  p.fsRunTick(16);
+  assert.equal(p.tricks.runHudLine(), 'BRONZE AT 110', 'bf loaded: the Rig\'s Angle line');
+  p.page.core = { kind: 'js' };
+  p.fsRunTick(16);
+  assert.equal(p.tricks.runHudLine(), '');
+  p.page.qp = { flightMode: 'acro' };
+  p.fsRunTick(16);
+  assert.equal(p.tricks.runHudLine(), 'BRONZE AT ' + medalLines('rig', 'acro')[0].toLocaleString('en-US'), 'Acro on the js core: its line');
 });

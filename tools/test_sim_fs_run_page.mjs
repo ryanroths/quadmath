@@ -6,15 +6,17 @@
 //     f.rig.<geometry>.65.angle.p<PHYS_VER>.s<SCORE_VER> (the Angle line);
 //     the line is the clock and the run's score, the live combo in it.
 //   - The race offer is held while the run flies: past 30 s in the air it is
-//     due and not shown. At the run's time (run out with the test hook) the
-//     run is done: one toast (RUN n · BRONZE! · SILVER AT 400), the offer
-//     up beside it, the line RUN n · LAND TO GO AGAIN, and no new run while
-//     the quad stays up. The best and the medal are stored once, at the end.
+//     due and not shown. The run's tricks (a Yaw Spin and a Dive, 226 in
+//     Node) make it a bronze run. At the run's time (run out with the test
+//     hook) the run is done: one toast (RUN n · BRONZE! · SILVER AT 400),
+//     the offer up beside it, the line RUN n · LAND TO GO AGAIN, and no new
+//     run while the quad stays up. The best and the medal are stored once,
+//     at the end.
 //   - Landed and disarmed: ready again; the line BEST n · BRONZE · SILVER AT
 //     400.
-//   - A second run flown on in Acro goes on the Acro board. R ends it early
-//     (respawn), its score kept: no run toast for a run that scored nothing
-//     (RESET says it).
+//   - A second run (the Angle line) switched to Acro is voided: nothing on
+//     the Acro board, and no run begins until the quad has been down (LAND
+//     TO START A RUN). R respawns it: no run toast (RESET says it).
 //   - A third run, landed: P ends it (pack), the score kept.
 // The run's rules are in tools/test_sim_tricks_run.mjs and the HUD line's
 // states in tools/test_sim_fs_run.mjs (Node). The race offer's own timing
@@ -241,12 +243,14 @@ test('the freestyle run on the page: the line before, in and after a run; the ra
     assert.match(s.line, /^[01]:\d\d · \d/, 'the clock and the score: ' + s.line);
     // Tricks in it (the test hook, as the detector calls them): the live
     // combo counts on the line. An Angle run on the bf core pays the Yaw
-    // Spin, the Cradle and the Dive of the old tricks (the Angle line, R1).
-    const pts = JSON.parse(await evaluate(ws, `JSON.stringify([window._tricks._award('yawspin', {}), window._tricks._award('cradle', {}), window._tricks._award('dive', {})])`));
+    // Spin, the Cradle and the Dive of the old tricks (the Angle line, R1);
+    // a Yaw Spin and a Dive make a bronze run (75 + 151 = 226 in Node: Rig
+    // bronze 110, silver 400), so the next medal shows on the toast and line.
+    const pts = JSON.parse(await evaluate(ws, `JSON.stringify([window._tricks._award('yawspin', {}), window._tricks._award('dive', {})])`));
     assert.ok(pts.every((p) => p > 0), 'each pays: ' + pts);
     s = await snap();
     const live = s.score;
-    assert.ok(live >= 110, 'a bronze run: ' + live);
+    assert.ok(live >= 110 && live < 400, 'a bronze run: ' + live);
     await until(async () => { const v = await snap(); return v.line.endsWith(' · ' + formatScoreFull(live)) ? v : null; }, 5000, 'the live combo on the line');
 
     // The race offer is held while the run flies: due past 30 s in the air,
@@ -265,8 +269,9 @@ test('the freestyle run on the page: the line before, in and after a run; the ra
     assert.equal(s.result.end, 'time');
     assert.equal(s.result.score, live, 'the live combo banked at the time');
     const rank = medalRank('rig', 'angle', live);
-    assert.ok(rank >= 1);
+    assert.equal(rank, 1, 'bronze');
     const nx = nextMedal('rig', 'angle', live, rank);
+    assert.ok(nx && nx.rank === 2, 'silver next: ' + JSON.stringify(nx));
     const want = ['RUN ' + formatScoreFull(live), MEDAL_NAMES[rank] + '!'].concat(nx ? [MEDAL_NAMES[nx.rank] + ' AT ' + formatScoreFull(nx.at)] : []).join(' · ');
     s = await until(async () => { const v = await snap(); return v.toasts.includes(want) ? v : null; }, 5000, 'the result toast ' + want);
     assert.equal(s.toasts.filter((x) => x.startsWith('RUN ')).length, 1, 'one toast');
@@ -286,21 +291,25 @@ test('the freestyle run on the page: the line before, in and after a run; the ra
     const nx2 = nextMedal('rig', 'angle', live, rank);
     assert.equal(s.line, ['BEST ' + formatScoreFull(live), MEDAL_NAMES[rank]].concat(nx2 ? [MEDAL_NAMES[nx2.rank] + ' AT ' + formatScoreFull(nx2.at)] : []).join(' · '));
 
-    // A second run flown on in Acro: the Acro board. R ends it, its score
-    // kept; a run that scored nothing has no toast of its own.
+    // A second run (the Angle line) switched to Acro: voided, none of it on
+    // the Acro board; no run begins in the air (down first). R respawns it.
     await pilot('off');
     s = await takeOff(1.0);
     assert.equal(s.key, angleKey, 'an Angle takeoff');
+    await evaluate(ws, `(window._tricks._award('yawspin', {}), true)`);
     await evaluate(ws, `(window._qp.setFlightMode('acro'), true)`);
-    s = await until(async () => { const v = await snap(); return v.key.endsWith('.acro.p' + PHYS_VER) ? v : null; }, 5000, 'the Acro board');
-    assert.equal(s.key, acroKey);
+    s = await until(async () => { const v = await snap(); return v.state === 'idle' ? v : null; }, 5000, 'voided');
+    assert.equal(s.result, null, 'no result');
     await evaluate(ws, `(window._qp.setFlightMode('angle'), true)`);
     await sleep(500);
     s = await snap();
-    assert.equal(s.key, acroKey, 'Acro once is Acro for the run');
+    assert.equal(s.state, 'idle', 'no run from a flying start');
+    assert.equal(s.air, true);
+    assert.ok(JSON.parse(await evaluate(ws, 'JSON.stringify(window.__fs.toasts)')).includes('LAND TO START A RUN'), 'down first');
+    const voided = JSON.parse(await evaluate(ws, `localStorage.getItem('${TRICKS_KEY}') || '{}'`));
+    assert.equal((voided.runs || {})[acroKey] || 0, 0, 'nothing on the Acro board');
+    assert.equal(voided.runs[angleKey], live, 'the Angle best untouched');
     await key('r', 'KeyR', 82);
-    s = await until(async () => { const v = await snap(); return v.result && v.result.end === 'respawn' ? v : null; }, 5000, 'R ends it');
-    assert.equal(s.result.key, acroKey);
     // R on the bf core toasts RESET, then the respawn's DISARMED; the only
     // run toast in the whole list is still the first run's.
     await sleep(800);

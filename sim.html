@@ -1814,7 +1814,7 @@ import {
 import {
   TRICKS_KEY, createTricks, trickLineupText,
   MEDAL_NAMES, medalRank, nextMedal, geoHash, runBoardKey, medalKey, formatScoreFull,
-} from "./sim-tricks.js?v=6fdd64ab9cd9";
+} from "./sim-tricks.js?v=9068911f6193";
 import {
   DAILY_KEY, DAILY_LINE_KEY, BOARD_KEY, SKIN_KEY, SHARE_PREFIX as QM2_PREFIX, DUEL_KIND,
   utcDateId, utcWeekId, dailyTrackFor, weeklyTrackFor, trackFromRetentionId,
@@ -4992,9 +4992,12 @@ function newPack(){
 // the quad is in the air (inTheAir) with none flying; once its time is up it
 // is ready again 0.5 s after the quad lands, or at a disarm, so a bounce
 // starts nothing (the HUD says LAND TO GO AGAIN). Its board: the map, the
-// map's geometry (geoHash), the class, the mode and PHYS_VER (runBoardKey);
-// the mode is Angle unless anything else flew in the run, which puts it on
-// the Acro board. Medals per map and mode (medalKey), never taken away. R or
+// map's geometry (geoHash), the class, the mode and PHYS_VER (runBoardKey;
+// an Angle key also carries .s<SCORE_VER>). An Angle run begins only on the
+// bf core (it flies the Angle line); on the js core in Angle none begins and
+// the idle line is empty. A run with no Angle line that flies Acro goes on
+// the Acro board; an Angle-line run switched to Acro is voided, and the next
+// waits for a landing. Medals per map and mode (medalKey), never taken away. R or
 // a new pack ends a run early, its score kept; a change of class, build or
 // core, 3D or Coach voids it (a map change and leaving free flight void it
 // in tricks); past its time (a call still waiting) each ends it by the time
@@ -5074,7 +5077,9 @@ function fsRunTick(ms){
   if(coach&&coach.isActive()){if(st==='running')tricks.voidRun('coach');return;}
   if(st==='running'){
     if(currentBuild!==fsRun.build||core.kind!==fsRun.core||threeD)tricks.voidRun('build');
-    else if(!fsRun.acro&&fsMode()!=='angle'&&tricks.setRunKey(fsKey('acro')))fsRun.acro=true;
+    // Acro once is Acro for the run; an Angle-line run is voided instead
+    // (tricks setRunKey, 'mode'): down first, then a fresh Acro run.
+    else if(!fsRun.acro&&fsMode()!=='angle'){if(tricks.setRunKey(fsKey('acro')))fsRun.acro=true;else if(tricks.runState()==='idle')holdStartFlying();}
   }else if(st==='done'){
     if(!cs.armed)fsRun.landMs=FS_READY_LAND_MS;
     else if(inTheAir())fsRun.landMs=0;
@@ -5095,12 +5100,15 @@ function fsRunTick(ms){
   }
   fsRunShow();
   if(tricks.runState()==='idle'){
-    const mode=fsMode(),key=fsKey(mode);
-    if(key!==fsRun.info){fsRun.info=key;tricks.setRunInfo({key,medal:medalKey(currentMap,mode),map:currentMap,mode});}
+    // No medal line in Angle on the js core (no run begins there); the core
+    // in the cache key, so it fills in once Betaflight loads.
+    const mode=fsMode(),key=fsKey(mode),info=key+'|'+core.kind;
+    if(info!==fsRun.info){fsRun.info=info;tricks.setRunInfo(mode==='angle'&&core.kind!=='bf'?{}:{key,medal:medalKey(currentMap,mode),map:currentMap,mode});}
   }
 }
-// A run's end: its medal kept, its counts, and one toast (RUN 820 · BEST
-// 1,040 · SILVER · GOLD AT 1,300), none for an early end that scored nothing.
+// A run's end: its medal kept, its counts, and one toast (RUN 420 · BEST
+// 440 · SILVER · GOLD AT 500: the Rig on Angle), none for an early end that
+// scored nothing.
 function fsRunResult(r){
   const mode=fsRun.acro?'acro':'angle',map=fsRun.map;
   const mk=medalKey(map,mode);
@@ -13676,7 +13684,7 @@ window._tricks=tricks;
 // the file is never fetched.
 try{
   if(new URLSearchParams(location.search).get('tricks')==='debug'){
-    import('./sim-tricks-debug.js?v=aaa61a6c44eb').then((m)=>{
+    import('./sim-tricks-debug.js?v=9dfaa3fea00e').then((m)=>{
       trickDebug=m.createTrickDebug({document,tricks,now:()=>performance.now()*0.001,info:()=>({core:cs.kind,map:currentMap,camDeg:CFG.camDeg})});
       window._trickDebug=trickDebug;
       trickDebug.paint();

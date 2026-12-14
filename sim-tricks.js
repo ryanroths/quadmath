@@ -197,7 +197,7 @@ export const PROX_TOUCH_M = 0.05;
 // Angle flies the Angle line (sim-angle-line.js; owner rulings 2026-12-10):
 // gaps, Under, close passes, slides, perches and orbits, and of the old
 // tricks only the Yaw Spin (once a run), the Cradle and the Dive. Its lines
-// (round 4, notes/freestyle-board/angle-touch/round4/lines/lines.md): bronze
+// (round 4, re-pooled on the fixed ledger in commit 625911c): bronze
 // where a new phone pilot earns it about one run in four, silver just above
 // every decent run, gold what a very good run reaches. Acro's from its tiers (notes/freestyle-board): bronze the basic
 // tricks with variety, silver chains of 3 to 5 of them, gold an object or a
@@ -4290,7 +4290,8 @@ export function createTricks(opts) {
 
   // The HUD's line while the page runs them (runHud): '0:42 · 640' in a run;
   // 'RUN 820 · LAND TO GO AGAIN' after it; between runs 'BEST 1,020 ·
-  // SILVER · GOLD AT 1,300' (or 'BRONZE AT 200' before a first).
+  // SILVER · GOLD AT 450' (or 'BRONZE AT 80' before a first: the Warehouse
+  // on Angle).
   function runLine() {
     if (run.state === 'running') {
       return runClock(RUN_S - run.t) + ' · ' + formatScoreFull(run.score + (combo.live ? combo.points : 0));
@@ -4738,13 +4739,19 @@ export function createTricks(opts) {
     // The run's score so far, a live combo's points included.
     runScore: function () { return run.score + (run.state === 'running' && combo.live ? combo.points : 0); },
     runResult: function () { return run.result; },
-    // While a run flies: its board changes (an Angle run flown on in Acro
-    // goes on the Acro board). Not past its time (the close): its board is
+    // While a run flies: its board changes (a run with no Angle line flown on
+    // in Acro goes on the Acro board). An Angle-line run (run.angle) switched
+    // to Acro is voided instead ('mode'; false): it was scored on the Angle
+    // rules, so none of it may land on the Acro board; the Angle line's points
+    // come off the session too. Not past its time (the close): its board is
     // the one it flew its 60 s on.
     setRunKey: function (key) {
       if (run.state !== 'running' || run.cut >= 0 || !key) return false;
-      // Re-keyed to Acro: the Angle line's points come off and it stops.
-      if (run.angle && boardMode(key) !== 'angle') { const lt = aline.total(); run.score -= lt; session -= lt; aline.off(); run.angle = false; }
+      if (run.angle && boardMode(key) !== 'angle') {
+        session -= aline.total(); aline.off(); run.angle = false;
+        voidRun('mode');
+        return false;
+      }
       run.key = String(key);
       return true;
     },
