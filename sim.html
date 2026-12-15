@@ -1759,7 +1759,7 @@ import {
   stepKeysHover, keysHoverSeed, KEYS_HINT,
   stepTouchdownLatch, releaseTouchdownLatch, stepTouchHover, LATCH_LINE_MARGIN,
   sticksUnsafe, stepThrottleWatch, controllerArmHelp, armStallText, RADIO_CENTRE_TOL, PAD_CENTRE_TOL,
-} from "./sim-3d.js?v=0c93c4d6075d";
+} from "./sim-3d.js?v=f82d1e111169";
 import {
   WHOOP_KEY, PHYSICS_VER, BOUNCE_MAPS,
   normalizeWhoop, loadWhoop, saveWhoop, whoopScale, whoopGroundK,
@@ -6127,10 +6127,12 @@ addEventListener('keydown',e=>{
   // The launch screen, the keyboard flying (no pad, no touch sticks): a
   // flight key flies, as Fly then the last map flown would (startFreestyle:
   // the Rig on a first visit). Not while its buttons wait for the module,
-  // nor over a picker (the Fly chooser, Boards...), nor Space on a focused
-  // button (that is the button's).
+  // nor over a picker (the Fly chooser, Boards...), Tune, the calibration or
+  // the switch wizard, nor from a field (a select's arrows are its own), nor
+  // Space on a focused button (that is the button's).
   if(launchScreenUp()&&!(feel&&feel.promptOpen)&&!gpConnected&&!(touchCtl&&touchCtl.enabled)&&flightKey(e)&&!e.repeat&&
-    !document.querySelector('#startMenu.wait')&&!menuLayerUp()&&!(e.code==='Space'&&e.target&&e.target.tagName==='BUTTON')){
+    !document.querySelector('#startMenu.wait')&&!menuLayerUp()&&!panel.classList.contains('open')&&!calib&&!switchWiz&&
+    !(e.target&&/^(SELECT|INPUT|TEXTAREA)$/.test(e.target.tagName))&&!(e.code==='Space'&&e.target&&e.target.tagName==='BUTTON')){
     e.preventDefault();
     startFreestyle();
     return;
@@ -6296,14 +6298,15 @@ function keysHoverStep(dt){
   return out.t;
 }
 // W held a second in the air, once a page load: that a tap is enough and S
-// comes down (a first flight held W to the Rig's ceiling, 2026-12-14).
+// comes down (a first flight held W to the Rig's ceiling, 2026-12-14). Not
+// over the first flight's keys card (ffCardUp): said after it, if W is held.
 const KEYS_HOLD_HINT_S=1;
 const KEYS_HOLD_HINT='TAP W TO CLIMB · S TO COME DOWN';
 let keysHoldS=0,keysHoldSaid=false;
 function keysHoldHint(dt){
   if(keysHoldSaid)return;
   keysHoldS=keys['w']&&!kbLoadWait&&inTheAir()?keysHoldS+dt:0;
-  if(keysHoldS>=KEYS_HOLD_HINT_S){keysHoldSaid=true;toast(KEYS_HOLD_HINT,{ms:3500});}
+  if(keysHoldS>=KEYS_HOLD_HINT_S&&!ffCardUp()){keysHoldSaid=true;toast(KEYS_HOLD_HINT,{ms:3500});}
 }
 // The touchdown latch (sim-3d.js stepTouchdownLatch): Easy mode, 2D, Angle
 // or Horizon, on touch or the keys, the bf core, armed, no turtle, no test
@@ -14221,6 +14224,8 @@ function publishTracks(){
   // findTrack: any flyable track by id, the generated ones (daily, weekly) too.
   Object.assign(window._sim,{tracks:()=>builtinTracks.concat(customTracks),findTrack:(id)=>findTrack(id)});
 }
+// The keys spring's headroom to a box above, m (tools/test_sim_kbd_first_page.mjs).
+Object.assign(window._sim,{keysHeadroom:()=>keysHeadroom()});
 // The race offer's state, read only (tools/test_sim_race_offer_page.mjs).
 Object.assign(window._sim,{raceOffer:()=>({airMs:raceOffer.airMs,shows:raceOffer.shows,due:raceOffer.due,shown:!!(raceOfferEl&&!raceOfferEl.hidden),
   shownAt:raceOffer.shownAt,hiddenAt:raceOffer.hiddenAt,track:raceOffer.track,raceStarted:raceOffer.raceStarted,mapRace:(mapRace(currentMap)||{}).id||null,

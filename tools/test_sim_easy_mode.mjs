@@ -2341,7 +2341,7 @@ test('Easy mode in Chrome', { timeout: 10 * 60 * 1000 }, async (t) => {
       });
     });
 
-    await t.test('the launch screen and the menu: Space does not arm behind them; flying, it arms; with the menu up, it disarms (as the menu closes)', async () => {
+    await t.test('the launch screen and the menu: Space does not arm behind them (on the launch screen, the keyboard flying, it flies the last map, disarmed); flying, it arms; with the menu up, it disarms (as the menu closes)', async () => {
       await pass('', { storage: { quadmathSimInputChoice: 'keyboard' } }, async ({ js, key }) => {
         const space = async () => { await key('rawKeyDown', ' ', 'Space', 32); await key('keyUp', ' ', 'Space', 32); };
         const armedNow = `E.s.coreState().armed || E.fc().armed || E.s.bfCore().aux.arm`;
@@ -2352,18 +2352,17 @@ test('Easy mode in Chrome', { timeout: 10 * 60 * 1000 }, async (t) => {
         assert.equal(r.menu, true, 'the launch screen is up');
         assert.equal(r.launch, true);
         assert.equal(r.ok, true, 'Betaflight ready to arm ' + JSON.stringify(r));
+        // Space on the launch screen (the keyboard flying, a flight key): the
+        // last map flown, here the Rig, as Fly then the map; never armed.
         await space();
-        r = await js(`const armed = await E.until(() => ${armedNow}, 800); return JSON.stringify({ armed, toast: document.getElementById('toast').textContent });`);
-        assert.equal(r.armed, false, 'Space on the launch screen does not arm');
-        assert.equal(r.toast, 'CLOSE THE MENU TO ARM');
-        // Flying: Space arms.
-        r = await js(`document.getElementById('menuFly').click(); await E.wait(200);
-          document.querySelector('#menuLayer [data-fly-map="rig"]').click();
-          const flying = await E.until(() => !document.body.classList.contains('menu-open'), 3000);
+        r = await js(`const flying = await E.until(() => !document.body.classList.contains('menu-open'), 3000);
+          const armed = await E.until(() => ${armedNow}, 800);
           const ok = await E.until(() => E.s.coreState().armingDisableFlags === 0, 10000);
-          return JSON.stringify({ flying, ok, armed: ${armedNow} });`);
-        assert.equal(r.flying, true);
+          return JSON.stringify({ flying, ok, armed: ${armedNow}, armedSoon: armed, map: E.s.map(), toast: document.getElementById('toast').textContent });`);
+        assert.equal(r.flying, true, 'Space on the launch screen flies ' + JSON.stringify(r));
+        assert.equal(r.armedSoon, false, 'Space on the launch screen does not arm ' + JSON.stringify(r));
         assert.equal(r.armed, false, 'not armed from the launch screen');
+        assert.equal(r.map, 'rig', 'the last map flown: none yet, so the class\'s (the Rig)');
         await space();
         r = await js(`const armed = await E.untilSim(() => E.s.coreState().armed, 1500); return JSON.stringify({ armed, flags: E.s.coreState().armingDisableFlags });`);
         assert.equal(r.armed, true, `flying, Space arms (flags ${r.flags})`);

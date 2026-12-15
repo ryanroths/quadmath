@@ -175,14 +175,14 @@ test('the hover: a fixed point on throttle / sqrt(thrust-to-weight), read only w
 // (with it the Air65 meets a 6 m ceiling at 8.7 m/s on the old spring;
 // measured on the Rig: 7.7), the ceiling and the floor stop it. Samples of
 // 4 ms. Returns the end and the nearest it came to the ceiling.
-function underCeiling({ ceil = 6, f = (t) => t, h = 0.407, z0 = 0.02, phase = 'idle', t0 = 0, wS = 3, secs = 7, headroom = true } = {}) {
-  let st = { phase }, z = z0, vz = 0, t = t0, mot = f(t0), minHead = Infinity, hitV = 0;
+function underCeiling({ ceil = 6, f = (t) => t, h = 0.407, seed = h, z0 = 0.02, phase = 'idle', t0 = 0, wS = 3, wAt = null, secs = 7, headroom = true } = {}) {
+  let st = { phase }, z = z0, vz = 0, t = t0, mot = f(t0), minHead = Infinity, minBelow = Infinity, hitV = 0;
   const trace = [];
   for (let i = 0; i < Math.round(secs / 0.004); i++) {
-    const w = i * 0.004 < wS;
+    const w = wAt ? wAt(i * 0.004) : i * 0.004 < wS;
     const head = ceil - z;
     const out = stepKeysHover(st, { dt: 0.004, w, s: false, t, clearance: z, landed: z < 0.03 && Math.abs(vz) < 0.05 && !w, upZ: 1, vz,
-      twr: (mot / f(h)) ** 2, contact: head < 0.03 ? 2 : 0, crashed: false, headroom: headroom ? head : undefined, seed: h });
+      twr: (mot / f(h)) ** 2, contact: head < 0.03 ? 2 : 0, crashed: false, headroom: headroom ? head : undefined, seed });
     st = out.state; t = out.t; trace.push(t);
     mot += (f(t) - mot) * Math.min(1, 0.004 / 0.03);
     vz += (9.81 * ((mot / f(h)) ** 2 - 1) - 0.25 * vz * Math.abs(vz)) * 0.004;
@@ -190,8 +190,9 @@ function underCeiling({ ceil = 6, f = (t) => t, h = 0.407, z0 = 0.02, phase = 'i
     if (z > ceil - 0.02) { hitV = Math.max(hitV, vz); z = ceil - 0.02; vz = Math.min(0, vz); }
     if (z < 0.02) { z = 0.02; vz = Math.max(0, vz); }
     minHead = Math.min(minHead, ceil - z);
+    if (i * 0.004 > 0.5) minBelow = Math.min(minBelow, z);
   }
-  return { head: ceil - z, vz, minHead, hitV, trace };
+  return { head: ceil - z, z, vz, minHead, minBelow, hitV, trace, hover: st.hover };
 }
 
 test('under a ceiling (the Rig\'s 6 m): W held 3 s and let go ends in a hover about 0.5 m below it, never pinned; a quad already against it eases down; with no box near, the spring is as before', () => {
@@ -219,6 +220,20 @@ test('under a ceiling (the Rig\'s 6 m): W held 3 s and let go ends in a hover ab
   const sky = underCeiling({ ceil: 72, wS: 1.2, secs: 4 });
   const none = underCeiling({ ceil: 72, wS: 1.2, secs: 4, headroom: false });
   assert.deepEqual(sky.trace, none.trace, 'far from any box the spring is unchanged');
+  // Indoors, under the Rig's 6 m: a lift and a few W taps (0.1 s every 2 s) is the old spring sample
+  // for sample; and the hover is still read there (from a seed 0.03 high, as a sagged pack's).
+  const taps = (tt) => tt < 0.25 || (tt > 2 && tt % 2 < 0.1);
+  const rig = underCeiling({ wAt: taps, secs: 6 });
+  const rigNone = underCeiling({ wAt: taps, secs: 6, headroom: false });
+  assert.ok(rig.minHead > 1.5, `the taps stay well under the ceiling (nearest ${rig.minHead.toFixed(2)} m)`);
+  assert.deepEqual(rig.trace, rigNone.trace, 'under a ceiling but well clear and slow: the spring is unchanged');
+  const read = underCeiling({ wAt: (tt) => tt < 0.25, secs: 8, seed: 0.407 + 0.03 });
+  assert.ok(Math.abs(read.hover - 0.407) < 0.005 && read.minHead > 1, `the hover read under a 6 m ceiling (${read.hover.toFixed(3)} for 0.407, nearest ${read.minHead.toFixed(2)} m)`);
+  // A 0.8 m gap (a shelf over the floor): W lifts and is let go; it hovers in the gap, clear of both, never
+  // pushed down to the floor (half the gap is the margin there).
+  const gap = underCeiling({ ceil: 0.8, wS: 0.6, secs: 5 });
+  assert.ok(gap.z > 0.25 && gap.head > 0.25 && Math.abs(gap.vz) < 0.1 && gap.minBelow > 0.1,
+    `a 0.8 m gap: hovering in it (z ${gap.z.toFixed(2)}, head ${gap.head.toFixed(2)}, lowest after lift-off ${gap.minBelow.toFixed(2)} m)`);
 });
 
 test('the seeds: the hovers measured per core and class; the keys\' hint; Space\'s note in the legend, the keys card and the layout', () => {

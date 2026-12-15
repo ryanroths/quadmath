@@ -262,8 +262,11 @@ export const KEYS_DAMP = 0.06;             // throttle per m/s
 // KEYS_CEIL_CLEAR_M below it, braking at KEYS_CEIL_BRAKE (under g, the throttle
 // at 0), after the slew takes the throttle down; nearer than that it eases
 // down at KEYS_CEIL_EASE per metre too near. W against the box stops there;
-// let go there, it settles there. Away from a box (the speed cap above any
-// speed it flies) the spring is as before. Input only: the core is the same.
+// let go there, it settles there. In a gap (a shelf or a table over a floor
+// or a box) the margin is half the gap at most, so it never pushes the quad
+// down to what is under it. Below the cap's speed and clear of the margin,
+// the spring is as before (its hover reading too). Input only: the core is
+// the same.
 export const KEYS_CEIL_CLEAR_M = 0.5;
 export const KEYS_CEIL_BRAKE = 6;          // m/s^2
 export const KEYS_CEIL_EASE = 2;           // m/s per metre
@@ -307,13 +310,18 @@ export function hoverFromTwr(t, twr) {
 
 // The speed cap under a box (KEYS_CEIL_*): headroom (m to the box over the
 // quad; not finite = none), vz (m/s, up), t (the throttle now, which the slew
-// must take down before the brake bites). null when the cap is above any
-// speed this could fly (no box, or one far off); else m/s, below 0 nearer
-// than KEYS_CEIL_CLEAR_M.
+// must take down before the brake bites), below (m to what is under it: the
+// gap is headroom + below). null when the cap is above any speed this could
+// fly (no box, or one far off); else m/s, below 0 nearer than the margin
+// (keysCeilingClear).
 const KEYS_CEIL_FAR_VZ = 15;
-export function keysCeilingCap(headroom, vz, t) {
+export function keysCeilingClear(headroom, below) {
+  const gap = headroom + (Number.isFinite(below) ? Math.max(0, below) : Infinity);
+  return Math.min(KEYS_CEIL_CLEAR_M, gap / 2);
+}
+export function keysCeilingCap(headroom, vz, t, below) {
   if (!Number.isFinite(headroom)) return null;
-  const off = headroom - KEYS_CEIL_CLEAR_M;
+  const off = headroom - keysCeilingClear(headroom, below);
   if (off <= 0) return KEYS_CEIL_EASE * off;
   // The slew's time to the brake, at the speed it rises at now.
   const lag = Math.max(0, Number.isFinite(t) ? t : 0) / KEYS_SLEW * Math.max(0, Number.isFinite(vz) ? vz : 0);
@@ -361,12 +369,13 @@ export function stepKeysHover(state, sample) {
   const climb = next.hover * (1 + KEYS_CLIMB / KEYS_STEP_AT);
   const sink = next.hover * (1 - KEYS_SINK / KEYS_STEP_AT);
   // Under a box (keysCeilingCap): the most it may rise at, m/s (below 0: it
-  // must come down), or null with no box near. W climbs up to it; no key
-  // holds 0 or that descent. Past it, the spring's hover law steers to it.
+  // must come down), or null with no box near. Past it, W or no key, the
+  // spring's hover law steers to it, stiffer while too fast.
   // Not for S (it sinks anyway), nor tipped (the damping is off there).
-  const vzCap = upright && !down ? keysCeilingCap(s.headroom, vz, next.t) : null;
-  const vzTarget = vzCap == null ? null : (w ? vzCap : Math.min(0, vzCap));
-  const capped = vzTarget != null && (!w || vz > vzTarget);
+  // Capped only over that speed, or nearer than the margin (vzTarget < 0).
+  const vzCap = upright && !down ? keysCeilingCap(s.headroom, vz, next.t, clear) : null;
+  const vzTarget = vzCap;
+  const capped = vzTarget != null && (vz > vzTarget || vzTarget < 0);
   let want;
   // A crash (Easy mode's latch, still fresh): 0, so the quad comes to rest
   // and Easy mode disarms it, as on any input; W after that arms again.
