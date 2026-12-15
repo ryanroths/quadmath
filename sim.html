@@ -1756,10 +1756,10 @@ import {
   loadThreeD, saveThreeD, mapThrottle3d, throttleSafeToArm,
   parseThreeDQuery, runCountsForBoards, throttleHudText,
   throttleCollective, armHintText, stepEasyArm, isLanded, EASY_ARM_HOLD_S,
-  stepKeysHover, keysHoverSeed, KEYS_HINT,
+  stepKeysHover, keysHoverSeed, KEYS_HINT, keysCeilingSurface,
   stepTouchdownLatch, releaseTouchdownLatch, stepTouchHover, LATCH_LINE_MARGIN,
   sticksUnsafe, stepThrottleWatch, controllerArmHelp, armStallText, RADIO_CENTRE_TOL, PAD_CENTRE_TOL,
-} from "./sim-3d.js?v=f82d1e111169";
+} from "./sim-3d.js?v=77f08a3f253e";
 import {
   WHOOP_KEY, PHYSICS_VER, BOUNCE_MAPS,
   normalizeWhoop, loadWhoop, saveWhoop, whoopScale, whoopGroundK,
@@ -6273,12 +6273,15 @@ const keysHoverSeen=new Map();
 function keysSpringOn(){return easyMode()&&!threeD&&flightMode!=='acro';}
 // Headroom for the spring (sim-3d.js keysCeilingCap): metres from the quad up
 // to the nearest box over it (the colliders the core flies in: the ceiling,
-// a shelf's underside), across the quad's width; Infinity with none.
+// a deck's underside), across the quad's width; Infinity with none. Only a
+// surface wide enough to pin a quad (keysCeilingSurface): not a bar, a
+// gate's frame or a tube's strips.
 function keysHeadroom(){
   const p=state.pos,hw=quadHalfWidth(classId(currentBuild&&currentBuild.frameMm));
   let best=Infinity;
   for(const bb of colliders){
     if(p.x+hw<bb.min.x||p.x-hw>bb.max.x||p.z+hw<bb.min.z||p.z-hw>bb.max.z||bb.min.y<p.y-0.02*WS)continue;
+    if(!keysCeilingSurface((bb.max.x-bb.min.x)/WS,(bb.max.z-bb.min.z)/WS))continue;
     const d=bb.min.y-p.y;
     if(d<best)best=d;
   }

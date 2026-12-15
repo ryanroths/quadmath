@@ -267,6 +267,22 @@ export const KEYS_DAMP = 0.06;             // throttle per m/s
 // down to what is under it. Below the cap's speed and clear of the margin,
 // the spring is as before (its hover reading too). Input only: the core is
 // the same.
+// Only a surface wide enough to pin a quad counts (keysCeilingSurface): a
+// box at least KEYS_CEIL_SURFACE_M across in both x and z, a ceiling, a roof,
+// a deck. A bar, a gate's frame, a rung, a parasol's spoke or hub and the
+// strips a tube is built of are narrower, and under them the spring is as
+// before: on the bf core with the keys (2026-12-14), the cap under any box
+// braked climbs through the Playground's monkey-bar stack and under its rungs
+// (2.2 s to 3.1 s along them) and changed the Warehouse and Playground sprint
+// lines; at 1.12 m none of that, and the bridge deck (1.2 m) still counts.
+// The culvert's roof (1.04 m) is a tube's and does not. Off the nearest
+// boxes on either side: the bando's 1.10 m ledges and the Warehouse's 1.00 m
+// rack shelves do not count, the house's 1.15 x 1.9 m top at 0.84 m and the
+// Rig tower's 1.3 m floors do.
+export const KEYS_CEIL_SURFACE_M = 1.12;
+export function keysCeilingSurface(dxM, dzM) {
+  return Math.min(dxM, dzM) >= KEYS_CEIL_SURFACE_M;
+}
 export const KEYS_CEIL_CLEAR_M = 0.5;
 export const KEYS_CEIL_BRAKE = 6;          // m/s^2
 export const KEYS_CEIL_EASE = 2;           // m/s per metre

@@ -41,7 +41,7 @@ import { gzipSync } from 'node:zlib';
 import { spawnBrowser } from './browser_guard.mjs';
 import {
   stepKeysHover, keysHoverSeed, hoverFromTwr, KEYS_CLIMB, KEYS_SINK, KEYS_SLEW, KEYS_LIFT_M, KEYS_HINT, KEYS_DAMP, KEYS_STEP_AT,
-  KEYS_HOVER_SEED, KEYS_HOVER_SEED_ANY, armHintText, keysCeilingCap, KEYS_CEIL_CLEAR_M,
+  KEYS_HOVER_SEED, KEYS_HOVER_SEED_ANY, armHintText, keysCeilingCap, KEYS_CEIL_CLEAR_M, keysCeilingSurface, KEYS_CEIL_SURFACE_M,
 } from '../sim-3d.js';
 import { HOTKEYS, legendHtml, FIRST_FLIGHT_KEYS_ALT, FIRST_FLIGHT_KEYS_IMG } from '../sim-feel.js';
 
@@ -194,6 +194,29 @@ function underCeiling({ ceil = 6, f = (t) => t, h = 0.407, seed = h, z0 = 0.02, 
   }
   return { head: ceil - z, z, vz, minHead, minBelow, hitV, trace, hover: st.hover };
 }
+
+// Which boxes overhead count (keysCeilingSurface): measured on the
+// Playground's own rows (sim-playground.js). A surface wide enough to pin a
+// quad does; a bar, a gate's frame, a rung, a parasol's spoke or hub, a tube's
+// strip and the culvert's roof do not.
+test('the cap counts only a surface wide enough to pin a quad: a ceiling, a deck, a canopy; never a bar, a frame or a tube', () => {
+  const src = readFileSync(join(root, 'sim-playground.js'), 'utf8');
+  const box = (g, n) => {
+    const m = src.match(new RegExp("\\['" + g + "', '" + n.replace(/[~.]/g, (c) => '\\' + c) + "', '[^']*', ([-\\d.]+), [-\\d.]+, ([-\\d.]+), ([-\\d.]+), [-\\d.]+, ([-\\d.]+),"));
+    assert.ok(m, 'row ' + g + ' ' + n);
+    return [+m[3] - +m[1], +m[4] - +m[2]];
+  };
+  assert.equal(KEYS_CEIL_SURFACE_M, 1.12);
+  const yes = [['BRIDGE', 'deck1'], ['TREES', 'T1-leaf']];
+  const no = [['GATE', 'bar-top'], ['MONKEY', 'rung1'], ['MONKEY', 'N-barD'], ['HOPBARS', 'H1-bar'], ['PARASOL', 'P1-hub'], ['PARASOL', 'P1-spokeW'],
+    ['PARASOL', 'P1-rimN'], ['TUBE', 'roof3~4'], ['CULVERT', 'roof'], ['TOWER', 'deck1-N'], ['DIVEGATE', 'bar-N']];
+  for (const [g, n] of yes) assert.equal(keysCeilingSurface(...box(g, n)), true, g + ' ' + n + ' ' + box(g, n));
+  for (const [g, n] of no) assert.equal(keysCeilingSurface(...box(g, n)), false, g + ' ' + n + ' ' + box(g, n));
+  // The culvert's roof is the widest that does not count, the bridge deck the narrowest that does.
+  assert.ok(box('CULVERT', 'roof')[0] < KEYS_CEIL_SURFACE_M - 0.05 && box('BRIDGE', 'deck1')[1] > KEYS_CEIL_SURFACE_M + 0.05);
+  const html = readFileSync(join(root, 'sim.html'), 'utf8');
+  assert.ok(html.includes('if(!keysCeilingSurface((bb.max.x-bb.min.x)/WS,(bb.max.z-bb.min.z)/WS))continue;'), 'keysHeadroom skips narrower boxes');
+});
 
 test('under a ceiling (the Rig\'s 6 m): W held 3 s and let go ends in a hover about 0.5 m below it, never pinned; a quad already against it eases down; with no box near, the spring is as before', () => {
   assert.equal(keysCeilingCap(undefined, 3, 0.7), null, 'no box: no cap');
