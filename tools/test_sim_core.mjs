@@ -13,7 +13,7 @@ import vm from 'node:vm';
 import * as THREE from '../vendor/three.module.min.js';
 import {
   WS, toScene, toModule, boxToModule, InputClock, bfChannels, createBfCore, createJsCore, armingFlagNames, contactPlant,
-  auxRanges, pageAux, radioAux, rangeActive, AUX_CHANNELS, FLIP_STICK,
+  auxRanges, pageAux, radioAux, rangeActive, auxMode, AUX_CHANNELS, FLIP_STICK,
   SIM_CORE_RELEASES, wasmShape, coreReleaseOf,
 } from '../sim-core-adapter.js';
 import { SimCore } from '../vendor/sim-core/sim-core.js';
@@ -83,6 +83,24 @@ test('InputClock: wall time to sim time from the frame anchor, monotonic, capped
 // quadmath-sim-core configs/), and its aux lines as Betaflight prints them.
 const OWNER_DIFF = readFileSync('vendor/sim-core/configs/air65-ryfly-2026-10-23.txt', 'utf8');
 const OWNER_AUX = auxRanges(OWNER_DIFF);
+
+test('auxMode: the mode a radio\'s channels ask for, on the config\'s own ranges', () => {
+  // ANGLE on AUX2 high, HORIZON on AUX2 middle.
+  const three = auxRanges('aux 0 0 0 1700 2100 0 0\naux 1 1 1 1700 2100 0 0\naux 2 2 1 1300 1700 0 0');
+  assert.equal(auxMode([1000, 2000], three), 'angle');
+  assert.equal(auxMode([1000, 1500], three), 'horizon');
+  assert.equal(auxMode([2000, 1000], three), 'acro');
+  assert.equal(auxMode([], three), 'acro', 'no channel: at 1000');
+  assert.equal(auxMode([2000, 2000], []), 'acro', 'no switch in the config');
+  const both = auxRanges('aux 0 1 0 1700 2100 0 0\naux 1 2 0 900 2100 0 0');
+  assert.equal(auxMode([2000], both), 'angle', 'ANGLE beats HORIZON');
+  assert.equal(auxMode([1000], both), 'horizon');
+  const either = auxRanges('aux 0 1 0 1700 2100 0 0\naux 1 1 1 1700 2100 0 0');
+  assert.equal(auxMode([1000, 2000], either), 'angle', 'either range of an OR box');
+  const and = auxRanges('aux 0 1 0 1700 2100 1 0\naux 1 1 1 1700 2100 1 0');
+  assert.equal(auxMode([1000, 2000], and), 'acro', 'every range of an AND box');
+  assert.equal(auxMode([2000, 2000], and), 'angle');
+});
 
 test('auxRanges and pageAux: the page\'s switches on the diff\'s own aux lines', () => {
   // ARM AUX1, ANGLE AUX2, BEEPER and FLIP OVER AFTER CRASH AUX3; no HORIZON.

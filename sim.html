@@ -1498,9 +1498,15 @@ document.addEventListener('click',function(e){
   <h2>Camera</h2>
   <div class="row"><label>Cam angle</label><span class="val" id="v_cam"></span></div>
   <input type="range" id="s_cam" min="0" max="60" step="1" value="15">
-  <div class="row"><label>Tilt preset</label></div>
-  <select id="camTiltPreset" title="Indoor whoop 15°. Race whoop 25°. 30°: the 65mm and 75mm defaults (the owner's Air65 and Fractal75).">
-    <option value="15" selected>Indoor whoop 15°</option>
+  <div class="seg" id="camStep">
+    <button type="button" id="btnCamDown" aria-label="Cam angle down 5 degrees">−5°</button>
+    <button type="button" id="btnCamUp" aria-label="Cam angle up 5 degrees">+5°</button>
+  </div>
+  <div class="row"><label for="camTiltPreset">Tilt preset</label></div>
+  <select id="camTiltPreset" title="Auto: in Angle 15° on touch, 20° on keys or a radio; in Acro and Horizon the quad's own, 30° on the 65mm and 75mm, 15° on the 85mm. A set angle flies in every mode.">
+    <option value="auto" selected>Auto (by flight mode)</option>
+    <option value="custom" disabled hidden>Custom</option>
+    <option value="15">Indoor whoop 15°</option>
     <option value="25">Race whoop 25°</option>
     <option value="30">Freestyle 30°</option>
   </select>
@@ -1731,9 +1737,9 @@ import * as THREE from "three";
 import {QuadPhysics,PRESETS,PHYSICS_HZ_DEFAULT,PHYSICS_HZ_FAST,FLOATINESS_DEFAULT,FLOOR_CLEARANCE_M} from "./quadphysics.js?v=40cba11373b4";
 import {
   WS as CORE_WS, TICK_US, SAMPLE_US, toScene, toModule, boxToModule, coreWorld, coreRampOf, emptyState,
-  createJsCore, createBfCore, contactPlant, armingFlagNames, switchAux, rangeActive,
+  createJsCore, createBfCore, contactPlant, armingFlagNames, switchAux, rangeActive, auxMode,
   BF_CLASS_TUNES, bfClassDiff,
-} from "./sim-core-adapter.js?v=325d76c12f52";
+} from "./sim-core-adapter.js?v=1152001cb818";
 import {LINE_URL_MAX,LINE_ID_RE,lineForLink,lineLink,lineFromHash,decodeLineCode,lineBannerText} from "./sim-share.js?v=c7b112319e28";
 import {pilotNameProblem,pilotNameKey} from "./sim-pilot-names.js?v=265d8504aeef";
 import {openRoom,createRoom,roomsUrl,normalizeRoomCode,roomPilotName,POSE_HZ,ROOM_MAX} from "./sim-ghost-rooms.js?v=11abf898ae0b";
@@ -1813,11 +1819,11 @@ import {
   normalizeRoomSpec, loadRoom, saveRoom, planRoom, roomSignature,
   formatRoomSize, parseRoomQuery,
 } from "./sim-room.js?v=8bf6d4023d48";
-import {createFeel,applyRatePreset,RATE_PRESETS,loadFloatiness,saveFloatiness,FLOATINESS_KEY,loadFov,saveFov,fovChosen,VFOV_DEFAULT,CAM_TILT_PRESETS,loadCamDeg,saveCamDeg,nudgeCamDeg,bodyUpZ,wantsTurtle,wantsEasyTurtle,EASY_TURTLE_UP_Z,stepStuck,stuckRespawnText,
+import {createFeel,applyRatePreset,RATE_PRESETS,loadFloatiness,saveFloatiness,FLOATINESS_KEY,loadFov,saveFov,fovChosen,VFOV_DEFAULT,CAM_TILT_PRESETS,loadCamDeg,saveCamDeg,clearCamDeg,autoCamDeg,nudgeCamDeg,bodyUpZ,wantsTurtle,wantsEasyTurtle,EASY_TURTLE_UP_Z,stepStuck,stuckRespawnText,
   loadFirstFlight,saveFirstFlight,stepFirstFlight,firstFlightInput,FIRST_FLIGHT_TEXT,FIRST_FLIGHT_KEYS_IMG,FIRST_FLIGHT_KEYS_ALT,FIRST_FLIGHT_PACK_TEXT,
   loadStickOverlay,saveStickOverlay,stickOverlayOn,createStickOverlay,STICK_OVERLAY_PHONE,
   SPEED_UNITS,SPEED_UNITS_KEY,loadSpeedUnits,saveSpeedUnits,speedUnitsOn,speedText,
-  legendHtml,keysCardHtml,SAFARI_RADIO_LINE} from "./sim-feel.js?v=387ba5ba9fba";
+  legendHtml,keysCardHtml,SAFARI_RADIO_LINE} from "./sim-feel.js?v=3381b8d7a6c7";
 import {LOOK,lookVfov,yawBlurPx,lookShadowProxy,lookEnableKtx2} from "./sim-look.js?v=80d078d46f9c";
 import {
   RATE_TYPES, RATE_TYPE_LABELS, RATE_FIELDS, RATE_SLIDER_RANGES,
@@ -9123,16 +9129,71 @@ bind('fov','fov',x=>x+'°',()=>{
   camera.fov=CFG.fov;camera.updateProjectionMatrix();applyCanopyLayout();
 });
 document.getElementById('s_fov').addEventListener('input',()=>{fovSlider=true;saveFov(CFG.fov);});
+// Camera tilt. Until the pilot sets one it is automatic (sim-feel.js
+// autoCamDeg): lower in Angle, the class's own (DRONE_TYPES[...].cam: the 65
+// at 30°, the owner's Air65; the 75 at 30°, the owner's Fractal75; the 85 at
+// 15°) in the other modes. Once they move the Cam angle slider, pick a preset
+// or nudge it, their angle is saved (quadmathSimCamDeg) and flies in every
+// mode and class, until Tune's Auto. setSlider() dispatches synthetic 'input'
+// events, so a suppress flag separates the pilot's from the sim's own: an
+// automatic angle is never saved. The old flag, ryflyCamCustom, saved no
+// angle (a reload flew the markup's 15°), so it decides nothing now and goes
+// once an angle is saved.
+let camSaved=loadCamDeg();
+let camAutoSet=null;      // the automatic angle last put on the slider
+let applyingType=false;
+// The mode flying, as asked, so it is right at once and with the sim held:
+// the page's own, or what a radio's switches ask Betaflight for.
+function camMode(){
+  if(threeD)return 'acro';
+  return bfRadio()&&!pageOwnsAngle()?auxMode(stick.aux,core.auxRanges):qp.flightMode;
+}
+function camToFly(){
+  if(camSaved!=null)return camSaved;
+  camAutoSet=autoCamDeg({classDeg:DRONE_TYPES[droneType].cam,mode:camMode(),input:stickInputKind()});
+  return camAutoSet;
+}
+// Once a frame, before the sim steps (the trick detector reads the angle) and
+// with the sim held too: a change of mode or of what flies moves the camera.
+// Only on a change, so an angle set past the slider (demoLineGhostForShot)
+// stays.
+function followCam(){
+  if(camSaved!=null)return;
+  const was=camAutoSet,deg=camToFly();
+  if(deg!==was)setCamAuto(deg);
+}
+function setCamAuto(deg){
+  const a=applyingType;
+  applyingType=true;
+  try{setSlider('cam',deg);}finally{applyingType=a;}
+}
+document.getElementById('s_cam').addEventListener('input',()=>{
+  if(applyingType)return;
+  camSaved=CFG.camDeg;
+  saveCamDeg(camSaved);
+  try{localStorage.removeItem('ryflyCamCustom');}catch(e){}
+});
+// After the listener above: the preset says Auto until an angle is saved.
 function syncCamTiltPreset(){
   const sel=document.getElementById('camTiltPreset');
   if(!sel)return;
   const v=String(Math.round(CFG.camDeg));
-  if([...sel.options].some(o=>o.value===v))sel.value=v;
+  sel.value=camSaved==null?'auto':[...sel.options].some(o=>o.value===v)?v:'custom';
 }
 document.getElementById('s_cam').addEventListener('input',syncCamTiltPreset);
+for(const [id,dir] of [['btnCamDown',-1],['btnCamUp',1]]){
+  document.getElementById(id).onclick=()=>setSlider('cam',nudgeCamDeg(CFG.camDeg,dir,+document.getElementById('s_cam').max));
+}
 const camTiltSel=document.getElementById('camTiltPreset');
 if(camTiltSel){
   camTiltSel.onchange=()=>{
+    if(camTiltSel.value==='auto'){
+      camSaved=null;
+      clearCamDeg();
+      setCamAuto(camToFly());
+      toast('CAM AUTO '+CFG.camDeg+'°');
+      return;
+    }
     const deg=parseFloat(camTiltSel.value);
     if(!Number.isFinite(deg))return;
     setSlider('cam',deg);
@@ -9447,22 +9508,6 @@ function setSlider(id,val){
   const s=document.getElementById('s_'+id);
   s.value=val;s.dispatchEvent(new Event('input'));
 }
-// Camera tilt follows the class default (DRONE_TYPES[...].cam: the 65 at 30°,
-// the owner's Air65; the 75 at 30°, the owner's Fractal75; the 85 at 15°)
-// until the pilot
-// moves the Cam angle slider: then their angle is saved (quadmathSimCamDeg)
-// and beats every class default. setSlider() dispatches synthetic 'input'
-// events, so a suppress flag separates user drags from class switches. The
-// old flag, ryflyCamCustom, saved no angle (a reload flew the markup's 15°),
-// so it decides nothing now and goes once an angle is saved.
-let camSaved=loadCamDeg();
-let applyingType=false;
-document.getElementById('s_cam').addEventListener('input',()=>{
-  if(applyingType)return;
-  camSaved=CFG.camDeg;
-  saveCamDeg(camSaved);
-  try{localStorage.removeItem('ryflyCamCustom');}catch(e){}
-});
 // The class's own Drag, Mass and Motor Response, as the class last set them
 // (applyDroneType, applyBuild): the defaults the Physics check holds a run
 // to (physOffMask) and RESET PHYSICS puts back.
@@ -9480,7 +9525,7 @@ function applyDroneType(){
     CFG.maxThrustN=baseThrustPerMotor*4*WS;            // world-newton mirror, for audio + readouts
     setSlider('drag',d.drag);setSlider('mass',d.mass);
     setSlider('spool',d.spool);                        // per-drone motor spool time constant
-    if(d.cam!=null)setSlider('cam',camSaved!=null?camSaved:d.cam); // a saved angle beats the class default
+    setSlider('cam',camToFly());                       // a saved angle, or this class's automatic one
     applyCfgToQp();                                    // slider values win over the preset's mass/tau
     refreshTwr();                                      // update the derived thrust:weight readout
     physBase={drag:CFG.drag,massG:CFG.massG,spoolTau:CFG.spoolTau};
@@ -9622,7 +9667,7 @@ function applyBuild(raw,opts){
     if(droneType!==prevType){
       const t=DRONE_TYPES[droneType];
       qp.setTune(STOCK_TUNES[t.preset]||STOCK_TUNES.whoop65);
-      if(t.cam!=null)setSlider('cam',camSaved!=null?camSaved:t.cam);
+      setSlider('cam',camToFly());
     }
   }finally{applyingType=false;}
   syncBuildUI();
@@ -13323,6 +13368,7 @@ function loop(now){
   if(tuneFromLaunch){const a=coreArmed();if(a&&!tuneLaunchArmed)tuneFromLaunch=false;tuneLaunchArmed=a;} // armed under the launch card's Tune: closing it flies on
   watchTuneHold(); // before this frame steps: a timed run ends as Tune holds, the thumb wait starts as it closes
   watchHolds();tickResultAskWait();
+  followCam();
   if(looks)looks.tick(now);
   try{
     if(currentMap==='city')tickCityArt(cityWorld,now);

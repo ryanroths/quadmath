@@ -474,6 +474,19 @@ export function pageAux(ranges, want) {
   return out;
 }
 
+// The flight mode a radio's AUX channels ask Betaflight for on the loaded
+// config's switches, known as they are read: fc.mode says Acro from a respawn
+// until Betaflight has had a frame of them, and stands still with the sim.
+// ANGLE beats HORIZON, as in Betaflight (fc/core.c processRxModes).
+export function auxMode(aux, ranges) {
+  const on = (box) => {
+    const own = ranges.filter((r) => r.box === box);
+    const hit = (r) => rangeActive(r, Number.isFinite(aux[r.ch]) ? aux[r.ch] : 1000);
+    return own.length > 0 && (own.some((r) => r.and) ? own.every(hit) : own.some(hit));
+  };
+  return on(1) ? 'angle' : on(2) ? 'horizon' : 'acro';
+}
+
 // A radio's AUX channels as Betaflight should get them, unchanged: every
 // gamepad axis the stick map leaves free, in axis order, as AUX1, AUX2, ...
 // (a TX16S in USB joystick mode: CH5..CH8 on axes 4..7), at 1500 + 500 x the
