@@ -324,8 +324,11 @@ async function openPage(port, opts) {
         pads.forEach((p, i) => { out[i] = { id: p.id, index: i, mapping: p.mapping || '', connected: true, timestamp: performance.now(), axes: p.axes.slice(),
           buttons: Array.from({ length: p.buttons || 17 }, () => ({ pressed: false, touched: false, value: 0 })) }; }); return out; } }); })();` });
     // window.__preFrame(ts): once a frame, before the frame's callbacks.
+    // window.__jump: ms the page's clock (performance.now and the frame times)
+    // is put on by, a stall of exactly that long at any frame rate.
     await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `(() => { const raf = window.requestAnimationFrame.bind(window); let last = -1;
-      window.requestAnimationFrame = (cb) => raf((ts) => { if (ts !== last) { last = ts; const h = window.__preFrame; if (h) { try { h(ts); } catch (e) { window.__preFrameError = String(e && e.stack || e); } } } cb(ts); }); })();` });
+      const real = performance.now.bind(performance); window.__jump = 0; performance.now = () => real() + window.__jump;
+      window.requestAnimationFrame = (cb) => raf((ts) => { if (ts !== last) { last = ts; const h = window.__preFrame; if (h) { try { h(ts); } catch (e) { window.__preFrameError = String(e && e.stack || e); } } } cb(ts + window.__jump); }); })();` });
     // opts.init: a script of the test's, before the page's own.
     if (opts.init) await cdp('Page.addScriptToEvaluateOnNewDocument', { source: opts.init });
     const size = async (W, H) => {
@@ -469,9 +472,17 @@ async function onSprintPad(port) {
   return P;
 }
 // The pilot on the line from just before gate 0 at v m/s, armed (Space).
+// Space until it is armed. Pressed again only after 5 s: on slow frames the
+// first press can take over 800 ms to show, and a second one then disarms it.
+async function arm(P, on = 'window._sim.coreState().armed') {
+  for (let i = 0; i < 3 && !(await P.evaluate(on)); i++) {
+    await key(P, ' ');
+    for (let t0 = Date.now(); Date.now() - t0 < 5000 && !(await P.evaluate(on));) await sleep(50);
+  }
+}
 async function flyLine(P, v) {
   await P.evaluate(`window.__run.start(${JSON.stringify(rigWaypoints(readTrack('rig-sprint')))}, ${v})`);
-  for (let i = 0; i < 3 && !(await P.evaluate('window._sim.coreState().armed')); i++) { await key(P, ' '); await sleep(800); }
+  await arm(P);
   assert.ok(await P.evaluate('window._sim.coreState().armed'), 'armed');
 }
 // Mid-sprint: the run live, past a third of the line, in the air.
@@ -568,7 +579,9 @@ test('desktop: a stall of 1 s or more mid-sprint ends the run (RUN ENDED · PAUS
   const P = await onSprintPad(port);
   try {
     const before = await midSprint(P);
-    await P.evaluate(`(() => { const t = performance.now(); while (performance.now() - t < 1300); return true; })()`);
+    // 2.5 s: a frame's time can be from before the stall ended, by up to about
+    // a frame, so at CI's frame times a 1.3 s stall can read under 1 s.
+    await P.evaluate(`(() => { const t = performance.now(); while (performance.now() - t < 2500); return true; })()`);
     await P.until(`!/ LINE /.test(document.getElementById('osdLap').innerText)`, 5000, 'the run ended');
     await P.frames(10);
     const r = await read(P);
@@ -648,7 +661,7 @@ test('desktop: a Coach drill live (armed) ends where the menu opens, by the card
       await P.until(`window._coach.isActive() && window._coach.phase() === 'arm' && !document.body.classList.contains('menu-open')`, 30000, 'a drill on its arm wait');
     };
     const live = async () => {
-      for (let i = 0; i < 3 && (await P.evaluate(`window._coach.phase()`)) !== 'fly'; i++) { await key(P, ' '); await sleep(800); }
+      await arm(P, `window._coach.phase() === 'fly'`);
       assert.equal(await P.evaluate(`window._coach.phase()`), 'fly', 'live');
     };
     for (const how of ['card', 'Escape']) {
@@ -721,7 +734,7 @@ test('desktop: the 60 s freestyle run, Esc in the air: RUN ENDED · MENU; at res
     await P.until(`!document.body.classList.contains('menu-open') && !window._sim.coreState().armed`, 30000, 'free flight on the pad');
     const up = async () => {
       await P.evaluate(`window.__run.hover(1.2)`);
-      for (let i = 0; i < 3 && !(await P.evaluate('window._sim.coreState().armed')); i++) { await key(P, ' '); await sleep(800); }
+      await arm(P);
     };
     await up();
     await P.until(`window._tricks.runState() === 'running'`, 15000, 'a 60 s run from the takeoff');
@@ -755,13 +768,14 @@ test('desktop: the 60 s freestyle run, Esc in the air: RUN ENDED · MENU; at res
 // The drop is begun again at 0.4 m, rising at 1.9 m/s: under 0.6 m at its top
 // (the pads place it up to 0.53 m up) and still 0.1 m up 500 ms on. A frame
 // steps 250 ms at most, so the quad is in the air at the stall and still is
-// after the stall's own step, at any frame rate. The same stall once it has
-// flown holds it.
+// after the stall's own step, at any frame rate. The stall is the page's clock
+// put on by 1.3 s (__jump), so it is in the very next step. The same stall
+// once it has flown holds it.
 const DROP_STALL = `(() => { const S = window.__drop = { at: null, after: null }; let put = null;
   const look = () => { const s = window._sim, c = s.coreState(); return { clock: s.simClockMs(), clearance: c.clearance, armed: !!c.armed, latched: s.resultCard().latched }; };
   const f = () => { const s = window._sim, n = look();
     if (put === null) { const p = s.coreState().position; s.bfCore().teleport({ x: p.x, y: p.y, z: 0.4 }, { x: 0, y: 0, z: 0, w: 1 }, { x: 0, y: 0, z: 1.9 }); put = n.clock; }
-    else if (!S.at) { if (n.clock !== put) { S.at = n; const t0 = performance.now(); while (performance.now() - t0 < 1300); } }
+    else if (!S.at) { if (n.clock !== put) { S.at = n; window.__jump += 1300; } }
     else if (n.clock !== S.at.clock) { S.after = n; return; }
     requestAnimationFrame(f); };
   requestAnimationFrame(f); return true; })()`;
@@ -785,7 +799,7 @@ test('desktop: a stall of 1 s or more in the drop onto the pad holds nothing whi
     assert.equal(S.after.latched, false, 'the drop onto the pad: nothing held: ' + JSON.stringify(S));
     // Armed on the floor, so flown; disarmed again.
     await P.until(`window._sim.coreState().clearance < 0.04`, 10000, 'down');
-    for (let i = 0; i < 3 && !(await P.evaluate('window._sim.coreState().armed')); i++) { await key(P, ' '); await sleep(800); }
+    await arm(P);
     assert.ok(await P.evaluate('window._sim.coreState().armed'), 'armed');
     await key(P, ' ');
     await P.until(`!window._sim.coreState().armed`, 5000, 'disarmed');
