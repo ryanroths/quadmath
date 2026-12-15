@@ -1759,7 +1759,7 @@ import {
   stepKeysHover, keysHoverSeed, KEYS_HINT, keysCeilingSurface,
   stepTouchdownLatch, releaseTouchdownLatch, stepTouchHover, LATCH_LINE_MARGIN,
   sticksUnsafe, stepThrottleWatch, controllerArmHelp, armStallText, RADIO_CENTRE_TOL, PAD_CENTRE_TOL,
-} from "./sim-3d.js?v=77f08a3f253e";
+} from "./sim-3d.js?v=daedead6558e";
 import {
   WHOOP_KEY, PHYSICS_VER, BOUNCE_MAPS,
   normalizeWhoop, loadWhoop, saveWhoop, whoopScale, whoopGroundK,
@@ -6130,7 +6130,10 @@ addEventListener('keydown',e=>{
   // nor over a picker (the Fly chooser, Boards...), Tune, the calibration or
   // the switch wizard, nor from a field (a select's arrows are its own), nor
   // Space on a focused button (that is the button's).
-  if(launchScreenUp()&&!(feel&&feel.promptOpen)&&!gpConnected&&!(touchCtl&&touchCtl.enabled)&&flightKey(e)&&!e.repeat&&
+  // The launch card itself: also back from Tune opened on it (closeTune),
+  // where launchScreenUp is already false; not the in-flight menu.
+  if(document.body.classList.contains('menu-open')&&!document.getElementById('startMenu').classList.contains('in-flight')&&!BOOT_LINKED&&
+    !(feel&&feel.promptOpen)&&!gpConnected&&!(touchCtl&&touchCtl.enabled)&&flightKey(e)&&!e.repeat&&
     !document.querySelector('#startMenu.wait')&&!menuLayerUp()&&!panel.classList.contains('open')&&!calib&&!switchWiz&&
     !(e.target&&/^(SELECT|INPUT|TEXTAREA)$/.test(e.target.tagName))&&!(e.code==='Space'&&e.target&&e.target.tagName==='BUTTON')){
     e.preventDefault();

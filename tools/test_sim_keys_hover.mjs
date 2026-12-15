@@ -223,6 +223,8 @@ test('under a ceiling (the Rig\'s 6 m): W held 3 s and let go ends in a hover ab
   assert.equal(keysCeilingCap(40, 3, 0.7), null, 'a box far off: no cap');
   assert.ok(keysCeilingCap(0.2, 0, 0.4) < 0, 'nearer than KEYS_CEIL_CLEAR_M: down');
   assert.equal(keysCeilingCap(KEYS_CEIL_CLEAR_M, 0, 0.4), 0);
+  assert.ok(keysCeilingCap(2, 3, 0.5, undefined, 0.25) < keysCeilingCap(2, 3, 0.5), 'a long frame (the throttle held 250 ms) brakes sooner');
+  assert.equal(keysCeilingCap(2, 3, 0.5, undefined, 0), keysCeilingCap(2, 3, 0.5), 'no frame: as before');
   for (const [name, f, h] of [['the Air65 (linear)', (t) => t, 0.407], ['the Fractal75 (a curve)', (t) => Math.pow(t, 1.6), 0.232]]) {
     // The old spring, for the record: pinned.
     const old = underCeiling({ f, h, headroom: false });

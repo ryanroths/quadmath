@@ -335,12 +335,17 @@ export function keysCeilingClear(headroom, below) {
   const gap = headroom + (Number.isFinite(below) ? Math.max(0, below) : Infinity);
   return Math.min(KEYS_CEIL_CLEAR_M, gap / 2);
 }
-export function keysCeilingCap(headroom, vz, t, below) {
+// dt: the input's step (the page's frame): the throttle set now holds that
+// long before the next can brake, so it rises that far first too (at 4 fps,
+// a 250 ms frame, the cap without it ran a held W to 5 cm off the Rig's
+// ceiling on the bf core; with it, about 0.5 m).
+export function keysCeilingCap(headroom, vz, t, below, dt) {
   if (!Number.isFinite(headroom)) return null;
   const off = headroom - keysCeilingClear(headroom, below);
   if (off <= 0) return KEYS_CEIL_EASE * off;
-  // The slew's time to the brake, at the speed it rises at now.
-  const lag = Math.max(0, Number.isFinite(t) ? t : 0) / KEYS_SLEW * Math.max(0, Number.isFinite(vz) ? vz : 0);
+  // The slew's time to the brake and a frame, at the speed it rises at now.
+  const wait = Math.max(0, Number.isFinite(t) ? t : 0) / KEYS_SLEW + (Number.isFinite(dt) && dt > 0 ? dt : 0);
+  const lag = wait * Math.max(0, Number.isFinite(vz) ? vz : 0);
   const room = off - lag;
   const cap = room > 0 ? Math.sqrt(2 * KEYS_CEIL_BRAKE * room) : 0;
   return cap >= KEYS_CEIL_FAR_VZ ? null : cap;
@@ -389,7 +394,7 @@ export function stepKeysHover(state, sample) {
   // spring's hover law steers to it, stiffer while too fast.
   // Not for S (it sinks anyway), nor tipped (the damping is off there).
   // Capped only over that speed, or nearer than the margin (vzTarget < 0).
-  const vzCap = upright && !down ? keysCeilingCap(s.headroom, vz, next.t, clear) : null;
+  const vzCap = upright && !down ? keysCeilingCap(s.headroom, vz, next.t, clear, dt) : null;
   const vzTarget = vzCap;
   const capped = vzTarget != null && (vz > vzTarget || vzTarget < 0);
   let want;
