@@ -1724,7 +1724,7 @@ import {
   stepBattery, resolveDuctHit, jsContact, jsSupportZ, stepPropwash, indoorDraft, combineDisturbance,
   emptyWake, tagGhost, ghostSamples, washLevelFromStr, washStrFromLevel,
 } from "./sim-whoop.js?v=87ad278f4a37";
-import {createLooks,decorateGate,pulseGate,QUALITY_KEY,CROSSHAIR_KEY,loadCrosshairOn,saveCrosshairOn} from "./sim-looks.js?v=84bdc5131cc4";
+import {createLooks,decorateGate,pulseGate,QUALITY_KEY,CROSSHAIR_KEY,loadCrosshairOn,saveCrosshairOn} from "./sim-looks.js?v=1e38ff5266c0";
 import {
   VIBES, vibeFor, resolveMapLighting, restyleCity, restyleLandmarks, decorateVibeGate, pulseCityGate, tickCityArt,
   decorateRigGate, pulseRigGate,
@@ -1757,7 +1757,7 @@ import {
   armSwitchValue, stepArmSwitch,
   loadRadioSwitches, saveRadioSwitches, switchesAxisMap, auxNumberOfAxis,
   createSwitchWizard, stepSwitchWizard, skipSwitchWizard, switchWizardResult,
-} from "./sim-touch.js?v=227ed2cd16a0";
+} from "./sim-touch.js?v=9d9c9dc57565";
 import {
   FROZEN_CITY, MAPS, MISS_PENALTY_MS, CUSTOM_TRACKS_KEY, SELECTED_TRACK_KEY,
   cityTrackJson, normalizeTrack, lapLengthMetres, startPad, detectPassOrMiss, quadHalfWidth,
@@ -13257,6 +13257,7 @@ function syncLandLayout(){
   const b=document.body,cl=b.classList,was=landOn;
   landOn=on;
   cl.toggle('land-touch',on);
+  if(!on)fsLeave();
   if(on){
     b.style.setProperty('--land-stick',Math.round(touchCtl.settings.size)+'px');
     cl.toggle('land-m1',touchThrottleSide()==='right');
@@ -13375,6 +13376,37 @@ if(typeof ResizeObserver==='function'){
   const ro=new ResizeObserver(syncLandRoom);
   for(const id of ['osdBC','osdBR']){const el=document.getElementById(id);if(el)ro.observe(el);}
 }
+// Android fullscreen (a phone on its side on the touch sticks): a go-fly tap
+// (Fly, a Fly map, Resume, New pack, Freestyle) asks for the whole page
+// fullscreen, so the browser's bars give their 100 px back. Never a tap on
+// ARM, RESPAWN or a stick: no resize under a thumb. A pilot who leaves it
+// (the back gesture) is not asked again this visit; the sim leaves it
+// itself when the layout goes (the phone upright, a radio or pad). iPhone
+// Safari has no element fullscreen; desktop and portrait never ask.
+const FS_TAPS='#menuFly,#menuResume,#menuPack,#menuFreestyle,#menuFreestyleMap,#menuLayer [data-fly-map]';
+var fsOurs=false,fsSelfExit=false,fsDeclined=false;
+function fsRequest(){
+  const d=document,el=d.documentElement;
+  if(!landOn||fsDeclined||!/Android/i.test(navigator.userAgent||''))return;
+  if(!d.fullscreenEnabled||d.fullscreenElement||typeof el.requestFullscreen!=='function')return;
+  fsOurs=true;
+  try{const p=el.requestFullscreen({navigationUI:'hide'});if(p&&p.catch)p.catch(()=>{fsOurs=false;});}catch(e){fsOurs=false;}
+}
+function fsLeave(){
+  const d=document;
+  if(!fsOurs||!d.fullscreenElement||typeof d.exitFullscreen!=='function')return;
+  fsSelfExit=true;
+  try{const p=d.exitFullscreen();if(p&&p.catch)p.catch(()=>{});}catch(e){}
+}
+document.addEventListener('click',(e)=>{
+  if(e.target&&e.target.closest&&e.target.closest(FS_TAPS))fsRequest();
+},true);
+document.addEventListener('fullscreenchange',()=>{
+  if(document.fullscreenElement)return;
+  if(fsOurs&&!fsSelfExit)fsDeclined=true;
+  fsOurs=false;fsSelfExit=false;
+});
+Object.assign(window._sim,{fullscreen:()=>({ours:fsOurs,declined:fsDeclined,on:!!document.fullscreenElement})});
 // ?vp=1 (step 0 of a phone pass): the page's size, its DPR, the screen and
 // the layout, at the view's centre, for 10 s after the load and after each
 // resize (a turn of the phone). A test readout: it takes no touch.
