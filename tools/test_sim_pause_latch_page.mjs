@@ -199,7 +199,19 @@ const PAGE = String.raw`(() => {
 // up still for the offer's 30 s.
 const RUN = String.raw`import('/tools/coach_rig_autopilot.mjs').then((A) => {
   const s = window._sim, $ = (id) => document.getElementById(id);
-  const R = window.__run = { flight: null, toasts: [], all: [] };
+  // over: LAND TO START A RUN set while a run's end was still showing (the
+  // toast not hidden since), on the toast's own changes, so at any frame rate.
+  const R = window.__run = { flight: null, toasts: [], all: [], over: 0 };
+  // gaps: the page's own frames of 1 s or more.
+  R.gaps = 0; let was = null;
+  const gap = (ts) => { if (was !== null && ts - was >= 1000) R.gaps++; was = ts; requestAnimationFrame(gap); };
+  requestAnimationFrame(gap);
+  let ending = false;
+  new MutationObserver(() => { const el = $('toast'), t = el.textContent;
+    if (el.style.opacity === '0') ending = false;
+    else if (t.startsWith('RUN ENDED')) ending = true;
+    else { if (ending && t === 'LAND TO START A RUN') R.over++; ending = false; }
+  }).observe($('toast'), { childList: true, characterData: true, subtree: true, attributes: true, attributeFilter: ['style'] });
   new MutationObserver((ms) => { const t = $('toast').textContent; for (const m of ms) if (m.type === 'childList' && t) R.all.push(t); if (t && R.toasts[R.toasts.length - 1] !== t) R.toasts.push(t); }).observe($('toast'), { childList: true, characterData: true, subtree: true });
   const b = s.bfCore(), core = (p) => ({ x: -p.z, y: -p.x, z: p.y });
   R.start = (wps, v) => {
@@ -463,11 +475,23 @@ async function flyLine(P, v) {
   assert.ok(await P.evaluate('window._sim.coreState().armed'), 'armed');
 }
 // Mid-sprint: the run live, past a third of the line, in the air.
+// A slow runner's own frame of 1 s or more ends the run on the way there, or
+// holds it before gate 0, as it should: down, and up again, three flights at
+// most, and only where the page measured such a frame.
 async function midSprint(P, v = 1) {
-  await flyLine(P, v);
-  await P.until(`window.__run.flight.started && window.__run.flight.d > window.__run.flight.total * 0.35`, 120000, 'mid run');
-  const r = await read(P);
-  assert.match(r.lap, / LINE /, 'the run live: ' + r.lap);
+  let r = null;
+  for (let go = 1; ; go++) {
+    const n0 = (await read(P)).all.length;
+    const g0 = await P.evaluate('window.__run.gaps');
+    await flyLine(P, v);
+    await P.until(`window.__run.flight.started && window.__run.flight.d > window.__run.flight.total * 0.35`, 120000, 'mid run');
+    r = await read(P);
+    const since = r.all.slice(n0);
+    if (/ LINE /.test(r.lap) || go === 3 || await P.evaluate('window.__run.gaps') === g0) { assert.match(r.lap, / LINE /, `the run live (flight ${go}): ${r.lap}; said: ${JSON.stringify(since)}; latched ${r.card.latched}`); break; }
+    await landHere(P);
+    await P.until(`!window._sim.resultCard().latched`, 5000, 'landed: the latch off');
+    await easyDown(P);
+  }
   assert.equal(r.card.inAir, true, 'in the air');
   assert.equal(r.card.latched, false, 'no latch before the hold');
   return r;
@@ -711,10 +735,8 @@ test('desktop: the 60 s freestyle run, Esc in the air: RUN ENDED · MENU; at res
     assert.equal(await P.evaluate(`window._tricks.runState()`), 'idle', 'voided');
     await P.evaluate(`(document.getElementById('menuResume').click(), true)`);
     await P.until(`!document.body.classList.contains('menu-open')`, 5000, 'flying');
-    await P.frames(10);
-    r = await read(P);
-    assert.equal(r.toast, 'RUN ENDED · MENU', 'the end still on the screen, not LAND TO START A RUN over it');
     await P.until(`window.__run.toasts.slice(-1)[0] === 'LAND TO START A RUN'`, 8000, 'LAND TO START A RUN once the end is gone');
+    assert.equal(await P.evaluate('window.__run.over'), 0, 'the end left on the screen its time, not LAND TO START A RUN over it');
     assert.equal(await P.evaluate(`window._tricks.runState()`), 'idle', 'no run from the air');
     r = await read(P);
     saidOnce(r, a0, 'MENU');
@@ -723,5 +745,51 @@ test('desktop: the 60 s freestyle run, Esc in the air: RUN ENDED · MENU; at res
     await easyDown(P);
     await up();
     await P.until(`window._tricks.runState() === 'running'`, 15000, 'a run from a takeoff after landing');
+  } finally { await P.close(); await new Promise((r) => server.close(r)); }
+});
+
+// The quad is placed above its pad and drops onto it; a pilot can arm in the
+// drop and climb without touching down. A slow load's stall of 1 s or more in
+// the drop holds nothing, or that first flight is refused its run
+// (tools/test_sim_fs_run.mjs: not held, its takeoff is a run).
+// The drop is begun again at 0.4 m, rising at 1.9 m/s: under 0.6 m at its top
+// (the pads place it up to 0.53 m up) and still 0.1 m up 500 ms on. A frame
+// steps 250 ms at most, so the quad is in the air at the stall and still is
+// after the stall's own step, at any frame rate. The same stall once it has
+// flown holds it.
+const DROP_STALL = `(() => { const S = window.__drop = { at: null, after: null }; let put = null;
+  const look = () => { const s = window._sim, c = s.coreState(); return { clock: s.simClockMs(), clearance: c.clearance, armed: !!c.armed, latched: s.resultCard().latched }; };
+  const f = () => { const s = window._sim, n = look();
+    if (put === null) { const p = s.coreState().position; s.bfCore().teleport({ x: p.x, y: p.y, z: 0.4 }, { x: 0, y: 0, z: 0, w: 1 }, { x: 0, y: 0, z: 1.9 }); put = n.clock; }
+    else if (!S.at) { if (n.clock !== put) { S.at = n; const t0 = performance.now(); while (performance.now() - t0 < 1300); } }
+    else if (n.clock !== S.at.clock) { S.after = n; return; }
+    requestAnimationFrame(f); };
+  requestAnimationFrame(f); return true; })()`;
+test('desktop: a stall of 1 s or more in the drop onto the pad holds nothing while the quad has not been armed since it was placed; once flown, the same stall does', { timeout: 8 * 60 * 1000 }, async (t) => {
+  if (process.env.SKIP_CHROME_BOOT === '1') { t.skip('SKIP_CHROME_BOOT'); return; }
+  const { server, port } = await serveRoot();
+  const P = await onSprintPad(port);
+  const stall = async () => {
+    await P.evaluate(DROP_STALL);
+    await P.until(`!!window.__drop.after`, 20000, 'the stall and the step after it');
+    const S = JSON.parse(await P.evaluate('JSON.stringify(window.__drop)'));
+    for (const x of [S.at, S.after]) assert.ok(x.clearance > 0.04 && x.clearance < 0.6 && !x.armed, 'in the drop, disarmed: ' + JSON.stringify(S));
+    assert.equal(S.at.latched, false, 'nothing held before: ' + JSON.stringify(S));
+    return S;
+  };
+  try {
+    // Let the map's late art reach the core first (bfWorldWatch places a
+    // disarmed quad again, and a latch goes with it).
+    await sleep(2500);
+    let S = await stall();
+    assert.equal(S.after.latched, false, 'the drop onto the pad: nothing held: ' + JSON.stringify(S));
+    // Armed on the floor, so flown; disarmed again.
+    await P.until(`window._sim.coreState().clearance < 0.04`, 10000, 'down');
+    for (let i = 0; i < 3 && !(await P.evaluate('window._sim.coreState().armed')); i++) { await key(P, ' '); await sleep(800); }
+    assert.ok(await P.evaluate('window._sim.coreState().armed'), 'armed');
+    await key(P, ' ');
+    await P.until(`!window._sim.coreState().armed`, 5000, 'disarmed');
+    S = await stall();
+    assert.equal(S.after.latched, true, 'flown, then held off the ground: held: ' + JSON.stringify(S));
   } finally { await P.close(); await new Promise((r) => server.close(r)); }
 });

@@ -230,8 +230,8 @@ function pageRun(o = {}) {
     throw new Error('unbalanced ' + name);
   };
   const line = (p) => { const i = html.indexOf(p); assert.ok(i > 0, p); return html.slice(i, html.indexOf('\n', i)); };
-  const code = [line('const FS_READY_LAND_MS='), line('const fsRun={'), line('const HELD_START_TOAST='), line('const LANDED_UP_Z='), line('const heldStart='), line('const RUN_ENDED='), ...(o.lines || []).map(line),
-    ...['fsGeo', 'fsMode', 'fsKey', 'fsRunShow', 'fsRunTick', 'fsRunResult', 'countNote', 'landedUpright', 'landedNow', 'holdStartFlying', 'tickHeldStart', 'sayHeldStart', ...(o.fns || [])].map(fn)].join('\n');
+  const code = [line('const FS_READY_LAND_MS='), line('const fsRun={'), line('const HELD_START_TOAST='), line('const LANDED_UP_Z='), line('const SPAWN_DROP_M='), line('const heldStart='), line('const RUN_ENDED='), ...(o.lines || []).map(line),
+    ...['fsGeo', 'fsMode', 'fsKey', 'fsRunShow', 'fsRunTick', 'fsRunResult', 'countNote', 'landedUpright', 'landedNow', 'inSpawnDrop', 'holdStartFlying', 'tickHeldStart', 'sayHeldStart', ...(o.fns || [])].map(fn)].join('\n');
   const page = {
     currentBuild: { frameMm: 65 }, core: { kind: 'bf' }, cs: { armed: true }, threeD: false, replayOn: false, builderOn: false,
     currentMap: 'rig', colliders: [box(0, 0, 0, 1, 1, 1)], flightMode: 'angle', coach: null, PHYS_VER: 8, air: true, simClockMs: 0,
@@ -300,8 +300,13 @@ test('sim.html: held in the air (Tune on touch sticks), no 60 s run begins until
   assert.equal(p.heldStart.on, true, 'one step on the ground: held');
   p = pageRun(); p.page.air = false; p.tickHeldStart(500); p.holdStartFlying();
   assert.equal(p.heldStart.on, false, 'on the ground');
-  p = pageRun(); p.page.cs = { armed: false }; p.holdStartFlying();
-  assert.equal(p.heldStart.on, true, 'in the air, disarmed (falling): held');
+  p = pageRun(); p.tickHeldStart(16); p.page.cs = { armed: false }; p.holdStartFlying();
+  assert.equal(p.heldStart.on, true, 'flown, then disarmed in the air (falling): held');
+  // Never armed since it was placed: its drop onto the pad is no flying start.
+  p = pageRun(); p.page.cs = { armed: false, clearance: 0.34 }; p.tickHeldStart(16); p.holdStartFlying();
+  assert.equal(p.heldStart.on, false, 'the drop onto the pad, not armed yet: nothing held');
+  p.page.cs = { armed: true }; p.fsRunTick(16);
+  assert.equal(p.tricks.runState(), 'running', 'its takeoff a run');
   p = pageRun(); p.page.air = false; p.tickHeldStart(500); p.holdStartFlying(); p.page.air = true; p.fsRunTick(16);
   assert.equal(p.tricks.runState(), 'running', 'held on the ground: its takeoff a run');
   // Each new hold says it again.

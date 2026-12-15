@@ -203,6 +203,21 @@ test('landed: supported from below and upright for 0.5 s, or disarmed on the gro
   r.cs.clearance = 3; r.holdStartFlying(); r.cs.armed = false;
   r.tickHeldStart(1000);
   assert.equal(r.heldStart.on, true, 'falling, disarmed');
+  // Flown, disarmed in the air, then held: still held. Placed and not armed
+  // since (the drop onto the pad, a slow load's stall in it): not held.
+  r = latchRig();
+  r.cs.clearance = 3; r.tickHeldStart(16); r.cs.armed = false; r.holdStartFlying();
+  assert.equal(r.heldStart.on, true, 'flown, then falling disarmed: held');
+  r = latchRig();
+  r.cs.armed = false; r.cs.clearance = 0.34; r.tickHeldStart(16); r.holdStartFlying();
+  assert.equal(r.heldStart.on, false, 'not armed since it was placed: not held');
+  r.cs.armed = true; r.holdStartFlying();
+  assert.equal(r.heldStart.on, true, 'armed in the air: held from then on');
+  // Placed up high (R at the last gate, a class changed in the air): held.
+  r = latchRig();
+  r.cs.armed = false; r.cs.clearance = 2; r.tickHeldStart(16); r.holdStartFlying();
+  assert.equal(r.heldStart.on, true, 'not the drop onto the pad: held');
+  assert.match(slice('function placeQuadAt(', 'const FRESH='), /heldStart\.flown=false;/, 'each placement starts unflown');
   // Upright on a box top (clearance is to whatever is under it): landed.
   r = latchRig();
   r.cs.clearance = 2; r.holdStartFlying(); r.cs.clearance = 0.01; r.tickHeldStart(500);
