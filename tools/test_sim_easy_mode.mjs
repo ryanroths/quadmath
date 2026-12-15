@@ -2363,9 +2363,12 @@ test('Easy mode in Chrome', { timeout: 10 * 60 * 1000 }, async (t) => {
         assert.equal(r.armedSoon, false, 'Space on the launch screen does not arm ' + JSON.stringify(r));
         assert.equal(r.armed, false, 'not armed from the launch screen');
         assert.equal(r.map, 'rig', 'the last map flown: none yet, so the class\'s (the Rig)');
+        const before = r;
         await space();
-        r = await js(`const armed = await E.untilSim(() => E.s.coreState().armed, 1500); return JSON.stringify({ armed, flags: E.s.coreState().armingDisableFlags });`);
-        assert.equal(r.armed, true, `flying, Space arms (flags ${r.flags})`);
+        r = await js(`const armed = await E.untilSim(() => E.s.coreState().armed, 1500);
+          return JSON.stringify({ armed, flags: E.s.coreState().armingDisableFlags, sw: E.s.bfCore().aux.arm, clr: E.s.coreState().clearance, dis: E.s.easy().disarmReason,
+            menu: document.body.classList.contains('menu-open'), toast: document.getElementById('toast').textContent, focus: document.activeElement && document.activeElement.id });`);
+        assert.equal(r.armed, true, 'flying, Space arms ' + JSON.stringify({ before, r }));
         // The menu up (Esc): Space disarms. The menu pauses the flight, so the
         // page's ARM switch goes off at once and Betaflight takes it on its
         // next step: disarmed as the menu closes, and it stays so.
