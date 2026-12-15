@@ -46,10 +46,10 @@ const box = (x0, y0, z0, x1, y1, z1, tag) => {
   return b;
 };
 
-test('medal lines per mode and map: Angle the round-4 Angle line (Playground 130 / 275 / 425, Rig 110 / 400 / 500, Warehouse 80 / 375 / 450, House 80 / 425 / 575, Bando 100 / 475 / 575); no lines, no medal', () => {
+test('medal lines per mode and map: Angle the round-4 Angle line (Playground 130 / 275 / 400, Rig 110 / 400 / 500, Warehouse 80 / 375 / 450, House 80 / 425 / 575, Bando 100 / 475 / 575); no lines, no medal', () => {
   assert.deepEqual(MEDAL_NAMES, ['', 'BRONZE', 'SILVER', 'GOLD']);
   // Owner rulings 2026-12-10 (round4-report.md C), re-pooled on the fixed ledger in commit 625911c.
-  assert.deepEqual([...medalLines('playground', 'angle')], [130, 275, 425]);
+  assert.deepEqual([...medalLines('playground', 'angle')], [130, 275, 400]);
   assert.deepEqual([...medalLines('rig', 'angle')], [110, 400, 500]);
   assert.deepEqual([...medalLines('depot', 'angle')], [80, 375, 450]);
   assert.deepEqual([...medalLines('house', 'angle')], [80, 425, 575]);
@@ -77,7 +77,7 @@ test('medal lines per mode and map: Angle the round-4 Angle line (Playground 130
     for (let i = 0; i < 3; i++) assert.ok(c[i] > a[i], map + ' Acro above Angle');
   }
   assert.equal(medalRank('city', 'acro', 9000), 0, 'no lines, no medal');
-  assert.deepEqual([129, 130, 274, 275, 424, 425].map((v) => medalRank('playground', 'angle', v)), [0, 1, 1, 2, 2, 3]);
+  assert.deepEqual([129, 130, 274, 275, 399, 400].map((v) => medalRank('playground', 'angle', v)), [0, 1, 1, 2, 2, 3]);
   assert.deepEqual([499, 500, 1699, 1700, 4499, 4500].map((v) => medalRank('playground', 'acro', v)), [0, 1, 1, 2, 2, 3]);
   assert.deepEqual([599, 600, 1999, 2000, 4999, 5000].map((v) => medalRank('depot', 'acro', v)), [0, 1, 1, 2, 2, 3]);
   assert.equal(medalRank('house', 'acro', 4000), 3);

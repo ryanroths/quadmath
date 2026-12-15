@@ -147,7 +147,7 @@ export const SHAPE = Object.freeze({
   noFlow: Object.freeze({ perch: 1 }),
   scale: Object.freeze({}),
 });
-// ---------------- Perch (round 2's rule; settle and touch retuned 2026-12-14) ----------------
+// ---------------- Perch (round 2's rule; settle and touch retuned 2026-12-14, hold speed 0.3 ruled 2026-12-14) ----------------
 // PERCH from settled contact. Replaces round 1's Perch,
 // which was keyed to the detector's 'land' (sim-tricks.js:3932: stick
 // throttle < 0.2 for 0.28 s), so a touch pilot who sets down with the thumb
@@ -155,13 +155,15 @@ export const SHAPE = Object.freeze({
 //
 // Rule (every 4 ms trick sample, any throttle, armed or not):
 //   touching = box contact (contactFlags bit 1, value 2; sim-core-adapter.js:233)
-//              or clearance <= 0.03 m (a resting quad reads 0.000-0.002; the
+//              or clearance <= 0.05 m, the band (ruled 2026-12-14, was 0.03; a resting quad reads 0.000-0.002; the
 //              detector's own 0.08 m, sim-tricks.js:3710, would pay a 6 cm hover).
-//   settled  = touching (any box), speed < 0.5 m/s, |omega| < 2.0 rad/s (Easy's isLanded,
+//   settled  = touching (any box), speed < 0.3 m/s, |omega| < 2.0 rad/s (Easy's isLanded spin,
 //              sim-3d.js), upright (body up-z >= 0.9, tilt <= 26 deg), CG 0..0.25 m over a
-//              PERCH PAD top. (Round 2 had 0.25 m/s and 1.0 rad/s: a touch pilot who sets down
-//              with the thumb near the hover glides on the pad at 0.3-0.5 m/s, as no
-//              touchdown latch holds a descent under 0.7 m/s, and never held still; 2026-12-14.)
+//              PERCH PAD top. (Round 2 had 0.25 m/s and 1.0 rad/s; the first 12-14 retune had
+//              0.5 m/s. Ruled 2026-12-14: under 0.3 m/s within the band for the 0.5 s hold. A touch
+//              then a still hover inside the band is a perch; one over the band is not. Flown cost:
+//              a sit on the P3 hub with the thumb within 0.01 of the hover glides at 0.35-0.44 m/s
+//              and does not pay; 0.02 under, or Easy's auto-disarm on the pad, pays.)
 //   touched  = a real box contact (contactFlags bit 1) on this pad since the last flight of
 //              >= airS clear of the band. A sit near the hover floats 4-11 mm over the top with
 //              contactFlags 0 for seconds, so the hold itself is the band; the touch is what a
@@ -194,7 +196,7 @@ export const SHAPE = Object.freeze({
 //   Decay by order paid in the run: [1, 0.75, 0.5, 0.25], 0 after the 4th.
 //   No flow multiplier on a perch (it is a stop): SHAPE.noFlow.
 export const PP = Object.freeze({
-  settleS: 0.5, graceS: 0.06, maxSpd: 0.5, maxOmega: 2.0, minUpZ: 0.9, clr: 0.03,   // speed and spin as Easy's isLanded (sim-3d.js)
+  settleS: 0.5, graceS: 0.06, maxSpd: 0.3, maxOmega: 2.0, minUpZ: 0.9, clr: 0.05,   // spin as Easy's isLanded (sim-3d.js); speed 0.3 and band 0.05 ruled 2026-12-14
   overMax: 0.25, overMin: -0.05, edge: 0.2,   // CG within 0.2 m of a sittable box (a hub-side spoke counts, a rim 1.8 m out does not)
   airS: 0.5, maxTouch: 3.0, touchWinS: 0.25, armedWithinS: 0.5, cleanS: 1.5,
   areaSmall: 0.5, areaMid: 1.0, ptsSmall: 50, ptsMid: 40, ptsBig: 25,

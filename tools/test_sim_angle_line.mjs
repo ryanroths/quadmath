@@ -395,19 +395,26 @@ test('Perch: a flower head pays 40 once; a second pad 30 (x0.75); the same pad a
 // isLanded speed and spin (0.5 m/s, 2 rad/s) in the band, on a pad really touched
 // (contactFlags bit 1) since the last flight; a touched visit that never settles
 // writes a 'not still' refusal.
-test('Perch on touch: a 0.4 m/s glide on a touched pad pays; a 2 cm hover pass never does; a 0.7 m/s glide is refused not still', () => {
+test('Perch on touch: a 0.25 m/s glide on a touched pad pays; 0.4 m/s is refused not still; a 2 cm hover pass never does; a 0.7 m/s glide is refused not still', () => {
   const by = (n) => PLAYGROUND.perches.find((p) => p.name.startsWith(n));
   const inbound = (R, p) => {
     R.hold(0, 1.5, 12, 0.5);
     R.path([[p.x + 1.5, p.top + 0.6, p.z], [p.x + 0.3, p.top + 0.15, p.z]], 1.5, { clearance: 0.5 });
   };
-  // A sit gliding across the F1 head at 0.4 m/s, in box contact: round 2 (0.25 m/s) never paid it.
+  // A sit gliding across the F1 head at 0.25 m/s, in box contact: pays (the hold is under 0.3 m/s).
   const G = mk({ perches: PLAYGROUND.perches });
   const f1 = by('F1');
   inbound(G, f1);
-  G.path([[f1.x + 0.3, f1.top + 0.02, f1.z], [f1.x - 0.15, f1.top + 0.02, f1.z]], 0.4, { cf: 2, clearance: 0 });
+  G.path([[f1.x + 0.3, f1.top + 0.02, f1.z], [f1.x - 0.15, f1.top + 0.02, f1.z]], 0.25, { cf: 2, clearance: 0 });
   assert.deepEqual(G.A.log().filter((r) => r.kind === 'perch').map((r) => [r.key, r.pts, !!r.refused]), [[f1.name, 40, false]]);
-  // A hover pass 2 cm over the P3 hub (in the 3 cm band, no box contact), 0.5 s and more over it: no row.
+  // The same glide at 0.4 m/s (paid by the first 12-14 retune), then away by air: refused not still.
+  const G4 = mk({ perches: PLAYGROUND.perches });
+  inbound(G4, f1);
+  G4.path([[f1.x + 0.3, f1.top + 0.02, f1.z], [f1.x - 0.15, f1.top + 0.02, f1.z]], 0.4, { cf: 2, clearance: 0 });
+  G4.path([[f1.x - 0.15, f1.top + 0.02, f1.z], [f1.x - 0.3, f1.top + 1.2, f1.z]], 1.0, { clearance: 0.5 });
+  G4.hold(f1.x - 0.3, f1.top + 1.2, f1.z, 0.6, { clearance: 0.5 });
+  assert.deepEqual(G4.A.log().filter((r) => r.kind === 'perch').map((r) => [r.key, r.pts, r.refused, r.note]), [[f1.name, 0, 1, 'not still v 0.40 m/s']]);
+  // A hover pass 2 cm over the P3 hub (in the 5 cm band, no box contact), 0.5 s and more over it: no row.
   for (const v of [0.4, 0.2]) {
     const H = mk({ perches: PLAYGROUND.perches });
     const p3 = by('P3');
@@ -425,6 +432,47 @@ test('Perch on touch: a 0.4 m/s glide on a touched pad pays; a 2 cm hover pass n
   N.hold(tw.x - 0.6, tw.top + 1.2, tw.z, 0.6, { clearance: 0.5 });
   assert.deepEqual(N.A.log().filter((r) => r.kind === 'perch').map((r) => [r.key, r.pts, r.refused, r.note]), [[tw.name, 0, 1, 'not still v 0.70 m/s']]);
   assert.equal(N.A.total(), 0);
+});
+
+// Ruled 2026-12-14: a touch, then a hover. Pays only if the quad then holds within the band at
+// under 0.3 m/s for 0.5 s; a touch then a hover a foot up pays nothing and writes no row.
+test('Perch graze then hover: a foot up pays nothing; 2 cm up at 0.4 m/s is refused not still; 2 cm up at 0.2 m/s is inside the rule and pays', () => {
+  const by = (n) => PLAYGROUND.perches.find((p) => p.name.startsWith(n));
+  const p3 = by('P3');
+  const rows = (R) => R.A.log().filter((r) => r.kind === 'perch').map((r) => [r.key, r.pts, r.refused || 0, r.refused ? r.note : '']);
+  const graze = (R) => {
+    R.hold(0, 1.5, 12, 0.5);
+    R.path([[p3.x + 1.5, p3.top + 0.6, p3.z], [p3.x + 0.3, p3.top + 0.15, p3.z]], 1.5, { clearance: 0.5 });
+    R.path([[p3.x + 0.3, p3.top + 0.15, p3.z], [p3.x + 0.25, p3.top + 0.01, p3.z]], 0.6, { clearance: 0.1 });
+    R.hold(p3.x + 0.25, p3.top + 0.01, p3.z, 0.008, { cf: 2, clearance: 0 });   // two samples of box contact
+  };
+  // Up to 0.3 m over the hub (out of the band), hold 1.5 s, then away: nothing.
+  const U = mk({ perches: PLAYGROUND.perches });
+  graze(U);
+  U.path([[p3.x + 0.25, p3.top + 0.01, p3.z], [p3.x, p3.top + 0.3, p3.z]], 0.6, { clearance: 0.3 });
+  U.hold(p3.x, p3.top + 0.3, p3.z, 1.5, { clearance: 0.3 });
+  U.path([[p3.x, p3.top + 0.3, p3.z], [p3.x - 1.5, p3.top + 0.8, p3.z]], 1.5, { clearance: 0.5 });
+  assert.deepEqual(rows(U), []);
+  assert.equal(U.A.total(), 0);
+  // 2 cm over the hub (in the band, no box contact) drifting at 0.4 m/s, then away: refused not still.
+  const F = mk({ perches: PLAYGROUND.perches });
+  graze(F);
+  F.path([[p3.x + 0.25, p3.top + 0.02, p3.z], [p3.x - 0.25, p3.top + 0.02, p3.z]], 0.4, { clearance: 0.02 });
+  F.path([[p3.x - 0.25, p3.top + 0.02, p3.z], [p3.x - 1.5, p3.top + 0.8, p3.z]], 1.5, { clearance: 0.5 });
+  F.hold(p3.x - 1.5, p3.top + 0.8, p3.z, 0.6, { clearance: 0.5 });
+  assert.deepEqual(rows(F), [[p3.name, 0, 1, 'not still v 0.40 m/s']]);
+  // 2 cm over the hub at 0.2 m/s for 0.6 s: within the band, under 0.3 m/s, touched: a perch.
+  const S = mk({ perches: PLAYGROUND.perches });
+  graze(S);
+  S.path([[p3.x + 0.25, p3.top + 0.02, p3.z], [p3.x + 0.13, p3.top + 0.02, p3.z]], 0.2, { clearance: 0.02 });
+  assert.deepEqual(rows(S).map((r) => [r[0], r[2]]), [[p3.name, 0]]);
+  // The band's edge, dead still for 1 s after the touch: 4 cm up pays, 6 cm up does not.
+  for (const [up, n] of [[0.04, 1], [0.06, 0]]) {
+    const E = mk({ perches: PLAYGROUND.perches });
+    graze(E);
+    E.hold(p3.x + 0.25, p3.top + 0.01 + up, p3.z, 1.0, { clearance: up });
+    assert.equal(rows(E).filter((r) => !r[2]).length, n, up + ' m up');
+  }
 });
 
 // Review 2026-12-14: 'flown in' is read from the quad's way into the band over the pad,
@@ -923,5 +971,5 @@ test('the Angle board key carries SCORE_VER; Acro keys do not', () => {
   const s = T.emptyStore();
   assert.equal(T.recordRun(s, T.runBoardKey('playground', 'deadbeef', 65, 'angle', 9), 130), true, 'a key the store keeps');
   assert.deepEqual({ playground: [...T.medalLines('playground', 'angle')], rig: [...T.medalLines('rig', 'angle')], depot: [...T.medalLines('depot', 'angle')], house: [...T.medalLines('house', 'angle')], bando: [...T.medalLines('bando', 'angle')] },
-    { playground: [130, 275, 425], rig: [110, 400, 500], depot: [80, 375, 450], house: [80, 425, 575], bando: [100, 475, 575] });
+    { playground: [130, 275, 400], rig: [110, 400, 500], depot: [80, 375, 450], house: [80, 425, 575], bando: [100, 475, 575] });
 });

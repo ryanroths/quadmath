@@ -4,9 +4,10 @@
 // the hover a touch landing is no latch (the descent is under 0.7 m/s), and the quad
 // glides on the pad at 0.3-0.5 m/s, where round 2's settle wanted 0.25 m/s; or it
 // floats a few mm over the top. The rule now (sim-angle-line.js createPerch): settled
-// at Easy's isLanded speed and spin (0.5 m/s, 2 rad/s) in the 3 cm band, on a pad the
-// quad has really touched (contactFlags bit 1) since its last flight. A hover pass in
-// the band never touches, so it never pays.
+// under 0.3 m/s and 2 rad/s in the 5 cm band (ruled 2026-12-14), on a pad the quad has
+// really touched (contactFlags bit 1) since its last flight. A hover pass in the band
+// never touches, so it never pays. Cost of 0.3 m/s: a P3 hub sit with the thumb within
+// 0.01 of the hover glides at 0.35-0.44 m/s and does not pay; 0.02 under pays.
 //
 // Flown on the bf wasm core in Node with the real touch sticks, Easy arm, the
 // touchdown latch and createTricks, as the page runs them (tools/angle_touch_pilot.mjs,
@@ -27,10 +28,10 @@ const perch = (prefix) => PLAYGROUND.perches.find((p) => p.name.startsWith(prefi
 const perchRows = (r) => r.angle.filter((a) => a.kind === 'perch');
 const near = (p, s, m) => Math.hypot(s.x - p.x, s.z - p.z) < m;
 
-for (const prefix of ['P3', 'F1', 'Tower top deck']) {
-  test(`a touch landing on ${prefix} with the thumb 0.005 under the hover pays PERCH (fresh pack)`, async () => {
+for (const [prefix, d] of [['P3', 0.02], ['F1', 0.005], ['Tower top deck', 0.005]]) {
+  test(`a touch landing on ${prefix} with the thumb ${d} under the hover pays PERCH (fresh pack)`, async () => {
     const p = perch(prefix);
-    const r = await fly(W, perchScript(p, { d: 0.005, vfin: 0.4 }), { maxS: 45 });
+    const r = await fly(W, perchScript(p, { d, vfin: 0.4 }), { maxS: 45 });
     assert.ok(r.runBegan && r.runBegan.ok, 'the run began');
     assert.deepEqual(r.events.filter((e) => /crash|disarm|timeout|refused|failed/.test(e.kind)), [], 'a clean flight');
     const sit = r.samples.filter((s) => near(p, s, 0.8) && s.clr <= 0.03);
@@ -42,7 +43,30 @@ for (const prefix of ['P3', 'F1', 'Tower top deck']) {
   });
 }
 
-// A pass 2 cm over the P3 hub (the band is 3 cm), never touching: round 2 paid the
+// The P3 hub sit with the thumb 0.005 under the hover glides over 0.3 m/s: refused not
+// still when it leaves; on the pad, nothing paid (the cost of the 0.3 m/s ruling).
+test('a P3 hub sit with the thumb 0.005 under the hover glides over 0.3 m/s and does not pay', async () => {
+  const p = perch('P3');
+  const r = await fly(W, perchScript(p, { d: 0.005, vfin: 0.4, sitMs: 3000 }), { maxS: 45 });
+  assert.ok(r.runBegan && r.runBegan.ok, 'the run began');
+  const sit = r.samples.filter((s) => near(p, s, 0.8) && s.clr <= 0.03);
+  assert.ok(sit.some((s) => s.cf & 2), 'it touched the pad');
+  assert.ok(sit.length * 0.004 >= 1, 'it sat in the band for 1 s and more');
+  assert.equal(perchRows(r).filter((x) => !x.refused).length, 0, JSON.stringify(perchRows(r)));
+});
+
+// Easy's own disarm on the pad (thumb right down): the quad sits dead still, so it pays.
+test('a Tower deck landing with the thumb down (Easy disarms on the pad) pays PERCH', async () => {
+  const p = perch('Tower top deck');
+  const r = await fly(W, perchScript(p, { d: 1, vfin: 0.4 }), { maxS: 45 });
+  assert.ok(r.runBegan && r.runBegan.ok, 'the run began');
+  assert.ok(r.events.some((e) => e.kind === 'disarm' && e.reason === 'landed'), 'Easy disarmed it on the pad');
+  const rows = perchRows(r);
+  assert.equal(rows.length, 1, JSON.stringify(rows));
+  assert.ok(!rows[0].refused && rows[0].pts > 0, JSON.stringify(rows[0]));
+});
+
+// A pass 2 cm over the P3 hub (the band is 5 cm), never touching: round 2 paid the
 // slow one (0.2 m/s) as a perch; neither pays now, nor writes a row.
 for (const v of [0.4, 0.2]) {
   test(`a hover pass 2 cm over the P3 hub at ${v} m/s does not pay`, async () => {

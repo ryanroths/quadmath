@@ -13,7 +13,7 @@
 import {
   createAngleLine, ANGLE_CORE, ANGLE_OLD_PAY, ANGLE_YAWSPIN_PER_RUN, ANGLE_DT_FALLBACK, ANGLE_SPIN_AGAIN_POP,
   angleRowPop, angleOldPop, underNeverBoxes,
-} from './sim-angle-line.js?v=7d0c42e9c3a3';
+} from './sim-angle-line.js?v=e189bcb8ec1d';
 
 export const TRICKS_KEY = 'quadmathSimTricks';
 // 2 (2026-11-14): a gap no longer scores. Bests saved under an older version
@@ -213,7 +213,7 @@ export const MEDAL_LINES = Object.freeze({
     house: Object.freeze([80, 425, 575]),
     depot: Object.freeze([80, 375, 450]),
     bando: Object.freeze([100, 475, 575]),
-    playground: Object.freeze([130, 275, 425]),
+    playground: Object.freeze([130, 275, 400]),   // gold 400 ruled 2026-12-14
   }),
   acro: Object.freeze({
     rig: Object.freeze([600, 2000, 5000]),
