@@ -778,6 +778,13 @@
   #feelPrompt.show{display:flex}
   /* Nothing over the No controller card (sim-feel.js showFirstRun). */
   body.prompt-open #toast,body.prompt-open #hudArmHint{visibility:hidden}
+  /* The launch menu under it reads as behind it: its buttons take no click
+     there (the card's backdrop has them), so they do not look live. A click
+     off the card nudges its first button (sim-feel.js). */
+  body.prompt-open #startMenu .menu-card{opacity:.35;filter:grayscale(.7)}
+  #feelPrompt button.nudge{animation:feelNudge .45s ease-in-out 2}
+  @keyframes feelNudge{0%,100%{transform:none}50%{transform:scale(1.06)}}
+  @media (prefers-reduced-motion:reduce){#feelPrompt button.nudge{animation:none;outline:2px solid currentColor;outline-offset:2px}}
   /* The launch buttons until the module has wired them (menuWired): each keeps
      its label, reads Loading…, and looks inert; a click on one is kept
      (the click capture in the head) and done once they are wired. */
@@ -6098,9 +6105,36 @@ function updateMotorSound(live){
 // other letter still picks an option. With Ctrl, Cmd or Alt held there is
 // no type-ahead, so the browser's shortcuts (Ctrl+R, Ctrl+F, ...) go through.
 const SIM_KEYS=new Set(['w','a','s','d','1','2','3','h','r','p','m','n','f','g','v','c','l','k']);
+// The keys that fly (W A S D, the arrows, Space), with no modifier.
+function flightKey(e){
+  if(e.altKey||e.ctrlKey||e.metaKey)return false;
+  return e.code==='Space'||/^(KeyW|KeyA|KeyS|KeyD|ArrowUp|ArrowDown|ArrowLeft|ArrowRight)$/.test(e.code||'');
+}
+function menuLayerUp(){const l=document.getElementById('menuLayer');return !!l&&l.classList.contains('show');}
 addEventListener('keydown',e=>{
   if(e.target&&(e.target.tagName==='TEXTAREA'||(e.target.tagName==='INPUT'&&(e.target.type==='text'||e.target.type==='range'||e.target.type==='number'))))return; // typing in the CLI/ghost/pilot-name boxes (or a Tune number: 3 is acro) must not trigger R/M/F/G hotkeys
   if(e.target&&e.target.tagName==='SELECT'&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&SIM_KEYS.has(e.key.toLowerCase()))e.preventDefault();
+  // The first-run card up (sim-feel.js showFirstRun): Esc does nothing (it
+  // hid the launch menu behind the card, then opened the flight menu there,
+  // and Fly with keyboard left the pilot on it). On the No controller card,
+  // where Fly with keyboard is the first button, a flight key is that choice
+  // (counted as its click is: countKbd); held, it flies on from there.
+  if(feel&&feel.promptOpen){
+    if(e.key==='Escape'){e.preventDefault();return;}
+    const fk=document.querySelector('#feelKeys.primary');
+    if(fk&&flightKey(e)){e.preventDefault();if(!e.repeat)fk.click();return;}
+  }
+  // The launch screen, the keyboard flying (no pad, no touch sticks): a
+  // flight key flies, as Fly then the last map flown would (startFreestyle:
+  // the Rig on a first visit). Not while its buttons wait for the module,
+  // nor over a picker (the Fly chooser, Boards...), nor Space on a focused
+  // button (that is the button's).
+  if(launchScreenUp()&&!(feel&&feel.promptOpen)&&!gpConnected&&!(touchCtl&&touchCtl.enabled)&&flightKey(e)&&!e.repeat&&
+    !document.querySelector('#startMenu.wait')&&!menuLayerUp()&&!(e.code==='Space'&&e.target&&e.target.tagName==='BUTTON')){
+    e.preventDefault();
+    startFreestyle();
+    return;
+  }
   // The result card up (openResultAsk): Esc is Not now (or Fly on, once
   // posted), Enter is Fly on once posted, and on a sprint's board T is its
   // full loop; nothing else flies or opens.
@@ -6235,6 +6269,19 @@ let kbFromRest=false;  // disarmed, the keys' throttle has risen only from exact
 let keysHover={phase:'idle'};
 const keysHoverSeen=new Map();
 function keysSpringOn(){return easyMode()&&!threeD&&flightMode!=='acro';}
+// Headroom for the spring (sim-3d.js keysCeilingCap): metres from the quad up
+// to the nearest box over it (the colliders the core flies in: the ceiling,
+// a shelf's underside), across the quad's width; Infinity with none.
+function keysHeadroom(){
+  const p=state.pos,hw=quadHalfWidth(classId(currentBuild&&currentBuild.frameMm));
+  let best=Infinity;
+  for(const bb of colliders){
+    if(p.x+hw<bb.min.x||p.x-hw>bb.max.x||p.z+hw<bb.min.z||p.z-hw>bb.max.z||bb.min.y<p.y-0.02*WS)continue;
+    const d=bb.min.y-p.y;
+    if(d<best)best=d;
+  }
+  return Math.max(0,best)/WS;
+}
 function keysHoverStep(dt){
   const key=core.kind+':'+droneType;
   if(keysHover.key!==key)keysHover={phase:keysHover.phase,key,hover:keysHoverSeen.get(key)};
@@ -6242,10 +6289,21 @@ function keysHoverStep(dt){
   const omega=Math.hypot(cs.omega.x,cs.omega.y,cs.omega.z);
   const out=stepKeysHover(keysHover,{dt,w:!!keys['w']&&!kbLoadWait,s:!!keys['s'],t:kbThrottle,
     clearance:cs.clearance,landed:isLanded({clearanceM:cs.clearance,speed,omega})||!!tdLatch.latched,upZ:bodyUpZ(cs.quaternion),vz:cs.velocity.z,
-    twr:cs.twr,contact:cs.contactFlags,crashed:simClockMs-easyCrashAt<EASY_CRASH_MEMORY_MS,seed:keysHoverSeed(core.kind,droneType)});
+    twr:cs.twr,contact:cs.contactFlags,crashed:simClockMs-easyCrashAt<EASY_CRASH_MEMORY_MS,headroom:keysHeadroom(),seed:keysHoverSeed(core.kind,droneType)});
   keysHover=Object.assign(out.state,{key});
   keysHoverSeen.set(key,out.state.hover);
+  keysHoldHint(dt);
   return out.t;
+}
+// W held a second in the air, once a page load: that a tap is enough and S
+// comes down (a first flight held W to the Rig's ceiling, 2026-12-14).
+const KEYS_HOLD_HINT_S=1;
+const KEYS_HOLD_HINT='TAP W TO CLIMB · S TO COME DOWN';
+let keysHoldS=0,keysHoldSaid=false;
+function keysHoldHint(dt){
+  if(keysHoldSaid)return;
+  keysHoldS=keys['w']&&!kbLoadWait&&inTheAir()?keysHoldS+dt:0;
+  if(keysHoldS>=KEYS_HOLD_HINT_S){keysHoldSaid=true;toast(KEYS_HOLD_HINT,{ms:3500});}
 }
 // The touchdown latch (sim-3d.js stepTouchdownLatch): Easy mode, 2D, Angle
 // or Horizon, on touch or the keys, the bf core, armed, no turtle, no test
@@ -10201,6 +10259,9 @@ function bfRatesFromLink(st){
 // while no other toast is up (never over a finish card's SHARE).
 // The launch card or a menu is up (body.menu-open).
 function menuUp(){return document.body.classList.contains('menu-open');}
+// The first flight's card (sim-feel.js stepFirstFlight: the keys picture
+// until 2.5 s after the arm): the core's toasts wait it out, as the menu's.
+function ffCardUp(){const e=document.getElementById('firstFlight');return !!e&&e.classList.contains('show');}
 function bfRatesUnpicked(){
   const from=bfRatesFrom();
   return from==='default'?bfRatesDefaultId(bfInputKind()):from==='saved'&&bfRatesSaved.js?'js':null;
@@ -10217,7 +10278,7 @@ function bfRatesNote(){
     if(bfRatesUnpicked()!==what||core.kind!=='bf'){bfRatesToastFor=null;return;}
     // Said once ever: not under another toast, not over the launch card (it
     // would land on Fly and be spent) or a Coach drill's card: in free flight.
-    if(toastEl.style.opacity==='1'||menuUp()||(coach&&coach.isActive())){bfRatesToastTimer=setTimeout(say,700);return;}
+    if(toastEl.style.opacity==='1'||menuUp()||ffCardUp()||(coach&&coach.isActive())){bfRatesToastTimer=setTimeout(say,700);return;}
     toast(what==='js'?BF_RATES_SAVED_TOAST:bfRatesDefaultToast(bfInputKind()),{ms:4000});
     bfRatesToastFor=null;
     try{localStorage.setItem(BF_RATES_TOAST_KEY,what);}catch(e){}
@@ -13044,7 +13105,7 @@ function selectCore(){
   bfDrop3D();
   // Over the launch card (or any menu) the core's own toasts say nothing a
   // pilot needs, and land on its buttons (Fly on a phone): not there.
-  if(!menuUp())toast('LOADING BETAFLIGHT CORE…');
+  if(!menuUp()&&!ffCardUp())toast('LOADING BETAFLIGHT CORE…');
   const v='?v='+SIM_CORE_VERSION;
   const file=(path)=>path.replace(/^.*\//,'');
   b.loading=Promise.all([
@@ -13089,7 +13150,7 @@ function selectCore(){
       // The last toast of the takeover (one toast element): what the pilot
       // needs now. Armed on the js core, that it disarmed; a refused arm while
       // it loaded, that it is ready; otherwise the quad.
-      if(jsArmed||bfArmHeld===type||!menuUp())toast(jsArmed?BF_TOOK_OVER_TOAST:bfArmHeld===type?'BETAFLIGHT READY — ARM AGAIN':'BETAFLIGHT CORE — '+c.quad.toUpperCase());
+      if(jsArmed||bfArmHeld===type||(!menuUp()&&!ffCardUp()))toast(jsArmed?BF_TOOK_OVER_TOAST:bfArmHeld===type?'BETAFLIGHT READY — ARM AGAIN':'BETAFLIGHT CORE — '+c.quad.toUpperCase());
       if(jsArmed)bfSayTookOver();
       if(bfArmHeld===type)bfArmHeld='';
       // Another release's core: that outranks the takeover's toasts.
@@ -13869,7 +13930,7 @@ function afterFirstRunCard(kind){
   menuEarlyPending=null;
   const first=firstVisitCard;
   firstVisitCard=false;
-  if(first&&kind==='keyboard'&&launchScreenUp()&&(!early||early==='menuFly')){startFreestyle();return;}
+  if(first&&kind==='keyboard'&&!BOOT_LINKED&&(!early||early==='menuFly')){startFreestyle();return;}
   if(early)menuEarlyClick(early);
 }
 feel=createFeel({

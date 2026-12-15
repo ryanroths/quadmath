@@ -1010,6 +1010,17 @@ export function createFeel(ctx) {
       '</div>';
     promptEl.classList.add('show');
     promptEl.setAttribute('aria-hidden', 'false');
+    // A click off the card (on the dimmed launch menu, say): the card's first
+    // button is the way on, so it takes the focus and nudges (sim.html CSS).
+    promptEl.onclick = function (e) {
+      if (e.target !== promptEl) return;
+      const first = promptEl.querySelector('button.primary');
+      if (!first) return;
+      try { first.focus({ preventScroll: true }); } catch (err) { /* ignore */ }
+      first.classList.remove('nudge');
+      void first.offsetWidth;
+      first.classList.add('nudge');
+    };
     const kb = document.getElementById('feelKeys');
     if (kb) kb.onclick = function () {
       saveInputChoice('keyboard');
