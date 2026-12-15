@@ -461,6 +461,9 @@ const read = async (P) => JSON.parse(await P.evaluate(READ));
 const toastsSince = (P, n) => P.evaluate(`window.__run.toasts.slice(${n})`);
 
 // The page on the Rig Sprint's pad, the RUN pilot loaded, disarmed.
+// Past the page's first 10 s (LOAD_GRACE_MS), in which a long frame holds nothing.
+const sinceLoad = (P) => P.evaluate('performance.now() - window._ttff');
+const pastLoad = (P, ms = 10500) => P.until(`performance.now() - window._ttff >= ${ms}`, ms + 10000, ms + ' ms from the first frame');
 async function onSprintPad(port) {
   const P = await openPage(port, DESK);
   await sleep(1500);
@@ -578,6 +581,7 @@ test('desktop: a stall of 1 s or more mid-sprint ends the run (RUN ENDED · PAUS
   const { server, port } = await serveRoot();
   const P = await onSprintPad(port);
   try {
+    await pastLoad(P);
     const before = await midSprint(P);
     // 2.5 s: a frame's time can be from before the stall ended, by up to about
     // a frame, so at CI's frame times a 1.3 s stall can read under 1 s.
@@ -589,6 +593,48 @@ test('desktop: a stall of 1 s or more mid-sprint ends the run (RUN ENDED · PAUS
     assert.equal(ended(after, 'PAUSED'), 1, JSON.stringify(after));
     saidOnce(r, before.all.length, 'PAUSED');
     assert.equal(r.toast, 'RUN ENDED · PAUSED', 'still the line on the screen, not LAND TO START A RUN over it');
+    assert.equal(r.card.latched, true);
+  } finally { await P.close(); await new Promise((r) => server.close(r)); }
+});
+
+// One frame of 1.5 s, the page's clock put on by it (__jump), so it is in the
+// next step whatever the frame rate.
+const LONG_FRAME = 'window.__jump += 1500;';
+test('desktop: a 1.5 s frame 3 s after the load, mid-sprint: the run goes on and nothing is held; Esc in those seconds still ends it', { timeout: 8 * 60 * 1000 }, async (t) => {
+  if (process.env.SKIP_CHROME_BOOT === '1') { t.skip('SKIP_CHROME_BOOT'); return; }
+  const { server, port } = await serveRoot();
+  const P = await onSprintPad(port);
+  try {
+    const before = await midSprint(P);
+    // No runner gets from a load to mid-sprint in 3 s, so the page's first
+    // frame (window._ttff, the grace's start) is put 3 s back instead.
+    const clock = await P.evaluate(`(() => { window._ttff = performance.now() - 3000; ${LONG_FRAME} return window._sim.simClockMs(); })()`);
+    await P.until(`window._sim.simClockMs() > ${clock} + 600`, 20000, 'the sim stepping on');
+    let r = await read(P);
+    assert.ok(await sinceLoad(P) < 10000, 'still in the first 10 s: ' + await sinceLoad(P));
+    assert.match(r.lap, / LINE /, 'the run live: ' + r.lap);
+    assert.equal(r.card.inAir, true);
+    assert.equal(r.card.latched, false, 'nothing held');
+    assert.ok(!r.all.slice(before.all.length).some((x) => /^RUN ENDED|LAND TO START/.test(x)), JSON.stringify(r.all.slice(before.all.length)));
+    await P.evaluate('(window._ttff = performance.now() - 3000, true)');
+    await key(P, 'Escape');
+    await P.until(`document.body.classList.contains('menu-open')`, 5000, 'the menu');
+    r = await read(P);
+    saidOnce(r, before.all.length, 'MENU');
+    assert.equal(r.card.latched, true, 'held in the air by the menu');
+  } finally { await P.close(); await new Promise((r) => server.close(r)); }
+});
+test('desktop: a 1.5 s frame 20 s or more after the load, mid-sprint: RUN ENDED · PAUSED, and the latch', { timeout: 8 * 60 * 1000 }, async (t) => {
+  if (process.env.SKIP_CHROME_BOOT === '1') { t.skip('SKIP_CHROME_BOOT'); return; }
+  const { server, port } = await serveRoot();
+  const P = await onSprintPad(port);
+  try {
+    await pastLoad(P, 20000);
+    const before = await midSprint(P);
+    await P.evaluate(`(() => { ${LONG_FRAME} return true; })()`);
+    await P.until(`!/ LINE /.test(document.getElementById('osdLap').innerText)`, 5000, 'the run ended');
+    const r = await read(P);
+    saidOnce(r, before.all.length, 'PAUSED');
     assert.equal(r.card.latched, true);
   } finally { await P.close(); await new Promise((r) => server.close(r)); }
 });
@@ -795,6 +841,7 @@ test('desktop: a stall of 1 s or more in the drop onto the pad holds nothing whi
     // Let the map's late art reach the core first (bfWorldWatch places a
     // disarmed quad again, and a latch goes with it).
     await sleep(2500);
+    await pastLoad(P); // the drop's own rule, not the load's
     let S = await stall();
     assert.equal(S.after.latched, false, 'the drop onto the pad: nothing held: ' + JSON.stringify(S));
     // Armed on the floor, so flown; disarmed again.

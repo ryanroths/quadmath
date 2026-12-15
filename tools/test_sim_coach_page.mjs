@@ -26,6 +26,7 @@ import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { DRILLS, RIG_COURSES, drillSpawn, medalTimes, medalTimesText, COACH_KEY } from '../sim-coach.js';
 import { toModule } from '../sim-core-adapter.js';
+import { TEST_CLOCK } from './sim_test_clock.mjs';
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 const RIG_IDS = DRILLS.filter((d) => d.map === 'rig').map((d) => d.id);
@@ -182,6 +183,8 @@ test('Coach on the Rig in the page: the picker, six drills on their pads, the tu
     await cdp(ws, 'Runtime.enable');
     await cdp(ws, 'Page.enable');
     if (process.env.SIM_CPU_THROTTLE) await cdp(ws, 'Emulation.setCPUThrottlingRate', { rate: +process.env.SIM_CPU_THROTTLE });
+    // No runner's slow frame ends a timed run (tools/sim_test_clock.mjs).
+    await cdp(ws, 'Page.addScriptToEvaluateOnNewDocument', { source: TEST_CLOCK });
     await cdp(ws, 'Page.addScriptToEvaluateOnNewDocument', {
       source: `try{if(!sessionStorage.getItem('qmCoachSeed')){localStorage.setItem(${JSON.stringify(COACH_KEY)},${JSON.stringify(JSON.stringify(SEED))});sessionStorage.setItem('qmCoachSeed','1');}}catch(e){}`,
     });

@@ -107,6 +107,7 @@ import { mapWorld } from './coach_rig_pilot.mjs';
 import { toModule } from '../sim-core-adapter.js';
 import { sqliteD1 } from './d1_sqlite.mjs';
 import { handleLeaderboard } from '../workers/sim-leaderboard/src/index.js';
+import { TEST_CLOCK } from './sim_test_clock.mjs';
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 const HOST = 'sim.quadmath.test';
@@ -536,6 +537,8 @@ async function openPage({ mobile, w, h, before, worker: withWorker }) {
   ] });
   await cdp('Runtime.enable');
   await cdp('Page.enable');
+  // No runner's slow frame ends a timed run (tools/sim_test_clock.mjs).
+  await cdp('Page.addScriptToEvaluateOnNewDocument', { source: TEST_CLOCK });
   if (before) await cdp('Page.addScriptToEvaluateOnNewDocument', { source: before });
   if (withWorker) {
     // No pad of this machine's in the page: a paired controller that wakes

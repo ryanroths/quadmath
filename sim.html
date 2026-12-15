@@ -5018,6 +5018,7 @@ const heldStart={on:false,landMs:0,said:false,flown:false};
 // replay reach them from boot on.
 const RUN_ENDED='RUN ENDED · ';
 const HOLD_GAP_MS=1000;
+const LOAD_GRACE_MS=10000;
 const holdSeen={menu:false,replay:false,prompt:false};
 let runEndedHidden='',resultAskWait=null;
 // Supported from below: nothing under the quad but the floor or a box top
@@ -12223,8 +12224,12 @@ function watchHolds(){
   sayRunEndedLater();
 }
 // A clock gap of HOLD_GAP_MS or more between two frames (a stall, a frozen
-// page, the debugger) is a hold; shorter hitches are not.
-function watchGap(frameMs){if(frameMs>=HOLD_GAP_MS)holdBegins('PAUSED');}
+// page, the debugger) is a hold; shorter hitches are not. Nor is a long frame
+// in the first LOAD_GRACE_MS from the page's first frame (sinceLoadMs, at the
+// frame's end): the page is still loading then, and draws one of its own. The
+// other holds (the menu, a replay, a hidden tab, the controller card, Tune)
+// end a run at any time.
+function watchGap(frameMs,sinceLoadMs){if(frameMs>=HOLD_GAP_MS&&sinceLoadMs>=LOAD_GRACE_MS)holdBegins('PAUSED');}
 // A hidden tab is a hold; the end is said once it is back.
 function onVisibility(){
   if(document.hidden){holdBegins('TAB HIDDEN');return;}
@@ -13110,7 +13115,7 @@ function loop(now){
     const fresh=lastFrameAt===null||frameCore!==core;
     const at=fresh?performance.now():now;
     const frameMs=fresh?0:Math.max(0,now-lastFrameAt);
-    watchGap(frameMs); // a gap of 1 s or more: a hold (RUN ENDED · PAUSED)
+    watchGap(frameMs,now-window._ttff); // a gap of 1 s or more: a hold (RUN ENDED · PAUSED)
     lastFrameAt=at;frameCore=core;
     stepCore(frameMs,at);
     updateSunShadow();updateOSD();updateGates();updateGapHunt();updateGhost();syncLineBanner();updatePortals();updateDust(dt);

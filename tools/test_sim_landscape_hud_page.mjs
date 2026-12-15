@@ -49,6 +49,7 @@ import { fileURLToPath } from 'node:url';
 import { spawnBrowser } from './browser_guard.mjs';
 import { flipHintText, stuckRespawnText } from '../sim-feel.js';
 import { BF_RATES_TOAST_KEY } from '../sim-rates.js';
+import { TEST_CLOCK } from './sim_test_clock.mjs';
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -338,6 +339,8 @@ async function openPage(port, opts) {
     };
     await cdp('Runtime.enable');
     await cdp('Page.enable');
+    // No runner's slow frame ends a timed run (tools/sim_test_clock.mjs).
+    await cdp('Page.addScriptToEvaluateOnNewDocument', { source: TEST_CLOCK });
     const pads = JSON.stringify(opts.pads || []);
     await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `(() => { const pads = ${pads};
       Object.defineProperty(Navigator.prototype, 'getGamepads', { configurable: true, value() { const out = [null, null, null, null];

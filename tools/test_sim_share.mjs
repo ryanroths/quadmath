@@ -35,6 +35,7 @@ import { CUSTOM_TRACKS_KEY } from '../sim-tracks.js';
 import { WS } from '../sim-core-adapter.js';
 import { legendHtml } from '../sim-feel.js';
 import { handleLeaderboard } from '../workers/sim-leaderboard/src/index.js';
+import { TEST_CLOCK } from './sim_test_clock.mjs';
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 const TX = 'RM TX16S Joystick (Vendor: 1209 Product: 4f54)';
@@ -589,6 +590,8 @@ test('Fly my line in Chrome', { timeout: 10 * 60 * 1000 }, async (t) => {
       await cdp(ws, 'Runtime.enable');
       await cdp(ws, 'Page.enable');
       await cdp(ws, 'Fetch.enable', { patterns: [{ urlPattern: LEADERBOARD_URL + '/*' }] });
+      // No runner's slow frame ends a timed run (tools/sim_test_clock.mjs).
+      await cdp(ws, 'Page.addScriptToEvaluateOnNewDocument', { source: TEST_CLOCK });
       await cdp(ws, 'Page.addScriptToEvaluateOnNewDocument', { source: FAKE_PADS });
       // Same origin first, for localStorage and sessionStorage before the page's scripts.
       await cdp(ws, 'Page.navigate', { url: `${origin}/robots.txt` });

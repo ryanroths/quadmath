@@ -49,7 +49,7 @@ function holdRig() {
     document: { get hidden() { return env.hidden; }, body: { classList: { contains: (c) => c === 'menu-open' && env.menuOpen } } },
   };
   // eslint-disable-next-line no-new-func
-  const fns = new Function('page', `with (page) { ${src} return { endTimedRun, timedRunLive, coachLive, holdBegins, watchHolds, watchGap, onVisibility, HOLD_GAP_MS }; }`)(page);
+  const fns = new Function('page', `with (page) { ${src} return { endTimedRun, timedRunLive, coachLive, holdBegins, watchHolds, watchGap, onVisibility, HOLD_GAP_MS, LOAD_GRACE_MS }; }`)(page);
   return { env, ...fns };
 }
 
@@ -113,15 +113,39 @@ test('a clock gap of 1 s or more ends the run (RUN ENDED · PAUSED); a shorter h
   const r = holdRig();
   assert.equal(r.HOLD_GAP_MS, 1000);
   r.env.runActive = true;
-  r.watchGap(999);
+  r.watchGap(999, 60000);
   assert.equal(r.env.runActive, true);
   assert.equal(r.env.holds, 0);
-  r.watchGap(1000);
+  r.watchGap(1000, 60000);
   assert.equal(r.env.runActive, false);
   assert.deepEqual(r.env.toasts, ['RUN ENDED · PAUSED']);
   assert.equal(r.env.holds, 1, 'the latch');
-  r.watchGap(5000);
+  r.watchGap(5000, 60000);
   assert.deepEqual(r.env.toasts, ['RUN ENDED · PAUSED'], 'once: no run, nothing more said');
+});
+
+test('the first 10 s from the page\'s first frame: a long frame ends nothing and holds nothing; the menu, V, a hidden tab and the controller card still do', () => {
+  let r = holdRig();
+  assert.equal(r.LOAD_GRACE_MS, 10000);
+  r.env.runActive = true;
+  r.watchGap(1500, 3000);
+  r.watchGap(8000, 9999);
+  assert.equal(r.env.runActive, true);
+  assert.equal(r.env.holds, 0, 'no latch');
+  assert.deepEqual(r.env.toasts, []);
+  r.watchGap(1500, 10000);
+  assert.equal(r.env.runActive, false, 'from 10 s on, as ever');
+  assert.deepEqual(r.env.toasts, ['RUN ENDED · PAUSED']);
+  assert.equal(r.env.holds, 1);
+  // The deliberate holds know nothing of the time since the load.
+  for (const [set, why] of [['menuOpen', 'MENU'], ['replayOn', 'REPLAY'], ['prompt', 'CONTROLLER CHANGED']]) {
+    r = holdRig(); r.env.runActive = true; r.env[set] = true; r.watchHolds();
+    assert.equal(r.env.runActive, false, why); assert.equal(r.env.holds, 1, why);
+  }
+  r = holdRig(); r.env.runActive = true; r.env.hidden = true; r.onVisibility();
+  assert.equal(r.env.runActive, false, 'a hidden tab'); assert.equal(r.env.holds, 1);
+  const uses = html.split('\n').filter((l) => l.includes('LOAD_GRACE_MS') && !l.trim().startsWith('//'));
+  assert.equal(uses.length, 2, 'the grace is read in watchGap alone: ' + uses.join(' | '));
 });
 
 test('a hidden tab ends the run and sets the latch; the reason is said once the tab is back, not into the hidden page', () => {
@@ -131,7 +155,7 @@ test('a hidden tab ends the run and sets the latch; the reason is said once the 
   assert.equal(r.env.runActive, false);
   assert.equal(r.env.holds, 1);
   assert.deepEqual(r.env.toasts, [], 'not said while hidden');
-  r.watchGap(30000); // the first frame back: the gap, the run already over
+  r.watchGap(30000, 60000); // the first frame back: the gap, the run already over
   r.env.hidden = false; r.onVisibility();
   r.env.now += 400; r.watchHolds();
   assert.deepEqual(r.env.toasts, [], 'not in the first frames back');
@@ -233,7 +257,7 @@ test('the hold sits where each clock-holder opens, not in the Esc handler; no mi
   assert.ok(fn('startReplay').includes("if(!(toastEl.style.opacity==='1'&&toastEl.textContent===RUN_ENDED+'REPLAY'))toast('REPLAY — '"), 'the run\'s end not covered by the mode');
   assert.match(fn('pollInput'), /^function pollInput\(\)\{\n  watchTuneHold\(\);\n  watchHolds\(\);/, 'the poll watches');
   assert.ok(html.includes('watchTuneHold(); // before this frame steps: a timed run ends as Tune holds, the thumb wait starts as it closes\n  watchHolds();tickResultAskWait();'), 'the frame loop watches');
-  assert.ok(html.includes('const frameMs=fresh?0:Math.max(0,now-lastFrameAt);\n    watchGap(frameMs);'), 'the gap, before the frame steps');
+  assert.ok(html.includes('const frameMs=fresh?0:Math.max(0,now-lastFrameAt);\n    watchGap(frameMs,now-window._ttff);'), 'the gap, before the frame steps');
   assert.ok(html.includes("document.addEventListener('visibilitychange',onVisibility);"), 'a hidden tab');
   // Esc: the run ends where the menu opens; only an idle gate state is reset here.
   const esc = html.slice(html.indexOf("  if(e.key==='Escape'){\n    e.preventDefault();\n    if(replayOn)"), html.indexOf("  if(e.key==='Tab')"));
