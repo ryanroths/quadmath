@@ -2,8 +2,8 @@
 // The leaderboard Worker's anonymous flight counts on real D1, under wrangler
 // dev (tools/sim_rooms_dev.mjs startLeaderboardDev, a local D1 made from
 // schema.sql):
-//   - each event counts once per ping: a page load's thirteen pings are
-//     thirteen rows of 1, a freestyle one under event.map (fsrun.depot); the
+//   - each event counts once per ping: a page load's fourteen pings are
+//     fourteen rows of 1, a freestyle one under event.map (fsrun.depot); the
 //     same ping again adds one;
 //   - a bad value (event, class, core, input, map, an extra key, not JSON,
 //     too big) is a 400 and writes nothing; another site's page a 403;
@@ -73,7 +73,7 @@ test('anonymous flight counts on wrangler dev (real D1)', { timeout: 420000 }, a
   const day = utcDateId();
   const scratch = mkdtempSync(join(tmpdir(), 'qm-counts-'));
   try {
-    await t.test('each event counts once per ping: a page load\'s thirteen are thirteen rows of 1, a freestyle one under event.map', async () => {
+    await t.test('each event counts once per ping: a page load\'s fourteen are fourteen rows of 1, a freestyle one under event.map', async () => {
       const fs = (event) => COUNT_FS_EVENTS.includes(event);
       for (const event of COUNT_EVENTS) assert.equal((await ping({ event, class: 75, core: 'bf', input: 'radio', ...(fs(event) ? { map: 'depot' } : {}) })).status, 204, event);
       const got = rows(bin, w.persist, "SELECT day, event, class, core, input, n FROM counts WHERE input = 'radio' ORDER BY event");
@@ -95,6 +95,8 @@ test('anonymous flight counts on wrangler dev (real D1)', { timeout: 420000 }, a
         // A map only with a freestyle event, and one of COUNT_MAPS.
         [{ ...good, map: 'rig' }, 'BAD PING'], [{ ...good, event: 'fsrun' }, 'BAD PING'],
         [{ ...good, event: 'fsrun', map: 'city' }, 'BAD MAP'], [{ ...good, event: 'fsgold', map: 7 }, 'BAD MAP'],
+        // A device only with a funnel event, and one of COUNT_DEVICES.
+        [{ ...good, device: 'watch' }, 'BAD DEVICE'], [{ ...good, event: 'pack2', device: 'phone' }, 'BAD PING'],
       ];
       for (const [body, reason] of bad) assert.deepEqual(await ping(body, '203.0.113.50'), { status: 400, json: { ok: false, reason } }, reason);
       assert.deepEqual(await ping(good, '203.0.113.50', 'https://example.org'), { status: 403, json: { ok: false, reason: 'ORIGIN' } });
@@ -103,7 +105,7 @@ test('anonymous flight counts on wrangler dev (real D1)', { timeout: 420000 }, a
     });
 
     await t.test('the rate limit: RATE_COUNT_MAX an hour per client, in memory: no rate_limit row, no address in D1', async () => {
-      assert.equal(RATE_COUNT_MAX, 39, 'three full funnels of thirteen');
+      assert.equal(RATE_COUNT_MAX, 42, 'three full funnels of fourteen');
       assert.equal(RATE_COUNT_MAX, 3 * COUNT_EVENTS.length);
       const p = { event: 'lap', class: 85, core: 'js', input: 'gamepad' };
       for (let i = 0; i < RATE_COUNT_MAX; i++) assert.equal((await ping(p, '198.51.100.9')).status, 204, 'ping ' + (i + 1));
@@ -130,6 +132,19 @@ test('anonymous flight counts on wrangler dev (real D1)', { timeout: 420000 }, a
         { map: 'depot', fsrun: 1, fsbronze: 1, fssilver: 1, fsgold: 1, fsname: 1 },
         { map: 'rig', fsrun: 1, fsbronze: 0, fssilver: 0, fsgold: 0, fsname: 0 },
       ]);
+    });
+
+    await t.test('the new shape: the device after a colon; the DEPLOY.md funnel folds it into its event', async () => {
+      const { funnel } = deployQueries();
+      const before = rows(bin, w.persist, funnel)[0];
+      for (const [event, device] of [['ready', 'phone'], ['touched', 'phone'], ['arm', 'tablet'], ['flew30', 'desktop']]) {
+        assert.equal((await ping({ event, class: 65, core: 'bf', input: 'touch', device }, '203.0.113.60')).status, 204, event + ':' + device);
+      }
+      assert.deepEqual(rows(bin, w.persist, "SELECT event, n FROM counts WHERE event LIKE '%:%' ORDER BY event"), [
+        { event: 'arm:tablet', n: 1 }, { event: 'flew30:desktop', n: 1 }, { event: 'ready:phone', n: 1 }, { event: 'touched:phone', n: 1 },
+      ]);
+      const after = rows(bin, w.persist, funnel)[0];
+      assert.deepEqual(after, { ...before, ready: before.ready + 1, arm: before.arm + 1, flew30: before.flew30 + 1 }, 'each in its event');
     });
 
     await t.test('the boards\' rate limit on real D1: an hourly HMAC, never the address; earlier hours pruned', async () => {
