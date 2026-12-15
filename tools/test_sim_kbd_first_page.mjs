@@ -229,15 +229,20 @@ test('keyboard first flight: card keys, Esc, the dimmed menu, the ceiling, quiet
         const el = document.getElementById('toast'); if (!el) return;
         new MutationObserver(() => { const ff = document.getElementById('firstFlight'); window.__toasts.push({ text: el.textContent, ff: !!ff && ff.classList.contains('show') }); })
           .observe(el, { childList: true, characterData: true, subtree: true }); });` });
-      // A small view, so SwiftShader draws frames at a pilot's rate: the keys
-      // are read once a frame, and at 4 fps (1280x720 here) a held W can
-      // still brush the ceiling once before the cap holds it.
+      // The keys are read once a frame, and at 3 to 4 fps (SwiftShader at
+      // 1280x720 here, and on CI even at 480x270: 296 ms a frame) a held W can
+      // still brush the ceiling before the cap holds it. So a small view, and
+      // from the flight on nothing is drawn: the page's own loop, keys, spring
+      // and core run as they are, at a pilot's frame rate.
       await P.cdp('Emulation.setDeviceMetricsOverride', { width: 480, height: 270, deviceScaleFactor: 1, mobile: false });
       await load('ceiling');
       await P.until(card, 30000, 'the card');
       await P.ev(`document.getElementById('feelKeys').click(), 1`);
       await P.until(flying, 3000, 'flying');
       await P.until(`window._sim.coreState().armingDisableFlags === 0`, 20000, 'Betaflight ready to arm');
+      await P.ev(`window.__render = window._sim.renderer.render, window._sim.renderer.render = () => {}, 1`);
+      const frameMs = await P.ev(`(async () => { const t0 = performance.now(); let n = 0; await new Promise((r) => { const f = () => { if (++n < 20) requestAnimationFrame(f); else r(); }; requestAnimationFrame(f); }); return Math.round((performance.now() - t0) / 20); })()`);
+      assert.ok(frameMs < 150, 'undrawn, the page runs at a pilot\'s frame rate: ' + frameMs + ' ms a frame');
       // The nearest the quad comes to the ceiling, read every frame.
       await P.ev(`(() => { window.__minHead = Infinity; const f = () => { const h = window._sim.keysHeadroom(); if (window._sim.coreState().armed && h < window.__minHead) window.__minHead = h; requestAnimationFrame(f); }; requestAnimationFrame(f); return 1; })()`);
       // W held 3 s of sim time (the page samples keys per frame; a slow frame
@@ -264,8 +269,9 @@ test('keyboard first flight: card keys, Esc, the dimmed menu, the ceiling, quiet
       await P.until(`window._sim.simClockMs() - ${s1} >= 3000`, 60000, '3 s of sim time let go');
       const end2 = await P.ev(STATE);
       const minHead = await P.ev(`window.__minHead`);
+      await P.ev(`window._sim.renderer.render = window.__render, 1`);
       await P.cdp('Emulation.clearDeviceMetricsOverride');
-      console.log('ceiling: ' + JSON.stringify({ held, end, top, end2, minHead, frameMs: await P.ev(`(async () => { const t0 = performance.now(); let n = 0; await new Promise((r) => { const f = () => { if (++n < 20) requestAnimationFrame(f); else r(); }; requestAnimationFrame(f); }); return Math.round((performance.now() - t0) / 20); })()`) }));
+      console.log('ceiling: ' + JSON.stringify({ held, end, top, end2, minHead, frameMs }));
       assert.ok(top.armed && top.head > 0.2 && top.head < KEYS_CEIL_CLEAR_M + 0.35 && Math.abs(top.vz) < 0.3, 'W held at the top: stopped under the ceiling ' + JSON.stringify(top));
       assert.ok(minHead > 0.15, 'never against the ceiling: nearest ' + minHead + ' m');
       assert.ok(end2.armed && end2.head > 0.2 && end2.head < KEYS_CEIL_CLEAR_M + 0.35 && Math.abs(end2.vz) < 0.3, 'let go under it: a clear hover ' + JSON.stringify(end2));
