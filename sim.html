@@ -5248,16 +5248,22 @@ function fsRunTick(ms){
 // would take off on the flown pack, and the run would wait (fsRun.stale).
 // Down and still at that moment (Easy mode's landed), upright, not stuck,
 // off a slide: the swap, then the arm, in the same step (Betaflight arms on
-// the reinit's first step). A switch arms past tryArm: it keeps the hold.
+// the reinit's first step). Near level only (a lean on an edge is not
+// snapped level under the pilot's eyes), never armed, never inside Easy's
+// crash memory (its crash disarm comes first). A radio's own switch arms
+// past tryArm and keeps the hold: Betaflight will not arm with the switch
+// already on after the reinit.
 function freshPackAtArm(){
   if(core.kind!=='bf')return false;
-  if(!tricks||!packFlown||inTheAir()||!tricks.isActive()||tricks.runState()!=='idle')return false;
+  if(!tricks||!packFlown||coreArmed()||easyCrashFresh()||inTheAir()||!tricks.isActive()||tricks.runState()!=='idle')return false;
   if((coach&&coach.isActive())||threeD||replayOn||builderOn)return false;
   const speed=Math.hypot(cs.velocity.x,cs.velocity.y,cs.velocity.z),omega=Math.hypot(cs.omega.x,cs.omega.y,cs.omega.z);
-  if(!isLanded({clearanceM:cs.clearance,speed,omega})||bodyUpZ(cs.quaternion)<EASY_TURTLE_UP_Z||stuckNow()||slideHoldOn())return false;
+  if(!isLanded({clearanceM:cs.clearance,speed,omega})||bodyUpZ(cs.quaternion)<FS_ARM_SWAP_UP_Z||stuckNow()||slideHoldOn())return false;
   placeQuadAt(state.pos.x,state.pos.y,state.pos.z,curHeading(),AUTO_FRESH);
   return true;
 }
+const FS_EASY_SWAP_REST_MS=100,FS_ARM_SWAP_UP_Z=0.9;
+function easyCrashFresh(){return simClockMs-easyCrashAt<EASY_CRASH_MEMORY_MS;}
 const STALE_PACK_TOASTS={armed:'DISARM FOR A NEW PACK',throttle:'THROTTLE DOWN FOR A NEW PACK',rest:'SIT STILL FOR A NEW PACK'};
 function fsPackTick(ms){
   if(!tricks)return;
@@ -5272,7 +5278,10 @@ function fsPackTick(ms){
     else{
       const armed=coreArmed(),easy=easyMode();
       const easyArmed=armed&&easy&&!easyArmState.raised&&core.turtlePhase==null&&throttleSafeToArm(stick.t,threeD);
-      if((!armed||easyArmed)&&fsRun.restMs>=FS_READY_LAND_MS&&bodyUpZ(cs.quaternion)>=EASY_TURTLE_UP_Z&&!stuckNow()&&!slideHoldOn())placeQuadAt(state.pos.x,state.pos.y,state.pos.z,curHeading(),AUTO_FRESH);
+      // Easy armed: FS_EASY_SWAP_REST_MS (an arm mid-bounce sits down armed and
+      // lifts soon after); a crash still fresh keeps Easy's crash disarm first.
+      const restOk=fsRun.restMs>=(easyArmed?FS_EASY_SWAP_REST_MS:FS_READY_LAND_MS)&&!(easyArmed&&easyCrashFresh());
+      if((!armed||easyArmed)&&restOk&&bodyUpZ(cs.quaternion)>=EASY_TURTLE_UP_Z&&!stuckNow()&&!slideHoldOn())placeQuadAt(state.pos.x,state.pos.y,state.pos.z,curHeading(),AUTO_FRESH);
       else fsRun.staleWhy=fsRun.downOff||easyArmed?'rest':easy?'throttle':'armed';
     }
   }

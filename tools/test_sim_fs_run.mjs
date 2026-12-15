@@ -581,9 +581,9 @@ function packRun(o = {}) {
   const placed = [];
   let p = null;
   p = pageRun({
-    lines: ['const STALE_PACK_TOASTS=', 'const AUTO_FRESH='], fns: ['fsPackTick', 'freshPackAtArm'], ret: 'fsPackTick, freshPackAtArm',
+    lines: ['const STALE_PACK_TOASTS=', 'const AUTO_FRESH=', 'const FS_EASY_SWAP_REST_MS='], fns: ['fsPackTick', 'freshPackAtArm', 'easyCrashFresh'], ret: 'fsPackTick, freshPackAtArm',
     own: {
-      coreArmed: () => !!p.page.cs.armed, isLanded: () => !!p.page.rest && !p.page.air, coach: null, stuckNow: () => false, bodyUpZ: () => p.page.upZ, EASY_TURTLE_UP_Z: 0.5, slideHoldOn: () => !!p.page.slide,
+      coreArmed: () => !!p.page.cs.armed, isLanded: () => !!p.page.rest && !p.page.air, coach: null, easyCrashAt: -Infinity, EASY_CRASH_MEMORY_MS: 3000, stuckNow: () => false, bodyUpZ: () => p.page.upZ, EASY_TURTLE_UP_Z: 0.5, slideHoldOn: () => !!p.page.slide,
       curHeading: () => 0.3, state: { pos: { x: 1, y: 2, z: 3 } }, BATT_FULL: 4.2,
       easyMode: () => !!p.page.easy, throttleSafeToArm,
       placeQuadAt: (x, y, z, yaw, opts) => { placed.push(opts); if (opts && opts.freshPack) p.page.packFlown = false; },
@@ -639,14 +639,33 @@ test('sim.html: the fresh-pack rule (bf, Easy): down armed, not raised, throttle
   let p = packRun({ page: { easy: true } });
   p.step(16); p.runOut(); p.step(16);
   p.page.air = false; p.page.easyArmState = { raised: false }; p.step(320);
-  assert.deepEqual(p.placed, [], 'down under 500 ms: none');
-  p.step(480);
+  assert.deepEqual(p.placed, [], 'the run not ready yet (500 ms down): none');
+  p.step(208);
   assert.equal(p.tricks.runState(), 'idle', 'ready, landed armed (a turtle re-armed)');
   assert.deepEqual(p.placed, [{ freshPack: true, auto: true }], 'swapped armed: the reboot disarms it');
   p.page.cs.armed = false; p.step(16);
   p.page.cs.armed = true; p.page.air = true; p.step(16);
   assert.equal(p.tricks.runState(), 'running', 'the next takeoff: a run');
   assert.deepEqual(p.toasts.filter((x) => /NEW PACK/.test(x)), []);
+  // Already idle (a run voided in the air) and armed mid-bounce, so it sits
+  // down armed (the input and arm page test on the bouncing Rig): 100 ms at
+  // rest, not 500, and a lift right after is a run.
+  p = packRun({ page: { easy: true } });
+  p.step(16);
+  p.tricks.voidRun('test'); p.step(16);
+  assert.equal(p.tricks.runState(), 'idle');
+  p.page.air = false; p.page.easyArmState = { raised: false }; p.step(80);
+  assert.deepEqual(p.placed, [], 'under 100 ms at rest: none');
+  p.step(32);
+  assert.deepEqual(p.placed, [{ freshPack: true, auto: true }], 'at 100 ms: swapped');
+  p.page.cs.armed = false; p.step(16);
+  p.page.cs.armed = true; p.page.air = true; p.step(16);
+  assert.equal(p.tricks.runState(), 'running', 'a lift 300 ms after the touchdown: a run');
+  // A crash still fresh: Easy's crash disarm first, no armed swap.
+  p = packRun({ page: { easy: true } });
+  p.step(16); p.tricks.voidRun('test'); p.step(16);
+  p.page.air = false; p.page.easyArmState = { raised: false }; p.page.easyCrashAt = 0; p.page.simClockMs = 1000; p.step(200);
+  assert.deepEqual(p.placed, [], 'crash fresh: none');
   // The throttle up on the ground (a touch thumb off the bottom): held, and said.
   p = packRun({ page: { easy: true } });
   p.step(16); p.runOut(); p.step(16);
@@ -699,6 +718,8 @@ test('sim.html: the fresh-pack rule (bf): an arm on the pad swaps a flown pack f
   no({ rest: false }, 'still moving');
   no({ upZ: 0.2 }, 'tipped');
   no({ slide: true }, 'on a slide');
+  no({ upZ: 0.7 }, 'leaning 45 degrees (an edge): not snapped level at the arm');
+  no({ easyCrashAt: 0, simClockMs: 1000 }, 'a crash still fresh: Easy\'s crash disarm first');
   p = packRun();
   p.page.air = false; p.page.cs.armed = false; p.step(48);
   assert.equal(p.freshPackAtArm(), false, 'a pack never flown: kept');
