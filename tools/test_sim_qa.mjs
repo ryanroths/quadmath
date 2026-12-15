@@ -298,8 +298,11 @@ test('L1 L2 L3 query boot is session-only and runs once', () => {
 
 test('L5 Esc in a drill opens the Coach picker', () => {
   const esc = simSrc.slice(simSrc.indexOf("if(e.key==='Escape')"), simSrc.indexOf("if(e.key==='Tab')"));
-  assert.ok(esc.includes('openCoachPicker()'));
-  assert.ok(esc.includes('coach.cancel()'));
+  // Through leaveDrillToPicker (2b, 2026-12-14): the picker's menu first, so a live drill ends where it opens.
+  assert.ok(esc.includes('leaveDrillToPicker()'));
+  const leave = simSrc.slice(simSrc.indexOf('function leaveDrillToPicker('), simSrc.indexOf('function openCoachPicker('));
+  assert.ok(leave.includes('openCoachPicker()'));
+  assert.ok(leave.includes('coach.cancel()'));
 });
 
 function memStore(seed) {

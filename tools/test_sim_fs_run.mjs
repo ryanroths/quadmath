@@ -230,8 +230,8 @@ function pageRun(o = {}) {
     throw new Error('unbalanced ' + name);
   };
   const line = (p) => { const i = html.indexOf(p); assert.ok(i > 0, p); return html.slice(i, html.indexOf('\n', i)); };
-  const code = [line('const FS_READY_LAND_MS='), line('const fsRun={'), line('const HELD_START_TOAST='), line('const heldStart='), ...(o.lines || []).map(line),
-    ...['fsGeo', 'fsMode', 'fsKey', 'fsRunShow', 'fsRunTick', 'fsRunResult', 'countNote', 'holdStartFlying', 'tickHeldStart', 'sayHeldStart', ...(o.fns || [])].map(fn)].join('\n');
+  const code = [line('const FS_READY_LAND_MS='), line('const fsRun={'), line('const HELD_START_TOAST='), line('const LANDED_UP_Z='), line('const heldStart='), line('const RUN_ENDED='), ...(o.lines || []).map(line),
+    ...['fsGeo', 'fsMode', 'fsKey', 'fsRunShow', 'fsRunTick', 'fsRunResult', 'countNote', 'landedUpright', 'landedNow', 'holdStartFlying', 'tickHeldStart', 'sayHeldStart', ...(o.fns || [])].map(fn)].join('\n');
   const page = {
     currentBuild: { frameMm: 65 }, core: { kind: 'bf' }, cs: { armed: true }, threeD: false, replayOn: false, builderOn: false,
     currentMap: 'rig', colliders: [box(0, 0, 0, 1, 1, 1)], flightMode: 'angle', coach: null, PHYS_VER: 8, air: true, simClockMs: 0,
@@ -242,7 +242,9 @@ function pageRun(o = {}) {
   const tricks = T.createTricks({ document: null, storage: memStore(), muted: () => true, now: () => 1, runs: true });
   tricks.setActive(true, 'rig');
   const own = {
-    tricks, countPings, qp: { flightMode: 'angle' }, inTheAir: () => page.air, toast: (m) => toasts.push(m), bfInputKind: () => 'radio',
+    tricks, countPings, qp: { flightMode: 'angle' }, inTheAir: () => page.air,
+    // Landed (heldStart): on the ground below (air false) and upright.
+    onGroundBelow: () => !page.air, bodyUpZ: () => 1, toastEl: { style: { opacity: '' }, textContent: '' }, toast: (m) => toasts.push(m), bfInputKind: () => 'radio',
     classId: (mm) => (mm === 75 || mm === 85 ? mm : 65), ...(o.own || {}),
   };
   const env = new Proxy({}, {
@@ -292,12 +294,15 @@ test('sim.html: held in the air (Tune on touch sticks), no 60 s run begins until
   assert.equal(p.tricks.runState(), 'idle', 'armed again in the air: no run');
   p.page.cs = { armed: false }; p.page.air = false; p.tickHeldStart(16);
   assert.equal(p.heldStart.on, false, 'disarmed on the ground: down');
-  // Held on the ground: nothing held. Held in the air disarmed: held.
-  p = pageRun(); p.page.air = false; p.holdStartFlying();
+  // Held on the ground (down 0.5 s, upright): nothing held. One step down
+  // is no landing (rulings 2026-12-14). Held in the air disarmed: held.
+  p = pageRun(); p.page.air = false; p.tickHeldStart(16); p.holdStartFlying();
+  assert.equal(p.heldStart.on, true, 'one step on the ground: held');
+  p = pageRun(); p.page.air = false; p.tickHeldStart(500); p.holdStartFlying();
   assert.equal(p.heldStart.on, false, 'on the ground');
   p = pageRun(); p.page.cs = { armed: false }; p.holdStartFlying();
   assert.equal(p.heldStart.on, true, 'in the air, disarmed (falling): held');
-  p = pageRun(); p.page.air = false; p.holdStartFlying(); p.page.air = true; p.fsRunTick(16);
+  p = pageRun(); p.page.air = false; p.tickHeldStart(500); p.holdStartFlying(); p.page.air = true; p.fsRunTick(16);
   assert.equal(p.tricks.runState(), 'running', 'held on the ground: its takeoff a run');
   // Each new hold says it again.
   p = pageRun(); p.holdStartFlying(); p.fsRunTick(16); p.holdStartFlying(); p.fsRunTick(16);

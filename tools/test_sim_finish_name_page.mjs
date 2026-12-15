@@ -529,7 +529,8 @@ test('the result card in the source: a pause only while it asks, Not now for the
   const after = extract('afterAutoPost');
   assert.match(after, /noteBoardRefusal\(run\.id,j\.refused\);\s*if\(!NAME_REFUSALS\.has\(j\.refused\)\)return;/);
   assert.match(after, /openResultAsk\(run,v,j\.refused\);/);
-  assert.match(extract('openResultAsk'), /if\(runActive\|\|resultAsk\|\|\(!why&&onlineNameOk\(\)\)\|\|nameLater\(\)\|\|!resultCardEl\)return false;/);
+  // Never over a live timed run (rulings 2026-12-14): a late card waits for it to end (tickResultAskWait).
+  assert.match(extract('openResultAsk'), /if\(timedRunLive\(\)\)\{resultAskWait=\{run,view,why\};return false;\}\r?\n  if\(resultAsk\|\|\(!why&&onlineNameOk\(\)\)\|\|nameLater\(\)\|\|!resultCardEl\)return false;/);
   assert.match(extract('openResultAsk'), /input\.value=why\?currentPilotName\(\):'';/);
   // The reason line: every check that keeps a run off its board says why.
   for (const fn of ['maybeSubmitBuiltin', 'maybeSubmitTrackBoard', 'maybeSubmitOnline', 'openResultAsk']) assert.match(extract(fn), /noteBoardRefusal\((id|run\.id),(checked|ok)\.reason\);/, fn);

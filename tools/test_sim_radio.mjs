@@ -1716,7 +1716,7 @@ test('review3 g: main\u2019s name preset is dropped once; a preset the pilot pic
 test('review3 h: forget and Tune\u2019s list re-pick without the first-run prompt', () => {
   const sel = simSrc.slice(simSrc.indexOf('function selectPad('), simSrc.indexOf('function showGpPicker('));
   assert.ok(sel.includes('function selectPad(gp,remember,quiet){'), 'selectPad takes quiet');
-  assert.ok(/if\(quiet\)return;\s*\n\s*if\(feel&&feel\.promptOpen\)feel\.showFirstRun/.test(sel), 'quiet: no first-run prompt');
+  assert.ok(/if\(!quiet\)\{\s*\n\s*if\(feel&&feel\.promptOpen\)feel\.showFirstRun/.test(sel), 'quiet: no first-run prompt');
   assert.ok(simSrc.includes('  selectPad(gp,true,true);\n') || simSrc.includes('  selectPad(gp,true,true);\r\n'), 'Tune\u2019s list');
   assert.ok(/selectPad\(best,[^,)]+,quiet\)/.test(simSrc), 'choosePad passes it on (forget)');
 });
