@@ -160,6 +160,13 @@ jobs:
           # card, early clicks on a 1.6 Mbps load, no WebGL. About 3 minutes
           # on a Windows desktop.
           - { suite: page, label: 'keys hover', tests: 'tools/test_sim_keys_hover.mjs' }
+          # A keyboard pilot's first flight: a flight key at the No controller
+          # card flies (counted kbd once), Esc there does nothing, a click off
+          # the card points at Fly with keyboard, W held 3 s under the Rig's
+          # ceiling ends in a clear hover, no toasts over the keys card, a
+          # flight key on the launch screen flies the Rig, and a background
+          # tab sends no ready until it is shown.
+          - { suite: page, label: 'keyboard first flight', tests: 'tools/test_sim_kbd_first_page.mjs' }
           # A finish to a name on a board: the result card (the name, Post,
           # the board with the pilot's row lit), a named pilot's next finish
           # posted with no card, Not now, the menu's Pilot name, a builder
