@@ -164,12 +164,15 @@ export const SHAPE = Object.freeze({
 //              then a still hover inside the band is a perch; one over the band is not. Flown cost:
 //              a sit on the P3 hub with the thumb within 0.01 of the hover glides at 0.35-0.44 m/s
 //              and does not pay; 0.02 under, or Easy's auto-disarm on the pad, pays.)
+//   Touch and hold both need the CG within clr + hull of this pad's own top: bit 1 is any box, so a
+//   post beside the pad brushed 20 cm up is neither.
 //   touched  = a real box contact (contactFlags bit 1) on this pad since the last flight of
 //              >= airS clear of the band. A sit near the hover floats 4-11 mm over the top with
 //              contactFlags 0 for seconds, so the hold itself is the band; the touch is what a
 //              hover pass in the band (which never sets bit 1) lacks.
-//   A perch pays when settled holds for settleS (0.5 s; 60 ms grace) and the pad is touched, if:
-//     - it came in by air (airborne >= airS within the 3 s before the pay),
+//   A perch pays when settled holds for settleS (0.5 s; 60 ms grace) after the touch (still time before
+//   it does not count), if:
+//     - it came in by air (airborne >= airS within the 3 s before it came into the band on the pad),
 //     - it was armed within 0.5 s of the settle (a dead fall is not a landing),
 //     - no crash / hard box hit (the ledger's lastCrash) since 1.5 s before,
 //     - touchdown speed <= maxTouch (3.0 m/s: the fastest airborne sample in the
@@ -196,7 +199,7 @@ export const SHAPE = Object.freeze({
 //   Decay by order paid in the run: [1, 0.75, 0.5, 0.25], 0 after the 4th.
 //   No flow multiplier on a perch (it is a stop): SHAPE.noFlow.
 export const PP = Object.freeze({
-  settleS: 0.5, graceS: 0.06, maxSpd: 0.3, maxOmega: 2.0, minUpZ: 0.9, clr: 0.05,   // spin as Easy's isLanded (sim-3d.js); speed 0.3 and band 0.05 ruled 2026-12-14
+  settleS: 0.5, graceS: 0.06, maxSpd: 0.3, maxOmega: 2.0, minUpZ: 0.9, clr: 0.05, hull: 0.02,   // hull: the most a level quad's CG sits over its feet (0.003-0.010 m), with room; spin as Easy's isLanded (sim-3d.js); speed 0.3 and band 0.05 ruled 2026-12-14
   overMax: 0.25, overMin: -0.05, edge: 0.2,   // CG within 0.2 m of a sittable box (a hub-side spoke counts, a rim 1.8 m out does not)
   airS: 0.5, maxTouch: 3.0, touchWinS: 0.25, armedWithinS: 0.5, cleanS: 1.5,
   areaSmall: 0.5, areaMid: 1.0, ptsSmall: 50, ptsMid: 40, ptsBig: 25,
@@ -281,7 +284,7 @@ export function createPerch(opt) {
   const o = opt || {};
   let memo = null, memoMap = null, P = null;
   const st = {};
-  function reset() { st.paid = Object.create(null); st.n = 0; st.ep = null; st.touch = null; st.visit = null; st.airT = 0; st.lastAirLong = -1e9; st.lastArmed = -1e9; st.leftOk = true; st.lift = null; st.lastPerch = -1e9; st.spdHist = []; st.wasContact = false; st.touchMax = 0; }
+  function reset() { st.paid = Object.create(null); st.n = 0; st.ep = null; st.on = null; st.touch = null; st.flownIn = false; st.visit = null; st.airT = 0; st.lastAirLong = -1e9; st.lastArmed = -1e9; st.leftOk = true; st.lift = null; st.lastPerch = -1e9; st.spdHist = []; st.wasContact = false; st.touchMax = 0; }
   reset();
   let builds = 0;
   // The pads of a map's boxes, built once a box list (warm, or a step's first).
@@ -316,10 +319,15 @@ export function createPerch(opt) {
         }
       }
     }
+    const low = pad && py - B[box][4] <= PP.clr + PP.hull;   // within the band of this pad's own top
+    // The arrival: when the quad came into the band on this pad (a bounce under graceS is the same one).
+    if (pad && st.on && st.on.key === pad.key) st.on.off = 0;
+    else if (pad) st.on = { key: pad.key, t, off: 0 };
+    else if (st.on && (st.on.off += dt) > PP.graceS) st.on = null;
     // The touch: a box contact on this pad since the last real flight (>= airS clear of the band).
     // A touched visit that never settles writes one refusal when it ends: 'not still', or what
     // held it when still (a slide contact, a tilt, a spin).
-    if (pad && boxHit && st.touch !== pad.key) { endVisit(t); st.touch = pad.key; st.visit = { key: pad.key, onT: 0, win: [], best: Infinity, done: false }; }
+    if (low && boxHit && st.touch !== pad.key) { endVisit(t); st.touch = pad.key; st.flownIn = st.on.t - st.lastAirLong <= 3; st.visit = { key: pad.key, onT: 0, win: [], best: Infinity, done: false }; }
     else if (st.touch && !contact && st.airT >= PP.airS) { endVisit(t); st.touch = null; }
     const still = spd < PP.maxSpd && om < PP.maxOmega && upZ >= PP.minUpZ;
     if (pad && st.visit && st.visit.key === pad.key) {
@@ -329,10 +337,11 @@ export function createPerch(opt) {
       if (v.onT >= PP.settleS) v.best = Math.min(v.best, v.win.reduce((m, w) => Math.max(m, w[1]), 0));
       if (spd < PP.maxSpd) { const why = (cf & 4) ? 'slide contact' : upZ < PP.minUpZ ? 'tilted (up ' + upZ.toFixed(2) + ')' : om >= PP.maxOmega ? 'spinning ' + om.toFixed(1) + ' rad/s' : null; if (why) v.why = why; }
     }
-    if (contact && pad && still && !(cf & 4)) {   // never on a slide/ramp contact (round 1 guard)
+    if (low && still && !(cf & 4)) {   // never on a slide/ramp contact (round 1 guard)
       if (!st.ep || st.ep.key !== pad.key) st.ep = { key: pad.key, pad, box, t0: t, held: 0, off: 0, pos: [px, py, pz] };
-      st.ep.held += dt; st.ep.off = 0;
-      if (st.ep.held >= PP.settleS && !st.ep.done && st.touch === pad.key) { st.ep.done = true; if (st.visit) st.visit.done = true; settle(st.ep, t); }
+      if (st.touch === pad.key) st.ep.held += dt;   // only from the touch on
+      st.ep.off = 0;
+      if (st.ep.held >= PP.settleS && !st.ep.done) { st.ep.done = true; if (st.visit) st.visit.done = true; settle(st.ep, t); }
     } else if (st.ep) {
       st.ep.off += dt;
       if (st.ep.off > PP.graceS) st.ep = null;
@@ -350,9 +359,9 @@ export function createPerch(opt) {
       const note = 'top ' + pd.top.toFixed(2) + ' m, area ' + pd.area.toFixed(2) + ' m2, thr ' + (s.throttle || 0).toFixed(2) + (s.armed ? ' armed' : ' disarmed') + ', v ' + spd.toFixed(2) + ', touch ' + st.touchMax.toFixed(1) + ' m/s';
       const leftOk = st.leftOk;
       st.leftOk = false; st.lift = ep.pos;
-      // Flown in: air within 3 s before the sit began (ep.t0), not before the pay, so a slow float
-      // in the band before the first box contact still pays.
-      if (ep.t0 - st.lastAirLong > 3) return refuse('perch', k, now, 'not flown in (no air in 3 s)');
+      // Flown in: air within 3 s before the quad came into the band on this pad, read at the touch and
+      // kept with it, so a slow float before the touch, or a long glide or a bounce after it, still pays.
+      if (!st.flownIn) return refuse('perch', k, now, 'not flown in (no air in 3 s)');
       if (ep.t0 - st.lastArmed > PP.armedWithinS) return refuse('perch', k, now, 'disarmed fall');
       if (lastCrash() >= ep.t0 - PP.cleanS) return refuse('perch', k, now, 'crash / hard hit before');
       if (st.touchMax > PP.maxTouch) return refuse('perch', k, now, 'hard landing ' + st.touchMax.toFixed(1) + ' m/s');

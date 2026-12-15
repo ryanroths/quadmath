@@ -12,8 +12,8 @@
 // Flown on the bf wasm core in Node with the real touch sticks, Easy arm, the
 // touchdown latch and createTricks, as the page runs them (tools/angle_touch_pilot.mjs,
 // the round-4 harness trimmed): from the start pad over to the perch, down to 0.5 m
-// over it, a final descent at 0.4 m/s, then the thumb 0.005 under the hover the pilot
-// learnt, right stick let go, for 3 s.
+// over it, a final descent at 0.4 m/s, then the thumb d under the hover the pilot
+// learnt (0.005; 0.02 on P3; 1 = right down, for Easy's disarm), right stick let go, for 3 s.
 // The F1 and Tower pays rest on short box-contact bursts (about 0.15 s in all on the
 // sit): red here after a sim-core release, check those bursts (cf bit 1 in r.samples)
 // before the perch rule.
@@ -82,7 +82,8 @@ for (const v of [0.4, 0.2]) {
     // The flight is the case: >= 0.5 s in the band over the hub, never a box contact there.
     assert.ok(over.filter((s) => s.clr <= 0.03).length * 0.004 >= 0.5, 'in the band over the hub for 0.5 s');
     assert.ok(over.every((s) => !(s.cf & 2)), 'never touched');
-    assert.ok(Math.max(...over.map((s) => s.speed)) < 0.5, 'slow enough to settle');
+    // The 0.2 m/s pass is slow enough to settle, so only the missing touch refuses it; 0.4 is too fast as well.
+    assert.ok(Math.max(...over.map((s) => s.speed)) < (v === 0.2 ? 0.3 : 0.5), 'the speed of its case');
     assert.deepEqual(perchRows(r), []);
   });
 }

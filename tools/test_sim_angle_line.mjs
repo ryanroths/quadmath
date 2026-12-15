@@ -391,8 +391,8 @@ test('Perch: a flower head pays 40 once; a second pad 30 (x0.75); the same pad a
   assert.deepEqual(paid(N.A).map((r) => r.key.slice(0, 3)), ['top'], 'no perches handed in: the generic rule');
 });
 
-// 2026-12-14 (tools/test_sim_angle_perch_flown.mjs flies these): settled is Easy's
-// isLanded speed and spin (0.5 m/s, 2 rad/s) in the band, on a pad really touched
+// 2026-12-14 (tools/test_sim_angle_perch_flown.mjs flies these): settled is under
+// 0.3 m/s and Easy's isLanded spin (2 rad/s) in the 5 cm band, on a pad really touched
 // (contactFlags bit 1) since the last flight; a touched visit that never settles
 // writes a 'not still' refusal.
 test('Perch on touch: a 0.25 m/s glide on a touched pad pays; 0.4 m/s is refused not still; a 2 cm hover pass never does; a 0.7 m/s glide is refused not still', () => {
@@ -472,6 +472,40 @@ test('Perch graze then hover: a foot up pays nothing; 2 cm up at 0.4 m/s is refu
     graze(E);
     E.hold(p3.x + 0.25, p3.top + 0.01 + up, p3.z, 1.0, { clearance: up });
     assert.equal(rows(E).filter((r) => !r[2]).length, n, up + ' m up');
+  }
+  // The hold counts from the touch: still 4 cm up for 0.6 s, a tap, then away pays nothing.
+  const inbound = (R) => { R.hold(0, 1.5, 12, 0.5); R.path([[p3.x + 1.5, p3.top + 0.6, p3.z], [p3.x, p3.top + 0.15, p3.z]], 1.5, { clearance: 0.5 }); };
+  const tap = mk({ perches: PLAYGROUND.perches });
+  inbound(tap);
+  tap.hold(p3.x, p3.top + 0.05, p3.z, 0.6, { cf: 0, clearance: 0.04 });
+  tap.hold(p3.x, p3.top + 0.01, p3.z, 0.008, { cf: 2, clearance: 0 });
+  tap.path([[p3.x, p3.top + 0.1, p3.z], [p3.x, p3.top + 1.2, p3.z]], 1.0, { clearance: 0.5 });
+  assert.deepEqual(rows(tap), []);
+  // A box contact 20 cm over the pad (a post beside it) is no touch and no hold; nor does it
+  // make the still hover under it a perch.
+  const post = mk({ perches: PLAYGROUND.perches });
+  inbound(post);
+  post.hold(p3.x, p3.top + 0.2, p3.z, 1.0, { cf: 2, clearance: 0.19 });
+  post.hold(p3.x, p3.top + 0.03, p3.z, 1.0, { cf: 0, clearance: 0.02 });
+  assert.deepEqual(rows(post), []);
+  // The pad touched, then held up against the post 20 cm over it: not a hold on the pad.
+  const lean = mk({ perches: PLAYGROUND.perches });
+  graze(lean);
+  lean.hold(p3.x, p3.top + 0.2, p3.z, 1.0, { cf: 2, clearance: 0.19 });
+  assert.deepEqual(rows(lean).filter((r) => !r[2]), []);
+});
+
+test('Perch after a long glide: 3.3 s at 0.35 m/s on the Tower deck, then still, pays: armed, disarmed by Easy, or after a 0.1 s bounce', () => {
+  const tw = PLAYGROUND.perches.find((p) => p.name.startsWith('Tower top deck'));
+  for (const [o, bounce] of [[{}, 0], [{ armed: false }, 0], [{}, 0.1]]) {
+    const R = mk({ perches: PLAYGROUND.perches });
+    R.hold(0, 1.5, 12, 0.5);
+    R.path([[tw.x + 1.5, tw.top + 0.6, tw.z], [tw.x + 0.3, tw.top + 0.15, tw.z]], 1.5, { clearance: 0.5 });
+    const y = tw.top + 0.01;
+    R.path([[tw.x + 0.3, y, tw.z], [tw.x - 0.3, y, tw.z], [tw.x + 0.3, y, tw.z]], 0.35, { cf: 2, clearance: 0 });
+    if (bounce) R.hold(tw.x + 0.3, y + 0.07, tw.z, bounce, { clearance: 0.07 });
+    R.hold(tw.x + 0.3, y, tw.z, 1.0, { cf: 2, clearance: 0, ...o });
+    assert.deepEqual(R.A.log().filter((r) => r.kind === 'perch').map((r) => [r.key, r.refused || 0]), [[tw.name, 0]], JSON.stringify([o, bounce]));
   }
 });
 
