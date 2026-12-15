@@ -221,7 +221,30 @@ const PAGE = String.raw`(() => {
   // looked again, then back in. The page's look is known by the core's flight
   // time, which moves only in a frame that stepped the core. The whole run has
   // a ceiling: a gate not counted by then ends it unfinished.
+  // A frame of 1 s or more (a slow runner's own) ends a timed run, and while
+  // the quad is up it holds the next one off until it has landed, which a quad
+  // put from gate to gate never does: back to its pad (R) and flown again,
+  // three flights at most, and only where the page measured such a frame and
+  // it did end the run or hold the next (one before gate 0, with the quad on
+  // the floor, does neither: that run goes on).
+  const frames = { gaps: 0, longest: 0, flights: 0, ended: 0 };
+  new MutationObserver(() => { if ($('toast').textContent.startsWith('RUN ENDED')) frames.ended++; }).observe($('toast'), { childList: true, characterData: true, subtree: true });
+  { let was = null; const f = (ts) => { if (was !== null) { const ms = ts - was; frames.longest = Math.max(frames.longest, ms); if (ms >= 1000) frames.gaps++; } was = ts; requestAnimationFrame(f); }; requestAnimationFrame(f); }
+  const flown = () => frames.flights + ' flight(s), longest frame ' + Math.round(frames.longest) + ' ms, runs ended ' + frames.ended + ', latched ' + s.resultCard().latched;
   async function flyGates() {
+    frames.longest = 0;
+    for (frames.flights = 1; ; frames.flights++) {
+      if (s.resultCard().latched) {
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'r', code: 'KeyR' }));
+        window.dispatchEvent(new KeyboardEvent('keyup', { key: 'r', code: 'KeyR' }));
+        await until(() => !s.resultCard().latched, 5000);
+      }
+      const { gaps, ended } = frames, stalled = () => frames.gaps !== gaps && (frames.ended !== ended || s.resultCard().latched);
+      if (await flyOnce(stalled)) return true;
+      if (!stalled() || frames.flights === 3) return false;
+    }
+  }
+  async function flyOnce(stalled) {
     const track = s.tracks().find((t) => t.id === s.track()) || s.findTrack(s.track());
     const b = s.bfCore();
     // The gate number only: the split beside it ticks every frame.
@@ -235,6 +258,7 @@ const PAGE = String.raw`(() => {
       const counted = () => counter() !== before;
       const put = (up, vz) => b.teleport({ x: -g.z / ${WS}, y: -g.x / ${WS}, z: (g.y + up) / ${WS} }, { x: 0, y: 0, z: 0, w: 1 }, { x: 0, y: 0, z: vz });
       while (!counted()) {
+        if (stalled()) return false;
         let t0 = simMs();
         put(0, RISE);
         await until(() => counted() || simMs() !== t0, left());
@@ -265,7 +289,7 @@ const PAGE = String.raw`(() => {
     return { found: true, x, y, hit: top === el, disabled: !!el.disabled, text: el.textContent };
   }
   const state = () => { const c = s.coreState(); return { core: s.core(), armed: !!c.armed, z: +(+c.position.z).toFixed(2), flags: c.armingDisableFlags || 0 }; };
-  window.__t = { s, wait, until, $, toast, flyGates, shared, spot, state };
+  window.__t = { s, wait, until, $, toast, flyGates, flown, shared, spot, state };
   return true;
 })()`;
 
@@ -751,7 +775,7 @@ test('the sim under its policy in Chrome: no violations; injected handlers do no
           await T.wait(400);
           // A run, shared: the line goes to the local leaderboard.
           const done = await T.flyGates();
-          const gate = T.$('osdGate').textContent;
+          const gate = T.$('osdGate').textContent + ' · ' + T.flown();
           const before = T.s.line().link;
           // An unfinished run has no SHARE: the run's own assertion reports it.
           if (done) T.$('lapShare').click();
@@ -816,7 +840,7 @@ test('the sim under its policy in Chrome: no violations; injected handlers do no
         T.$('toast').textContent = '';
         if (done) T.$('lapShare').click();
         await T.wait(1500);
-        return JSON.stringify({ used, done, toast: T.toast(), gate: T.$('osdGate').textContent });`);
+        return JSON.stringify({ used, done, toast: T.toast(), gate: T.$('osdGate').textContent + ' · ' + T.flown() });`);
       assert.equal(r.used, true);
       assert.equal(r.done, true, 'the run finished: ' + r.gate);
       assert.equal(r.toast, 'TEST PILOT RUN · NOT SHARED', 'SHARE refuses it');
@@ -831,7 +855,7 @@ test('the sim under its policy in Chrome: no violations; injected handlers do no
         await T.wait(800);
         const track = T.s.track();
         const done = await T.flyGates();
-        return JSON.stringify({ track, done, toast: T.toast(), gate: T.$('osdGate').textContent });`);
+        return JSON.stringify({ track, done, toast: T.toast(), gate: T.$('osdGate').textContent + ' · ' + T.flown() });`);
       assert.match(r.track, /^weekly-/);
       assert.equal(r.done, true, 'the weekly run finished: ' + r.gate);
       assert.match(r.toast, /TEST PILOT · NOT SENT/, 'the weekly finish says it was not sent: ' + r.toast);

@@ -1418,7 +1418,9 @@ test('desktop, keyboard: a fresh visitor finishes the Rig Loop, names, posts (En
     await P.click('lapNamedBoard');
     s = await P.until(async () => { const x = await P.state(); return x.card.up ? x : null; }, 5000, 'Board opens the card');
     assert.equal(s.card.atWill, true);
-    assert.equal(s.card.latched, s.card.inAir, 'opened in the air: the land-to-start latch; on the ground: none');
+    // On the ground either is right: landed is 0.5 s down, so a card opened
+    // sooner after the touchdown latches too (tools/test_sim_pause_latch.mjs).
+    if (s.card.inAir) assert.equal(s.card.latched, true, 'opened in the air: the land-to-start latch');
     t.diagnostic('Board at will: in the air ' + s.card.inAir);
     assert.equal(s.card.paused, true, 'the sim waits');
     assert.equal(s.card.posted, true, 'the board view');
@@ -1837,7 +1839,7 @@ test('phone, touch, 812x375: a fresh visitor finishes the Rig Loop, names, taps 
     let c = await P.until(async () => { const x = await P.state(); return x.card.up ? x : null; }, 5000, 'Board opens the card');
     assert.equal(c.card.atWill, true);
     assert.equal(c.rows.length, 9);
-    assert.equal(c.card.latched, c.card.inAir);
+    if (c.card.inAir) assert.equal(c.card.latched, true, 'opened in the air: the land-to-start latch');
     await P.key('Enter', 'Enter', 13);
     await P.until(async () => !(await P.state()).card.up, 5000, 'Fly on');
   } finally { await P.close(); }
