@@ -427,7 +427,10 @@ test('sim.html: one beacon per event, the events where they happen, nothing stor
   assert.ok(extract(html, 'countKbd').includes("countKbdChosen=true;\n  countNote('kbd');"));
   assert.ok(extract(html, 'countReadyWatch').includes("countNote('ready');\n  if(countKbdChosen)countNote('kbd');"));
   assert.ok(html.includes("onKeyboard(){countKbd();"), 'the first-run prompt\'s Fly with keyboard');
-  assert.ok(extract(html, 'placeQuadAt').includes("if(opts&&opts.freshPack&&countPings.has('arm'))countNote('pack2');"));
+  // Not the fresh-pack rule's own swap between freestyle runs (AUTO_FRESH).
+  assert.ok(extract(html, 'placeQuadAt').includes("if(opts&&opts.freshPack&&!opts.auto&&countPings.has('arm'))countNote('pack2');"));
+  assert.ok(html.includes('const AUTO_FRESH={freshPack:true,auto:true};'));
+  assert.ok(extract(html, 'fsPackTick').includes(',AUTO_FRESH);'), 'the rule\'s swap is the auto one');
   assert.ok(extract(html, 'startRun').includes("countNote('race');"), 'race: gate 0 of any race, a line or a loop (both start here)');
   assert.ok(extract(html, 'finishRun').includes("countNote('lap');"));
   assert.ok(html.includes("      runSplits.push(split);\n      countNote('lap');"), 'a loop\'s lap');

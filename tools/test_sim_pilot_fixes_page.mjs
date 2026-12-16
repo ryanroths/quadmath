@@ -208,12 +208,24 @@ const PAGE = `(() => {
       landTouch: document.body.classList.contains('land-touch'), landCol: document.body.classList.contains('land-col'),
       landVis: getComputedStyle(land).visibility, tl: rect(document.getElementById('osdTL')),
       landNowTL: ((e) => e ? { text: e.textContent, rect: rect(e), shown: shown(e) } : null)(document.querySelector('#osdTL .land-now')),
-      armSlotVis: getComputedStyle(document.getElementById('hudArmSlot')).visibility };
+      armSlotVis: getComputedStyle(document.getElementById('hudArmSlot')).visibility,
+      // Upright on touch (body.port-touch): the trick score line and the trick
+      // call, in their column left of the card.
+      portTouch: document.body.classList.contains('port-touch'),
+      trick: shown(document.getElementById('trickScore')) ? rect(document.getElementById('trickScore')) : null,
+      trickHud: document.querySelector('#trickHud .show') && shown(document.getElementById('trickHud')) ? rect(document.getElementById('trickHud')) : null };
   }
   // A nearly empty pack where the quad stands (as tools/test_sim_fresh_pack.mjs).
-  async function lowPack(soc, v) {
+  // The pack hint's own rules, out of a timed run: in free flight a takeoff
+  // starts one, no hint shows while it flies, and a flown pack swaps before
+  // the next (sim.html fsPackTick; tools/test_sim_fresh_pack.mjs). So the
+  // timed runs are off (the tricks, as out of free flight) unless runs; on
+  // the ground the pack is first a fresh one, never flown, so it stays.
+  async function lowPack(soc, v, runs = false) {
+    if (window._tricks) window._tricks.setActive(runs);
     if (s.core() === 'bf') {
       const cs = s.coreState();
+      if (!cs.airborne) s.placeQuadAt(-cs.position.y * 3.5, cs.position.z * 3.5, -cs.position.x * 3.5, undefined, { freshPack: true });
       s.bfCore().sim.reinit({ battery: { soc, vbatFiltered: v } });
       s.placeQuadAt(-cs.position.y * 3.5, cs.position.z * 3.5, -cs.position.x * 3.5);
     } else s.jsPack(soc);
@@ -663,8 +675,17 @@ for (const [w, h] of [[844, 390], [667, 375], [390, 844]]) {
       const lowRest = await run(b, `return JSON.stringify(await P.lowPack(0.02, 3.32));`);
       await run(b, `s.setTestStick({ r: 0, p: 0, y: 0, t: 0 }); await P.heldLow(); s.setTestStick({ r: 0, p: 0, y: 0, t: 0.5 });
         for (let i = 0; i < 100 && !P.snap().land; i++) await P.wait(100); return JSON.stringify(1);`);
-      const inAir = await run(b, `const a = P.snap(); P.key('p'); await P.wait(250); a.after = P.snap(); return JSON.stringify(a);`);
+      // Then, still up, the tricks on for a look at the column in the air: its
+      // line and a scoring call shown (a run may begin there: the run line);
+      // off again before P.
+      const inAir = await run(b, `const a = P.snap();
+        if (window._tricks) { window._tricks.setActive(true); await P.wait(200); window._tricks._pop('DOUBLE GAP +120', 1.6); await P.wait(250);
+          a.col = P.snap(); a.col.run = window._tricks.runState(); a.col.toastNow = document.getElementById('toast').textContent; window._tricks.setActive(false); await P.wait(100); }
+        P.key('p'); await P.wait(250); a.after = P.snap(); return JSON.stringify(a);`);
+      // Landed: the timed runs back on, the run line with the button (a low
+      // pack never flown: no swap).
       await run(b, `s.setTestStick({ r: 0, p: 0, y: 0, t: 0 }); for (let i = 0; i < 100 && (s.coreState().airborne || s.coreState().armed); i++) await P.wait(100);
+        await P.lowPack(0.02, 3.32, true);
         await P.until(() => { const x = P.snap(); return x.hint === 'NEW PACK' && x.hintTap; }); return JSON.stringify(1);`);
       const landed = await run(b, `const a = P.snap(); a.probe = window.__probeHint(); return JSON.stringify(a);`);
       await tap(b, landed.probe.x, landed.probe.y);
@@ -704,6 +725,23 @@ for (const [w, h] of [[844, 390], [667, 375], [390, 844]]) {
       else assert.ok(!landed.armSlot || !P_overlap(landed.hintRect, landed.armSlot), 'clear of the arm hint: ' + JSON.stringify([landed.hintRect, landed.armSlot]));
       for (const x of [inAir, landed]) assert.ok(!x.overlay || !P_overlap(x.hintRect, x.overlay), 'clear of the stick overlay: ' + JSON.stringify([x.hintRect, x.overlay]));
       assert.ok(landed.hintRect.b <= h, 'on screen');
+      // Upright: the trick score line and the trick call clear of LAND NOW,
+      // the pack hint, the card, the touch buttons, the arm hint, the stick
+      // overlay and the sticks. In the air the tricks on with no run (inAir.col):
+      // the line and a scoring call; landed, the run line.
+      if (h > w) for (const x of [inAir.col, landed]) {
+        assert.ok(x && x.portTouch && x.trick, 'upright: the trick column, the run line shown: ' + JSON.stringify(x && [x.portTouch, x.trick]));
+        if (x === inAir.col) {
+          console.log('in the air, the tricks on: ' + JSON.stringify({ run: x.run, core: x.core, toast: x.toastNow }));
+          assert.ok(x.trickHud && x.airborne && x.land, 'in the air at LAND NOW: the call shown: ' + JSON.stringify([x.trickHud, x.airborne, x.land]));
+        }
+        for (const k of ['trick', 'trickHud']) {
+          const r = x[k];
+          if (!r) continue;
+          for (const [what, o] of [['LAND NOW', x.land ? x.landRect : null], ['the pack hint', x.hint ? x.hintRect : null], ['the card', x.card], ['the touch buttons', page.btns],
+            ['the arm hint', x.armSlot], ['the stick overlay', x.overlay], ...page.sticks.map((st) => ['a stick', st])]) assert.ok(!P_overlap(r, o), k + ' clear of ' + what + ': ' + JSON.stringify([r, o]));
+        }
+      }
       assert.equal(after.v.toFixed(1), '4.2', 'tapped landed: a new pack: ' + JSON.stringify(after));
       assert.equal(after.hint, null, JSON.stringify(after));
       // Tune on a phone: the bf boxes are 16 px (no iOS zoom), inside the

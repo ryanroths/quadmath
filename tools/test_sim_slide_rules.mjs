@@ -65,7 +65,7 @@ function page(over = {}) {
     // tickEasyArmSwitch
     gpConnected: true, radioSwitches: { arm: { ch: 5 } }, sw: 0, armSwitchValue: null,
     easySwPrev: null, easySwOff: false, tryArm: spy('tryArm', true), jsTurtle: null,
-    coreDisarm: spy('coreDisarm'), toast: spy('toast'), syncTouchModeBtn: () => {},
+    coreDisarm: spy('coreDisarm'), noteTrickDisarm: () => {}, toast: spy('toast'), syncTouchModeBtn: () => {},
     // bfRatesWatch / bfWorldWatch
     bfCoreRec: { core: 1, worldSigSent: 'old' }, bfCore: 1, bfOf: null,
     bfPendingHere: () => true, bfApplyPending: spy('bfApplyPending'), bfWantDiff: () => 'd', bfApplyRates: spy('bfApplyRates'),

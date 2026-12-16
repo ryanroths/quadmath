@@ -12,11 +12,16 @@
 //   - A run board's key and a medal's key are store keys (okKey); the board
 //     key moves with the map, the class, the mode and PHYS_VER, the medal's
 //     only with the map and the mode.
-//   - The HUD's line: BRONZE AT 200 before a first run; the clock and the
+//   - The HUD's line: BRONZE AT 80 before a first run; the clock and the
 //     score in a run (the live combo in it); RUN n · LAND TO GO AGAIN after
 //     its time; then BEST, the medal and the next one.
-//   - setRunKey: an Angle run flown on in Acro keeps its best on the Acro
-//     board.
+//   - A flight-mode switch mid-run voids the run, both directions, on the
+//     bf and the js core (rulings 2026-12-13: no dual scoring): nothing on
+//     either board, RUN ENDED · MODE CHANGED said, then LAND TO START A RUN
+//     once it has been read, and no run until the quad has been down. In
+//     the close (past its 60 s) the switch ends it by the time on the board
+//     it flew on instead. Acro and Horizon are one board: no void.
+//   - On the js core in Angle (no run begins there) the idle line is empty.
 //   - A class switched in a run's close ends it by the time; its counts go
 //     under the class and core it flew on (sim.html's own fsRunTick,
 //     fsRunResult and countNote, run on the real count pings).
@@ -27,8 +32,9 @@ import { createCountPings } from '../sim-retention.js';
 import * as T from '../sim-tricks.js';
 import {
   createTricks, MEDAL_LINES, MEDAL_NAMES, medalLines, medalRank, nextMedal, geoHash, runBoardKey, medalKey, runClock,
-  RUN_S, runBest, recordRun, medalFor, recordMedal, emptyStore, mapIsIndoor,
+  RUN_S, runBest, recordRun, medalFor, recordMedal, emptyStore, mapIsIndoor, SCORE_VER,
 } from '../sim-tricks.js';
+import { throttleSafeToArm } from '../sim-3d.js';
 
 function memStore() {
   const m = new Map();
@@ -40,12 +46,14 @@ const box = (x0, y0, z0, x1, y1, z1, tag) => {
   return b;
 };
 
-test('medal lines per mode and map: Angle 200 / 500 / 1,300 (House 1,100; the Playground 180 / 450 / 1,100); no lines, no medal', () => {
+test('medal lines per mode and map: Angle the round-4 Angle line (Playground 130 / 275 / 400, Rig 110 / 400 / 500, Warehouse 80 / 375 / 450, House 80 / 425 / 575, Bando 100 / 475 / 575); no lines, no medal', () => {
   assert.deepEqual(MEDAL_NAMES, ['', 'BRONZE', 'SILVER', 'GOLD']);
-  for (const map of ['rig', 'depot', 'bando']) assert.deepEqual([...medalLines(map, 'angle')], [200, 500, 1300], map);
-  assert.deepEqual([...medalLines('house', 'angle')], [200, 500, 1100]);
-  // The Playground's lines are its routes on the outdoor points column.
-  assert.deepEqual([...medalLines('playground', 'angle')], [180, 450, 1100]);
+  // Owner rulings 2026-12-10 (round4-report.md C), re-pooled on the fixed ledger in commit 625911c.
+  assert.deepEqual([...medalLines('playground', 'angle')], [130, 275, 400]);
+  assert.deepEqual([...medalLines('rig', 'angle')], [110, 400, 500]);
+  assert.deepEqual([...medalLines('depot', 'angle')], [80, 375, 450]);
+  assert.deepEqual([...medalLines('house', 'angle')], [80, 425, 575]);
+  assert.deepEqual([...medalLines('bando', 'angle')], [100, 475, 575]);
   assert.equal(mapIsIndoor('playground'), false, 'the Playground scores outdoors');
   assert.equal(medalLines('city', 'angle'), null);
   assert.equal(medalLines('toString', 'angle'), null, 'no prototype keys');
@@ -55,8 +63,9 @@ test('medal lines per mode and map: Angle 200 / 500 / 1,300 (House 1,100; the Pl
       assert.ok(l[0] > 0 && l[0] < l[1] && l[1] < l[2], mode + ' ' + map + ' rises');
     }
   }
-  assert.deepEqual([0, 199, 200, 499, 500, 1299, 1300, 9000].map((s) => medalRank('rig', 'angle', s)), [0, 0, 1, 1, 2, 2, 3, 3]);
-  assert.equal(medalRank('house', 'angle', 1100), 3);
+  assert.deepEqual([0, 109, 110, 399, 400, 499, 500, 9000].map((s) => medalRank('rig', 'angle', s)), [0, 0, 1, 1, 2, 2, 3, 3]);
+  assert.equal(medalRank('house', 'angle', 575), 3);
+  assert.equal(medalRank('house', 'angle', 574), 2);
   assert.equal(medalRank('city', 'angle', 9000), 0);
   // Acro has its own lines (600 / 2,000 / 5,000; House 4,000), above
   // Angle's on every map; a map without them has no medal.
@@ -68,7 +77,7 @@ test('medal lines per mode and map: Angle 200 / 500 / 1,300 (House 1,100; the Pl
     for (let i = 0; i < 3; i++) assert.ok(c[i] > a[i], map + ' Acro above Angle');
   }
   assert.equal(medalRank('city', 'acro', 9000), 0, 'no lines, no medal');
-  assert.deepEqual([179, 180, 449, 450, 1099, 1100].map((v) => medalRank('playground', 'angle', v)), [0, 1, 1, 2, 2, 3]);
+  assert.deepEqual([129, 130, 274, 275, 399, 400].map((v) => medalRank('playground', 'angle', v)), [0, 1, 1, 2, 2, 3]);
   assert.deepEqual([499, 500, 1699, 1700, 4499, 4500].map((v) => medalRank('playground', 'acro', v)), [0, 1, 1, 2, 2, 3]);
   assert.deepEqual([599, 600, 1999, 2000, 4999, 5000].map((v) => medalRank('depot', 'acro', v)), [0, 1, 1, 2, 2, 3]);
   assert.equal(medalRank('house', 'acro', 4000), 3);
@@ -76,12 +85,12 @@ test('medal lines per mode and map: Angle 200 / 500 / 1,300 (House 1,100; the Pl
 });
 
 test('the next medal counts from the one held, never below it', () => {
-  assert.deepEqual(nextMedal('rig', 'angle', 0, 0), { rank: 1, at: 200 });
-  assert.deepEqual(nextMedal('rig', 'angle', 350, 0), { rank: 2, at: 500 });
-  assert.deepEqual(nextMedal('rig', 'angle', 120, 2), { rank: 3, at: 1300 }, 'silver held: gold next, whatever this run scored');
-  assert.equal(nextMedal('rig', 'angle', 120, 3), null, 'gold held');
-  assert.equal(nextMedal('rig', 'angle', 1400, 0), null);
-  assert.deepEqual(nextMedal('house', 'angle', 600, 1), { rank: 3, at: 1100 });
+  assert.deepEqual(nextMedal('rig', 'angle', 0, 0), { rank: 1, at: 110 });
+  assert.deepEqual(nextMedal('rig', 'angle', 350, 0), { rank: 2, at: 400 });
+  assert.deepEqual(nextMedal('rig', 'angle', 60, 2), { rank: 3, at: 500 }, 'silver held: gold next, whatever this run scored');
+  assert.equal(nextMedal('rig', 'angle', 60, 3), null, 'gold held');
+  assert.equal(nextMedal('rig', 'angle', 600, 0), null);
+  assert.deepEqual(nextMedal('house', 'angle', 500, 1), { rank: 3, at: 575 });
   assert.equal(nextMedal('city', 'angle', 0, 0), null, 'no lines');
 });
 
@@ -100,9 +109,13 @@ test('geoHash: the boxes a trick reads, gates left out, in any order; a box move
   assert.equal(geoHash([]), geoHash(null));
 });
 
-test('board and medal keys: store keys; the board moves with map, geometry, class, mode and physics, the medal with map and mode', () => {
+test('board and medal keys: store keys; the board moves with map, geometry, class, mode and physics (and on Angle the scoring version), the medal with map and mode', () => {
   const k = runBoardKey('playground', 'deadbeef', 85, 'angle', 8);
-  assert.equal(k, 'f.playground.deadbeef.85.angle.p8');
+  // SCORE_VER 1 (the Angle line, 2026-12-10) on the Angle key only: Angle bests start empty.
+  assert.equal(SCORE_VER, 1);
+  assert.equal(k, 'f.playground.deadbeef.85.angle.p8.s1');
+  assert.equal(runBoardKey('playground', 'deadbeef', 65, 'angle', 9), 'f.playground.deadbeef.65.angle.p9.s1');
+  assert.equal(runBoardKey('playground', 'deadbeef', 65, 'acro', 9), 'f.playground.deadbeef.65.acro.p9', 'Acro keys unchanged');
   assert.equal(runBoardKey('rig', '0a0b0c0d', 65, 'horizon', 9), 'f.rig.0a0b0c0d.65.acro.p9', 'anything but Angle is Acro');
   assert.equal(medalKey('depot', 'angle'), 'm.depot.angle');
   assert.equal(medalKey('depot', 'acro'), 'm.depot.acro');
@@ -124,7 +137,7 @@ test('the HUD line: before, in, after a run; the live combo in the score; the me
   const key = runBoardKey('depot', 'abcdef01', 65, 'angle', 8);
   const medal = medalKey('depot', 'angle');
   tr.setRunInfo({ key, medal, map: 'depot', mode: 'angle' });
-  assert.equal(tr.runHudLine(), 'BRONZE AT 200');
+  assert.equal(tr.runHudLine(), 'BRONZE AT 80');
   assert.equal(tr.beginRun(key), true);
   assert.equal(tr.runHudLine(), '1:00 · 0');
   tr._award('yawspin', { dt: 2 });
@@ -147,58 +160,63 @@ test('the HUD line: before, in, after a run; the live combo in the score; the me
   assert.equal(tr.runHudLine(), want.join(' · '));
   // A medal earned stays on the line, the next past it, after a worse run.
   tr.recordMedal(medal, 2);
-  assert.equal(tr.runHudLine(), 'BEST ' + live.toLocaleString('en-US') + ' · SILVER · GOLD AT 1,300');
+  assert.equal(tr.runHudLine(), 'BEST ' + live.toLocaleString('en-US') + ' · SILVER · GOLD AT 450');
   // A map with no lines: the best alone.
   tr.setRunInfo({ key: 'f.city.00000000.65.angle.p8', medal: 'm.city.angle', map: 'city', mode: 'angle' });
   assert.equal(tr.runHudLine(), '');
 });
 
-test('setRunKey: an Angle run flown on in Acro keeps its best on the Acro board; only while a run flies', () => {
+test('voidRun(\'mode\'): a run (no Angle line) voided by a mode switch keeps nothing on either board; its board never changes; only while a run flies', () => {
   const tr = createTricks({ document: null, storage: memStore(), muted: () => true, now: () => 1, runs: true });
   tr.setActive(true, 'rig');
   const angle = runBoardKey('rig', '12345678', 75, 'angle', 8);
   const acro = runBoardKey('rig', '12345678', 75, 'acro', 8);
-  assert.equal(tr.setRunKey(acro), false, 'no run');
-  tr.beginRun(angle);
-  tr._award('yawspin', { dt: 2 });
-  assert.equal(tr.setRunKey(acro), true);
-  assert.equal(tr.runKey(), acro);
-  tr._award('flip', { dt: 1 });
-  tr.step(null, RUN_S);
-  const r = tr.runResult();
-  assert.equal(r.key, acro);
-  assert.equal(tr.runBest(acro), r.score);
-  assert.equal(tr.runBest(angle), 0, 'nothing on the Angle board');
-  assert.equal(tr.setRunKey(angle), false, 'done: the key stays');
+  assert.equal(tr.voidRun('mode'), false, 'no run');
+  assert.equal(tr.setRunKey, undefined, 'no re-key to another board any more');
+  for (const [from, to] of [[angle, acro], [acro, angle]]) {
+    assert.equal(tr.beginRun(from), true);
+    tr._award('yawspin', { dt: 2 });
+    assert.ok(tr.runScore() > 0);
+    assert.equal(tr.voidRun('mode'), true, 'voided');
+    assert.equal(tr.runState(), 'idle');
+    assert.equal(tr.runResult(), null, 'no result');
+    assert.equal(tr.runScore(), 0);
+    tr._award('flip', { dt: 1 });
+    tr.step(null, RUN_S);
+    assert.equal(tr.runResult(), null, 'still none');
+    assert.equal(tr.runBest(from), 0, 'nothing on its own board');
+    assert.equal(tr.runBest(to), 0, 'nothing on the other');
+  }
 });
 
-test('setRunKey past the time (a call waiting): refused, the run ends on the board it flew its 60 s on', () => {
-  const tr = createTricks({ document: null, storage: memStore(), muted: () => true, now: () => 1, runs: true });
-  tr.setActive(true, 'rig');
-  const angle = runBoardKey('rig', '12345678', 75, 'angle', 8);
-  const acro = runBoardKey('rig', '12345678', 75, 'acro', 8);
-  tr.beginRun(angle);
-  tr._award('yawspin', { dt: 50 });
-  tr._pend(true);
-  tr.step(null, 10);
-  assert.equal(tr.runState(), 'running', 'in the close');
-  assert.equal(tr.setRunKey(acro), false, 'refused');
-  assert.equal(tr.runKey(), angle);
-  tr._pend(false);
-  tr.step(null, 0.004);
-  const r = tr.runResult();
-  assert.equal(r.end, 'time');
-  assert.equal(r.key, angle);
-  assert.equal(tr.runBest(acro), 0, 'nothing on the Acro board');
+test('voidRun(\'mode\') past the time (a call waiting): no void, the run ends by the time on the board it flew its 60 s on', () => {
+  for (const [mode, other] of [['angle', 'acro'], ['acro', 'angle']]) {
+    const tr = createTricks({ document: null, storage: memStore(), muted: () => true, now: () => 1, runs: true });
+    tr.setActive(true, 'rig');
+    const key = runBoardKey('rig', '12345678', 75, mode, 8);
+    tr.beginRun(key);
+    tr._award('yawspin', { dt: 50 });
+    tr._pend(true);
+    tr.step(null, 10);
+    assert.equal(tr.runState(), 'running', mode + ': in the close');
+    assert.equal(tr.voidRun('mode'), false, mode + ': not voided');
+    const r = tr.runResult();
+    assert.equal(r.end, 'time');
+    assert.equal(r.key, key);
+    assert.ok(r.score > 0);
+    assert.equal(tr.runBest(key), r.score, mode + ': banked on its own board');
+    assert.equal(tr.runBest(runBoardKey('rig', '12345678', 75, other, 8)), 0, mode + ': nothing on the other');
+  }
 });
 
-test('sim.html: the Acro board (fsRun.acro, the medal mode) only once setRunKey takes it; a result shown even out of free flight', () => {
+test('sim.html: a mode switch voids the run (both directions, reason mode, its toast), down first; fsRun.acro set only at a begin; a result shown even out of free flight', () => {
   const src = readFileSync(new URL('../sim.html', import.meta.url), 'utf8');
   const i = src.indexOf('function fsRunTick(ms){');
   assert.ok(i > 0);
   const body = src.slice(i, src.indexOf('function fsRunResult(r){', i));
-  assert.ok(body.includes("else if(!fsRun.acro&&fsMode()!=='angle'&&tricks.setRunKey(fsKey('acro')))fsRun.acro=true;"), 'acro only when taken');
-  assert.ok(!/fsRun\.acro=true;tricks\.setRunKey/.test(body), 'never set before it is taken');
+  assert.ok(body.includes("else if(fsRun.acro!==(fsMode()!=='angle')){if(tricks.voidRun('mode')){sayRunEnded('MODE CHANGED');holdStartFlying();}}"), 'void both ways; its reason said as every hold says its own, held');
+  assert.ok(!/setRunKey/.test(src), 'no re-key left on the page');
+  assert.equal((body.match(/fsRun\.acro=/g) || []).length, 1, 'fsRun.acro set at the begin only');
   const show = body.indexOf('fsRunShow();');
   assert.ok(show > 0 && show < body.indexOf('if(!tricks.isActive())return;'), 'the result before the free-flight return');
   assert.ok(src.includes('function fsRunShow(){const r=tricks.runResult();if(r&&r!==fsRun.shown){fsRun.shown=r;fsRunResult(r);}}'));
@@ -230,13 +248,14 @@ function pageRun(o = {}) {
     throw new Error('unbalanced ' + name);
   };
   const line = (p) => { const i = html.indexOf(p); assert.ok(i > 0, p); return html.slice(i, html.indexOf('\n', i)); };
-  const code = [line('const FS_READY_LAND_MS='), line('const fsRun={'), line('const HELD_START_TOAST='), line('const LANDED_UP_Z='), line('const SPAWN_DROP_M='), line('const heldStart='), line('const RUN_ENDED='), ...(o.lines || []).map(line),
-    ...['fsGeo', 'fsMode', 'fsKey', 'fsRunShow', 'fsRunTick', 'fsRunResult', 'countNote', 'landedUpright', 'landedNow', 'inSpawnDrop', 'holdStartFlying', 'tickHeldStart', 'sayHeldStart', ...(o.fns || [])].map(fn)].join('\n');
+  const code = [line('const FS_READY_LAND_MS='), line('const fsRun={'), line('const HELD_START_TOAST='), line('const LANDED_UP_Z='), line('const SPAWN_DROP_M='), line('const LANDED_SPEED='), line('const heldStart='), line('const RUN_ENDED='), ...(o.lines || []).map(line),
+    ...['fsGeo', 'fsMode', 'fsKey', 'fsRunShow', 'fsRunTick', 'fsRunResult', 'countNote', 'landedUpright', 'landedNow', 'inSpawnDrop', 'holdStartFlying', 'tickHeldStart', 'runEndedShows', 'sayHeldStart', 'runEndedUnseen', 'sayRunEnded', ...(o.fns || [])].map(fn)].join('\n');
   const page = {
     currentBuild: { frameMm: 65 }, core: { kind: 'bf' }, cs: { armed: true }, threeD: false, replayOn: false, builderOn: false,
-    currentMap: 'rig', colliders: [box(0, 0, 0, 1, 1, 1)], flightMode: 'angle', coach: null, PHYS_VER: 8, air: true, simClockMs: 0,
+    currentMap: 'rig', colliders: [box(0, 0, 0, 1, 1, 1)], flightMode: 'angle', coach: null, PHYS_VER: 8, air: true, simClockMs: 0, runEndedHidden: '',
   };
   const toasts = [];
+  const toastEl = { style: { opacity: '' }, textContent: '' }; // up until a test takes it down
   const sent = [];
   const countPings = createCountPings({ send: (b) => sent.push(b), off: () => '' });
   const tricks = T.createTricks({ document: null, storage: memStore(), muted: () => true, now: () => 1, runs: true });
@@ -244,7 +263,8 @@ function pageRun(o = {}) {
   const own = {
     tricks, countPings, qp: { flightMode: 'angle' }, inTheAir: () => page.air,
     // Landed (heldStart): on the ground below (air false) and upright.
-    onGroundBelow: () => !page.air, bodyUpZ: () => 1, toastEl: { style: { opacity: '' }, textContent: '' }, toast: (m) => toasts.push(m), bfInputKind: () => 'radio',
+    onGroundBelow: () => !page.air, bodyUpZ: () => 1, toastEl, toast: (m) => { toasts.push(m); toastEl.textContent = m; toastEl.style.opacity = '1'; },
+    document: { hidden: false }, feel: null, bfInputKind: () => 'radio',
     classId: (mm) => (mm === 75 || mm === 85 ? mm : 65), ...(o.own || {}),
   };
   const env = new Proxy({}, {
@@ -254,7 +274,7 @@ function pageRun(o = {}) {
   });
   const api = new Function('env', 'with (env) { ' + code + '\n return { fsRunTick, holdStartFlying, tickHeldStart, heldStart' + (o.ret ? ', ' + o.ret : '') + ' }; }')(env);
   countPings.note('ready', { class: 65, core: 'bf', input: 'radio' });
-  return { page, tricks, sent, toasts, ...api };
+  return { page, tricks, sent, toasts, toastEl, ...api };
 }
 
 // Rulings 2026-12-08: no timed run begins from a held, lined-up flying
@@ -323,7 +343,7 @@ test('sim.html: a race offer due under a 60 s run shows when Tune voids the run 
     lines: ['const RACE_OFFER_AIR_MS=', 'const RACE_OFFER_SHOW_MS=', 'const raceOffer={'], fns: ['tickRaceOffer', 'showRaceOffer', 'syncRaceOfferLabel'], ret: 'raceOffer, tickRaceOffer',
     own: {
       raceOfferTrack: () => ({ id: 'rig-sprint', map: 'rig', gates: [{}, {}, {}] }), raceOfferEl: el, MAPS: [{ id: 'rig', name: 'The Rig' }],
-      document: { getElementById: () => ({}) }, placeRaceOffer: () => {}, panel: { classList: { contains: () => false } },
+      document: { getElementById: () => ({}), body: { classList: { contains: () => false } } }, placeRaceOffer: () => {}, panel: { classList: { contains: () => false } },
       landOn: false, trackLabel: (id) => id, // the offer's label outside the short-landscape layout: RACE
     },
   });
@@ -348,6 +368,37 @@ test('sim.html: a race offer due under a 60 s run shows when Tune voids the run 
   assert.equal(el.hidden, true, 'the run takes it down (the next step: tickRaceOffer runs first)');
 });
 
+// Upright on touch (body.port-touch) the offer takes the trick call's place:
+// one due at a run's end waits for the last pop (a call paid in the close),
+// then comes; a showing up is not taken down for a pop. Elsewhere, no wait.
+test('sim.html: upright on touch, a race offer due at the run\'s end waits for the last call to show; never taken down for one; no wait elsewhere', () => {
+  for (const port of [true, false]) {
+    const el = { hidden: true };
+    let busy = false;
+    const p = pageRun({
+      lines: ['const RACE_OFFER_AIR_MS=', 'const RACE_OFFER_SHOW_MS=', 'const raceOffer={'], fns: ['tickRaceOffer', 'showRaceOffer', 'syncRaceOfferLabel'], ret: 'raceOffer, tickRaceOffer',
+      own: {
+        raceOfferTrack: () => ({ id: 'rig-sprint', map: 'rig', gates: [{}, {}, {}] }), raceOfferEl: el, MAPS: [{ id: 'rig', name: 'The Rig' }],
+        document: { getElementById: () => ({}), body: { classList: { contains: (c) => port && c === 'port-touch' } } }, placeRaceOffer: () => {}, panel: { classList: { contains: () => false } },
+        landOn: false, trackLabel: (id) => id,
+      },
+    });
+    p.tricks.popBusy = () => busy;
+    const step = (ms) => { p.page.simClockMs += ms; p.tickHeldStart(ms); p.tickRaceOffer(ms); p.fsRunTick(ms); };
+    step(16); step(30000);
+    assert.ok(p.raceOffer.due && el.hidden, 'due under the run');
+    p.tricks.step(null, 60);
+    busy = true;
+    step(16); step(16);
+    assert.equal(p.tricks.runState(), 'done');
+    assert.equal(el.hidden, port, port ? 'a call showing: the offer waits' : 'not upright on touch: no wait');
+    busy = false; step(16);
+    assert.equal(el.hidden, false, 'then it comes');
+    busy = true; for (let i = 0; i < 10; i++) step(16);
+    assert.equal(el.hidden, false, 'a pop never takes a showing down');
+  }
+});
+
 test('sim.html: a gate run does not begin at its gate 0 from a held flying start (heldStart): gate 0 again once down, said each time; heldStart stepped before the gates and the runs read it', () => {
   const src = readFileSync(new URL('../sim.html', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
   assert.ok(src.includes("    if(act.start&&heldStart.on){ // not from a held flying start (heldStart): gate 0 again, once down\n      nextGateIndex=0;\n      sayHeldStart(false);\n    }else if(act.start){\n      startRun();"), 'a line');
@@ -359,12 +410,16 @@ test('sim.html: a gate run does not begin at its gate 0 from a held flying start
 
 test('a class switched in the close: the run ends by the time on its board; its fsrun and medal counts carry the class and core it flew on', () => {
   for (const how of ['bf 65 to 85 (the js core: a fresh frame)', 'js core 65 to 75 (no respawn: the close ends in the frame)']) {
-    const p = pageRun();
+    // No Angle run on the js core (rulings 2026-12-10, R5): the js case flies
+    // Acro. The bf case is an Angle run: only the Yaw Spin, the Cradle and
+    // the Dive of the old tricks pay there (R1).
+    const p = pageRun(how.startsWith('js') ? { own: { qp: { flightMode: 'acro' } } } : {});
     if (how.startsWith('js')) p.page.core = { kind: 'js' };
     const kind = p.page.core.kind;
     p.fsRunTick(16); // takeoff on the 65: a run
     const key = p.tricks.runKey();
-    for (const e of ['yawspin', 'flip', 'roll', 'yawspin', 'flip', 'roll']) p.tricks._award(e, { dt: e === 'yawspin' ? 8 : 0.5 });
+    const seq = how.startsWith('js') ? ['barani', 'powerloop', 'trippy', 'matty'] : ['yawspin', 'cradle', 'dive'];
+    for (const e of seq) p.tricks._award(e, { dt: 18 / seq.length, obj: 1 });
     p.tricks._pend(true); // a call waiting at the time
     p.tricks.step(null, 42); // 0:00 (18 s of tricks flown)
     assert.equal(p.tricks.runState(), 'running', how + ': in the close');
@@ -391,4 +446,360 @@ test('a class switched in the close: the run ends by the time on its board; its 
       assert.equal(b.map, 'rig');
     }
   }
+});
+
+// Rulings 2026-12-10 (R5): the Angle line is the bf core's. On the js core
+// (the 85, or any run before Betaflight loads) no Angle run begins: its
+// tricks keep the old rules, with no Angle best or medal. Acro is unchanged.
+test('sim.html: an Angle run begins on the bf core only, with the Angle line; none on the js core; Acro on the js core as before', () => {
+  let p = pageRun();
+  p.fsRunTick(16);
+  assert.equal(p.tricks.runState(), 'running', 'bf, Angle: a run');
+  assert.equal(p.tricks.angleRun(), true, 'flying the Angle line');
+  assert.match(p.tricks.runKey(), /\.angle\.p8\.s1$/);
+  p = pageRun();
+  p.page.core = { kind: 'js' };
+  for (let i = 0; i < 40; i++) p.fsRunTick(16);
+  assert.equal(p.tricks.runState(), 'idle', 'js core, Angle: no run');
+  assert.equal(p.tricks._award('flip', { dt: 1 }) > 0, true, 'its tricks keep the old rules');
+  assert.equal(p.tricks.runScore(), 0, 'on no board');
+  p.holdStartFlying();
+  for (let i = 0; i < 40; i++) p.fsRunTick(16);
+  assert.equal(p.heldStart.on, true, 'the menu opened in the air: held');
+  assert.deepEqual(p.toasts, [], 'and no landing starts a run here: nothing said');
+  p = pageRun({ own: { qp: { flightMode: 'acro' } } });
+  p.page.core = { kind: 'js' };
+  p.fsRunTick(16);
+  assert.equal(p.tricks.runState(), 'running', 'js core, Acro: a run');
+  assert.equal(p.tricks.angleRun(), false);
+  assert.match(p.tricks.runKey(), /\.acro\.p8$/);
+});
+
+// Rulings 2026-12-13 (1): a flight-mode switch mid-run voids the run, both
+// directions, with its reason on screen (RUN ENDED · MODE CHANGED); no dual
+// scoring. The next run waits for a landing (holdStartFlying); LAND TO START
+// A RUN is said once the reason has had its time (sayHeldStart waits while RUN ENDED shows).
+const RUN_TOAST = /^RUN \d/; // a run's result toast (RUN 420 · ...), not RUN ENDED
+for (const [from, to, core] of [['angle', 'acro', 'bf'], ['acro', 'angle', 'bf'], ['acro', 'angle', 'js'], ['angle', 'horizon', 'bf']]) {
+  test(`sim.html: an ${from} run on the ${core} core switched to ${to} is voided (mode), said; no run until the quad has been down; then a fresh ${to} run`, () => {
+    const p = pageRun({ own: { qp: { flightMode: from } } });
+    p.page.core = { kind: core };
+    const step = (ms) => { for (let t = 0; t < ms; t += 16) { p.tickHeldStart(16); p.fsRunTick(16); } };
+    step(16);
+    assert.equal(p.tricks.runState(), 'running', 'a takeoff: a run');
+    assert.equal(p.tricks.angleRun(), from === 'angle', 'the Angle line on an Angle run (bf)');
+    const key0 = p.tricks.runKey();
+    p.tricks._award('yawspin', { dt: 1 });
+    assert.ok(p.tricks.runScore() > 0);
+    p.page.qp = { flightMode: to };
+    step(16);
+    assert.equal(p.tricks.runState(), 'idle', 'voided');
+    assert.equal(p.tricks.runResult(), null, 'no result');
+    assert.equal(p.heldStart.on, true, 'held: down first');
+    assert.deepEqual(p.toasts, ['RUN ENDED · MODE CHANGED'], 'the reason, alone');
+    step(1600);
+    assert.equal(p.toasts[p.toasts.length - 1], 'RUN ENDED · MODE CHANGED', 'not talked over while it is read');
+    p.toastEl.style.opacity = '0';
+    step(1200);
+    const fresh = to !== 'angle' || core === 'bf'; // no Angle run on the js core (R5)
+    assert.deepEqual(p.toasts, ['RUN ENDED · MODE CHANGED', ...(fresh ? ['LAND TO START A RUN'] : [])], 'then down first, once; not where no run begins');
+    assert.equal(p.tricks.runState(), 'idle', 'still up: no run');
+    assert.ok(!p.toasts.some((x) => RUN_TOAST.test(x)), 'no result toast');
+    p.page.air = false; step(600);
+    p.page.air = true; step(16);
+    assert.equal(p.tricks.runState(), fresh ? 'running' : 'idle', fresh ? 'a fresh run after a landing' : 'js core, Angle: no run');
+    if (fresh) assert.match(p.tricks.runKey(), to === 'angle' ? /\.angle\.p8\.s\d+$/ : /\.acro\.p8$/);
+    assert.equal(p.tricks.runBest(key0), 0, 'nothing on its own board');
+    if (fresh) assert.equal(p.tricks.runBest(p.tricks.runKey()), 0, 'nothing on the new board');
+    assert.equal(p.tricks.runScore(), 0);
+  });
+}
+
+test('sim.html: Acro to Horizon and back is one board: no void', () => {
+  const p = pageRun({ own: { qp: { flightMode: 'acro' } } });
+  p.fsRunTick(16);
+  const key = p.tricks.runKey();
+  p.page.qp = { flightMode: 'horizon' }; p.fsRunTick(16);
+  p.page.qp = { flightMode: 'acro' }; p.fsRunTick(16);
+  assert.equal(p.tricks.runState(), 'running');
+  assert.equal(p.tricks.runKey(), key);
+  assert.deepEqual(p.toasts, []);
+});
+
+// In the close the run has reached its time: a switch ends it by the time on
+// the board it flew on (voidRun's rule for every void), no MODE CHANGED; the
+// result and its medal under the mode it flew.
+test('sim.html: a mode switch in the close: the run banks on its own board, no MODE CHANGED toast; then ready once landed', () => {
+  for (const [from, to] of [['angle', 'acro'], ['acro', 'angle']]) {
+    const p = pageRun({ own: { qp: { flightMode: from } } });
+    p.fsRunTick(16);
+    const key = p.tricks.runKey();
+    for (const e of ['yawspin', 'cradle', 'dive']) p.tricks._award(e, { dt: 6, obj: 1 });
+    p.tricks._pend(true);
+    p.tricks.step(null, 42);
+    assert.equal(p.tricks.runState(), 'running', from + ': in the close');
+    p.page.qp = { flightMode: to };
+    p.fsRunTick(16);
+    const r = p.tricks.runResult();
+    assert.equal(r && r.end, 'time', from + ': ended by the time');
+    assert.equal(r.key, key, from + ': its own board');
+    assert.equal(p.tricks.runBest(key), r.score);
+    assert.ok(!p.toasts.includes('RUN ENDED · MODE CHANGED'), from + ': ' + JSON.stringify(p.toasts));
+    assert.ok(p.toasts.some((x) => RUN_TOAST.test(x)), from + ': its result toast');
+    assert.equal(p.heldStart.on, false, from + ': no hold (done waits for a landing itself)');
+    for (let i = 0; i < 5; i++) p.fsRunTick(16);
+    assert.equal(p.tricks.runState(), 'done', from + ': no new run in the air');
+    assert.equal(p.toasts.filter((x) => RUN_TOAST.test(x)).length, 1, from + ': one result');
+  }
+});
+
+// Rulings 2026-12-10 (R5): no Angle run, best or medal on the js core, so no
+// medal to chase on the idle line either; it fills in once the bf core flies.
+test('sim.html: the idle line is empty in Angle on the js core, the medal line once the bf core flies; Acro on the js core as before', () => {
+  const p = pageRun();
+  p.page.core = { kind: 'js' };
+  p.fsRunTick(16);
+  assert.equal(p.tricks.runState(), 'idle');
+  assert.equal(p.tricks.runHudLine(), '', 'js core, Angle: no medal line');
+  p.page.core = { kind: 'bf' };
+  p.page.air = false;
+  p.fsRunTick(16);
+  assert.equal(p.tricks.runHudLine(), 'BRONZE AT 110', 'bf loaded: the Rig\'s Angle line');
+  p.page.core = { kind: 'js' };
+  p.fsRunTick(16);
+  assert.equal(p.tricks.runHudLine(), '');
+  p.page.qp = { flightMode: 'acro' };
+  p.fsRunTick(16);
+  assert.equal(p.tricks.runHudLine(), 'BRONZE AT ' + medalLines('rig', 'acro')[0].toLocaleString('en-US'), 'Acro on the js core: its line');
+});
+
+// The fresh-pack rule (owner, 2026-12-14): every timed freestyle run starts
+// on a full pack. sim.html's fsPackTick, each step after fsRunTick: a pack
+// flown since it was fresh swaps once the run is ready and the quad is
+// down; on the bf core a respawn in place (AUTO_FRESH: no toast, no pack2),
+// only disarmed and upright, or in Easy mode armed where Easy will not disarm
+// (not raised) with the throttle down; landed armed otherwise, the next run
+// waits, its toast saying what held the swap; the js core refills, armed or
+// not, where a run could begin. packRun is a switch pilot unless o.page.easy.
+function packRun(o = {}) {
+  const placed = [];
+  let p = null;
+  p = pageRun({
+    lines: ['const STALE_PACK_TOASTS=', 'const AUTO_FRESH=', 'const FS_EASY_SWAP_REST_MS='], fns: ['fsPackTick', 'freshPackAtArm', 'easyCrashFresh'], ret: 'fsPackTick, freshPackAtArm',
+    own: {
+      coreArmed: () => !!p.page.cs.armed, isLanded: () => !!p.page.rest && !p.page.air, coach: null, easyCrashAt: -Infinity, EASY_CRASH_MEMORY_MS: 3000, stuckNow: () => false, bodyUpZ: () => p.page.upZ, EASY_TURTLE_UP_Z: 0.5, slideHoldOn: () => !!p.page.slide,
+      curHeading: () => 0.3, state: { pos: { x: 1, y: 2, z: 3 } }, BATT_FULL: 4.2,
+      easyMode: () => !!p.page.easy, throttleSafeToArm,
+      placeQuadAt: (x, y, z, yaw, opts) => { placed.push(opts); if (opts && opts.freshPack) p.page.packFlown = false; },
+      ...(o.own || {}),
+    },
+  });
+  Object.assign(p.page, { packFlown: false, upZ: 1, slide: false, rest: true, battCharge: 0.3, battV: 3.45, easy: false, easyArmState: { raised: true }, stick: { t: 0 } }, o.page || {});
+  Object.assign(p.page.cs, { velocity: { x: 0, y: 0, z: 0 }, omega: { x: 0, y: 0, z: 0 }, clearance: 0 });
+  const step = (ms) => { for (let t = 0; t < ms; t += 16) { p.tickHeldStart(16); p.fsRunTick(16); p.fsPackTick(16); } };
+  const runOut = () => p.tricks.step(null, RUN_S - p.tricks.runTime() + 0.01);
+  return { ...p, placed, step, runOut };
+}
+
+test('sim.html: the fresh-pack rule (bf): a flown pack swaps once the run is ready, down and disarmed, silently; landed armed, no run on it (DISARM FOR A NEW PACK)', () => {
+  const p = packRun();
+  p.step(16);
+  assert.equal(p.tricks.runState(), 'running', 'a takeoff on a fresh pack: a run (the flag read from before it)');
+  assert.equal(p.page.packFlown, true, 'then flown');
+  p.runOut();
+  p.step(16);
+  assert.equal(p.tricks.runState(), 'done');
+  p.page.air = false; p.step(600);
+  assert.equal(p.tricks.runState(), 'idle', 'ready, landed armed');
+  assert.deepEqual(p.placed, [], 'no swap under an armed quad (a reboot would disarm it)');
+  p.page.air = true; p.step(160);
+  assert.equal(p.tricks.runState(), 'idle', 'no run on the flown pack');
+  const said = () => p.toasts.filter((x) => x === 'DISARM FOR A NEW PACK').length;
+  assert.equal(said(), 1, 'said once in the air: ' + JSON.stringify(p.toasts));
+  const n = p.toasts.length;
+  p.page.air = false; p.page.upZ = 0.2; p.page.cs.armed = false; p.step(160);
+  assert.deepEqual(p.placed, [], 'tipped: none (no free righting)');
+  p.page.upZ = 1; p.page.slide = true; p.step(32);
+  assert.deepEqual(p.placed, [], 'on a slide: none');
+  p.page.slide = false; p.page.rest = false; p.step(320);
+  assert.deepEqual(p.placed, [], 'still moving (a bounce, a tumble): none');
+  p.page.rest = true; p.step(480);
+  assert.deepEqual(p.placed, [], 'at rest under 500 ms: none');
+  p.step(32);
+  assert.equal(p.placed.length, 1, 'down, disarmed, upright, at rest 500 ms: one swap');
+  assert.deepEqual(p.placed[0], { freshPack: true, auto: true }, 'the auto one');
+  p.step(160);
+  assert.equal(p.placed.length, 1, 'once');
+  assert.equal(p.toasts.length, n, 'silent');
+  p.page.cs.armed = true; p.page.air = true; p.step(16);
+  assert.equal(p.tricks.runState(), 'running', 'the next run, on the fresh pack');
+  assert.equal(said(), 1);
+});
+
+// Review 2026-12-14: Easy mode down armed where Easy will not disarm (a
+// turtle's own re-arm, Space on the ground: not raised), the throttle at the
+// bottom: the swap's reboot disarms it, and the next takeoff is a run.
+// A run ended on the ground (nothing held: landed) and off again at once on
+// its flown pack: why it ended is read first, then what the pack waits for.
+test('sim.html: DISARM FOR A NEW PACK waits while RUN ENDED shows', () => {
+  const p = packRun();
+  p.step(16);
+  p.page.air = false; p.step(600);
+  assert.equal(p.tricks.runState(), 'running', 'a perch: the run goes on');
+  p.page.qp = { flightMode: 'acro' }; p.step(16);
+  assert.equal(p.heldStart.on, false, 'landed: not held');
+  p.page.air = true; p.step(320);
+  assert.equal(p.tricks.runState(), 'idle', 'no run on the flown pack');
+  assert.deepEqual(p.toasts, ['RUN ENDED · MODE CHANGED'], 'not talked over');
+  p.toastEl.style.opacity = '0'; p.step(320);
+  assert.deepEqual(p.toasts, ['RUN ENDED · MODE CHANGED', 'DISARM FOR A NEW PACK'], 'then once');
+});
+
+test('sim.html: the fresh-pack rule (bf, Easy): down armed, not raised, throttle down: swapped at rest; throttle up: held (THROTTLE DOWN); disarmed then off before the rest: SIT STILL', () => {
+  let p = packRun({ page: { easy: true } });
+  p.step(16); p.runOut(); p.step(16);
+  p.page.air = false; p.page.easyArmState = { raised: false }; p.step(320);
+  assert.deepEqual(p.placed, [], 'the run not ready yet (500 ms down): none');
+  p.step(208);
+  assert.equal(p.tricks.runState(), 'idle', 'ready, landed armed (a turtle re-armed)');
+  assert.deepEqual(p.placed, [{ freshPack: true, auto: true }], 'swapped armed: the reboot disarms it');
+  p.page.cs.armed = false; p.step(16);
+  p.page.cs.armed = true; p.page.air = true; p.step(16);
+  assert.equal(p.tricks.runState(), 'running', 'the next takeoff: a run');
+  assert.deepEqual(p.toasts.filter((x) => /NEW PACK/.test(x)), []);
+  // Already idle (a run voided in the air) and armed mid-bounce, so it sits
+  // down armed (the input and arm page test on the bouncing Rig): 100 ms at
+  // rest, not 500, and a lift right after is a run.
+  p = packRun({ page: { easy: true } });
+  p.step(16);
+  p.tricks.voidRun('test'); p.step(16);
+  assert.equal(p.tricks.runState(), 'idle');
+  p.page.air = false; p.page.easyArmState = { raised: false }; p.step(80);
+  assert.deepEqual(p.placed, [], 'under 100 ms at rest: none');
+  p.step(32);
+  assert.deepEqual(p.placed, [{ freshPack: true, auto: true }], 'at 100 ms: swapped');
+  p.page.cs.armed = false; p.step(16);
+  p.page.cs.armed = true; p.page.air = true; p.step(16);
+  assert.equal(p.tricks.runState(), 'running', 'a lift 300 ms after the touchdown: a run');
+  // A crash still fresh: Easy's crash disarm first, no armed swap.
+  p = packRun({ page: { easy: true } });
+  p.step(16); p.tricks.voidRun('test'); p.step(16);
+  p.page.air = false; p.page.easyArmState = { raised: false }; p.page.easyCrashAt = 0; p.page.simClockMs = 1000; p.step(200);
+  assert.deepEqual(p.placed, [], 'crash fresh: none');
+  // The throttle up on the ground (a touch thumb off the bottom): held, and said.
+  p = packRun({ page: { easy: true } });
+  p.step(16); p.runOut(); p.step(16);
+  p.page.air = false; p.page.easyArmState = { raised: false }; p.page.stick = { t: 0.2 }; p.step(800);
+  assert.deepEqual(p.placed, [], 'throttle up: no swap');
+  p.page.air = true; p.step(16);
+  assert.equal(p.tricks.runState(), 'idle');
+  assert.deepEqual(p.toasts.filter((x) => /NEW PACK/.test(x)), ['THROTTLE DOWN FOR A NEW PACK']);
+  // Raised (Easy disarms that landing itself): no swap armed, Easy's own disarm first.
+  p = packRun({ page: { easy: true } });
+  p.step(16); p.runOut(); p.step(16);
+  p.page.air = false; p.step(800);
+  assert.deepEqual(p.placed, [], 'raised: Easy\'s landed disarm comes first');
+  // Down disarmed, armed again and off before 500 ms at rest (a slide, a quick
+  // raise): SIT STILL, not DISARM.
+  p = packRun();
+  p.step(16); p.runOut(); p.step(16);
+  p.page.air = false; p.page.cs.armed = false; p.step(240);
+  p.page.cs.armed = true; p.step(32);
+  p.page.air = true; p.step(16);
+  assert.equal(p.tricks.runState(), 'idle');
+  assert.deepEqual(p.placed, []);
+  assert.deepEqual(p.toasts.filter((x) => /NEW PACK/.test(x)), ['SIT STILL FOR A NEW PACK']);
+});
+
+// Page run 2026-12-14 (tools/test_sim_input_arm_page.mjs, 2 of 3 runs): down
+// disarmed, armed on the pad (s.tryArm, the ARM tap, Space) and off inside
+// the 500 ms rest took off on the flown pack, and no run began. tryArm swaps
+// first (freshPackAtArm): down and still, upright, off a slide, not stuck.
+test('sim.html: the fresh-pack rule (bf): an arm on the pad swaps a flown pack first, so a quick takeoff is a run; not in the air, moving, tipped, on a slide or mid-run', () => {
+  let p = packRun();
+  p.step(16); p.runOut(); p.step(16);
+  p.page.air = false; p.page.cs.armed = false; p.step(240);
+  assert.deepEqual(p.placed, [], 'under 500 ms at rest: fsPackTick has not swapped');
+  assert.equal(p.freshPackAtArm(), true, 'the arm swaps');
+  assert.deepEqual(p.placed, [{ freshPack: true, auto: true }], 'the auto one');
+  p.page.cs.armed = true; p.step(16);
+  p.page.air = true; p.step(16);
+  assert.equal(p.tricks.runState(), 'running', 'a quick takeoff: a run on the fresh pack');
+  assert.deepEqual(p.toasts.filter((x) => /NEW PACK/.test(x)), [], 'no hold said');
+  assert.equal(p.freshPackAtArm(), false, 'mid-run, in the air: none');
+  const no = (page, why) => {
+    const q = packRun({ page });
+    q.step(16); q.runOut(); q.step(16);
+    q.page.air = false; q.page.cs.armed = false; q.step(48);
+    Object.assign(q.page, page);
+    assert.equal(q.freshPackAtArm(), false, why);
+    assert.deepEqual(q.placed, [], why);
+  };
+  no({ rest: false }, 'still moving');
+  no({ upZ: 0.2 }, 'tipped');
+  no({ slide: true }, 'on a slide');
+  no({ upZ: 0.7 }, 'leaning 45 degrees (an edge): not snapped level at the arm');
+  no({ easyCrashAt: 0, simClockMs: 1000 }, 'a crash still fresh: Easy\'s crash disarm first');
+  p = packRun();
+  p.page.air = false; p.page.cs.armed = false; p.step(48);
+  assert.equal(p.freshPackAtArm(), false, 'a pack never flown: kept');
+  const html = readFileSync(new URL('../sim.html', import.meta.url), 'utf8');
+  const arm = html.slice(html.indexOf('function tryArm('), html.indexOf('core.setArm(true,{holdThrottle', html.indexOf('function tryArm(')));
+  assert.ok(arm.includes('freshPackAtArm();') && arm.lastIndexOf('freshPackAtArm();') > arm.indexOf("if(core.kind==='bf'){"), 'tryArm swaps on the bf core, before its setArm');
+});
+
+test('sim.html: the fresh-pack rule: nothing for a pack never flown or out of free flight; R in the run ends it and the pack swaps at the ready', () => {
+  let p = packRun();
+  p.page.air = false; p.page.cs.armed = false; p.step(600);
+  assert.deepEqual(p.placed, [], 'never flown (a pack set by hand stays: R keeps it)');
+  p = packRun();
+  p.step(16); p.runOut(); p.step(16);
+  p.tricks.setActive(false, 'rig');
+  p.page.air = false; p.page.cs.armed = false; p.step(600);
+  assert.deepEqual(p.placed, [], 'out of free flight: no run, no swap');
+  p.tricks.setActive(true, 'rig'); p.step(16);
+  assert.equal(p.placed.length, 1, 'back in free flight, down: swapped before a run');
+  p = packRun();
+  p.step(16);
+  p.tricks.noteReset();
+  p.page.air = false; p.page.cs.armed = false; p.step(32);
+  assert.equal(p.tricks.runState(), 'idle');
+  assert.deepEqual(p.placed, [], 'not yet at rest 500 ms');
+  p.step(512);
+  assert.equal(p.placed.length, 1, 'R mid-run: the run ends, the flown pack swaps at the ready');
+});
+
+test('sim.html: the fresh-pack rule (js core): an Acro run\'s flown pack refills down, armed or not; none in Angle (no run there)', () => {
+  let p = packRun({ own: { qp: { flightMode: 'acro' } } });
+  p.page.core = { kind: 'js' };
+  p.step(16);
+  assert.equal(p.tricks.runState(), 'running');
+  p.runOut(); p.step(16);
+  p.page.air = false; p.step(600);
+  assert.equal(p.tricks.runState(), 'idle');
+  assert.equal(p.page.battCharge, 1, 'refilled, armed on the ground');
+  assert.equal(p.page.battV, 4.2);
+  assert.equal(p.page.packFlown, false);
+  assert.deepEqual(p.placed, [], 'no respawn on the js core');
+  p.page.air = true; p.step(16);
+  assert.equal(p.tricks.runState(), 'running', 'the next run');
+  assert.deepEqual(p.toasts.filter((x) => x === 'DISARM FOR A NEW PACK'), [], 'never held on the js core');
+  p = packRun();
+  p.page.core = { kind: 'js' };
+  p.step(160);
+  assert.equal(p.page.packFlown, true);
+  p.page.air = false; p.step(600);
+  assert.equal(p.page.battCharge, 0.3, 'Angle on the js core: no run, no refill');
+});
+
+test('sim.html: fsPackTick each step after fsRunTick; no pack hint while a timed run flies; the flag cleared where a pack is made full', () => {
+  const src = readFileSync(new URL('../sim.html', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+  assert.ok(src.includes('  fsRunTick(simClockMs-simAtMs);\n  fsPackTick(simClockMs-simAtMs);\n'), 'after fsRunTick');
+  assert.ok(src.includes('  if(!(opts&&opts.auto))easyArmState={};'), 'the swap keeps Easy\'s throttle-low count');
+  assert.ok(src.includes("syncPackHint((CFG.battSimOn||cs.kind==='bf')&&battV<=BATT_WARN&&!replayOn&&!(tricks&&tricks.runState()==='running'));"), 'the hint gated on a running run');
+  assert.ok(src.includes('  if(opts&&opts.freshPack)packFlown=false;'), 'any fresh placement');
+  assert.ok(src.includes('  if(freestyleOnBf()&&packFlown&&tricks&&tricks.isActive())placeQuadAt(pad.x,pad.y,pad.z,pad.yaw,AUTO_FRESH);\n  else if(freestyleOnBf())placeQuadAt(pad.x,pad.y,pad.z,pad.yaw);'), 'R on a flown pack in bf free flight: the swap there, one reboot; a pack never flown kept');
+  assert.ok(src.includes('  if(world)packFlown=false; // a world sent is a configure: a full pack'), 'a world resend at a respawn');
+  assert.ok(src.includes("  packFlown=core.kind==='bf'&&cs.kind==='bf'&&((packFlown&&packCore===core)||(cs.soc!=null&&cs.soc<0.99));\n  packCore=core;"), 'a class core back on a used pack counts as flown; a part changed on the core it was flown on keeps the flag');
+  assert.ok(src.includes('  if(cs.armed&&inTheAir()){packFlown=true;packCore=core;}'), 'flown: on this core');
 });
