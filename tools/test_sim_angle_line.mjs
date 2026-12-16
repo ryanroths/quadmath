@@ -965,7 +965,7 @@ test('sim.html hands the Angle line what the maps know, the core it flies, and w
   assert.ok(html.includes('underNever:{playground:PLAYGROUND.boxes,house:HOUSE_YARD.boxes},'));
   assert.match(html, /import \{PLAYGROUND\} from "\.\/sim-playground\.js\?v=[0-9a-f]{12}";/);
   assert.match(html, /import \{HOUSE_YARD\} from "\.\/sim-house-yard\.js\?v=[0-9a-f]{12}";/);
-  assert.ok(html.includes("if(mode!=='angle'||core.kind==='bf'){"), 'no Angle run on the js core');
+  assert.ok(html.includes("&&!builderOn&&(fsMode()!=='angle'||core.kind==='bf')){"), 'no Angle run on the js core');
   assert.ok(html.includes('tricks.beginRun(fsKey(mode),{core:core.kind});'));
   // The map's one-time Angle work (angleWarm) once its colliders and gaps are set: after a map load, and at
   // boot (the first map loads before tricks exists).

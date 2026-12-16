@@ -249,7 +249,7 @@ function pageRun(o = {}) {
   };
   const line = (p) => { const i = html.indexOf(p); assert.ok(i > 0, p); return html.slice(i, html.indexOf('\n', i)); };
   const code = [line('const FS_READY_LAND_MS='), line('const fsRun={'), line('const HELD_START_TOAST='), line('const LANDED_UP_Z='), line('const SPAWN_DROP_M='), line('const LANDED_SPEED='), line('const heldStart='), line('const RUN_ENDED='), ...(o.lines || []).map(line),
-    ...['fsGeo', 'fsMode', 'fsKey', 'fsRunShow', 'fsRunTick', 'fsRunResult', 'countNote', 'landedUpright', 'landedNow', 'inSpawnDrop', 'holdStartFlying', 'tickHeldStart', 'sayHeldStart', 'runEndedUnseen', 'sayRunEnded', ...(o.fns || [])].map(fn)].join('\n');
+    ...['fsGeo', 'fsMode', 'fsKey', 'fsRunShow', 'fsRunTick', 'fsRunResult', 'countNote', 'landedUpright', 'landedNow', 'inSpawnDrop', 'holdStartFlying', 'tickHeldStart', 'runEndedShows', 'sayHeldStart', 'runEndedUnseen', 'sayRunEnded', ...(o.fns || [])].map(fn)].join('\n');
   const page = {
     currentBuild: { frameMm: 65 }, core: { kind: 'bf' }, cs: { armed: true }, threeD: false, replayOn: false, builderOn: false,
     currentMap: 'rig', colliders: [box(0, 0, 0, 1, 1, 1)], flightMode: 'angle', coach: null, PHYS_VER: 8, air: true, simClockMs: 0, runEndedHidden: '',
@@ -463,6 +463,10 @@ test('sim.html: an Angle run begins on the bf core only, with the Angle line; no
   assert.equal(p.tricks.runState(), 'idle', 'js core, Angle: no run');
   assert.equal(p.tricks._award('flip', { dt: 1 }) > 0, true, 'its tricks keep the old rules');
   assert.equal(p.tricks.runScore(), 0, 'on no board');
+  p.holdStartFlying();
+  for (let i = 0; i < 40; i++) p.fsRunTick(16);
+  assert.equal(p.heldStart.on, true, 'the menu opened in the air: held');
+  assert.deepEqual(p.toasts, [], 'and no landing starts a run here: nothing said');
   p = pageRun({ own: { qp: { flightMode: 'acro' } } });
   p.page.core = { kind: 'js' };
   p.fsRunTick(16);
@@ -497,12 +501,12 @@ for (const [from, to, core] of [['angle', 'acro', 'bf'], ['acro', 'angle', 'bf']
     assert.equal(p.toasts[p.toasts.length - 1], 'RUN ENDED · MODE CHANGED', 'not talked over while it is read');
     p.toastEl.style.opacity = '0';
     step(1200);
-    assert.deepEqual(p.toasts, ['RUN ENDED · MODE CHANGED', 'LAND TO START A RUN'], 'then down first, once');
+    const fresh = to !== 'angle' || core === 'bf'; // no Angle run on the js core (R5)
+    assert.deepEqual(p.toasts, ['RUN ENDED · MODE CHANGED', ...(fresh ? ['LAND TO START A RUN'] : [])], 'then down first, once; not where no run begins');
     assert.equal(p.tricks.runState(), 'idle', 'still up: no run');
     assert.ok(!p.toasts.some((x) => RUN_TOAST.test(x)), 'no result toast');
     p.page.air = false; step(600);
     p.page.air = true; step(16);
-    const fresh = to !== 'angle' || core === 'bf'; // no Angle run on the js core (R5)
     assert.equal(p.tricks.runState(), fresh ? 'running' : 'idle', fresh ? 'a fresh run after a landing' : 'js core, Angle: no run');
     if (fresh) assert.match(p.tricks.runKey(), to === 'angle' ? /\.angle\.p8\.s\d+$/ : /\.acro\.p8$/);
     assert.equal(p.tricks.runBest(key0), 0, 'nothing on its own board');
@@ -635,6 +639,22 @@ test('sim.html: the fresh-pack rule (bf): a flown pack swaps once the run is rea
 // Review 2026-12-14: Easy mode down armed where Easy will not disarm (a
 // turtle's own re-arm, Space on the ground: not raised), the throttle at the
 // bottom: the swap's reboot disarms it, and the next takeoff is a run.
+// A run ended on the ground (nothing held: landed) and off again at once on
+// its flown pack: why it ended is read first, then what the pack waits for.
+test('sim.html: DISARM FOR A NEW PACK waits while RUN ENDED shows', () => {
+  const p = packRun();
+  p.step(16);
+  p.page.air = false; p.step(600);
+  assert.equal(p.tricks.runState(), 'running', 'a perch: the run goes on');
+  p.page.qp = { flightMode: 'acro' }; p.step(16);
+  assert.equal(p.heldStart.on, false, 'landed: not held');
+  p.page.air = true; p.step(320);
+  assert.equal(p.tricks.runState(), 'idle', 'no run on the flown pack');
+  assert.deepEqual(p.toasts, ['RUN ENDED · MODE CHANGED'], 'not talked over');
+  p.toastEl.style.opacity = '0'; p.step(320);
+  assert.deepEqual(p.toasts, ['RUN ENDED · MODE CHANGED', 'DISARM FOR A NEW PACK'], 'then once');
+});
+
 test('sim.html: the fresh-pack rule (bf, Easy): down armed, not raised, throttle down: swapped at rest; throttle up: held (THROTTLE DOWN); disarmed then off before the rest: SIT STILL', () => {
   let p = packRun({ page: { easy: true } });
   p.step(16); p.runOut(); p.step(16);

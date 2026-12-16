@@ -5168,9 +5168,10 @@ function tickHeldStart(ms){
 // Once a hold for the freestyle run (it would begin every step); a gate run
 // says it at each gate 0 passed.
 // Not over a run's end while it shows (RUN ENDED · why is said first).
+function runEndedShows(){return toastEl.style.opacity==='1'&&toastEl.textContent.startsWith(RUN_ENDED);}
 function sayHeldStart(once){
   if(once&&heldStart.said)return;
-  if(toastEl.style.opacity==='1'&&toastEl.textContent.startsWith(RUN_ENDED))return;
+  if(runEndedShows())return;
   heldStart.said=true;toast(HELD_START_TOAST);
 }
 function fsGeo(){
@@ -5202,20 +5203,19 @@ function fsRunTick(ms){
     else if(inTheAir())fsRun.landMs=0;
     else fsRun.landMs+=ms;
     if(fsRun.landMs>=FS_READY_LAND_MS)tricks.runReady();
-  }else if(cs.armed&&inTheAir()&&!threeD&&!replayOn&&!builderOn){
+  }else if(cs.armed&&inTheAir()&&!threeD&&!replayOn&&!builderOn&&(fsMode()!=='angle'||core.kind==='bf')){
+    // An Angle run flies the Angle line, on the bf core only (rulings
+    // 2026-12-10, R5): on the js core (the 85, or before Betaflight loads)
+    // none begins, and nothing says land to start one. Its tricks keep the
+    // old rules; no Angle best or medal.
     if(heldStart.on)sayHeldStart(true); // not from a held flying start: down first
     // Nor on a flown pack, armed since the last run (fsPackTick sets stale):
     // disarmed on the ground first, where the pack swaps.
-    else if(fsRun.stale){if(!fsRun.staleSaid){fsRun.staleSaid=true;toast(STALE_PACK_TOASTS[fsRun.staleWhy]||STALE_PACK_TOASTS.armed);}}
+    else if(fsRun.stale){if(!fsRun.staleSaid&&!runEndedShows()){fsRun.staleSaid=true;toast(STALE_PACK_TOASTS[fsRun.staleWhy]||STALE_PACK_TOASTS.armed);}}
     else{
       const mode=fsMode();
-      // An Angle run flies the Angle line, on the bf core only (rulings
-      // 2026-12-10, R5): on the js core (the 85, or before Betaflight loads)
-      // none begins. Its tricks keep the old rules; no Angle best or medal.
-      if(mode!=='angle'||core.kind==='bf'){
-        fsRun.acro=mode!=='angle';fsRun.map=currentMap;fsRun.build=currentBuild;fsRun.core=core.kind;fsRun.landMs=0;
-        tricks.beginRun(fsKey(mode),{core:core.kind});
-      }
+      fsRun.acro=mode!=='angle';fsRun.map=currentMap;fsRun.build=currentBuild;fsRun.core=core.kind;fsRun.landMs=0;
+      tricks.beginRun(fsKey(mode),{core:core.kind});
     }
   }
   fsRunShow();
