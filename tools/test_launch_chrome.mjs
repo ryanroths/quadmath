@@ -60,7 +60,7 @@ test('a slow start is waited for, not started again', async () => {
   stop(r.run);
 });
 
-for (const [how, waitMs, why] of [['hang', 4000, /no DevTools port/], ['nopage', 4000, /no page on its DevTools port/], ['exit', 60000, /Chrome exited \(7\)/]]) {
+for (const [how, waitMs, why] of [['hang', 10000, /no DevTools port/], ['nopage', 10000, /no page on its DevTools port/], ['exit', 60000, /Chrome exited \(7\)/]]) {
   test(`a first start that fails (${how}) is killed and started once more, on a new profile, and it is said`, async () => {
     const r = await launch(`${how},up`, waitMs);
     assert.equal(r.error, null, r.error && r.error.message);
@@ -78,7 +78,7 @@ for (const [how, waitMs, why] of [['hang', 4000, /no DevTools port/], ['nopage',
 }
 
 test('two failed starts fail the test, with both reasons; there is no third', async () => {
-  const r = await launch('exit,hang,up', 4000);
+  const r = await launch('exit,hang,up', 10000);
   assert.equal(r.run, null);
   assert.equal(r.starts.length, 2);
   assert.match(r.error.message, /twice[\s\S]*First: Chrome exited \(7\)[\s\S]*Second: no DevTools port/);

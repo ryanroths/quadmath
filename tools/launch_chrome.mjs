@@ -65,7 +65,7 @@ async function start(chrome, args, tag, waitMs, spawnOpts) {
     if (run.port) run.page = await pageOf(run.port);
     if (run.page) return run;
     if (gone(child) && !goneAt) goneAt = Date.now();
-    if (goneAt && Date.now() - goneAt >= EXIT_GRACE_MS) run.why = `Chrome exited (${child.signalCode || child.exitCode})`;
+    if (goneAt && (Date.now() - goneAt >= EXIT_GRACE_MS || run.ms >= waitMs)) run.why = `Chrome exited (${child.signalCode || child.exitCode})`;
     else if (run.ms >= waitMs) run.why = run.port ? 'no page on its DevTools port' : 'no DevTools port';
     if (run.why) run.why += ` after ${Date.now() - t0} ms`;
   }
