@@ -15,11 +15,10 @@ import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createServer } from 'node:http';
-import { readFileSync, existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { readFileSync, existsSync, rmSync } from 'node:fs';
 import { dirname, join, extname } from 'node:path';
-import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
-import { spawnBrowser } from './browser_guard.mjs';
+import { launchChrome } from './launch_chrome.mjs';
 import {
   GAP_HUNT_KEY, HUNT_MAX_STEP_M, hasHunt, huntMaps, huntGaps, huntPickVolumes, huntTitle, makeHunt, huntStep, huntTick, huntReset,
   huntCounts, huntComplete, huntList, loadHuntProgress, saveHuntProgress, fmtHuntTime, huntShareText,
@@ -318,26 +317,18 @@ function resolveChrome() {
   return process.env.CHROME || 'google-chrome';
 }
 
-let runDirPath = null;
-function runDir() {
-  if (!runDirPath) runDirPath = mkdtempSync(join(tmpdir(), 'qm-gaps-'));
-  return runDirPath;
-}
 function removeDir(dir) {
   try { rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); } catch (e) { /* best effort */ }
 }
-let bootSeq = 0;
 const liveChromes = new Set();
-function startChrome(startUrl, profile) {
-  bootSeq += 1;
-  const run = { port: 9840 + bootSeq, profile };
-  run.child = spawnBrowser(resolveChrome(), [
+// A fresh profile on a blank page; the page under test is opened after.
+async function startChrome() {
+  const run = await launchChrome(resolveChrome(), [
     '--headless=new', '--no-sandbox', '--disable-gpu-sandbox', '--disable-dev-shm-usage', '--ignore-gpu-blocklist',
     '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--enable-webgl', '--hide-scrollbars',
     '--no-first-run', '--no-default-browser-check', '--disable-extensions', '--disable-component-update',
     '--disable-background-networking', '--disable-sync', '--window-size=1200,760',
-    `--remote-debugging-port=${run.port}`, `--user-data-dir=${profile}`, startUrl,
-  ], { stdio: ['ignore', 'pipe', 'pipe'], detached: process.platform !== 'win32' });
+  ], { tag: 'gaps', spawnOpts: { detached: process.platform !== 'win32' } });
   liveChromes.add(run);
   return run;
 }
@@ -355,12 +346,11 @@ async function stopChrome(run) {
   killTree(run.child);
   if (!exited(run.child)) await Promise.race([new Promise((res) => run.child.once('exit', res)), sleep(5000)]);
   liveChromes.delete(run);
+  removeDir(run.profile);
 }
 function cleanUp() {
-  for (const run of liveChromes) killTree(run.child);
+  for (const run of liveChromes) { killTree(run.child); removeDir(run.profile); }
   liveChromes.clear();
-  if (runDirPath) removeDir(runDirPath);
-  runDirPath = null;
 }
 after(cleanUp);
 process.on('exit', cleanUp);
@@ -387,7 +377,7 @@ async function cdp(ws, method, params) {
   ws.send(JSON.stringify({ id, method, params: params || {} }));
   return new Promise((resolve, reject) => {
     const done = () => { clearTimeout(t); ws.removeEventListener('message', on); ws.removeEventListener('close', closed); };
-    const t = setTimeout(() => { done(); reject(new Error('cdp timeout ' + method)); }, 40000);
+    const t = setTimeout(() => { done(); reject(new Error('cdp timeout ' + method)); }, 100000); // a map's load can hold the page over 40 s on a slow machine
     function closed() { done(); reject(new Error('cdp socket closed during ' + method)); }
     function on(msg) {
       try {
@@ -398,17 +388,6 @@ async function cdp(ws, method, params) {
     ws.addEventListener('message', on);
     ws.addEventListener('close', closed);
   });
-}
-async function waitForCdpPage(port, tries) {
-  for (let i = 0; i < tries; i++) {
-    await sleep(200);
-    try {
-      const pages = await (await fetch('http://127.0.0.1:' + port + '/json/list')).json();
-      const hit = pages.find((p) => p.type === 'page' && p.webSocketDebuggerUrl);
-      if (hit) return hit;
-    } catch (e) { /* coming up */ }
-  }
-  return null;
 }
 async function evaluate(ws, expression) {
   const r = await cdp(ws, 'Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true });
@@ -429,36 +408,69 @@ const CLOSE_MENU_SRC = `(function(){
 
 // Each map's drop: a gap flown along y (dropped through from just above),
 // with open air above it. The Warehouse's is a hidden one (its gold toast).
+// beside: what the same drop meets a little to one side of the opening. The
+// dome's crown has open air there, and the quad falls past it. The roof hole
+// and the hatch are cut in a floor, so there it lands on that floor, level with
+// the opening's top: on the js core it then creeps down into the Bando's roof,
+// about 0.2 units a second, so all that is asked is that it fell and is still
+// over the plane. (Flying past every gap, both sides, is tested above.)
 const DROPS = [
-  { map: 'house', gap: 'dome crown', hidden: false },
-  { map: 'bando', gap: 'west roof hole', hidden: false },
-  { map: 'depot', gap: 'the hatch', hidden: true },
+  { map: 'house', gap: 'dome crown', hidden: false, beside: 'falls past' },
+  { map: 'bando', gap: 'west roof hole', hidden: false, beside: 'lands' },
+  { map: 'depot', gap: 'the hatch', hidden: true, beside: 'lands' },
 ];
 
-// Put the quad (unarmed) just above the gap's plane, at its centre or off to
-// one side by `off` scene units, and let it fall: the frames' steps cross the
-// plane. Back: the hunt's state and the toast after `ms`.
-function dropSrc(gap, off, ms) {
-  return `new Promise(function(done){
+// The fall takes about 0.1 s and the sim has its own clock: on a slow runner
+// 2.5 s of wall time has been no sim time at all (its first frames after the
+// load). So a drop is over on the sim's clock, and the wall only gives up.
+const DROP_SIM_MS = 1000;
+const DROP_WALL_MS = 60000;
+
+// Put the quad (unarmed) above the gap's opening, at its centre or off to one
+// side by `off` scene units, and let it fall: the frames' steps cross the
+// plane. From above the opening's top, not the plane: the plane is halfway down
+// the floor the opening is cut in, and beside it that is inside the floor.
+// Watched every frame; window.__drop has where it got to, and the gap toast as
+// it read when the gap was found (it goes after 2 s of wall time).
+function dropSrc(gap, off, topY) {
+  return `(function(){
   var s=window._sim, h=s.gapHunt(); var g=h.gaps.find(function(x){return x.name===${JSON.stringify(gap)};}).gate;
   s.setLookSpot&&s.setLookSpot(null);
-  s.placeQuadAt(g.x+${off},g.y+0.18,g.z,0);
-  var ys=[],k=0,iv=setInterval(function(){
-    var q=s.flyCheck().quad; ys.push([+q.x.toFixed(2),+q.y.toFixed(3),+q.z.toFixed(2),Math.round(s.simClockMs())]);
-    if(++k>=8)clearInterval(iv);
-  },${ms}/10);
-  setTimeout(function(){
-    var t=document.getElementById('toast');
-    done({hunt:s.gapHunt(),toast:t?t.textContent:'',cls:t?t.className:'',gate:g,ys:ys,menu:!!(s.looks&&s.looks.menuOpen)});
-  },${ms});
-})`;
+  var had=h.names.length;
+  s.placeQuadAt(g.x+${off},${topY}+0.3,g.z,0);
+  var d=window.__drop={simMs:0,wallMs:0,frames:0,maxFrameMs:0,y0:s.flyCheck().quad.y,y:null,minY:Infinity,gateY:g.y,toast:'',cls:'',menu:false};
+  var sim0=s.simClockMs(),t0=performance.now(),last=t0;
+  (function look(){
+    if(window.__drop!==d)return;
+    var now=performance.now(),q=s.flyCheck().quad;
+    d.simMs=Math.round(s.simClockMs()-sim0);d.wallMs=Math.round(now-t0);d.frames++;
+    d.maxFrameMs=Math.max(d.maxFrameMs,Math.round(now-last));last=now;
+    d.y=+q.y.toFixed(3);d.minY=Math.min(d.minY,d.y);d.menu=!!(s.looks&&s.looks.menuOpen);
+    if(!d.toast&&s.gapHunt().names.length>had){var t=document.getElementById('toast');d.toast=t?t.textContent:'';d.cls=t?t.className:'';}
+    requestAnimationFrame(look);
+  })();
+  return true;
+})()`;
 }
 
-async function bootPage(url, profile, core, map) {
-  const run = startChrome(url, profile);
-  const page = await waitForCdpPage(run.port, 150);
-  assert.ok(page, 'Chrome DevTools page');
-  const ws = new WebSocket(page.webSocketDebuggerUrl);
+// The drop, flown for DROP_SIM_MS of sim time: what window.__drop says, and the hunt.
+async function drop(ws, gap, off, topY) {
+  await evaluate(ws, dropSrc(gap, off, topY));
+  const t0 = Date.now();
+  let d = null;
+  do {
+    await sleep(100);
+    d = await evaluate(ws, 'window.__drop');
+  } while (d.simMs < DROP_SIM_MS && Date.now() - t0 < DROP_WALL_MS);
+  assert.ok(d.simMs >= DROP_SIM_MS, `the sim ran ${DROP_SIM_MS} ms of the drop within ${DROP_WALL_MS} ms: ${JSON.stringify(d)}`);
+  d.hunt = await evaluate(ws, 'window._sim.gapHunt()');
+  return d;
+}
+const dropSays = (d) => JSON.stringify({ ...d, hunt: undefined, found: d.hunt.found, names: d.hunt.names });
+
+async function bootPage(url, core, map) {
+  const run = await startChrome();
+  const ws = new WebSocket(run.page.webSocketDebuggerUrl);
   await new Promise((res, rej) => { ws.onopen = res; ws.onerror = () => rej(new Error('ws')); });
   const errors = [];
   ws.addEventListener('message', (msg) => {
@@ -472,6 +484,9 @@ async function bootPage(url, profile, core, map) {
   });
   await cdp(ws, 'Runtime.enable');
   await cdp(ws, 'Page.enable');
+  // SIM_CPU_THROTTLE=6: the page's CPU slowed 6x, to run as on a slow CI runner.
+  if (process.env.SIM_CPU_THROTTLE) await cdp(ws, 'Emulation.setCPUThrottlingRate', { rate: +process.env.SIM_CPU_THROTTLE });
+  await cdp(ws, 'Page.navigate', { url });
   await waitReady(ws, core, map);
   return { run, ws, errors };
 }
@@ -495,25 +510,27 @@ for (const D of DROPS) {
   for (const core of ['bf', 'js']) {
     test(`in Chrome (${D.map}, ${core} core): a drop through "${D.gap}" is found, one beside it is not, and the find, the Gaps list and the completion card survive a reload`, { skip: SKIP ? 'SKIP_CHROME_BOOT=1' : false, timeout: 300000 }, async (t) => {
       const total = huntGaps(D.map).length;
+      const topY = huntGaps(D.map).find((g) => g.name === D.gap).max.y;
       const { server, port } = await serveRoot();
       const url = `http://127.0.0.1:${port}/sim.html?map=${D.map}&menu=1&fpv=1&quality=low${core === 'js' ? '&core=js' : ''}`;
-      const profile = join(runDir(), `profile-${D.map}-${core}`);
       let b = null;
       try {
         // A new profile: nothing stored yet.
-        b = await bootPage(url, profile, core, D.map);
+        b = await bootPage(url, core, D.map);
         let h = await evaluate(b.ws, 'window._sim.gapHunt()');
         assert.equal(h.found, 0, 'a fresh hunt');
         assert.equal(h.total, total);
         await evaluate(b.ws, CLOSE_MENU_SRC);
         // Beside: a metre and a half off the opening, the same height.
-        const past = await evaluate(b.ws, dropSrc(D.gap, 1.5 * WS + 2, 2500));
-        t.diagnostic('beside: ' + JSON.stringify({ found: past.hunt.found, names: past.hunt.names, ys: past.ys, menu: past.menu }));
-        assert.ok(!past.hunt.names.includes(D.gap), 'falling past it is not a find');
+        const past = await drop(b.ws, D.gap, 1.5 * WS + 2, topY);
+        t.diagnostic('beside: ' + dropSays(past));
+        if (D.beside === 'falls past') assert.ok(past.minY < past.gateY, 'beside it, the quad fell past the opening: ' + dropSays(past));
+        else assert.ok(past.y < past.y0 - 0.1 && past.minY > past.gateY, 'beside it, the quad came down on the floor the opening is cut in: ' + dropSays(past));
+        assert.ok(!past.hunt.names.includes(D.gap), D.beside === 'falls past' ? 'falling past it is not a find' : 'landing beside it is not a find');
         // Through: the centre.
-        const thru = await evaluate(b.ws, dropSrc(D.gap, 0, 2500));
-        t.diagnostic('through: ' + JSON.stringify({ found: thru.hunt.found, names: thru.hunt.names, toast: thru.toast, gate: thru.gate, ys: thru.ys, menu: thru.menu }));
-        assert.ok(thru.hunt.names.includes(D.gap), 'falling through it is a find');
+        const thru = await drop(b.ws, D.gap, 0, topY);
+        t.diagnostic('through: ' + dropSays(thru));
+        assert.ok(thru.hunt.names.includes(D.gap), 'falling through it is a find: ' + dropSays(thru));
         assert.equal(thru.hunt.found, past.hunt.found + 1);
         assert.match(thru.toast, new RegExp((D.hidden ? 'HIDDEN GAP! ' : 'GAP ') + upper(D.gap) + ' · \\d+ / ' + total), 'the toast: its name and found / total');
         assert.match(thru.cls, D.hidden ? /gap-secret/ : /gap-toast/);
