@@ -33,6 +33,7 @@ import { RATE_SCORE_MAX, builtinFloorMs, CLASS_IDS } from '../sim-retention.js';
 import { BUILTIN_BOARD_TRACKS } from '../sim-builtin-boards.js';
 import { WS } from '../sim-core-adapter.js';
 import { builtTrack, hugeTrack, flownRun, hoverRun, pilotToken, submitBody, trackBoardsD1 } from './track_boards_fixture.mjs';
+import { TEST_CLOCK } from './sim_test_clock.mjs';
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 const html = readFileSync(join(root, 'sim.html'), 'utf8');
@@ -626,6 +627,8 @@ test('track boards in Chrome: a link\'s run lands on its board, a second profile
       await cdp(ws, 'Page.enable');
       await cdp(ws, 'Fetch.enable', { patterns: [{ urlPattern: LEADERBOARD_URL + '/*' }] });
       await cdp(ws, 'Emulation.setDeviceMetricsOverride', { width: 1280, height: 720, deviceScaleFactor: 1, mobile: false });
+      // No runner's slow frame ends a timed run (tools/sim_test_clock.mjs).
+      await cdp(ws, 'Page.addScriptToEvaluateOnNewDocument', { source: TEST_CLOCK });
       await cdp(ws, 'Page.addScriptToEvaluateOnNewDocument', { source: WATCH });
       await cdp(ws, 'Page.navigate', { url: `${origin}/robots.txt` });
       await sleep(250);

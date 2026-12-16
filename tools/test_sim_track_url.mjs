@@ -29,6 +29,7 @@ import {
 } from '../sim-tracks.js';
 import { LINE_URL_MAX, lineFromHash } from '../sim-share.js';
 import { WS } from '../sim-core-adapter.js';
+import { TEST_CLOCK } from './sim_test_clock.mjs';
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 const html = readFileSync(join(root, 'sim.html'), 'utf8');
@@ -319,6 +320,8 @@ test('a shared track link in Chrome', { timeout: 10 * 60 * 1000 }, async (t) => 
       await cdp(ws, 'Runtime.enable');
       await cdp(ws, 'Page.enable');
       await cdp(ws, 'Emulation.setDeviceMetricsOverride', { width: 1280, height: 720, deviceScaleFactor: 1, mobile: false });
+      // No runner's slow frame ends a timed run (tools/sim_test_clock.mjs).
+      await cdp(ws, 'Page.addScriptToEvaluateOnNewDocument', { source: TEST_CLOCK });
       await cdp(ws, 'Page.addScriptToEvaluateOnNewDocument', { source: TOASTS });
       await cdp(ws, 'Page.navigate', { url: `${origin}/robots.txt` });
       await sleep(250);

@@ -3121,6 +3121,7 @@ function updateGates(){
   const hit=detectPassOrMiss(prevGatePos,state.pos,gateObjs,nextGateIndex,quadHalfWidth(classId(currentBuild&&currentBuild.frameMm)));
   prevGatePos.copy(state.pos);
   if(hit.type==='miss'){
+    if(!runActive)return; // no run, no miss: nothing counted or said
     missesThisLap++;
     missTotal++;
     toast('MISSED GATE +'+(missPenaltyMs()/1000).toFixed(1)+'s');
@@ -4606,8 +4607,8 @@ function onGapFound(ev){
   if(ev.hidden)toast('HIDDEN GAP! '+ev.gap.toUpperCase()+' · '+n,{ms:3200,cls:'gap-secret'});
   else toast('GAP '+ev.gap.toUpperCase()+' · '+n,{ms:2200,cls:'gap-toast'});
   if(ev.complete)setTimeout(()=>{
-    // Opening the menu ends a race run: mid-run, the card waits in the menu.
-    if(runActive){toast('ALL '+ev.total+' GAPS FOUND · MENU → GAPS',{ms:3500,cls:'gap-secret'});return;}
+    // Opening the menu ends a timed run: mid-run, the card waits in the menu.
+    if(timedRunLive()){toast('ALL '+ev.total+' GAPS FOUND · MENU → GAPS',{ms:3500,cls:'gap-secret'});return;}
     toggleStartMenu(true);openGapHuntDone();
   },1400);
 }
@@ -4890,6 +4891,7 @@ function placeQuadAt(x,y,z,yaw,opts){
   tdLatch={};tdContact=false;
   if(opts&&opts.freshPack){tdHoverSeen.delete(core);tdHover={};}
   slideSeenAt=-Infinity;slideHold=false;
+  heldStart.flown=false; // not armed since it was placed (inSpawnDrop)
   prevGatePos.copy(state.pos);
   qp.reset(toModule(state.pos,{x:0,y:0,z:0}));
   const h=Number.isFinite(yaw)&&yaw?yaw*0.5:0;
@@ -4997,26 +4999,59 @@ function newPack(){
 const FS_READY_LAND_MS=500;
 const fsRun={landMs:0,acro:false,map:'',build:null,core:'',shown:null,geoMap:'',geo:'',info:''};
 // No timed run begins from a held, lined-up flying start (rulings
-// 2026-12-08): once Tune has held the flight in the air on touch sticks
-// (watchTuneHold), neither the 60 s freestyle run (fsRunTick) nor a gate run
-// at its gate 0 (updateGates) begins until the quad has been down
-// (FS_READY_LAND_MS on the ground, or disarmed there: a disarm in the air,
-// armed again, is no landing) and is up again. Said where one would have
-// begun.
+// 2026-12-08, 2026-12-14): once any clock-holder has held the flight off the
+// ground (holdBegins, watchTuneHold, openNamedBoard), neither the 60 s
+// freestyle run (fsRunTick) nor a gate run at its gate 0 (updateGates) begins
+// until the quad has landed and is up again. Landed: supported from below
+// and upright (LANDED_UP_Z) for FS_READY_LAND_MS, or disarmed on the ground.
+// A ceiling or a wall never counts, and never clears it: a quad pinned to a
+// ceiling or propped on a wall is held off the ground. Said where a run would
+// have begun. Not in the drop onto the pad (SPAWN_DROP_M, not armed since
+// it was placed): a slow load's stall there would refuse a first takeoff its
+// run. Higher up (a respawn at a gate, a class changed in the air) holds.
 const HELD_START_TOAST='LAND TO START A RUN';
-const heldStart={on:false,landMs:0,said:false};
-function holdStartFlying(){if(inTheAir()){heldStart.on=true;heldStart.landMs=0;heldStart.said=false;}}
+const LANDED_UP_Z=0.5;
+const SPAWN_DROP_M=0.6; // the pads place the quad 0.04 to 0.53 m up
+const heldStart={on:false,landMs:0,said:false,flown:false};
+// The holds' state (holdBegins, watchHolds, watchGap, onVisibility; the late
+// result card, tickResultAskWait), here, above every caller: the menu and a
+// replay reach them from boot on.
+const RUN_ENDED='RUN ENDED · ';
+const HOLD_GAP_MS=1000;
+const LOAD_GRACE_MS=10000;
+const holdSeen={menu:false,replay:false,prompt:false};
+let runEndedHidden='',resultAskWait=null;
+// Supported from below: nothing under the quad but the floor or a box top
+// it rests on (the core's clearance), not a ceiling or a wall beside it;
+// upright, and nearly still (LANDED_SPEED: a skim over the floor is no
+// landing).
+const LANDED_SPEED=0.5;
+function onGroundBelow(){return cs.clearance<=AIR_CLEARANCE_M;}
+function landedUpright(){
+  const v=cs.velocity;
+  return onGroundBelow()&&bodyUpZ(cs.quaternion)>=LANDED_UP_Z&&(!v||Math.hypot(v.x,v.y,v.z)<LANDED_SPEED);
+}
+// landMs: how long it has been landed, counted every step (held or not);
+// disarmed on the ground is landed at once.
+function landedNow(){return heldStart.landMs>=FS_READY_LAND_MS||(!cs.armed&&onGroundBelow());}
+function inSpawnDrop(){return !cs.armed&&!heldStart.flown&&cs.clearance<=SPAWN_DROP_M;}
+function holdStartFlying(){if(!landedNow()&&!inSpawnDrop()){heldStart.on=true;heldStart.said=false;}}
 // Each step of the core (stepCore), before the gates and the runs read it.
 function tickHeldStart(ms){
-  if(!heldStart.on)return;
-  if(inTheAir())heldStart.landMs=0;
-  else if(!cs.armed)heldStart.landMs=FS_READY_LAND_MS;
-  else heldStart.landMs+=ms;
-  if(heldStart.landMs>=FS_READY_LAND_MS)heldStart.on=false;
+  if(cs.armed)heldStart.flown=true;
+  if(!cs.armed&&onGroundBelow())heldStart.landMs=FS_READY_LAND_MS;
+  else if(cs.armed&&landedUpright())heldStart.landMs=Math.min(FS_READY_LAND_MS,heldStart.landMs+ms);
+  else heldStart.landMs=0;
+  if(heldStart.on&&heldStart.landMs>=FS_READY_LAND_MS)heldStart.on=false;
 }
 // Once a hold for the freestyle run (it would begin every step); a gate run
 // says it at each gate 0 passed.
-function sayHeldStart(once){if(once&&heldStart.said)return;heldStart.said=true;toast(HELD_START_TOAST);}
+// Not over a run's end while it shows (RUN ENDED · why is said first).
+function sayHeldStart(once){
+  if(once&&heldStart.said)return;
+  if(toastEl.style.opacity==='1'&&toastEl.textContent.startsWith(RUN_ENDED))return;
+  heldStart.said=true;toast(HELD_START_TOAST);
+}
 function fsGeo(){
   if(fsRun.geoMap!==currentMap){fsRun.geoMap=currentMap;fsRun.geo=geoHash(colliders);}
   return fsRun.geo;
@@ -5876,12 +5911,8 @@ addEventListener('keydown',e=>{
     e.preventDefault();
     if(replayOn){stopReplay();return;}
     if(builderOn){closeBuilder();return;}
-    if(coach&&coach.isActive()){
-      coach.cancel();
-      openCoachPicker();
-      return;
-    }
-    leaveRace();
+    if(coach&&coach.isActive()){leaveDrillToPicker();return;}
+    if(!runActive)leaveRace(); // the gates back to START; a live run ends where the menu opens (watchHolds), said
     const layer=document.getElementById('menuLayer');
     if(layer&&layer.classList.contains('show')){
       hideMenuLayer();
@@ -6282,6 +6313,7 @@ function keyboardOfferUp(){
 }
 // quiet: no first-run prompt (Tune's list, forget: the pilot is in Tune).
 function selectPad(gp,remember,quiet){
+  const changed=!gpConnected||gpName!==gp.id;
   gpIndex=gp.index;gpConnected=true;gpName=gp.id;
   showRadioHelp(false);
   if(!padKinds.has(gp.id))padKinds.set(gp.id,sessionKind(gp,padTracker));
@@ -6298,12 +6330,17 @@ function selectPad(gp,remember,quiet){
   if(padTakenForRadio()){
     flyWithRadio();
     announcePlugAndFly(gp);
+    if(changed)holdBegins('CONTROLLER CHANGED');
     return;
   }
   toast(radioScore(gp)===2?'RADIO SELECTED':'GAMEPAD SELECTED');
-  if(quiet)return;
-  if(feel&&feel.promptOpen)feel.showFirstRun({hasGamepad:true,gpName,mobile:mobileHint});
-  else if(feel&&(sessionLive||feel.loadInputChoice()==='keyboard'))feel.onGamepadConnected({gpName});
+  if(!quiet){
+    if(feel&&feel.promptOpen)feel.showFirstRun({hasGamepad:true,gpName,mobile:mobileHint});
+    else if(feel&&(sessionLive||feel.loadInputChoice()==='keyboard'))feel.onGamepadConnected({gpName});
+  }
+  // A controller plugged in mid-run ends it; after the card it opens, so the
+  // end is said once that card is answered (sayRunEnded), not under it.
+  if(changed)holdBegins('CONTROLLER CHANGED');
 }
 function showGpPicker(pads){
   if(!gpPickerEl){
@@ -7977,6 +8014,7 @@ function toggleStartMenu(force){
     // A finish toast's Replay/SHARE (z-index 30) sits over the menu (22) for
     // 5 s and takes its taps (the Pilot name field); the menu has its own SHARE.
     if(toastEl.classList.contains('has-action')){clearTimeout(toastTimer);toastEl.style.opacity=0;toastEl.classList.remove('has-action');}}
+  watchHolds(); // opened: a timed run ends (RUN ENDED · MENU), held off the ground no run begins until down
 }
 // Every close of Tune but the menu's own (CLOSE, Tab, TUNE): back to the
 // launch card if Tune came from it (not over a replay or the builder).
@@ -10500,6 +10538,7 @@ function startReplay(mode){
   const rec=lastRunReplayRec;
   if(!rec||rec.length<2){toast('NO RUN TO REPLAY');return false;}
   replayOn=true;
+  watchHolds(); // a timed run ends (RUN ENDED · REPLAY); V stays live
   syncPackHint(false); // the OSD stops in a replay: no new pack to offer over it
   replayState.mode=mode||replayState.mode||'chase';
   replayState.t=rec[0][0]||0;
@@ -10515,7 +10554,8 @@ function startReplay(mode){
   hideMenuLayer();
   applyReplayPose();
   syncReplayHud();
-  toast('REPLAY — '+(replayState.mode||'chase').toUpperCase());
+  // A run it ended says so (RUN ENDED · REPLAY), not the mode over it.
+  if(!(toastEl.style.opacity==='1'&&toastEl.textContent===RUN_ENDED+'REPLAY'))toast('REPLAY — '+(replayState.mode||'chase').toUpperCase());
   updateCamera();
   return true;
 }
@@ -11546,6 +11586,7 @@ function postBoardRun(run){
 // NAME_REFUSALS reason): the card asks for another, the name in the field.
 // Resolves true once the card is up.
 async function openResultAsk(run,view,why){
+  resultAskWait=null; // a newer card stands in for one still waiting
   const seq=++resultAskSeq;
   const ok=await boardRunCheck(run);
   if(seq!==resultAskSeq)return false;
@@ -11554,7 +11595,10 @@ async function openResultAsk(run,view,why){
   if(run.cls!=null&&run.cls!==classId(currentBuild&&currentBuild.frameMm)){resultNotAsked='CLASS SWITCHED';return false;}
   resultNotAsked=ok.ok?'':String(ok.reason||'');
   if(!ok.ok){console.warn('result card: not asked, '+ok.reason);noteBoardRefusal(run.id,ok.reason);return false;}
-  if(runActive||resultAsk||(!why&&onlineNameOk())||nameLater()||!resultCardEl)return false;
+  // Never over a live timed run (a late card: a name refused after the post):
+  // it waits for that run to end (tickResultAskWait).
+  if(timedRunLive()){resultAskWait={run,view,why};return false;}
+  if(resultAsk||(!why&&onlineNameOk())||nameLater()||!resultCardEl)return false;
   resultAsk={run,posting:false};
   rcEl('rcTitle').textContent=trackLabel(run.id);
   rcEl('rcTime').textContent=fmtLap(view.total);
@@ -11580,6 +11624,11 @@ async function openResultAsk(run,view,why){
   clearTimeout(toastTimer);toastEl.style.opacity=0;toastEl.classList.remove('has-action');
   if(!(touchCtl&&touchCtl.enabled))input.focus({preventScroll:true});
   return true;
+}
+function tickResultAskWait(){
+  if(!resultAskWait||timedRunLive()||resultAsk||simPaused())return;
+  const w=resultAskWait;resultAskWait=null;
+  openResultAsk(w.run,w.view,w.why);
 }
 function closeResultCard(){
   resultAskSeq++;
@@ -12114,25 +12163,77 @@ let last=performance.now();
 // Keyboard, radio and gamepad fly on with Tune open, as before.
 function tuneHolds(){return stickPanelEl.classList.contains('open')&&stickInputKind()==='touch';}
 function simPaused(){return replayOn||tuneThumbWait||(looks&&looks.menuOpen)||builderOn||(feel&&feel.promptOpen)||tuneHolds()||!!resultAsk;}
-// Tune held on touch sticks during a timed run (a race, the sprint, a Daily,
-// the 60 s freestyle run) ends that run: no post, no best. Its clock is the
-// sim clock, so a hold would be a free line-up before every gate, unseen by
-// the Worker's replay. Free flight is only held. Held in the air, no run
-// then begins until the quad has been down (heldStart).
+// Every clock-holder during a timed run (a race, the sprint, a Daily, a
+// line, a loop, a builder track, the 60 s freestyle run, a Coach drill) ends
+// that run: no post, no best, no medal. Its clock is the sim clock, so a hold
+// would be a free line-up before every gate, unseen by the Worker's replay.
+// Free flight is only held. Held off the ground, no run then begins until the
+// quad has landed (heldStart). Rulings 2026-12-08 (Tune) and 2026-12-14 (2b):
+// the menu by any way in, a replay, a hidden tab, a clock gap of 1 s or more,
+// a controller plugged in. The result card a finish raises is no hold here.
 const TUNE_ENDS_RUN_TOAST='RUN ENDED · TUNE OPENED';
-function timedRunLive(){return runActive||!!(tricks&&tricks.runState()==='running');}
-// Whether a run was ended. A freestyle run past its 60 s is over already:
-// voidRun ends it by the time, its score kept (sim-tricks.js), unsaid here.
-// opened: Tune itself just opened; else the hold began under an open Tune
-// (a pad gone, touch on), and the end is added to what is said.
-function endTimedRun(opened){
+// A Coach drill is live once armed (its clock runs), not on its arm wait or
+// its result screen.
+function coachLive(){return !!(coach&&coach.isActive()&&coach.phase()==='fly');}
+function timedRunLive(){return runActive||!!(tricks&&tricks.runState()==='running')||coachLive();}
+// Whether a run was ended, said once, always as RUN ENDED · why. A freestyle
+// run past its 60 s is over already: voidRun ends it by the time, its score
+// kept (sim-tricks.js), unsaid here. Said where it can be read: once the tab
+// is back if it ended hidden, once the controller card is answered if it
+// ended under it (sayRunEndedLater).
+function runEndedUnseen(){return document.hidden||!!(feel&&feel.promptOpen);}
+function sayRunEnded(why){
+  if(runEndedUnseen()){runEndedHidden=why;return;}
+  runEndedHidden='';
+  toast(RUN_ENDED+why,{ms:2400});
+}
+// Said RUN_ENDED_LATER_MS after it can be seen: the tab's own first frames,
+// or the card's answer (KEYBOARD, STICKS SAFE) say theirs first.
+const RUN_ENDED_LATER_MS=800;
+let runEndedSeenAt=0;
+function sayRunEndedLater(){
+  if(!runEndedHidden||runEndedUnseen()){runEndedSeenAt=0;return;}
+  const now=performance.now();
+  if(!runEndedSeenAt)runEndedSeenAt=now;
+  if(now-runEndedSeenAt>=RUN_ENDED_LATER_MS){runEndedSeenAt=0;sayRunEnded(runEndedHidden);}
+}
+function endTimedRun(why){
   let ended=false;
   if(runActive){leaveRace();updateLapOSD();ended=true;} // the lap panel too: the held sim draws no frame of it
-  if(tricks&&tricks.voidRun('tune'))ended=true;
+  if(tricks&&tricks.voidRun(why==='TUNE OPENED'?'tune':why.toLowerCase()))ended=true;
+  if(coachLive()){coach.cancel();ended=true;}
   if(!ended)return false;
-  const up=toastEl.style.opacity==='1'&&!toastEl.classList.contains('has-action')?toastEl.textContent:'';
-  toast(opened?TUNE_ENDS_RUN_TOAST:(up?up+' · RUN ENDED':'RUN ENDED'),{ms:2400});
+  sayRunEnded(why);
   return true;
+}
+// A hold begins: the run ends with its reason, and held off the ground no
+// run begins until the quad has landed.
+function holdBegins(why){endTimedRun(why);holdStartFlying();}
+// The holds that start on their own edge: the menu (every way in: Esc, MENU,
+// ?, C, the gap hunt's card, a coach exit, Tune closed back to it; the Fly
+// chooser and the builder are in it), a replay (V, a toast's or the lap
+// panel's Replay), the controller card (a pad plugged in). Watched where each
+// opens (toggleStartMenu, startReplay), by the poll and by the frame loop.
+function watchHolds(){
+  const menu=document.body.classList.contains('menu-open')||builderOn;
+  const replay=replayOn,prompt=!!(feel&&feel.promptOpen);
+  if(menu&&!holdSeen.menu)holdBegins('MENU');
+  if(replay&&!holdSeen.replay)holdBegins('REPLAY');
+  if(prompt&&!holdSeen.prompt)holdBegins('CONTROLLER CHANGED');
+  holdSeen.menu=menu;holdSeen.replay=replay;holdSeen.prompt=prompt;
+  sayRunEndedLater();
+}
+// A clock gap of HOLD_GAP_MS or more between two frames (a stall, a frozen
+// page, the debugger) is a hold; shorter hitches are not. Nor is a long frame
+// in the first LOAD_GRACE_MS from the page's first frame (sinceLoadMs, at the
+// frame's end): the page is still loading then, and draws one of its own. The
+// other holds (the menu, a replay, a hidden tab, the controller card, Tune)
+// end a run at any time.
+function watchGap(frameMs,sinceLoadMs){if(frameMs>=HOLD_GAP_MS&&sinceLoadMs>=LOAD_GRACE_MS)holdBegins('PAUSED');}
+// A hidden tab is a hold; the end is said once it is back.
+function onVisibility(){
+  if(document.hidden){holdBegins('TAB HIDDEN');return;}
+  sayRunEndedLater();
 }
 // A held Tune closed over an armed quad: the flight waits for the thumb on
 // the throttle stick, then flies on at that thumb's throttle (a thumb lifted
@@ -12153,7 +12254,9 @@ function dropThumbWaitToast(){
 }
 function watchTuneHold(){
   const held=tuneHolds();
-  if(held&&timedRunLive())endTimedRun(!tunePanelWas);
+  // Tune itself opened, or the hold began under an open Tune (a pad gone,
+  // touch on: RUN ENDED · CONTROLLER CHANGED).
+  if(held&&timedRunLive())endTimedRun(tunePanelWas?'CONTROLLER CHANGED':'TUNE OPENED');
   if(held&&!tuneHeldWas)holdStartFlying(); // no run then begins from where it holds (heldStart)
   tunePanelWas=stickPanelEl.classList.contains('open');
   if(tuneHeldWas&&!held&&waitArmed()&&stickInputKind()==='touch')tuneThumbWait=true;
@@ -12786,6 +12889,7 @@ function watchPadsHeld(){
 }
 function pollInput(){
   watchTuneHold();
+  watchHolds();
   if(tuneHolds()||tuneThumbWait)watchPadsHeld();
   if(simPaused()){lastPollUs=null;return;}
   const tUs=core.stamp(performance.now());
@@ -12987,6 +13091,7 @@ function loop(now){
   if(classBackdrop&&coreArmed())classBackdrop=null; // armed: this map is the pilot's now (followClassMap)
   if(tuneFromLaunch){const a=coreArmed();if(a&&!tuneLaunchArmed)tuneFromLaunch=false;tuneLaunchArmed=a;} // armed under the launch card's Tune: closing it flies on
   watchTuneHold(); // before this frame steps: a timed run ends as Tune holds, the thumb wait starts as it closes
+  watchHolds();tickResultAskWait();
   if(looks)looks.tick(now);
   try{
     if(currentMap==='city')tickCityArt(cityWorld,now);
@@ -13010,6 +13115,7 @@ function loop(now){
     const fresh=lastFrameAt===null||frameCore!==core;
     const at=fresh?performance.now():now;
     const frameMs=fresh?0:Math.max(0,now-lastFrameAt);
+    watchGap(frameMs,now-window._ttff); // a gap of 1 s or more: a hold (RUN ENDED · PAUSED)
     lastFrameAt=at;frameCore=core;
     stepCore(frameMs,at);
     updateSunShadow();updateOSD();updateGates();updateGapHunt();updateGhost();syncLineBanner();updatePortals();updateDust(dt);
@@ -13132,6 +13238,13 @@ function launchCoachDrill(id){
   if(!p){openCoachPicker();return;}
   placeQuadAt(p.x,p.y,p.z,p.yaw,FRESH);
   battCharge=1;battV=BATT_FULL;
+}
+// Out of a drill to the ladder (Esc, the card's Menu, Next past the last):
+// the menu opens first, so a live drill ends where it opens (watchHolds:
+// RUN ENDED · MENU); its arm wait or result screen then just closes.
+function leaveDrillToPicker(){
+  openCoachPicker();
+  if(coach&&coach.isActive())coach.cancel();
 }
 function openCoachPicker(){
   if(!coach)return;
@@ -13371,6 +13484,7 @@ Object.assign(window._sim,{
 addEventListener('resize',()=>{if(touchCtl)touchCtl.syncLandscape(touchViewport());});
 addEventListener('orientationchange',()=>{if(touchCtl)touchCtl.syncLandscape(touchViewport());});
 addEventListener('resize',syncLandLayout);
+document.addEventListener('visibilitychange',onVisibility); // a hidden tab is a hold (holdBegins)
 if(LAND_MQ){try{LAND_MQ.addEventListener('change',syncLandLayout);}catch(e){}}
 if(typeof ResizeObserver==='function'){
   const ro=new ResizeObserver(syncLandRoom);
@@ -13551,10 +13665,10 @@ const coachNext=document.getElementById('coachNext');
 if(coachNext)coachNext.onclick=()=>{
   const next=coach.nextId(coach.currentId());
   if(next)launchCoachDrill(next);
-  else{coach.cancel();openCoachPicker();}
+  else leaveDrillToPicker();
 };
 const coachExit=document.getElementById('coachExit');
-if(coachExit)coachExit.onclick=()=>{coach.cancel();openCoachPicker();};
+if(coachExit)coachExit.onclick=leaveDrillToPicker;
 feel.fillRatePresetSelect(document.getElementById('ratePreset'));
 document.getElementById('ratePreset').onchange=function(){
   if(!this.value)return;

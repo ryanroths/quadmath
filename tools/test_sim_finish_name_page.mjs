@@ -51,6 +51,7 @@ import { toModule } from '../sim-core-adapter.js';
 import { sqliteD1 } from './d1_sqlite.mjs';
 import { handleLeaderboard } from '../workers/sim-leaderboard/src/index.js';
 import { pilotNameKey } from '../sim-pilot-names.js';
+import { TEST_CLOCK } from './sim_test_clock.mjs';
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 const HOST = 'sim.quadmath.test';
@@ -529,7 +530,8 @@ test('the result card in the source: a pause only while it asks, Not now for the
   const after = extract('afterAutoPost');
   assert.match(after, /noteBoardRefusal\(run\.id,j\.refused\);\s*if\(!NAME_REFUSALS\.has\(j\.refused\)\)return;/);
   assert.match(after, /openResultAsk\(run,v,j\.refused\);/);
-  assert.match(extract('openResultAsk'), /if\(runActive\|\|resultAsk\|\|\(!why&&onlineNameOk\(\)\)\|\|nameLater\(\)\|\|!resultCardEl\)return false;/);
+  // Never over a live timed run (rulings 2026-12-14): a late card waits for it to end (tickResultAskWait).
+  assert.match(extract('openResultAsk'), /if\(timedRunLive\(\)\)\{resultAskWait=\{run,view,why\};return false;\}\r?\n  if\(resultAsk\|\|\(!why&&onlineNameOk\(\)\)\|\|nameLater\(\)\|\|!resultCardEl\)return false;/);
   assert.match(extract('openResultAsk'), /input\.value=why\?currentPilotName\(\):'';/);
   // The reason line: every check that keeps a run off its board says why.
   for (const fn of ['maybeSubmitBuiltin', 'maybeSubmitTrackBoard', 'maybeSubmitOnline', 'openResultAsk']) assert.match(extract(fn), /noteBoardRefusal\((id|run\.id),(checked|ok)\.reason\);/, fn);
@@ -1015,6 +1017,8 @@ async function openPage({ mobile, w, h, gpu, vsync }) {
   ] });
   await cdp('Runtime.enable');
   await cdp('Page.enable');
+  // No runner's slow frame ends a timed run (tools/sim_test_clock.mjs).
+  await cdp('Page.addScriptToEvaluateOnNewDocument', { source: TEST_CLOCK });
   // No pad of this machine's in the page: a paired controller that wakes
   // mid-run turned the keyboard visitor into a radio pilot.
   await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `Object.defineProperty(Navigator.prototype, 'getGamepads', { value: () => [], configurable: true });` });
@@ -1417,7 +1421,9 @@ test('desktop, keyboard: a fresh visitor finishes the Rig Loop, names, posts (En
     await P.click('lapNamedBoard');
     s = await P.until(async () => { const x = await P.state(); return x.card.up ? x : null; }, 5000, 'Board opens the card');
     assert.equal(s.card.atWill, true);
-    assert.equal(s.card.latched, s.card.inAir, 'opened in the air: the land-to-start latch; on the ground: none');
+    // On the ground either is right: landed is 0.5 s down, so a card opened
+    // sooner after the touchdown latches too (tools/test_sim_pause_latch.mjs).
+    if (s.card.inAir) assert.equal(s.card.latched, true, 'opened in the air: the land-to-start latch');
     t.diagnostic('Board at will: in the air ' + s.card.inAir);
     assert.equal(s.card.paused, true, 'the sim waits');
     assert.equal(s.card.posted, true, 'the board view');
@@ -1836,7 +1842,7 @@ test('phone, touch, 812x375: a fresh visitor finishes the Rig Loop, names, taps 
     let c = await P.until(async () => { const x = await P.state(); return x.card.up ? x : null; }, 5000, 'Board opens the card');
     assert.equal(c.card.atWill, true);
     assert.equal(c.rows.length, 9);
-    assert.equal(c.card.latched, c.card.inAir);
+    if (c.card.inAir) assert.equal(c.card.latched, true, 'opened in the air: the land-to-start latch');
     await P.key('Enter', 'Enter', 13);
     await P.until(async () => !(await P.state()).card.up, 5000, 'Fly on');
   } finally { await P.close(); }

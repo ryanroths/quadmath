@@ -35,8 +35,9 @@ name: Sim tests
 #                 test_sim_finish_name_page (a finish to a name on a board,
 #                 its Worker in the test on a local D1); and
 #                 test_sim_landscape_hud_page (a phone on its side on the
-#                 touch sticks, 751x260 and each phone's size). Each
-#                 entry under about 10 minutes.
+#                 touch sticks, 751x260 and each phone's size); and
+#                 test_sim_pause_latch_page (a hold of the clock ends a
+#                 timed run). Each entry under about 10 minutes.
 #                 test_sim_sound has no entry for now: it samples the page
 #                 once a frame, so its result depends on the frame rate.
 #   asset-stamps  scripts/ci/stamp_asset_cache.py --check. The stamper's own
@@ -179,6 +180,11 @@ jobs:
           # Acro board, R and P ending a run early. Under a minute on a
           # Windows desktop.
           - { suite: page, label: 'freestyle run', tests: 'tools/test_sim_fs_run_page.mjs' }
+          # A hold of the sim clock ends a live timed run and latches the next
+          # until a landing: Esc and ? mid-sprint (nothing posted), a stall, a
+          # hidden tab, V, a Coach drill, a pad plugged in, the 60 s freestyle
+          # run. About 3.5 minutes on a Windows desktop.
+          - { suite: page, label: 'pause latch', tests: 'tools/test_sim_pause_latch_page.mjs' }
 
     steps:
       - name: Check out

@@ -107,6 +107,7 @@ import { mapWorld } from './coach_rig_pilot.mjs';
 import { toModule } from '../sim-core-adapter.js';
 import { sqliteD1 } from './d1_sqlite.mjs';
 import { handleLeaderboard } from '../workers/sim-leaderboard/src/index.js';
+import { TEST_CLOCK } from './sim_test_clock.mjs';
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 const HOST = 'sim.quadmath.test';
@@ -536,6 +537,8 @@ async function openPage({ mobile, w, h, before, worker: withWorker }) {
   ] });
   await cdp('Runtime.enable');
   await cdp('Page.enable');
+  // No runner's slow frame ends a timed run (tools/sim_test_clock.mjs).
+  await cdp('Page.addScriptToEvaluateOnNewDocument', { source: TEST_CLOCK });
   if (before) await cdp('Page.addScriptToEvaluateOnNewDocument', { source: before });
   if (withWorker) {
     // No pad of this machine's in the page: a paired controller that wakes
@@ -573,6 +576,22 @@ async function openPage({ mobile, w, h, before, worker: withWorker }) {
     await cdp('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y, id: 1 }] });
     await sleep(60);
     await cdp('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  };
+  // RACE tapped once: the arm hint and the race two painted frames after its
+  // click. The click is timed in the page, as it can reach a slow runner's page
+  // after the CDP reply; one that never comes fails with where the tap went.
+  const tapRace = async () => {
+    await evaluate(`(() => { const T = window.__roTap = { view: [innerWidth, innerHeight], seen: [] };
+      const go = document.getElementById('raceOfferGo'), b = go.getBoundingClientRect(); T.go = [b.left, b.top, b.right, b.bottom].map(Math.round);
+      for (const k of ['touchstart', 'touchend', 'touchcancel', 'click']) addEventListener(k, (e) => { const p = e.changedTouches ? e.changedTouches[0] : e; T.seen.push([k, e.target.id || e.target.tagName, Math.round(p.clientX), Math.round(p.clientY), innerWidth + 'x' + innerHeight]); }, true);
+      go.addEventListener('click', () => requestAnimationFrame(() => requestAnimationFrame(() => { T.after = { hint: window.__ro.hint(), r: window.__ro.race() }; })), { once: true });
+      return true; })()`);
+    await tap('#raceOfferGo');
+    const t0 = Date.now();
+    let T;
+    do { await sleep(50); T = JSON.parse(await evaluate('JSON.stringify(window.__roTap)')); } while (!T.after && Date.now() - t0 < 10000);
+    assert.ok(T.after, 'the tap clicked RACE (waited 10000 ms): ' + JSON.stringify(T) + ' ' + JSON.stringify(await race()));
+    return T.after;
   };
   const click = async (sel) => {
     const { x, y } = await centre(sel);
@@ -690,7 +709,7 @@ async function openPage({ mobile, w, h, before, worker: withWorker }) {
     return r.status === 200 ? (await r.json()).entries : { status: r.status, body: await r.json() };
   };
   const medalFit = async (sel, box) => { await loadRun(); return JSON.parse(await evaluate(`window.__run.medalFit(${JSON.stringify(sel)}, ${JSON.stringify(box || null)}).then(JSON.stringify)`)); };
-  return { cdp, evaluate, key, tap, click, size, open, until, race, offer, sim, frames, resized, type, run, top, medalFit, startRace, hoverUntilOffer, flyRace, board, pings, calls, close };
+  return { cdp, evaluate, key, tap, tapRace, click, size, open, until, race, offer, sim, frames, resized, type, run, top, medalFit, startRace, hoverUntilOffer, flyRace, board, pings, calls, close };
 }
 
 // A freestyle run flying (sim.html fsRunTick) run out to its time at once:
@@ -1130,16 +1149,12 @@ test('phone, touch: the launch line about tracks; the offer with RACE, clear at 
         await P.evaluate(`document.getElementById('raceOfferMap').textContent = 'RACE THE RIG', document.getElementById('raceOfferGates').textContent = '5 gates', true`);
       }
     }
-    await P.size(812, 375);
-    await sleep(300);
+    await P.resized(812, 375);
     // One tap, from the air: the Rig Sprint, the arm hint (which flying hides)
-    // within two painted frames.
+    // within two painted frames of its click.
     assert.equal((await P.sim()).armed, true, 'flying');
     assert.equal(await P.evaluate('window.__ro.hint()'), null, 'no arm hint while armed');
-    await P.tap('#raceOfferGo');
-    await P.frames();
-    const hint = await P.evaluate('window.__ro.hint()');
-    const r = await P.race();
+    const { hint, r } = await P.tapRace();
     assert.equal(r.track, 'rig-sprint', 'the Rig Sprint: ' + JSON.stringify(r));
     assert.equal(r.rings, 5);
     assert.ok(r.startRing, 'the START ring');
@@ -1306,9 +1321,7 @@ test('phone, touch, 812x375, the Worker in the test: a fresh visitor taps RACE, 
     await P.until(async () => !(await P.evaluate(`document.body.classList.contains('menu-open')`)), 10000, 'flying');
     const arm = () => P.tap('#touchArm');
     await P.hoverUntilOffer(arm);
-    await P.tap('#raceOfferGo');
-    await P.frames();
-    const r = await P.race();
+    const { r } = await P.tapRace();
     assert.equal(r.track, 'rig-sprint', 'the Rig Sprint: ' + JSON.stringify(r));
     assert.equal(r.rings, 5);
     await P.flyRace(SPRINT_WPS(), arm);

@@ -186,7 +186,7 @@ test('Tune on touch sticks holds the flight; the launch card\'s Tune is a round 
   has("hideMenuLayer();toggleStartMenu(false);tuneFromLaunch=launch;tuneLaunchArmed=coreArmed();panel.classList.add('open');syncBuildUI();", 'set after the menu closes');
   has("  if(tuneFromLaunch){const a=coreArmed();if(a&&!tuneLaunchArmed)tuneFromLaunch=false;tuneLaunchArmed=a;}", 'armed there: over (not a quad armed before Home)');
   // Held, Tune's Radio still finds a pad (the hold ends as touch goes off).
-  has('function pollInput(){\n  watchTuneHold();\n  if(tuneHolds()||tuneThumbWait)watchPadsHeld();\n  if(simPaused()){lastPollUs=null;return;}\n', 'the pads watched under the hold and the thumb wait');
+  has('function pollInput(){\n  watchTuneHold();\n  watchHolds();\n  if(tuneHolds()||tuneThumbWait)watchPadsHeld();\n  if(simPaused()){lastPollUs=null;return;}\n', 'the pads watched under the hold and the thumb wait');
   // A timed run ends, and the thumb wait starts, before the poll or the frame steps.
   has("tuneLaunchArmed=a;} // armed under the launch card's Tune: closing it flies on\n  watchTuneHold();", 'the frame loop, before it steps');
   // Held in the air: no run begins from there (heldStart, tools/test_sim_fs_run.mjs).
@@ -207,17 +207,24 @@ test('Tune on touch sticks holds the flight; the launch card\'s Tune is a round 
 // The new pieces run in Node, with the page's names stubbed (with(env)).
 function tuneHoldRig() {
   const html = readFileSync(join(root, 'sim.html'), 'utf8').replace(/\r\n/g, '\n');
-  const a = html.indexOf("const TUNE_ENDS_RUN_TOAST='RUN ENDED · TUNE OPENED';");
+  const k0 = html.indexOf("const RUN_ENDED='RUN ENDED · ';");
+  const k1 = html.indexOf("let runEndedHidden='',resultAskWait=null;\n", k0);
+  assert.ok(k0 > 0 && k1 > k0, 'the holds\' state');
+  const holdState = html.slice(k0, k1) + "let runEndedHidden='',resultAskWait=null;\n";
+  const a = html.indexOf('// Every clock-holder during a timed run');
   const w = html.indexOf('function watchTuneHold(){', a);
   assert.ok(a > 0 && w > a, 'the run end and the thumb wait');
-  const src = html.slice(a, html.indexOf('\n}\n', w) + 3);
+  const src = holdState + html.slice(a, html.indexOf('\n}\n', w) + 3);
   const env = {
     runActive: false, open: false, kind: 'touch', armed: true, side: 'left', active: { L: null, R: null }, fs: 'idle', fsLeft: 0,
     replayOn: false, builderOn: false, resultAsk: null, menuOpen: false, calls: [], toasts: [], text: '', opacity: '', action: false,
-    core: 'js', auxArm: true, turtle: null, holds: 0,
+    core: 'js', auxArm: true, turtle: null, holds: 0, hidden: false, drill: 'idle', prompt: false,
   };
   const page = {
     get runActive() { return env.runActive; }, get replayOn() { return env.replayOn; }, get builderOn() { return env.builderOn; }, get resultAsk() { return env.resultAsk; },
+    // A Coach drill: 'idle' (none), 'arm' (its arm wait), 'fly' (live), 'result'.
+    coach: { isActive: () => env.drill !== 'idle', phase: () => env.drill, cancel: () => { env.calls.push('coach.cancel'); env.drill = 'idle'; } },
+    feel: { get promptOpen() { return env.prompt; } },
     leaveRace: () => { env.calls.push('leaveRace'); env.runActive = false; },
     updateLapOSD: () => { env.calls.push('updateLapOSD'); },
     holdStartFlying: () => { env.holds++; },
@@ -234,10 +241,10 @@ function tuneHoldRig() {
     toastTimer: 0, clearTimeout: () => {},
     tuneHolds: () => env.open && env.kind === 'touch', coreArmed: () => env.armed, stickInputKind: () => env.kind,
     touchThrottleSide: () => (env.kind === 'touch' ? env.side : null), touchCtl: { state: { active: env.active } },
-    document: { body: { classList: { contains: (c) => c === 'menu-open' && env.menuOpen } } },
+    document: { get hidden() { return env.hidden; }, body: { classList: { contains: (c) => c === 'menu-open' && env.menuOpen } } },
   };
   // eslint-disable-next-line no-new-func
-  const fns = new Function('page', `with (page) { ${src} return { watchTuneHold, endTimedRun, timedRunLive, wait: () => tuneThumbWait }; }`)(page);
+  const fns = new Function('page', `with (page) { ${src} return { watchTuneHold, endTimedRun, timedRunLive, watchHolds, watchGap, onVisibility, wait: () => tuneThumbWait }; }`)(page);
   return { env, ...fns };
 }
 
@@ -255,18 +262,18 @@ test('Tune held on touch sticks during a timed run ends it (RUN ENDED · TUNE OP
   r.env.kind = 'radio'; r.env.open = true; r.watchTuneHold();
   assert.equal(r.env.holds, 0, 'no hold, none noted');
   // A hold that began under an open Tune (a radio gone on a phone: touch on):
-  // the run ends, added to what is said, not blamed on Tune.
+  // the run ends, said as a controller change, not blamed on Tune.
   r = tuneHoldRig();
   r.env.kind = 'radio'; r.env.runActive = true; r.env.open = true;
   r.watchTuneHold();
   assert.deepEqual(r.env.calls, [], 'a radio: no hold');
   r.env.kind = 'touch'; r.env.text = 'CONTROLLER GONE — TOUCH'; r.env.opacity = '1';
   r.watchTuneHold();
-  assert.deepEqual(r.env.toasts, ['CONTROLLER GONE — TOUCH · RUN ENDED']);
+  assert.deepEqual(r.env.toasts, ['RUN ENDED · CONTROLLER CHANGED'], 'one form for every end (rulings 2026-12-14), not added to the pad line');
   r = tuneHoldRig();
   r.env.kind = 'radio'; r.env.runActive = true; r.env.open = true; r.watchTuneHold();
   r.env.kind = 'touch'; r.watchTuneHold();
-  assert.deepEqual(r.env.toasts, ['RUN ENDED'], 'nothing up: said alone');
+  assert.deepEqual(r.env.toasts, ['RUN ENDED · CONTROLLER CHANGED'], 'nothing up: said with its reason');
   // The 60 s freestyle run with time left: voided, said.
   r = tuneHoldRig();
   r.env.fs = 'running'; r.env.fsLeft = 20; r.env.open = true;

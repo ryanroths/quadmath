@@ -32,6 +32,7 @@ import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { RUN_S, MEDAL_NAMES, medalRank, nextMedal, formatScoreFull, TRICKS_KEY } from '../sim-tricks.js';
 import { PHYS_VER } from '../sim-retention.js';
+import { TEST_CLOCK } from './sim_test_clock.mjs';
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 
@@ -166,6 +167,8 @@ test('the freestyle run on the page: the line before, in and after a run; the ra
     await new Promise((res, rej) => { ws.onopen = res; ws.onerror = () => rej(new Error('ws')); });
     await cdp(ws, 'Runtime.enable');
     await cdp(ws, 'Page.enable');
+    // No runner's slow frame ends a timed run (tools/sim_test_clock.mjs).
+    await cdp(ws, 'Page.addScriptToEvaluateOnNewDocument', { source: TEST_CLOCK });
     const thrown = [];
     ws.addEventListener('message', (msg) => {
       try {

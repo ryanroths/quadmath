@@ -38,6 +38,7 @@ import { LEADERBOARD_URL } from '../sim-retention.js';
 import { ROOMS_URL } from '../sim-ghost-rooms.js';
 import { handleLeaderboard } from '../workers/sim-leaderboard/src/index.js';
 import { findWrangler, startRoomsDev, startLeaderboardDev, trustCert } from './sim_rooms_dev.mjs';
+import { TEST_CLOCK } from './sim_test_clock.mjs';
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 const read = (p) => readFileSync(join(root, p), 'utf8');
@@ -584,6 +585,8 @@ test('the sim under its policy in Chrome: no violations; injected handlers do no
       await send('Page.enable');
       await send('Log.enable');
       await send('Fetch.enable', { patterns: [{ urlPattern: '*' }] });
+      // No runner's slow frame ends a timed run (tools/sim_test_clock.mjs).
+      await send('Page.addScriptToEvaluateOnNewDocument', { source: TEST_CLOCK });
       await send('Page.addScriptToEvaluateOnNewDocument', { source: COLLECT });
       const evaluate = async (expression) => {
         const r = await send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true });
