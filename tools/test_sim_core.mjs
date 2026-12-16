@@ -484,6 +484,70 @@ test('bf core with a radio: its arm and mode switches reach Betaflight as sent; 
   assert.equal(core.sim.fc.armed, true, 'armed once the switch is cycled');
 });
 
+// The page's own pack swap (sim.html fsPackTick) with a radio flying: a reboot
+// onto a full pack with the link kept up (respawn keepLink), so the arm switch
+// flipped straight back on arms. The link dropped there kept RX_FAILSAFE up
+// about 600 ms, and an arm inside it was refused until the switch was cycled.
+test('bf core with a radio: the pack swap keeps the link, so the arm switch back on 0 to 600 ms after it arms on a full pack; on through the swap, or any other reboot, the guard holds', async () => {
+  const fractal = () => createBfCore({ SimCore, wasm: readFileSync('vendor/sim-core/sim-core.wasm'), airframe: FRACTAL, diff: FRACTAL_DIFF, world: { floorZ: 0 } });
+  for (const [name, make] of [['Air65', ownerCore], ['Fractal75', fractal]]) {
+    const core = await make();
+    const full = core.getState().soc;   // a fresh boot's pack (its boot draws a little)
+    let wall = 0, lost = false;
+    const flags = () => armingFlagNames(core.sim.fc.armingDisableFlags);
+    const run = (ms, arm, t = 0) => {
+      const axes = [0, 0, -1 + 2 * t, 0, arm ? 1 : -1, -1, -1, -1];
+      const sample = { ...applyAxisMap(axes, AETR_MAP, { deadzone: 0 }), aux: radioAux({ axes }, AETR_MAP) };
+      for (const end = wall + ms; wall < end; wall += 4) {
+        const at = core.stamp(wall);
+        if (at !== null) core.input(sample, at);
+        if (wall % 16 === 0) { core.advance(16); core.anchor(wall); }
+        if (flags().includes('RX_FAILSAFE')) lost = true;
+      }
+    };
+    const swap = (o) => { lost = false; core.respawn({ x: 0, y: 0, z: 0.05 }, { x: 0, y: 0, z: 0, w: 1 }, o); };
+    const PACK = { freshPack: true, keepLink: true };
+    assert.equal(core.radioArmOn, false, `${name}: no radio yet`);
+    run(1500, false);
+    for (const ms of [0, 100, 300, 600]) {
+      run(300, true);
+      assert.equal(core.sim.fc.armed, true, `${name}: armed (${flags()})`);
+      assert.equal(core.radioArmOn, true);
+      run(400, true, 0.4);
+      const soc = core.getState().soc;
+      assert.ok(soc < full - 1e-4, `${name}: some of the pack flown (${soc} of ${full})`);
+      run(100, false);
+      assert.equal(core.sim.fc.armed, false);
+      assert.equal(core.radioArmOn, false);
+      swap(PACK);
+      assert.equal(core.link.up, true, `${name}: the link kept`);
+      assert.ok(near(core.getState().soc, full, 1e-5), `${name}: a full pack (${core.getState().soc} of ${full})`);
+      run(ms, false);
+      run(100, true);
+      assert.equal(core.sim.fc.armed, true, `${name}: back on ${ms} ms after the swap, armed (${flags()})`);
+      assert.equal(lost, false, `${name}: no RX_FAILSAFE`);
+      run(100, false);
+    }
+    // On through the swap: the link drops, the guard holds till it is cycled.
+    run(200, true);
+    swap(PACK);
+    assert.equal(core.link.up, false, `${name}: the switch on, the link drops`);
+    run(1500, true);
+    assert.equal(core.sim.fc.armed, false, `${name}: a switch on through the swap arms nothing`);
+    run(300, false);
+    run(100, true);
+    assert.equal(core.sim.fc.armed, true, `${name}: cycled, armed`);
+    run(100, false);
+    // Any other reboot drops it, switch off or on, as before.
+    swap({ freshPack: true });
+    assert.equal(core.link.up, false, `${name}: a plain respawn drops the link`);
+    run(300, false);
+    run(1000, true);
+    assert.equal(core.sim.fc.armed, false, `${name}: on 300 ms after that one, refused (the report's gap)`);
+    assert.ok(flags().includes('ARM_SWITCH'), flags().join(' '));
+  }
+});
+
 // Turtle on the bf core: Betaflight's crash flip, on the owner's FLIP OVER
 // AFTER CRASH switch (AUX3), on a flat floor, with the page driving AUX (the
 // keyboard's fallback). The page's 4 ms poll and 60 Hz frames; each poll

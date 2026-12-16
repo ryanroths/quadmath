@@ -1733,7 +1733,7 @@ import {
   WS as CORE_WS, TICK_US, SAMPLE_US, toScene, toModule, boxToModule, coreWorld, coreRampOf, emptyState,
   createJsCore, createBfCore, contactPlant, armingFlagNames, switchAux, rangeActive,
   BF_CLASS_TUNES, bfClassDiff,
-} from "./sim-core-adapter.js?v=ea9df4873302";
+} from "./sim-core-adapter.js?v=325d76c12f52";
 import {LINE_URL_MAX,LINE_ID_RE,lineForLink,lineLink,lineFromHash,decodeLineCode,lineBannerText} from "./sim-share.js?v=c7b112319e28";
 import {pilotNameProblem,pilotNameKey} from "./sim-pilot-names.js?v=265d8504aeef";
 import {openRoom,createRoom,roomsUrl,normalizeRoomCode,roomPilotName,POSE_HZ,ROOM_MAX} from "./sim-ghost-rooms.js?v=11abf898ae0b";
@@ -5276,7 +5276,9 @@ function fsPackTick(ms){
   if(packFlown&&down&&tricks.isActive()&&tricks.runState()==='idle'&&!(coach&&coach.isActive())&&!threeD&&!replayOn&&!builderOn&&(fsMode()!=='angle'||core.kind==='bf')){
     if(core.kind==='js'){battCharge=1;battV=BATT_FULL;packFlown=false;}
     else{
-      const armed=coreArmed(),easy=easyMode();
+      // A radio's arm switch on counts as armed: no swap under it, refused or
+      // about to arm. Off, the swap comes, and back on it arms.
+      const armed=coreArmed()||!!core.radioArmOn,easy=easyMode();
       const easyArmed=armed&&easy&&!easyArmState.raised&&core.turtlePhase==null&&throttleSafeToArm(stick.t,threeD);
       // Easy armed: FS_EASY_SWAP_REST_MS (an arm mid-bounce sits down armed and
       // lifts soon after); a crash still fresh keeps Easy's crash disarm first.
@@ -12844,7 +12846,9 @@ function bfSpawn(pos,q,opts){
   const sig=bfWorldSig();
   const world=sig!==b.worldSigSent?bfWorld():null;
   b.worldSigSent=sig;
-  core.respawn(pos,q,{freshPack:!!(opts&&opts.freshPack),world});
+  // The fresh-pack rule's own swap keeps a radio's link up (its arm switch
+  // off), so a switch flipped straight back on arms.
+  core.respawn(pos,q,{freshPack:!!(opts&&opts.freshPack),world,keepLink:!!(opts&&opts.auto)});
   if(world)packFlown=false; // a world sent is a configure: a full pack
   core.setMode(flightMode);
   bfSyncMode();

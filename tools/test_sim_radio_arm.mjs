@@ -19,6 +19,10 @@
 //    the RadioMaster preset picked: the wizard, arm, lift, land. Then the
 //    failing tab's state (arm axis +1, AUX1 1000 at Betaflight) is on screen
 //    and in one console line; cycled once the channel is back, it arms.
+// 4. The fresh-pack swap (sim.html fsPackTick), the 65 and the 75: a run over,
+//    landed armed, the arm switch off swaps the pack and reboots Betaflight.
+//    The switch back on at once, within 0.3 s and within 0.6 s of the swap
+//    arms every time, on the full pack: the radio's link stays up through it.
 // Requires Chrome (CHROME, as tools/test_sim_map_boot.mjs).
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -29,6 +33,7 @@ import { readFileSync, existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { dirname, join, extname } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
+import { RUN_S } from '../sim-tricks.js';
 import { SWITCHES_PREFIX, sanitizeId } from '../sim-touch.js';
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
@@ -39,6 +44,7 @@ const XBOX_ID = 'Xbox One Game Controller (STANDARD GAMEPAD)';
 const TX_REST = [0, 0, -1, 0, -1, -1, -1, -1];
 // What the wizard saves for the owner's layout: ARM on AUX1, turtle on AUX3, angle on AUX2.
 const OWNER_SWITCHES = { on: true, arm: { i: 4, sign: 1 }, turtle: { i: 6, sign: 1 }, angle: { i: 5, sign: 1 } };
+const RX_FAILSAFE_FLAG = 1 << 2;   // ARMING_FLAGS: no radio
 const ARM_SWITCH_FLAG = 1 << 25;   // sim-core-adapter.js ARMING_FLAGS: the switch on as the link came up
 
 function resolveChrome() {
@@ -667,3 +673,74 @@ test('the 75, the TX16S first and the Xbox pad after: the RadioMaster preset, th
     await new Promise((res) => server.close(res));
   }
 });
+
+// Each flip: armed, a short hop, its run over (RUN_S, the test hook), landed
+// armed for 0.9 s, then the arm switch off. The swap shows as the core's
+// clock starting over; the waits after it are on that clock, so a slow
+// frame lengthens a wait but never skips the swap.
+for (const [cls, name] of [['whoop65', 'the 65'], ['whoop75', 'the 75']]) {
+  test(`${name}: the arm switch off after a run swaps the pack; back on at once, within 0.3 s and within 0.6 s of the swap, it arms every time`, { timeout: 8 * 60 * 1000 }, async (t) => {
+    if (process.env.SKIP_CHROME_BOOT === '1') { t.skip('SKIP_CHROME_BOOT'); return; }
+    const { server, port } = await serveRoot();
+    try {
+      await withChrome(port, { seed: { ryflyDroneType: cls } }, async ({ run }) => {
+        let r = await run(`
+          R.plug('tx');
+          await R.wait(1200);
+          const w = await R.wizard([[4, 1], [6, 1], [5, 1]]);
+          R.axis(6, -1); R.axis(5, -1); R.axis(4, -1); R.thr(0);
+          await R.simWait(1500);
+          return JSON.stringify({ w, st: R.state() });`);
+        assert.deepEqual(r.w.took, [true, true, true]);
+        assert.equal(r.st.cls, cls);
+        assert.equal(r.st.src, 'radio');
+
+        const fly = `
+          R.axis(4, 1);
+          const armed = await R.untilSim(() => s.coreState().armed, 2500, 12000);
+          const T = window._tricks;
+          R.thr(0.6);
+          const up = await R.untilSim(() => s.coreState().clearance > 0.5, 2000, 8000);
+          R.thr(0);
+          if (T.runState() === 'running') T.step(null, ${RUN_S} - T.runTime() + 0.01);
+          const down = await R.untilSim(() => R.landed(), 4000, 12000);
+          return JSON.stringify({ armed, up, down, st: R.state() });`;
+        for (const ms of [0, 200, 500, 0, 200, 500]) {
+          const f = await run(fly);
+          const what = `${name}, ${ms} ms`;
+          assert.ok(f.armed && f.up && f.down, `${what}: flown and landed (${JSON.stringify(f)})`);
+          r = await run(`
+            await R.simWait(900);
+            const soc0 = s.coreState().soc, armed0 = s.coreState().armed, run0 = window._tricks.runState();
+            let last = s.bfCore().simTimeUs, at = null, rxLost = false;
+            // Reads the swap, then the sim's time since it.
+            const since = () => { const t = s.bfCore().simTimeUs; if (at === null && t < last) at = t; last = t; if (at !== null && s.coreState().armingDisableFlags & ${RX_FAILSAFE_FLAG}) rxLost = true; return at === null ? null : (t - at) / 1000; };
+            R.axis(4, -1);
+            const swapped = await R.until(() => since() !== null, 12000);
+            await R.until(() => since() >= ${ms}, 12000);
+            const onAt = Math.round(since());
+            R.axis(4, 1);
+            const armed = await R.until(() => { const d = since(); return s.coreState().armed || d > onAt + 1500; }, 12000) && s.coreState().armed;
+            const armedAt = Math.round(since());
+            const st = R.state(), soc = s.coreState().soc, link = s.bfCore().link.up;
+            R.axis(4, -1);
+            await R.untilSim(() => !s.coreState().armed, 1000, 6000);
+            await R.simWait(300);
+            return JSON.stringify({ soc0, armed0, run0, swapped, onAt, armed, armedAt, rxLost, soc, link, st });`);
+          console.log(`swap, ${what}: ` + JSON.stringify({ swapped: r.swapped, onAt: r.onAt, armed: r.armed, armedAt: r.armedAt, flags: r.st.flags, rxLost: r.rxLost, soc: [r.soc0, r.soc], run: r.run0 }));
+          assert.equal(r.armed0, true, `${what}: landed armed`);
+          assert.equal(r.run0, 'idle', `${what}: its run over`);
+          assert.equal(r.swapped, true, `${what}: the switch off swaps the pack`);
+          assert.equal(r.armed, true, `${what}: the switch back on ${r.onAt} ms after the swap arms first time (flags ${r.st.flags}, AUX1 ${r.st.aux1}, stall ${JSON.stringify(r.st.stall)})`);
+          assert.equal(r.rxLost, false, `${what}: Betaflight never lost the radio`);
+          assert.equal(r.link, true, `${what}: the link is up`);
+          // A boot and half a second armed draw under 0.5 %, the hop more.
+          assert.ok(r.soc > 0.995 && r.soc > r.soc0, `${what}: on the full pack (${r.soc0} to ${r.soc})`);
+        }
+
+      });
+    } finally {
+      await new Promise((res) => server.close(res));
+    }
+  });
+}
