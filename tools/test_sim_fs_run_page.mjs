@@ -502,6 +502,19 @@ test('a phone upright on the touch sticks, 360x677 (Ryan\'s S25+) and 375x667, 3
         if (await ev(`!!window.__pt.pieces().trickHud`)) return;
       }
     };
+    // Its reads, with the call up from the first to the last: one that ran out
+    // part way leaves them unread (dropped, its line logged), and the call is
+    // put up and read again, four times at most. The last reads always count.
+    const withCall = async (js, read) => {
+      for (let i = 0; ; i++) {
+        const n = fails.length;
+        await callUp(js);
+        await read();
+        if (i === 3 || await ev(`!!window.__pt.pieces().trickHud`)) return;
+        fails.length = n;
+        t.diagnostic('the call ran out while it was read, put up again: ' + js);
+      }
+    };
     // 1. On the pad before the first takeoff, the arm hint up: the longest
     // line between runs (4-digit scores) and the longest Acro call, Trippy
     // Spin round no object (two lines in the column).
@@ -509,16 +522,18 @@ test('a phone upright on the touch sticks, 360x677 (Ryan\'s S25+) and 375x667, 3
       await at(W, H);
       await P.evaluate(`(document.getElementById('trickScore').textContent = 'BEST 1,234 · SILVER · GOLD AT 1,450', true)`);
       await placed();
-      await callUp(`window._tricks._award('trippy', {})`);
-      const s = await st();
-      assert.equal(s.cls.includes('port-touch'), true, W + 'x' + H + ': the column is on');
-      assert.equal(s.pop, 'Trippy Spin · NO OBJECT', W + 'x' + H + ': the Acro call');
-      await look(`on the pad ${W}x${H}`, { need: ['trickScore', 'trickHud', 'armHint'] }, [['#trickScore', 'BEST 1,234'], ['#trickScore', 'GOLD AT 1,450'], ['#trickPop', 'Trippy Spin · NO OBJECT']]);
+      await withCall(`window._tricks._award('trippy', {})`, async () => {
+        const s = await st();
+        assert.equal(s.cls.includes('port-touch'), true, W + 'x' + H + ': the column is on');
+        assert.equal(s.pop, 'Trippy Spin · NO OBJECT', W + 'x' + H + ': the Acro call');
+        await look(`on the pad ${W}x${H}`, { need: ['trickScore', 'trickHud', 'armHint'] }, [['#trickScore', 'BEST 1,234'], ['#trickScore', 'GOLD AT 1,450'], ['#trickPop', 'Trippy Spin · NO OBJECT']]);
+      });
       // Its tallest: the call on two lines with FLOW x1.6 and the bar, the arm hint up.
-      await callUp(`window._tricks._pop('Trippy Spin · NO OBJECT', 1.6)`);
-      const n2 = await ev(`window.__pt.lines('#trickPop')`);
-      if (n2 < 1.8) t.diagnostic(`${W}x${H}: the tall call on ${n2} lines`);
-      await look(`the tallest call ${W}x${H}`, { need: ['trickScore', 'trickHud', 'armHint'] }, [['#trickPop', 'Trippy Spin'], ['#trickPop', 'NO OBJECT'], ['#trickMul', 'FLOW ×1.6']]);
+      await withCall(`window._tricks._pop('Trippy Spin · NO OBJECT', 1.6)`, async () => {
+        const n2 = await ev(`window.__pt.lines('#trickPop')`);
+        if (n2 < 1.8) t.diagnostic(`${W}x${H}: the tall call on ${n2} lines`);
+        await look(`the tallest call ${W}x${H}`, { need: ['trickScore', 'trickHud', 'armHint'] }, [['#trickPop', 'Trippy Spin'], ['#trickPop', 'NO OBJECT'], ['#trickMul', 'FLOW ×1.6']]);
+      });
       // The first-flight card (a first touch flight), as the page paints it: under the column and the arm hint.
       await P.evaluate(`(() => { const f = document.getElementById('firstFlight'); f.textContent = ''; const a = document.createElement('div'); a.textContent = ${JSON.stringify(FIRST_FLIGHT_TEXT.replace(' · Esc for menu', ' · ☰ for menu'))}; const b = document.createElement('div'); b.className = 'ff-pack'; b.textContent = ${JSON.stringify(FIRST_FLIGHT_PACK_TEXT.touch)}; f.append(a, b); f.classList.add('show'); return true; })()`);
       await placed();
@@ -539,12 +554,13 @@ test('a phone upright on the touch sticks, 360x677 (Ryan\'s S25+) and 375x667, 3
       if (!clock) fails.push(`${W}x${H}: the run line reads ${s.line}`);
       await look(`the run ${W}x${H}`, { need: ['trickScore'] }, clock ? [['#trickScore', clock]] : []);
       for (const [pop, pts] of [['DOUBLE GAP +120', '+120'], ['POLE ORBIT +200', '+200'], ['TRIPLE GAP +160', '+160']]) {
-        await callUp(`window._tricks._pop(${JSON.stringify(pop)}, 1.6)`);
-        s = await st();
-        if (s.pop !== pop || s.mul !== 'FLOW ×1.6') fails.push(`${W}x${H}: ${pop} reads ${s.pop} / ${s.mul}`);
-        await look(`${pop} ${W}x${H}`, { need: ['trickScore', 'trickHud'] }, [['#trickPop', pop], ['#trickPop', pts], ['#trickMul', 'FLOW ×1.6']]);
-        const n = await ev(`window.__pt.lines('#trickPop')`);
-        if (n > 1.2) fails.push(`${W}x${H}: ${pop} on ${n} lines`);
+        await withCall(`window._tricks._pop(${JSON.stringify(pop)}, 1.6)`, async () => {
+          s = await st();
+          if (s.pop !== pop || s.mul !== 'FLOW ×1.6') fails.push(`${W}x${H}: ${pop} reads ${s.pop} / ${s.mul}`);
+          await look(`${pop} ${W}x${H}`, { need: ['trickScore', 'trickHud'] }, [['#trickPop', pop], ['#trickPop', pts], ['#trickMul', 'FLOW ×1.6']]);
+          const n = await ev(`window.__pt.lines('#trickPop')`);
+          if (n > 1.2) fails.push(`${W}x${H}: ${pop} on ${n} lines`);
+        });
       }
     }
     // 3. The run's end (run out at once, as the race test does) and the race
