@@ -1523,7 +1523,7 @@ document.addEventListener('click',function(e){
   </select>
   <div class="row"><label>Stick overlay</label><input type="checkbox" id="cbStickOverlay" style="accent-color:var(--orange)" title="Your two sticks as the sim reads them (Mode 2). On for keyboard and touch, off for a radio or gamepad, until you choose. H hides it with the HUD."></div>
   <div class="row"><label>Trick HUD</label><input type="checkbox" id="cbTricksHud" checked style="accent-color:var(--orange)" title="Freestyle combo meter. Hidden in races."></div>
-  <div class="row"><label>Trick debug</label><input type="checkbox" id="cbTrickDebug" style="accent-color:var(--orange)" title="Classifier overlay. Records last maneuver JSON — Copy last trace. Also ?trickdebug=1"></div>
+  <div class="row"><label>Trick debug</label><input type="checkbox" id="cbTrickDebug" style="accent-color:var(--orange)" title="Classifier overlay (Copy last trace), and SAVE TRICK LOG at each freestyle run's end. Also ?trickdebug=1"></div>
 
   <h2>Quality</h2>
   <select id="qualityPanel" class="dev-only">
@@ -2538,6 +2538,7 @@ let lastRunLine=null;
 let coach=null;
 let tricks=null;
 let trickDebug=null; // ?tricks=debug only (sim-tricks-debug.js); null otherwise
+let trickLogAsked=false; // Trick debug's run log (loadTrickLog)
 let trickGaps=[];    // the map's authored gap volumes (sim-maps.js mapGaps), for the trick detector's gap passes (not a trick)
 let mapRamps=[];     // the map's sloped ramps (sim-maps.js buildMap ramps, world units): sent to a bf core that takes them (bfWorld)
 let bfWorldKeys=null; // the loaded sim-core.js's WORLD_KEYS (null: v0.9.0, which has none and takes no ramps)
@@ -9080,7 +9081,7 @@ function wireLooksUI(){
   const trickDbgCb=document.getElementById('cbTrickDebug');
   if(trickDbgCb&&tricks){
     trickDbgCb.checked=tricks.debugOn();
-    trickDbgCb.onchange=()=>tricks.setDebugOn(!!trickDbgCb.checked);
+    trickDbgCb.onchange=()=>{tricks.setDebugOn(!!trickDbgCb.checked);loadTrickLog();};
   }
   if(looks)looks.setMenuOpen(true);
   syncQualityUI();
@@ -13894,6 +13895,19 @@ try{
     }).catch((e)=>console.warn('tricks debug: failed to load',e));
   }
 }catch(e){}
+// Trick debug's run log (sim-trick-log.js): each freestyle run's samples, and
+// SAVE TRICK LOG at its end. Fetched the first time Trick debug is on (kept
+// in the store), never without it.
+function loadTrickLog(){
+  if(trickLogAsked||!tricks||!tricks.debugOn())return;
+  trickLogAsked=true;
+  import('./sim-trick-log.js?v=4da26c548f2e').then((m)=>{
+    window._trickLog=m.createTrickLog({document,tricks,
+      save:(text,name)=>downloadBlob(new Blob([text],{type:'application/json'}),name),
+      info:()=>({phys:PHYS_VER,core:core.kind,quad:droneType})});
+  }).catch((e)=>{trickLogAsked=false;console.warn('trick log: failed to load',e);});
+}
+loadTrickLog();
 const tricksCbBoot=document.getElementById('cbTricksHud');
 if(tricksCbBoot)tricksCbBoot.checked=tricks.hudOn();
 const trickDbgBoot=document.getElementById('cbTrickDebug');
