@@ -812,7 +812,17 @@ test('keyboard first flights in Chrome: the hover spring flown by a novice, the 
         console.log('angle again: ' + JSON.stringify(r));
         assert.equal(r.mode, 'angle');
         assert.ok(Math.abs(r.t - after.b) > 0.02, 'in Angle the spring has it (' + r.t + ' from ' + after.b + ')');
-        if (r.clr > 0.5) assert.ok(r.armed && r.t > 0.2, 'taken over in the air: it flies on at the hover ' + JSON.stringify(r));
+        // In the air it flies on at the hover. Read once it has settled: W in
+        // Acro leaves it climbing at the Rig's ceiling, where the spring brakes
+        // under it first, the throttle near 0 for a moment.
+        if (r.clr > 0.5) {
+          const st = await api.js(`const t0 = K.sim(); let since = null;
+            const read = () => { const k = K.state(); return { t: ${T}, armed: k.armed, clr: +k.clr.toFixed(2), vz: +k.vz.toFixed(2), head: +K.s.keysHeadroom().toFixed(2) }; };
+            const ok = await K.until(() => { const k = read(); if (!(k.armed && k.clr > 0.5 && k.t > 0.2 && Math.abs(k.vz) < 0.3)) since = null; else if (since === null) since = K.sim(); return since !== null && K.sim() - since >= 500; }, 30000);
+            return JSON.stringify({ ok, simMs: Math.round(K.sim() - t0), ...read() });`);
+          console.log('settled: ' + JSON.stringify(st));
+          assert.ok(st.ok, 'taken over in the air: it flies on at the hover, 0.5 s of it ' + JSON.stringify({ at600ms: r, then: st }));
+        }
       });
     });
 
