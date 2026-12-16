@@ -377,7 +377,7 @@ async function cdp(ws, method, params) {
   ws.send(JSON.stringify({ id, method, params: params || {} }));
   return new Promise((resolve, reject) => {
     const done = () => { clearTimeout(t); ws.removeEventListener('message', on); ws.removeEventListener('close', closed); };
-    const t = setTimeout(() => { done(); reject(new Error('cdp timeout ' + method)); }, 40000);
+    const t = setTimeout(() => { done(); reject(new Error('cdp timeout ' + method)); }, 100000); // a map's load can hold the page over 40 s on a slow machine
     function closed() { done(); reject(new Error('cdp socket closed during ' + method)); }
     function on(msg) {
       try {
@@ -410,8 +410,10 @@ const CLOSE_MENU_SRC = `(function(){
 // with open air above it. The Warehouse's is a hidden one (its gold toast).
 // beside: what the same drop meets a little to one side of the opening. The
 // dome's crown has open air there, and the quad falls past it. The roof hole
-// and the hatch are cut in a floor, so there it lands on that floor, above the
-// opening's plane. (Flying past every gap, both sides, is tested above.)
+// and the hatch are cut in a floor, so there it lands on that floor, level with
+// the opening's top: on the js core it then creeps down into the Bando's roof,
+// about 0.2 units a second, so all that is asked is that it fell and is still
+// over the plane. (Flying past every gap, both sides, is tested above.)
 const DROPS = [
   { map: 'house', gap: 'dome crown', hidden: false, beside: 'falls past' },
   { map: 'bando', gap: 'west roof hole', hidden: false, beside: 'lands' },
@@ -424,16 +426,18 @@ const DROPS = [
 const DROP_SIM_MS = 1000;
 const DROP_WALL_MS = 60000;
 
-// Put the quad (unarmed) just above the gap's plane, at its centre or off to
-// one side by `off` scene units, and let it fall: the frames' steps cross the
-// plane. Watched every frame; window.__drop has where it got to, and the gap
-// toast as it read when the gap was found (it goes after 2 s of wall time).
-function dropSrc(gap, off) {
+// Put the quad (unarmed) above the gap's opening, at its centre or off to one
+// side by `off` scene units, and let it fall: the frames' steps cross the
+// plane. From above the opening's top, not the plane: the plane is halfway down
+// the floor the opening is cut in, and beside it that is inside the floor.
+// Watched every frame; window.__drop has where it got to, and the gap toast as
+// it read when the gap was found (it goes after 2 s of wall time).
+function dropSrc(gap, off, topY) {
   return `(function(){
   var s=window._sim, h=s.gapHunt(); var g=h.gaps.find(function(x){return x.name===${JSON.stringify(gap)};}).gate;
   s.setLookSpot&&s.setLookSpot(null);
   var had=h.names.length;
-  s.placeQuadAt(g.x+${off},g.y+0.18,g.z,0);
+  s.placeQuadAt(g.x+${off},${topY}+0.3,g.z,0);
   var d=window.__drop={simMs:0,wallMs:0,frames:0,maxFrameMs:0,y0:s.flyCheck().quad.y,y:null,minY:Infinity,gateY:g.y,toast:'',cls:'',menu:false};
   var sim0=s.simClockMs(),t0=performance.now(),last=t0;
   (function look(){
@@ -450,8 +454,8 @@ function dropSrc(gap, off) {
 }
 
 // The drop, flown for DROP_SIM_MS of sim time: what window.__drop says, and the hunt.
-async function drop(ws, gap, off) {
-  await evaluate(ws, dropSrc(gap, off));
+async function drop(ws, gap, off, topY) {
+  await evaluate(ws, dropSrc(gap, off, topY));
   const t0 = Date.now();
   let d = null;
   do {
@@ -506,6 +510,7 @@ for (const D of DROPS) {
   for (const core of ['bf', 'js']) {
     test(`in Chrome (${D.map}, ${core} core): a drop through "${D.gap}" is found, one beside it is not, and the find, the Gaps list and the completion card survive a reload`, { skip: SKIP ? 'SKIP_CHROME_BOOT=1' : false, timeout: 300000 }, async (t) => {
       const total = huntGaps(D.map).length;
+      const topY = huntGaps(D.map).find((g) => g.name === D.gap).max.y;
       const { server, port } = await serveRoot();
       const url = `http://127.0.0.1:${port}/sim.html?map=${D.map}&menu=1&fpv=1&quality=low${core === 'js' ? '&core=js' : ''}`;
       let b = null;
@@ -517,13 +522,13 @@ for (const D of DROPS) {
         assert.equal(h.total, total);
         await evaluate(b.ws, CLOSE_MENU_SRC);
         // Beside: a metre and a half off the opening, the same height.
-        const past = await drop(b.ws, D.gap, 1.5 * WS + 2);
+        const past = await drop(b.ws, D.gap, 1.5 * WS + 2, topY);
         t.diagnostic('beside: ' + dropSays(past));
         if (D.beside === 'falls past') assert.ok(past.minY < past.gateY, 'beside it, the quad fell past the opening: ' + dropSays(past));
-        else assert.ok(past.y !== past.y0 && past.minY > past.gateY, 'beside it, the quad landed on the floor the opening is cut in: ' + dropSays(past));
+        else assert.ok(past.y < past.y0 - 0.1 && past.minY > past.gateY, 'beside it, the quad came down on the floor the opening is cut in: ' + dropSays(past));
         assert.ok(!past.hunt.names.includes(D.gap), D.beside === 'falls past' ? 'falling past it is not a find' : 'landing beside it is not a find');
         // Through: the centre.
-        const thru = await drop(b.ws, D.gap, 0);
+        const thru = await drop(b.ws, D.gap, 0, topY);
         t.diagnostic('through: ' + dropSays(thru));
         assert.ok(thru.hunt.names.includes(D.gap), 'falling through it is a find: ' + dropSays(thru));
         assert.equal(thru.hunt.found, past.hunt.found + 1);
