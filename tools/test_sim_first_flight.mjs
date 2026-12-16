@@ -637,12 +637,12 @@ test('the first-flight card in Chrome', { timeout: 8 * 60 * 1000 }, async (t) =>
           // The card's own moments, as the poll that paints it does (a
           // MutationObserver runs in that poll's task, before any frame can),
           // on the sim's clock and the wall's.
-          const marks = window.__ffMarks = { onSim: null, onWall: null, offSim: null, offWall: null, everPaused: false };
+          const marks = window.__ffMarks = { onSim: null, onWall: null, onCard: null, offSim: null, offWall: null, offCard: null, everPaused: false };
           const el = document.getElementById('firstFlight');
           const mo = new MutationObserver(() => {
             const on = el.classList.contains('show');
-            if (on && marks.onSim === null) { marks.onSim = F.s.coreState().flightMs; marks.onWall = performance.now(); }
-            else if (!on && marks.onSim !== null && marks.offSim === null) { marks.offSim = F.s.coreState().flightMs; marks.offWall = performance.now(); mo.disconnect(); }
+            if (on && marks.onSim === null) { marks.onSim = F.s.coreState().flightMs; marks.onCard = F.live(); marks.onWall = performance.now(); }
+            else if (!on && marks.onSim !== null && marks.offSim === null) { marks.offSim = F.s.coreState().flightMs; marks.offCard = F.live(); marks.offWall = performance.now(); mo.disconnect(); }
           });
           mo.observe(el, { attributes: true, attributeFilter: ['class'] });
           F.thr(0.6);
@@ -659,10 +659,13 @@ test('the first-flight card in Chrome', { timeout: 8 * 60 * 1000 }, async (t) =>
           const flew = await F.within(F.sim, () => F.s.coreState().armed && F.s.coreState().position.z > 0.3, 2500);
           const during = F.card();
           const paused = F.paused();
-          // The card's time on screen is on its own clock, the sim's (it steps
-          // on the input poll's time): where the sim runs slow, more wall time.
+          // The card's time on screen is on its own clock, the input poll's:
+          // where the sim runs slow, more wall time. It is read on that clock
+          // (liveS, which moves with it), exactly. The sim's clock goes by the
+          // frames' times, the poll's by when it runs, so late frames put the
+          // two apart (by 236 ms with one frame held 235 ms).
           const gone = await F.until(() => { marks.everPaused = marks.everPaused || F.paused(); return !F.card().on || F.s.coreState().flightMs - atSim > 4000; }, 30000) && !F.card().on;
-          const ms = marks.offSim === null ? F.s.coreState().flightMs - atSim : marks.offSim - atSim;
+          const ms = (marks.offCard === null ? F.live() : marks.offCard) - marks.onCard;
           marks.wallMs = marks.offWall === null ? performance.now() - at : marks.offWall - (marks.onWall === null ? at : marks.onWall);
           F.thr(0);
           return JSON.stringify({ read, heldOk, low, shown, first, armed, flew, during, paused, gone, ms });`);
@@ -682,7 +685,7 @@ test('the first-flight card in Chrome', { timeout: 8 * 60 * 1000 }, async (t) =>
         assert.equal(r.during.on, true, 'still up a second and a half in');
         assert.equal(r.paused, false, 'the sim is not paused');
         assert.equal(r.gone, true, 'gone on the stick');
-        assert.ok(r.ms >= FIRST_FLIGHT_MIN_S * 1000 - 150 && r.ms < 3600, `after ${FIRST_FLIGHT_MIN_S} s on screen, not before (${Math.round(r.ms)} ms of sim time)`);
+        assert.ok(r.ms >= FIRST_FLIGHT_MIN_S * 1000 - 0.5 && r.ms < 3600, `after ${FIRST_FLIGHT_MIN_S} s on screen, not before (${Math.round(r.ms)} ms on the card's clock)`);
         // Sim time is never ahead of the wall's: not before 2.5 s of wall time
         // either. And the card never pauses the sim while it is up.
         const marks = await js(`return JSON.stringify(window.__ffMarks);`);
