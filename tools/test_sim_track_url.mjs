@@ -17,11 +17,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { spawnBrowser } from './browser_guard.mjs';
+import { launchChrome } from './launch_chrome.mjs';
 import { createServer } from 'node:http';
-import { readFileSync, existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { readFileSync, existsSync, rmSync } from 'node:fs';
 import { dirname, join, extname } from 'node:path';
-import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import {
   TRACK_PARAM, SHARE_PREFIX, CUSTOM_TRACKS_KEY, SELECTED_TRACK_KEY,
@@ -288,33 +287,14 @@ test('a shared track link in Chrome', { timeout: 10 * 60 * 1000 }, async (t) => 
   // A pass: a fresh Chrome profile and storage, the page at url; go() opens
   // another url in the same profile.
   async function pass(url, seed, flow) {
-    const profile = mkdtempSync(join(tmpdir(), 'qm-trk-'));
-    const child = spawnBrowser(resolveChrome(), [
+    const { child, profile, page } = await launchChrome(resolveChrome(), [
       '--headless=new', '--no-sandbox', '--disable-gpu-sandbox', '--disable-dev-shm-usage', '--ignore-gpu-blocklist',
       '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--enable-webgl', '--hide-scrollbars',
       '--mute-audio', '--no-first-run', '--no-default-browser-check', '--disable-extensions', '--disable-component-update',
       '--disable-background-networking', '--disable-sync', '--window-size=1280,720',
-      '--remote-debugging-port=0', `--user-data-dir=${profile}`, 'about:blank',
-    ], { stdio: ['ignore', 'ignore', 'pipe'] });
-    let stderr = '';
-    child.stderr.on('data', (d) => { stderr += d.toString(); });
+    ], { tag: 'trk' });
     let ws = null;
     try {
-      let debugPort = 0;
-      for (let i = 0; i < 100 && !debugPort; i++) {
-        await sleep(100);
-        try { debugPort = +readFileSync(join(profile, 'DevToolsActivePort'), 'utf8').split('\n')[0]; } catch (e) { /* not yet */ }
-      }
-      assert.ok(debugPort, 'no DevTools port\n' + stderr.slice(-400));
-      let page = null;
-      for (let i = 0; i < 100 && !page; i++) {
-        await sleep(100);
-        try {
-          const pages = await (await fetch(`http://127.0.0.1:${debugPort}/json/list`)).json();
-          page = pages.find((p) => p.type === 'page' && p.webSocketDebuggerUrl);
-        } catch (e) { /* Chrome is still coming up */ }
-      }
-      assert.ok(page, 'no CDP page\n' + stderr.slice(-400));
       ws = new WebSocket(page.webSocketDebuggerUrl);
       await new Promise((res, rej) => { ws.onopen = res; ws.onerror = () => rej(new Error('ws')); });
       await cdp(ws, 'Runtime.enable');
