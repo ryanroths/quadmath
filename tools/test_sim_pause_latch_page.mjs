@@ -25,6 +25,7 @@ import { dirname, join, extname } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { spawnBrowser } from './browser_guard.mjs';
+import { TEST_CLOCK } from './sim_test_clock.mjs';
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -323,6 +324,10 @@ async function openPage(port, opts) {
       Object.defineProperty(Navigator.prototype, 'getGamepads', { configurable: true, value() { const out = [null, null, null, null];
         pads.forEach((p, i) => { out[i] = { id: p.id, index: i, mapping: p.mapping || '', connected: true, timestamp: performance.now(), axes: p.axes.slice(),
           buttons: Array.from({ length: p.buttons || 17 }, () => ({ pressed: false, touched: false, value: 0 })) }; }); return out; } }); })();` });
+    // opts.noStalls: no slow frame of the runner's own ends a run
+    // (tools/sim_test_clock.mjs), for the tests of the other holds. The tests
+    // of a stall are on the real clock.
+    if (opts.noStalls) await cdp('Page.addScriptToEvaluateOnNewDocument', { source: TEST_CLOCK });
     // window.__preFrame(ts): once a frame, before the frame's callbacks.
     // window.__jump: ms the page's clock (performance.now and the frame times)
     // is put on by, a stall of exactly that long at any frame rate.
@@ -464,8 +469,8 @@ const toastsSince = (P, n) => P.evaluate(`window.__run.toasts.slice(${n})`);
 // Past the page's first 10 s (LOAD_GRACE_MS), in which a long frame holds nothing.
 const sinceLoad = (P) => P.evaluate('performance.now() - window._ttff');
 const pastLoad = (P, ms = 10500) => P.until(`performance.now() - window._ttff >= ${ms}`, ms + 10000, ms + ' ms from the first frame');
-async function onSprintPad(port) {
-  const P = await openPage(port, DESK);
+async function onSprintPad(port, opts) {
+  const P = await openPage(port, { ...DESK, ...opts });
   await sleep(1500);
   if (await P.evaluate(`document.body.classList.contains('menu-open')`)) await key(P, 'Escape');
   await P.evaluate(`${RUN}.then(() => true)`);
@@ -528,7 +533,7 @@ for (const how of ['Escape', '?']) {
   test(`desktop: ${how === '?' ? '?' : 'Esc'} mid-sprint in the air ends the run (RUN ENDED · MENU, once)${how === '?' ? ', no finish, no card, nothing posted' : ''}; held off the ground no run begins at gate 0 (LAND TO START A RUN, no MISSED GATE); landed, up again, it does`, { timeout: 8 * 60 * 1000 }, async (t) => {
     if (process.env.SKIP_CHROME_BOOT === '1') { t.skip('SKIP_CHROME_BOOT'); return; }
     const { server, port } = await serveRoot();
-    const P = await onSprintPad(port);
+    const P = await onSprintPad(port, { noStalls: true });
     try {
       const before = await midSprint(P);
       const n0 = before.toasts.length, a0 = before.all.length;
@@ -642,7 +647,7 @@ test('desktop: a 1.5 s frame 20 s or more after the load, mid-sprint: RUN ENDED 
 test('desktop: a hidden tab mid-sprint ends the run and sets the latch; RUN ENDED · TAB HIDDEN once it is back', { timeout: 8 * 60 * 1000 }, async (t) => {
   if (process.env.SKIP_CHROME_BOOT === '1') { t.skip('SKIP_CHROME_BOOT'); return; }
   const { server, port } = await serveRoot();
-  const P = await onSprintPad(port);
+  const P = await onSprintPad(port, { noStalls: true });
   try {
     const before = await midSprint(P);
     await P.evaluate(`(window.__vis = [], document.addEventListener('visibilitychange', () => window.__vis.push(document.hidden)), true)`);
@@ -673,7 +678,7 @@ test('desktop: a hidden tab mid-sprint ends the run and sets the latch; RUN ENDE
 test('desktop: V mid-sprint (a run recorded before it) ends the run (RUN ENDED · REPLAY) and plays the replay; V again leaves it', { timeout: 8 * 60 * 1000 }, async (t) => {
   if (process.env.SKIP_CHROME_BOOT === '1') { t.skip('SKIP_CHROME_BOOT'); return; }
   const { server, port } = await serveRoot();
-  const P = await onSprintPad(port);
+  const P = await onSprintPad(port, { noStalls: true });
   try {
     // A finished run first, for V to replay; its card answered Not now.
     await flyLine(P, 2);
@@ -698,7 +703,7 @@ test('desktop: V mid-sprint (a run recorded before it) ends the run (RUN ENDED �
 test('desktop: a Coach drill live (armed) ends where the menu opens, by the card\'s Menu and by Esc: RUN ENDED · MENU once, the ladder up; a drill on its arm wait closes unsaid', { timeout: 8 * 60 * 1000 }, async (t) => {
   if (process.env.SKIP_CHROME_BOOT === '1') { t.skip('SKIP_CHROME_BOOT'); return; }
   const { server, port } = await serveRoot();
-  const P = await onSprintPad(port);
+  const P = await onSprintPad(port, { noStalls: true });
   try {
     const drill = async () => {
       await key(P, 'c');
@@ -741,7 +746,7 @@ const PLUG = `Object.defineProperty(Navigator.prototype, 'getGamepads', { config
 test('desktop: a gamepad plugged in mid-sprint ends the run and sets the latch; RUN ENDED · CONTROLLER CHANGED is said once the controller card is answered, not under it', { timeout: 8 * 60 * 1000 }, async (t) => {
   if (process.env.SKIP_CHROME_BOOT === '1') { t.skip('SKIP_CHROME_BOOT'); return; }
   const { server, port } = await serveRoot();
-  const P = await openPage(port, { ...DESK, init: PLUG });
+  const P = await openPage(port, { ...DESK, init: PLUG, noStalls: true });
   try {
     await sleep(1500);
     if (await P.evaluate(`document.body.classList.contains('menu-open')`)) await key(P, 'Escape');
@@ -772,7 +777,7 @@ test('desktop: a gamepad plugged in mid-sprint ends the run and sets the latch; 
 test('desktop: the 60 s freestyle run, Esc in the air: RUN ENDED · MENU; at resume no run begins from the air (LAND TO START A RUN, after the run\'s end, not over it); landed and up again, a run', { timeout: 8 * 60 * 1000 }, async (t) => {
   if (process.env.SKIP_CHROME_BOOT === '1') { t.skip('SKIP_CHROME_BOOT'); return; }
   const { server, port } = await serveRoot();
-  const P = await openPage(port, DESK);
+  const P = await openPage(port, { ...DESK, noStalls: true });
   try {
     await sleep(1500);
     await P.evaluate(`${RUN}.then(() => true)`);
