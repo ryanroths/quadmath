@@ -1102,9 +1102,9 @@ test('a hard hit needs real speed lost: a brush along a box keeps the flow; a st
   R.hold(-1.2, 3.2, -9, 0.2);
   const brush = R.A.log().filter((r) => r.kind === 'brush');
   assert.equal(brush.length, 1, JSON.stringify(R.A.log()));
-  assert.ok(brush[0].note.includes('dv 0.'), brush[0].note);
+  assert.ok(brush[0].note.includes('lost 0.'), brush[0].note);
   assert.equal(R.A.log().filter((r) => r.kind === 'reset').length, 0);
-  // Into it and stopped: dv = the whole 3 m/s.
+  // Into it and stopped: it loses the whole 3 m/s.
   const W = mk({ vel: true });
   W.path([[-6, 2.0, -9], [-2.0, 2.0, -9]], 3);
   W.step(-2.0, 2.0, -9, { cf: 2, spd: 3 });   // the contact sample: stopped dead against it
@@ -1112,7 +1112,7 @@ test('a hard hit needs real speed lost: a brush along a box keeps the flow; a st
   W.hold(-2.0, 2.0, -9, 0.3);
   const rs = W.A.log().filter((r) => r.kind === 'reset');
   assert.equal(rs.length, 1, JSON.stringify(W.A.log()));
-  assert.match(rs[0].note, /^hard hit 3\.0 m\/s, dv [1-9]/);
+  assert.match(rs[0].note, /^hard hit 3\.0 m\/s, lost [1-9]/);
   // No velocity on the sample: the old speed rule.
   const O = mk();
   O.path([[-6, 3.12, -9], [-1.6, 3.12, -9]], 2.5);

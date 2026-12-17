@@ -148,9 +148,9 @@ export const OVERLAP_TOL_M = 0.05;                 // roofed slide: slices overl
 export const NEVER_MATCH_M = 0.02;                 // F2: a collider is a never-Under box when every corner is within 2 cm
 // --- Flow resets ---
 export const HIT_SPD = 2.0, HIT_GAP_S = 0.3;       // a box contact at >= 2 m/s, 0.3 s after the last one, is a hard hit
-// ...only if it costs real speed (ruled 2026-12-17): the velocity change from the sample before the contact,
-// largest over the HIT_WIN_S after it (a few 4 ms samples: the impact itself, not thrust or gravity), must reach
-// HIT_DV. A brush (skimming a deck edge onto a slide) changes velocity ~0.1 m/s; a wall or post stops the quad.
+// ...only if it costs real speed (ruled 2026-12-17): the speed lost from the sample before the contact, largest
+// over the HIT_WIN_S after it (a few 4 ms samples: the impact itself, not thrust or gravity), must reach HIT_DV.
+// A brush (skimming a deck edge onto a slide) loses ~0.1-0.3 m/s; a wall or post stops the quad.
 // A contact under HIT_DV is logged as a refused 'brush' row. A sample with no velocity keeps the old speed rule.
 export const HIT_DV = 1.0, HIT_WIN_S = 0.02;
 export const FLOOR_VZ = -2.5;                      // a new floor contact at vz < -2.5 m/s
@@ -733,7 +733,7 @@ export function createAngleLine(opt) {
   function decideHit() {
     const h = st.hitC; st.hitC = null;
     if (!h) return;
-    const why = 'hit ' + h.spd.toFixed(1) + ' m/s, dv ' + h.dv.toFixed(2);
+    const why = 'hit ' + h.spd.toFixed(1) + ' m/s, lost ' + h.dv.toFixed(2);
     if (h.dv >= HIT_DV) { st.lastCrash = h.t; flowReset(h.t, 'hard ' + why); }
     else refuse('brush', 'box', h.t, why);
   }
@@ -941,7 +941,9 @@ export function createAngleLine(opt) {
     // A candidate hit: decided HIT_WIN_S on, by the velocity it cost; a hard hit is dated at its contact.
     if (st.hitC) {
       const h = st.hitC;
-      if (s.vx != null) h.dv = Math.max(h.dv, Math.hypot(s.vx - h.v0[0], (s.vy || 0) - h.v0[1], (s.vz || 0) - h.v0[2]));
+      // Speed lost, not the change of direction: a skim off a deck edge turns the quad (a vector change of 1+ m/s)
+      // but keeps its speed (sweep 2026-12-17: four deck-edge skims lost 0.01-0.3 m/s).
+      if (s.vx != null) h.dv = Math.max(h.dv, Math.hypot(h.v0[0], h.v0[1], h.v0[2]) - Math.hypot(s.vx, s.vy || 0, s.vz || 0));
       if (t - h.t >= HIT_WIN_S - 1e-9) decideHit();
     }
     st.pv = s.vx != null ? [s.vx, s.vy || 0, s.vz || 0] : null;
