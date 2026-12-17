@@ -15,7 +15,7 @@ import {
   RATE_PRESETS, applyRatePreset, INPUT_CHOICE_KEY, FLOATINESS_KEY,
   FOV_KEY, VFOV_DEFAULT, VFOV_OLD_DEFAULT, CAM_TILT_PRESETS,
   migrateSavedFov, loadFov, saveFov, CAM_KEY, loadCamDeg, saveCamDeg,
-  nudgeCamDeg, CAM_NUDGE_DEG, CAM_NUDGE_MAX,
+  clearCamDeg, autoCamDeg, nudgeCamDeg, CAM_NUDGE_DEG, CAM_NUDGE_MAX,
 } from '../sim-feel.js';
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
@@ -345,6 +345,7 @@ test('FOV default is 90 vertical; only a bare 110 migrates', () => {
   const store = {
     getItem: (k) => (mem.has(k) ? mem.get(k) : null),
     setItem: (k, v) => mem.set(k, String(v)),
+    removeItem: (k) => mem.delete(k),
   };
   assert.equal(loadFov(store), 90);
   store.setItem(FOV_KEY, '110');
@@ -356,7 +357,7 @@ test('FOV default is 90 vertical; only a bare 110 migrates', () => {
   // The camera tilt: the 65 class defaults to 30 degrees (the owner's Air65);
   // a saved Cam angle beats every class default.
   assert.equal(CAM_KEY, 'quadmathSimCamDeg');
-  assert.equal(loadCamDeg(store), null, 'no saved angle: the class default flies');
+  assert.equal(loadCamDeg(store), null, 'no saved angle: the automatic one flies');
   saveCamDeg(22, store);
   assert.equal(loadCamDeg(store), 22);
   saveCamDeg(75, store);
@@ -366,7 +367,11 @@ test('FOV default is 90 vertical; only a bare 110 migrates', () => {
   assert.ok(/whoop65:\{[^}]*cam:30[,}]/.test(simSrc), 'the 65 class defaults to 30 degrees');
   assert.ok(/whoop75:\{[^}]*cam:30[,}]/.test(simSrc), 'the 75 class defaults to 30 degrees (the owner\'s Fractal75)');
   assert.ok(/whoop85:\{[^}]*cam:15[,}]/.test(simSrc), 'the 85 keeps 15');
-  assert.ok(simSrc.includes('camSaved!=null?camSaved:d.cam'), 'a saved angle beats the class default');
+  saveCamDeg(22, store);
+  clearCamDeg(store);
+  assert.equal(loadCamDeg(store), null, 'Auto clears the saved angle');
+  clearCamDeg({ getItem: () => null });
+  clearCamDeg({ removeItem() { throw new Error('blocked'); } });
   // Up/down arrows: 5 degrees a press within 0..45, saved through the slider.
   assert.equal(CAM_NUDGE_DEG, 5);
   assert.equal(CAM_NUDGE_MAX, 45);
@@ -378,6 +383,12 @@ test('FOV default is 90 vertical; only a bare 110 migrates', () => {
   assert.equal(nudgeCamDeg(0, -1), 0);
   assert.equal(nudgeCamDeg(55, 1), 55, 'a slider angle above 45 is not raised');
   assert.equal(nudgeCamDeg(55, -1), 45, 'down brings it into range');
+  // Tune's -5 and +5: the slider's whole range.
+  assert.equal(nudgeCamDeg(45, 1, 60), 50);
+  assert.equal(nudgeCamDeg(58, 1, 60), 60);
+  assert.equal(nudgeCamDeg(60, 1, 60), 60);
+  assert.equal(nudgeCamDeg(60, -1, 60), 55);
+  assert.equal(nudgeCamDeg(3, -1, 60), 0);
   assert.ok(/function nudgeCam\(dir\)\{\s*const v=nudgeCamDeg\(CFG\.camDeg,dir\);\s*setSlider\('cam',v\);\s*toast\('CAM '\+v\+'°',\{ms:1000\}\);/.test(simSrc),
     'the nudge goes through the slider (so it is saved) and the OSD shows it for 1 s');
   assert.ok(simSrc.includes("(e.key==='ArrowUp'||e.key==='ArrowDown')&&(gpConnected||(touchCtl&&touchCtl.enabled))"),
@@ -392,3 +403,37 @@ test('FOV default is 90 vertical; only a bare 110 migrates', () => {
   assert.equal(simSrc.includes('fov:110'), false);
 });
 
+
+// No angle chosen: Angle flies a lower camera than the class's own, 15 on
+// touch and 20 on keys, a radio or a gamepad, never above the class's own;
+// every other mode flies the class's own.
+test('the automatic camera angle: lower in Angle only, by input, never above the class', () => {
+  const own = { whoop65: 30, whoop75: 30, whoop85: 15 };
+  const inputs = ['touch', 'keyboard', 'radio', 'gamepad'];
+  for (const [type, classDeg] of Object.entries(own)) {
+    assert.ok(new RegExp(type + ':\\{[^}]*cam:' + classDeg + '[,}]').test(simSrc), type + ' is ' + classDeg);
+    for (const input of inputs) {
+      const at = (mode) => autoCamDeg({ classDeg, mode, input });
+      assert.equal(at('angle'), classDeg === 15 ? 15 : input === 'touch' ? 15 : 20, type + ' Angle on ' + input);
+      for (const mode of ['horizon', 'acro', undefined]) assert.equal(at(mode), classDeg, type + ' ' + mode + ' on ' + input);
+    }
+  }
+  assert.equal(autoCamDeg(), 15, 'nothing known: the markup\'s 15');
+});
+
+// The page's wiring: one function picks the angle to fly; a set one beats the
+// automatic one everywhere; the automatic one goes on the slider under the
+// flag that keeps it from being saved; the frame follows it before the sim
+// steps, so the trick detector never reads Angle's camera in Acro.
+test('sim.html: the camera follows the mode and the input, and only a set angle is saved', () => {
+  const src = simSrc.replace(/\r\n/g, '\n');
+  assert.match(src, /function camToFly\(\)\{\n  if\(camSaved!=null\)return camSaved;/);
+  assert.match(src, /function camMode\(\)\{\n  if\(threeD\)return 'acro';\n  return bfRadio\(\)&&!pageOwnsAngle\(\)\?auxMode\(stick\.aux,core\.auxRanges\):qp\.flightMode;/);
+  assert.match(src, /function followCam\(\)\{\n  if\(camSaved!=null\)return;/);
+  assert.match(src, /applyingType=true;\n  try\{setSlider\('cam',deg\);\}finally\{applyingType=a;\}/);
+  assert.match(src, /addEventListener\('input',\(\)=>\{\n  if\(applyingType\)return;\n  camSaved=CFG\.camDeg;\n  saveCamDeg\(camSaved\);/);
+  assert.equal(src.split('saveCamDeg(').length - 1, 1, 'saved in that one place');
+  const loop = src.slice(src.indexOf('\nfunction loop(now){'));
+  const at = loop.indexOf('\n  followCam();');
+  assert.ok(at > 0 && at < loop.indexOf('if(replayOn){') && at < loop.indexOf('stepCore(frameMs,at)'), 'every frame, held or not, before the sim steps');
+});
