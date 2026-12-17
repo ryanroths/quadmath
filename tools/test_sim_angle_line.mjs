@@ -356,7 +356,7 @@ test('Gap tiers: an opening at a tier edge pays that tier (float edge); one past
   assert.deepEqual(pass('playground', 'bridge-pier-1'), [30]);
 });
 
-test('Slide: flown down 40, ridden out later the same slide +20 (to 60), a third time nothing', () => {
+test('Slide: flown down 40, ridden out later the same slide +20 (to 60), a third time called SLIDE DOWN AGAIN +0', () => {
   const R = mk();
   const bedX = [-1.3, -0.3, 0.9, 2.1, 3.3, 5.0], bedY = [3.10, 2.43, 1.73, 1.17, 0.71, 0.26];
   const bed = (x) => { if (x <= bedX[0]) return bedY[0]; for (let i = 1; i < bedX.length; i++) if (x <= bedX[i]) { const f = (x - bedX[i - 1]) / (bedX[i] - bedX[i - 1]); return bedY[i - 1] + f * (bedY[i] - bedY[i - 1]); } return bedY[5]; };
@@ -366,9 +366,11 @@ test('Slide: flown down 40, ridden out later the same slide +20 (to 60), a third
   fly(-1.2, 6.5, 0.12, 3, (x) => (x < 5.0 ? 6 : 0)); rest();
   fly(-1.3, 7.5, 1.2, 4, () => 0); rest();
   const rows = R.A.log().filter((r) => r.kind === 'slide');
-  assert.deepEqual(rows.map((r) => [r.sub || '', r.pts, !!r.refused]), [['fly', 40, false], ['ride', 20, false], ['', 0, true]]);
+  assert.deepEqual(rows.map((r) => [r.sub || '', r.pts, !!r.refused, !!r.again]), [['fly', 40, false, false], ['ride', 20, false, false], ['fly', 0, true, true]]);
   assert.equal(R.A.total(), 60);
   assert.deepEqual(rows.slice(0, 2).map(L.angleRowPop), ['SLIDE DOWN +40', 'SLIDE RIDE +20'], 'the upgrade pops the difference');
+  // Ruled 2026-12-17: no silent repeat. The third is flown and called, for nothing.
+  assert.equal(L.angleAgainPop(rows[2]), 'SLIDE DOWN AGAIN +0');
 });
 
 test('Perch: a flower head pays 40 once; a second pad 30 (x0.75); the same pad again nothing', () => {

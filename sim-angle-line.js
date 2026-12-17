@@ -53,6 +53,10 @@
 // --- Which runs, which old tricks (sim-tricks.js reads these) ---
 export const ANGLE_CORE = 'bf';                    // R5: the ledger runs on this core only
 export const ANGLE_OLD_PAY = Object.freeze({ yawspin: 1, cradle: 1, dive: 1 });   // R1: old tricks still paid on Angle (Orbit -> Angle Orbit)
+const ELEMENT_KINDS = new Set(['thread', 'under', 'skim', 'slide', 'perch', 'orbit']);   // the ledger's own elements (not reset/link/void)
+// A repeat within REPEAT_QUIET_S of the last call of its kind is the same pass going on (a long wall's next hold
+// every 2.5 s, a tube pass split in two): logged, not called. Each such repeat starts the quiet again.
+export const REPEAT_QUIET_S = 3.0;
 export const ANGLE_YAWSPIN_PER_RUN = 1;            // F1: Yaw Spins paid in one Angle run; more are called, 0
 // --- Thread (R3) ---
 export const THREAD_PTS = Object.freeze([[0.45, 50], [0.8, 30], [1.6, 20], [Infinity, 10]]);   // base by the opening's smaller side
@@ -101,7 +105,11 @@ export const CIRCLING_WOUND = 1.25 * Math.PI;      // a Skim on an object wound 
 // --- Slide (R6: 20 / 40 / 60) ---
 export const SLIDE_SIT = 20, SLIDE_FLY = 40, SLIDE_RIDE = 60;
 export const SLIDE_BED_S = 0.5, SLIDE_MIN_M = 3.0, SLIDE_LATCH_S = 0.3, SLIDE_OVER_M = 1.5, SLIDE_MIN_DROP = 1.0;
-export const RIDE_EXIT_SPD = 1.2, RIDE_EXIT_CLR = 0.08;   // ride-out: armed, > 0.08 m clear, >= 1.2 m/s, 0.3 s off the slide
+export const RIDE_EXIT_SPD = 1.2, RIDE_EXIT_CLR = 0.08;   // ride-out: armed, > 0.08 m clear, >= 1.2 m/s, off the slide
+// ...on any sample from the 0.3 s latch's end (the one instant it was judged at, so a punch-out right at the end
+// was RIDE or SIT by luck) to RIDE_EXIT_WIN_S after it (ruled 2026-12-17; the call waits at most that long). Not
+// before the latch's end: both slides end ~0.25 m over the floor, so a quad dropping off is briefly clear and moving.
+export const RIDE_EXIT_WIN_S = 0.5;
 export const SLIDE_ARMED_FRAC = 0.5, SLIDE_CRASH_S = 0.5;
 // --- Orbit (Angle Orbit; replaces the old Orbit on Angle) ---
 export const ORBIT_PTS = 75, ORBIT_PTS_IN = 100;
@@ -111,8 +119,8 @@ export const ORBIT_POLE_W = 0.5, ORBIT_POLE_R = 1.6, ORBIT_POLE_MUL = 1.25;
 export const ORBIT_DECAY = Object.freeze([1, 0.75, 0.5]);
 // Rulings 2026-12-13 (2): at most 2 Orbits pay a run, all maps (a gold run should need gaps or passes, not
 // circles). An Orbit counts once it paid points; a refused one (same place, over the top, a same pass) does not.
-// The 3rd paid-worthy Orbit on is refused ('orbit cap'): no points, no pop, no flow link. Its place and object
-// are still kept, so the Skim of that object stays refused as circling.
+// The 3rd paid-worthy Orbit on is refused ('orbit cap'): no points, no flow link, called ORBIT AGAIN +0
+// (ruled 2026-12-17). Its place and object are still kept, so the Skim of that object stays refused as circling.
 export const ANGLE_ORBIT_PAID_MAX = 2;
 export const ORBIT_CLEAR_M = 0.15, ORBIT_BELOW_FRAC = 0.6, ORBIT_PLACE_M = 3.0, ORBIT_TICK_S = 0.04, ORBIT_CD_S = 1.0;
 // The lap is priced on its own 360, not on the approach arc (Rig: the same pole lap paid 45 or 94 by the side
@@ -135,6 +143,11 @@ export const OVERLAP_TOL_M = 0.05;                 // roofed slide: slices overl
 export const NEVER_MATCH_M = 0.02;                 // F2: a collider is a never-Under box when every corner is within 2 cm
 // --- Flow resets ---
 export const HIT_SPD = 2.0, HIT_GAP_S = 0.3;       // a box contact at >= 2 m/s, 0.3 s after the last one, is a hard hit
+// ...only if it costs real speed (ruled 2026-12-17): the velocity change from the sample before the contact,
+// largest over the HIT_WIN_S after it (a few 4 ms samples: the impact itself, not thrust or gravity), must reach
+// HIT_DV. A brush (skimming a deck edge onto a slide) changes velocity ~0.1 m/s; a wall or post stops the quad.
+// A contact under HIT_DV is logged as a refused 'brush' row. A sample with no velocity keeps the old speed rule.
+export const HIT_DV = 1.0, HIT_WIN_S = 0.02;
 export const FLOOR_VZ = -2.5;                      // a new floor contact at vz < -2.5 m/s
 export const DISARM_WAIT_S = 0.1, PERCH_DISARM_GRACE_S = 2;
 export const DOWN_SPD = 0.3;                       // m/s: a disarm in contact, slower than this, is a landing's: it keeps the flow, as Easy's own does
@@ -298,7 +311,7 @@ export function createPerch(opt) {
   function pads(B, tags, mapId) {
     if (memo !== B || memoMap !== mapId) { memo = B; memoMap = mapId; P = buildPads(B, tags, mapId, o.perches, o.start ? o.start(mapId) : null); builds++; }
   }
-  function step(c, B, tags, pay, refuse, lastCrash) {
+  function step(c, B, tags, pay, refuse, lastCrash, repeat = refuse) {
     pads(B, tags, c.mapId);
     const s = c.sample, t = c.t, ws = s.ws || 3.5, dt = c.dt;
     const px = s.wx / ws, py = s.wy / ws, pz = s.wz / ws;
@@ -373,9 +386,9 @@ export function createPerch(opt) {
       if (lastCrash() >= ep.t0 - PP.cleanS) return refuse('perch', k, now, 'crash / hard hit before');
       if (st.touchMax > PP.maxTouch) return refuse('perch', k, now, 'hard landing ' + st.touchMax.toFixed(1) + ' m/s');
       if (!leftOk) return refuse('perch', k, now, 'never left the last perch');
-      if (st.paid[k]) return refuse('perch', k, now, 'same perch again');
+      if (st.paid[k]) return repeat('perch', k, now, 'same perch again');
       const dec = PP.decay[Math.min(st.n, PP.decay.length - 1)];
-      if (!dec) return refuse('perch', k, now, 'perches spent (4 a run)');
+      if (!dec) return repeat('perch', k, now, 'perches spent (4 a run)');
       st.n++; st.paid[k] = 1; st.lastPerch = now;
       pay('perch', k, pd.pts * dec, now, ep.pos, note + ', base ' + pd.pts + ' x' + dec);
     }
@@ -524,9 +537,9 @@ export function createAngleLine(opt) {
     st.paidChain = Object.create(null); st.famN = Object.create(null); st.pend = null;
     st.under = null; st.underPaid = Object.create(null); st.underN = 0;
     st.skimT = 0; st.skimOff = 0; st.skimCd = 0; st.skimFace = Object.create(null); st.skimN = 0; st.skimHold = null;
-    st.ride = null; st.slidePaid = Object.create(null);
+    st.ride = null; st.rideEnd = null; st.slidePaid = Object.create(null);
     st.orb = new Map(); st.orbHold = null; st.orbPaid = []; st.orbN = 0; st.orbPaidN = 0; st.orbCd = 0; st.orbPaidAt = []; st.skimRamp = 0; st.skimT0 = 0;
-    st.lastCrash = -1e9; st.vzH = []; st.wasArmed = false; st.disarmAt = null; st.boxT = []; st.lastRamp = -1e9; st.wasFloor = false; st.lastFloor = -1e9;
+    st.lastCrash = -1e9; st.vzH = []; st.wasArmed = false; st.disarmAt = null; st.boxT = []; st.called = Object.create(null); st.hitC = null; st.pv = null; st.lastRamp = -1e9; st.wasFloor = false; st.lastFloor = -1e9;
     st.t = 0; st.recent = []; st.passes = [];
     st.disarmBy = ''; st.offBed = false; st.offDown = false; st.total = 0; st.on = true;
     perch.reset(); shaper.reset();
@@ -631,7 +644,10 @@ export function createAngleLine(opt) {
     row.pts = pts;
     st.total += pts;
     log.push(row);
+    if (ELEMENT_KINDS.has(row.kind)) st.called[row.kind] = row.t;
     if (pts && o.onPay) o.onPay(pts, row.kind, row);
+    // Done, but past a cap (the shaper's run decay or kind cap): called, AGAIN +0. Never silent.
+    else if (!pts && ELEMENT_KINDS.has(row.kind) && o.onAgain) o.onAgain(row);
     return pts;
   }
   function pay(kind, key, base, t, pos, note, extra) {
@@ -640,7 +656,28 @@ export function createAngleLine(opt) {
     return row;
   }
   function refuse(kind, key, t, why) { st.dirty = true; if (st.on) log.push({ t: +t.toFixed(2), kind, key, pts: 0, note: why, refused: 1 }); }
+  // A repeat: the element was flown, but this run already paid it (same slide, perch, gate, object, wall,
+  // place) or its kind is spent. Scores 0 as a refusal does, and is called: NAME AGAIN +0 (ruled 2026-12-17:
+  // no silent refusals in Angle scoring; if the pilot did the thing, something pops).
+  function repeat(kind, key, t, why, extra) {
+    st.dirty = true;
+    if (!st.on) return;
+    const row = Object.assign({ t: +t.toFixed(2), kind, key, pts: 0, note: why, refused: 1, again: 1 }, extra || {});
+    const quiet = t - (st.called[kind] ?? -1e9) < REPEAT_QUIET_S;
+    st.called[kind] = t;
+    if (quiet) row.quiet = 1;
+    log.push(row);
+    if (!quiet && o.onAgain) o.onAgain(row);
+  }
   function flowReset(t, why) { emit({ t: +t.toFixed(2), kind: 'reset', key: why, note: why }); }
+  // A candidate hit, decided: a hard hit (dated at its contact) if it cost HIT_DV, else a brush.
+  function decideHit() {
+    const h = st.hitC; st.hitC = null;
+    if (!h) return;
+    const why = 'hit ' + h.spd.toFixed(1) + ' m/s, dv ' + h.dv.toFixed(2);
+    if (h.dv >= HIT_DV) { st.lastCrash = h.t; flowReset(h.t, 'hard ' + why); }
+    else refuse('brush', 'box', h.t, why);
+  }
   // Under/Skim/Orbit on one object within SAME_OBJ_S: the later pays what it beats the earlier by.
   function sameObj(kind, obj, t0, t1, ends) {
     for (let k = st.recent.length - 1; k >= 0; k--) {
@@ -692,12 +729,12 @@ export function createAngleLine(opt) {
     if (st.lastCrash >= p.first - CLEAN_S) return refuse('thread', lab, now, 'crash');
     const ch = [...new Set(p.names.map((n) => chain[n] || n))];
     const fresh = ch.filter((c) => !st.paidChain[c]);
-    if (!fresh.length) return refuse('thread', lab, now, 'same gate again');
+    if (!fresh.length) return repeat('thread', lab, now, 'same gate again', { vols: p.names.length });
     for (const c of ch) st.paidChain[c] = 1;
     const k = st.famN[p.fam] || 0;
     const dec = THREAD_FAM_DECAY[k] || 0;
     st.famN[p.fam] = k + 1;
-    if (!dec) return refuse('thread', lab, now, 'family spent');
+    if (!dec) return repeat('thread', lab, now, 'family spent', { vols: p.names.length });
     const base = threadBase(p.side);
     const nv = p.names.length;
     const m = nv >= 3 ? THREAD_MERGE3 : nv === 2 ? THREAD_MERGE2 : 1;
@@ -734,11 +771,11 @@ export function createAngleLine(opt) {
   }
   function finishUnder(u, t, running) {
     if (!running || u.len < UNDER_MIN_PATH) return;
-    if (st.underPaid[u.g]) return refuse('under', 'obj' + u.g, t, 'same object again');
+    if (st.underPaid[u.g]) return repeat('under', 'obj' + u.g, t, 'same object again');
     if (hitIn(u.t0, t)) return refuse('under', 'obj' + u.g, t, 'hit in the pass');
     st.underPaid[u.g] = 1;
     const dec = UNDER_DECAY[st.underN] || 0;
-    if (!dec) return refuse('under', 'obj' + u.g, t, 'unders spent');
+    if (!dec) return repeat('under', 'obj' + u.g, t, 'unders spent');
     let base = UNDER_PTS * dec, note = u.len.toFixed(1) + ' m under';
     // F3: an object on authored volumes (the bridge deck): this pass pays max(thread total, Under).
     if (overGapG && overGapG.has(u.g)) {
@@ -760,10 +797,10 @@ export function createAngleLine(opt) {
     if (h.ramp) return refuse('skim', h.key, t, 'over a slide (Slide pays the descent)');   // A1
     if (hitIn(h.t0, t)) return refuse('skim', h.key, t, 'hit in the pass');                  // A5
     if (circling(h.nearI, t)) return refuse('skim', h.key, t, 'circling this object (Orbit pays)');   // A4
-    if (st.skimFace[h.key]) return refuse('skim', h.key, t, 'same surface');
+    if (st.skimFace[h.key]) return repeat('skim', h.key, t, 'same surface');
     st.skimFace[h.key] = 1;
     const dec = SKIM_DECAY[st.skimN] || 0;
-    if (!dec) { st.skimN++; return refuse('skim', h.key, t, 'skims spent'); }
+    if (!dec) { st.skimN++; return repeat('skim', h.key, t, 'skims spent'); }
     let base = SKIM_PTS * dec, note = h.note;
     // F3: a Skim of an object on authored volumes (the bridge deck's underside) is that pass's Under side.
     if (overGapG && overGapG.has(h.obj)) {
@@ -791,13 +828,13 @@ export function createAngleLine(opt) {
     if (r.armedT < SLIDE_ARMED_FRAC * r.allT) return refuse('slide', key, t, 'dead ride (disarmed off the slide)');
     if (st.lastCrash > r.t0 - SLIDE_CRASH_S) return refuse('slide', key, t, 'crash');
     const bed = r.bedT >= SLIDE_BED_S;
-    const out = bed && r.exit && r.exit.armed && r.exit.clr > RIDE_EXIT_CLR && r.exit.spd >= RIDE_EXIT_SPD;
+    const out = bed && !!r.outOk;
     // Flown down, set on the bed near its end and disarmed there: the fly-down still, not the less a sit pays.
     const flown = r.bedT - r.offBedT < SLIDE_BED_S && r.armedT - r.offT >= SLIDE_ARMED_FRAC * r.allT;
     const typ = out ? 'ride' : bed && !flown ? 'sit' : 'fly';
     const val = typ === 'ride' ? SLIDE_RIDE : typ === 'sit' ? SLIDE_SIT : SLIDE_FLY;
     const had = st.slidePaid[g] || 0;
-    if (had >= val) return refuse('slide', key, t, 'same slide again (' + typ + ')');
+    if (had >= val) return repeat('slide', key, t, 'same slide again (' + typ + ')', { sub: typ });
     st.slidePaid[g] = val;
     pay('slide', key, val - had, t, r.pos, (typ === 'ride' ? 'ridden out ' : typ === 'sit' ? 'sat down ' : 'flown down ') + r.net.toFixed(1) + ' m along, drop ' + drop.toFixed(1) + (r.easyT > 0 ? ', disarmed ' + r.easyT.toFixed(2) + ' s' : '') + (r.exit ? ', exit ' + r.exit.spd.toFixed(1) + ' m/s clr ' + r.exit.clr.toFixed(2) : '') + (had ? ' (upgrade of ' + had + ')' : ''), { sub: typ });
   }
@@ -827,9 +864,19 @@ export function createAngleLine(opt) {
     if (cf & 4) st.lastRamp = t;
     else if (cf & 2) {
       const prevBox = st.boxT.length ? st.boxT[st.boxT.length - 1] : -1e9;
-      if (t - prevBox > HIT_GAP_S && spd >= HIT_SPD) { st.lastCrash = t; flowReset(t, 'hard hit ' + spd.toFixed(1) + ' m/s'); }
+      if (t - prevBox > HIT_GAP_S && spd >= HIT_SPD && !st.hitC) {
+        if (s.vx == null || !st.pv) { st.lastCrash = t; flowReset(t, 'hard hit ' + spd.toFixed(1) + ' m/s'); }
+        else st.hitC = { t, spd, v0: st.pv, dv: 0 };
+      }
       st.boxT.push(t);
     }
+    // A candidate hit: decided HIT_WIN_S on, by the velocity it cost; a hard hit is dated at its contact.
+    if (st.hitC) {
+      const h = st.hitC;
+      if (s.vx != null) h.dv = Math.max(h.dv, Math.hypot(s.vx - h.v0[0], (s.vy || 0) - h.v0[1], (s.vz || 0) - h.v0[2]));
+      if (t - h.t >= HIT_WIN_S - 1e-9) decideHit();
+    }
+    st.pv = s.vx != null ? [s.vx, s.vy || 0, s.vz || 0] : null;
     while (st.boxT.length && st.boxT[0] < t - BOX_HISTORY_S) st.boxT.shift();
     const floor = !!(cf & 1);
     if (floor) st.lastFloor = t;
@@ -935,6 +982,13 @@ export function createAngleLine(opt) {
     // ---- Slide (a ride on the bed, armed or disarmed on it, or flown down over it)
     if (overG >= 0) st.lastOver = t;
     const onRamp = t - st.lastRamp <= SLIDE_LATCH_S || t - (st.lastOver || -1e9) <= SLIDE_LATCH_S;
+    const exitOk = armed && (s.clearance != null ? s.clearance : 1) > RIDE_EXIT_CLR && spd >= RIDE_EXIT_SPD;
+    // The last ride's exit window (to SLIDE_LATCH_S + RIDE_EXIT_WIN_S after its last sample on the slide), or a new ride: it ends.
+    if (st.rideEnd) {
+      const e = st.rideEnd;
+      if (!onRamp && exitOk && !e.r.outOk) { e.r.outOk = true; e.r.exit = { armed, clr: s.clearance != null ? s.clearance : 1, spd }; }
+      if (onRamp || e.r.outOk || t - e.lastOn >= SLIDE_LATCH_S + RIDE_EXIT_WIN_S - 1e-9) { st.rideEnd = null; finishRide(e.r, t, running); }
+    }
     if (onRamp) {
       const g = overG >= 0 ? overG : ((cf & 4) && rampG >= 0 ? rampG : -1);
       if (!st.ride) st.ride = { g, x0: px, z0: pz, x: px, z: pz, net: 0, armedT: 0, allT: 0, bedT: 0, easyT: 0, offT: 0, offBedT: 0, pos, top0: rampTop, topMin: rampTop, t0: t };
@@ -947,10 +1001,15 @@ export function createAngleLine(opt) {
         if (!armed && armedish && st.disarmBy !== 'easy-landed') { r.offT += c.dt; if (cf & 4) r.offBedT += c.dt; }
         if (rampTop != null && (r.top0 == null || g === rampG)) { if (r.top0 == null) r.top0 = rampTop; if (r.topMin == null || rampTop < r.topMin) r.topMin = rampTop; }
       }
-    } else if (st.ride) { const r = st.ride; st.ride = null; r.exit = { armed, clr: s.clearance != null ? s.clearance : 1, spd }; finishRide(r, t, running); }
+    } else if (st.ride) {
+      const r = st.ride; st.ride = null;
+      r.exit = { armed, clr: s.clearance != null ? s.clearance : 1, spd };
+      if (exitOk) { r.outOk = true; finishRide(r, t, running); }
+      else st.rideEnd = { r, lastOn: Math.max(st.lastRamp, st.lastOver || -1e9) };
+    }
 
     // ---- Perch (createPerch above: settled contact on a pad, any throttle)
-    if (o.perchOn !== false) perch.step(Object.assign({}, c, { sample: Object.assign({}, s, { contactFlags: cf }) }), B, tags, (k, key, base, tt, p, note) => pay(k, key, base, tt, p, note), refuse, () => st.lastCrash);
+    if (o.perchOn !== false) perch.step(Object.assign({}, c, { sample: Object.assign({}, s, { contactFlags: cf }) }), B, tags, (k, key, base, tt, p, note) => pay(k, key, base, tt, p, note), refuse, () => st.lastCrash, repeat);
 
     // ---- Orbit (winds 360 beside one object; held on, then priced on the tightest 360 of the sweep)
     if (st.orbCd > 0) st.orbCd -= c.dt;
@@ -1025,26 +1084,28 @@ export function createAngleLine(opt) {
     for (const v of st.orb.values()) { v.hist.length = 0; v.acc = 0; }
     if (mr < w / 2 + ORBIT_CLEAR_M) return refuse('orbit', key, t, 'over the top, not round it (R ' + mr.toFixed(2) + ' m)');
     if (below < ORBIT_BELOW_FRAC) return refuse('orbit', key, t, 'above the top (' + Math.round(below * 100) + '% beside it)');
-    if (st.orbPaid.some((q) => Math.hypot(q[0] - cx, q[1] - cz) <= ORBIT_PLACE_M)) return refuse('orbit', key, t, 'same place again');
+    const pole = w <= ORBIT_POLE_W && mr <= ORBIT_POLE_R;
+    if (st.orbPaid.some((q) => Math.hypot(q[0] - cx, q[1] - cz) <= ORBIT_PLACE_M)) return repeat('orbit', key, t, 'same place again', pole ? { pole: 1 } : null);
     st.orbPaid.push([cx, cz]);
     const dec = ORBIT_DECAY[st.orbN++] || 0;
-    const pole = w <= ORBIT_POLE_W && mr <= ORBIT_POLE_R;
     let wk = 1; for (const [lim, k] of ORBIT_WIDE) if (mr <= lim) { wk = k; break; }
     const base = (oh.indoor ? ORBIT_PTS_IN : ORBIT_PTS) * wk * (pole ? ORBIT_POLE_MUL : 1) * dec;
     st.orbPaidAt.push({ g: bgrp[i], t });
     // The pass is the lap's own: its span and its end point (one pass, two elements: SAME_OBJ_S / SAME_OBJ_M).
     const end = seg[seg.length - 1];
-    if (st.orbPaidN >= ANGLE_ORBIT_PAID_MAX) refuse('orbit', key, t, 'orbit cap (' + ANGLE_ORBIT_PAID_MAX + ' paid a run)');
+    if (st.orbPaidN >= ANGLE_ORBIT_PAID_MAX) repeat('orbit', key, t, 'orbit cap (' + ANGLE_ORBIT_PAID_MAX + ' paid a run)', pole ? { pole: 1 } : null);
     else if (dec) {
       const row = payPass('orbit', key, base, t, 'R ' + mr.toFixed(2) + ' m @' + ms.toFixed(1) + (pole ? ' POLE' : '') + ' in ' + (end[0] - seg[0][0]).toFixed(1) + ' s', bgrp[i], seg[0][0], [end[5]], pole ? { pole: 1 } : null, end[0]);
       if (row && row.pts > 0) st.orbPaidN++;
-    } else refuse('orbit', key, t, 'orbits spent');
+    } else repeat('orbit', key, t, 'orbits spent', pole ? { pole: 1 } : null);
   }
   // Run end (finishRun, before its bank): what is still open pays now.
   function flush(t) {
+    decideHit();
     if (st.pend) { finishThread(st.pend, t, true); st.pend = null; }
     if (st.under) { const u = st.under; st.under = null; finishUnder(u, t, true); }
     if (st.skimHold) { const h = st.skimHold; st.skimHold = null; finishSkim(h, t, true); }
+    if (st.rideEnd) { const e = st.rideEnd; st.rideEnd = null; finishRide(e.r, t, true); }
     if (st.ride) { const r = st.ride; st.ride = null; finishRide(r, t, true); }
     if (st.orbHold) closeOrbit(t, true);
   }
@@ -1090,6 +1151,7 @@ export const ANGLE_POLE_ORBIT_POP = 'POLE ORBIT';
 // The old tricks still paid on Angle (ANGLE_OLD_PAY), by the name they pop.
 export const ANGLE_OLD_POPS = Object.freeze({ yawspin: 'YAW SPIN', cradle: 'CRADLE', dive: 'DIVE' });
 export const ANGLE_SPIN_AGAIN_POP = 'SPIN AGAIN +0';   // F1: a Yaw Spin past the limit
+export const ANGLE_AGAIN = ' AGAIN +0';               // any element this run already paid, or past its cap: NAME AGAIN +0
 export function angleRowName(row) {
   if (!row) return '';
   if (row.kind === 'thread') return ANGLE_THREAD_POPS[Math.min(2, Math.max(1, row.vols || 1) - 1)];
@@ -1100,4 +1162,5 @@ export function angleRowName(row) {
 // In free flight the name alone: no points without a run.
 export function angleOldName(id) { return ANGLE_OLD_POPS[id] || String(id).toUpperCase(); }
 export function angleRowPop(row) { return angleRowName(row) + ' +' + Math.round((row && row.pts) || 0); }
+export function angleAgainPop(row) { return angleRowName(row) + ANGLE_AGAIN; }
 export function angleOldPop(id, pts) { return angleOldName(id) + ' +' + Math.round(pts || 0); }

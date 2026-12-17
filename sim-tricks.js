@@ -12,8 +12,8 @@
 // nothing). Do not change flight physics.
 import {
   createAngleLine, ANGLE_CORE, ANGLE_OLD_PAY, ANGLE_YAWSPIN_PER_RUN, ANGLE_DT_FALLBACK, ANGLE_SPIN_AGAIN_POP,
-  angleRowPop, angleRowName, angleOldPop, angleOldName, underNeverBoxes,
-} from './sim-angle-line.js?v=9a126fc6ead6';
+  angleRowPop, angleRowName, angleOldPop, angleOldName, angleAgainPop, underNeverBoxes,
+} from './sim-angle-line.js?v=27060ff3b4d5';
 
 export const TRICKS_KEY = 'quadmathSimTricks';
 // 2 (2026-11-14): a gap no longer scores. Bests saved under an older version
@@ -4190,6 +4190,8 @@ export function createTricks(opts) {
       if (run.state === 'running') run.score += pts;
       pushPop(angleRowPop(row), nowFn(), row.mul);
     },
+    // A repeat, or past a cap: called for no points (ruled 2026-12-17: no silent refusals).
+    onAgain: (row) => pushPop(angleAgainPop(row), nowFn(), 0),
   });
   // Free flight in Angle on the bf core (setAngleFlight, from the page): the
   // same elements are called, by name and for no points, so a pilot with no run
@@ -4205,6 +4207,7 @@ export function createTricks(opts) {
     nearAuthored,
     underNever: (m) => underNeverBoxes(m, ao.underNever),
     onPay: (pts, kind, row) => pushPop(angleRowName(row), nowFn(), 0),
+    onAgain: (row) => pushPop(angleRowName(row), nowFn(), 0),
   });
   // Armed with no run live, what starts one (setNoRun, from the page): the
   // run's line says it until it is done.
