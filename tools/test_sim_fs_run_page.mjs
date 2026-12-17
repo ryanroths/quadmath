@@ -479,6 +479,9 @@ test('upright on the touch sticks, a phone at 360x677 (Ryan\'s S25+), 375x667, 3
     await P.until(`!document.body.classList.contains('menu-open') && window._sim.map() === 'rig'`, 15000, 'flying the Rig');
     await P.evaluate(PORT);
     await P.evaluate(`${RUN}.then(() => true)`);
+    // The call's name fades in over 90 ms from opacity 0 (sim-tricks.js
+    // HUD_CSS): a slow runner read it before the fade had painted. No fade here.
+    await P.evaluate(`(() => { const s = document.createElement('style'); s.textContent = '#trickPop{transition:none!important}'; document.head.append(s); return true; })()`);
     const fails = [];
     const st = async () => JSON.parse(await P.evaluate(`JSON.stringify(window.__pt.state())`));
     const ev = async (expr) => JSON.parse(await P.evaluate(`JSON.stringify(${expr})`));
