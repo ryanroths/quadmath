@@ -135,6 +135,11 @@ export const PASS_MEMORY = 20;                     // recent passes kept for the
 export const ORBIT_BAND_M = 0.5;                   // an Orbit object counts while the quad is within 0.5 m of its height range
 export const CIRCLING_RECENT_S = 1.0;              // the wound test reads an orbit track updated in the last 1 s
 export const ROOFED_GAP_M = 0.3;                   // a slide with a slice > 0.3 m over another (the tube) is roofed: no fly-over Slide
+// The tube (ruled 2026-12-17): one pass through a roofed slide pays one thing. Ride the bed = the Slide; fly clean
+// through = its gaps (Thread); touch-and-go (the bed touched, no Slide paid) = the lower of the gaps and SLIDE DOWN.
+// A gap volume inside it (on x/z over a slice, its bottom within TUBE_VOL_M of the slice's top) is held until the
+// quad has been out of the tube's footprint (+TUBE_OUT_M) for the slide's latch and exit window, then priced.
+export const TUBE_VOL_M = 1.0, TUBE_OUT_M = 0.3;
 export const SLIDE_TOP_TOL_M = 0.05;               // slice top under the quad: within 5 cm above it still counts as under
 export const VZ_WINDOW_S = 0.1;                    // the floor-hit vz is the min over the 0.1 s before the contact
 export const BOX_HISTORY_S = 4;                    // box-contact times kept for the hit refusals
@@ -515,7 +520,7 @@ export function createAngleLine(opt) {
   const log = [];
   const shaper = createShaper(o.shape || SHAPE);
   const perch = createPerch({ perches: o.perches, start: o.start });
-  let memoCols = null, memoMap = null, memoN = -1, B = null, tags = null, grp = null, bgrp = null, orbC = null, roofed = null, memoGaps = null, chain = null;
+  let memoCols = null, memoMap = null, memoN = -1, B = null, tags = null, grp = null, bgrp = null, orbC = null, roofed = null, memoGaps = null, chain = null, tubeOf = null, tubeBox = null;
   let never = null, gapOver = null, overGapG = null, skimSurf = null, slab = null;
   const st = {};
   let rowId = 0, builds = 0;
@@ -538,6 +543,7 @@ export function createAngleLine(opt) {
     st.under = null; st.underPaid = Object.create(null); st.underN = 0;
     st.skimT = 0; st.skimOff = 0; st.skimCd = 0; st.skimFace = Object.create(null); st.skimN = 0; st.skimHold = null;
     st.ride = null; st.rideEnd = null; st.slidePaid = Object.create(null);
+    st.tubeHold = null; st.tubeBed = Object.create(null); st.tubeSlide = Object.create(null);
     st.orb = new Map(); st.orbHold = null; st.orbPaid = []; st.orbN = 0; st.orbPaidN = 0; st.orbCd = 0; st.orbPaidAt = []; st.skimRamp = 0; st.skimT0 = 0;
     st.lastCrash = -1e9; st.vzH = []; st.wasArmed = false; st.disarmAt = null; st.boxT = []; st.called = Object.create(null); st.hitC = null; st.pv = null; st.lastRamp = -1e9; st.wasFloor = false; st.lastFloor = -1e9;
     st.t = 0; st.recent = []; st.passes = [];
@@ -607,6 +613,22 @@ export function createAngleLine(opt) {
         }
         if (s.size) gapOver[g.name] = s;
       }
+      // The tube: each roofed slide's footprint, and the gap volumes inside it.
+      tubeOf = Object.create(null); tubeBox = new Map();
+      for (let i = 0; i < B.length; i++) {
+        if (tags[i] !== 'rampProxy' || !roofed.has(grp[i])) continue;
+        const b = B[i], q = tubeBox.get(grp[i]);
+        if (!q) tubeBox.set(grp[i], [b[0], b[2], b[3], b[5]]);
+        else { q[0] = Math.min(q[0], b[0]); q[1] = Math.min(q[1], b[2]); q[2] = Math.max(q[2], b[3]); q[3] = Math.max(q[3], b[5]); }
+      }
+      for (const g of gaps || []) {
+        const v = [g.min.x / ws, g.min.y / ws, g.min.z / ws, g.max.x / ws, g.max.y / ws, g.max.z / ws];
+        for (let i = 0; i < B.length && tubeOf[g.name] == null; i++) {
+          if (tags[i] !== 'rampProxy' || !roofed.has(grp[i])) continue;
+          const b = B[i];
+          if (Math.min(v[3], b[3]) - Math.max(v[0], b[0]) > OVERLAP_TOL_M && Math.min(v[5], b[5]) - Math.max(v[2], b[2]) > OVERLAP_TOL_M && v[1] >= b[4] - OVERLAP_TOL_M && v[1] - b[4] <= TUBE_VOL_M) tubeOf[g.name] = grp[i];
+        }
+      }
     }
   }
   // M2: the Skim surface of box i on side ('x-' .. 'z+'): its coplanar group joined within SKIM_JOIN_M, keyed by
@@ -670,6 +692,43 @@ export function createAngleLine(opt) {
     if (!quiet && o.onAgain) o.onAgain(row);
   }
   function flowReset(t, why) { emit({ t: +t.toFixed(2), kind: 'reset', key: why, note: why }); }
+  // The tube group of a thread pass (all its volumes inside one roofed slide), or null.
+  function tubeGroup(p) {
+    if (!tubeOf) return null;
+    let g = null;
+    for (const n of p.names) { const q = tubeOf[n]; if (q == null || (g != null && q !== g)) return null; g = q; }
+    return g;
+  }
+  // The held tube pass, priced: ridden (a Slide paid or called on it since the pass began) = the Slide alone;
+  // the bed touched = the gaps, up to SLIDE_FLY in all; clean = the gaps as they are.
+  function resolveTube(t) {
+    const h = st.tubeHold; st.tubeHold = null;
+    if (!h) return;
+    const since = h.t0 - SAME_OBJ_S;
+    const ridden = (st.tubeSlide[h.g] ?? -1e9) >= since;
+    const touched = (st.tubeBed[h.g] ?? -1e9) >= since;
+    let left = SLIDE_FLY;
+    for (const p of h.ps) {
+      p.tube = true;
+      if (ridden) { refuse('thread', p.names.join('+'), t, 'tube ridden: the Slide pays the pass'); continue; }
+      if (touched) {
+        if (left <= 1e-9) { refuse('thread', p.names.join('+'), t, 'tube touch-and-go: SLIDE DOWN reached'); continue; }
+        p.cap = left; st.capUsed = 0;
+        finishThread(p, t, true);
+        left -= st.capUsed;
+      } else finishThread(p, t, true);
+    }
+  }
+  function tubeStep(px, pz, cf, rampG, t) {
+    if (!tubeBox) return;
+    if ((cf & 4) && rampG >= 0 && tubeBox.has(rampG)) st.tubeBed[rampG] = t;
+    const h = st.tubeHold;
+    if (!h) return;
+    const q = tubeBox.get(h.g);
+    if (px >= q[0] - TUBE_OUT_M && px <= q[2] + TUBE_OUT_M && pz >= q[1] - TUBE_OUT_M && pz <= q[3] + TUBE_OUT_M) h.lastIn = t;
+    const live = (st.ride && st.ride.g === h.g) || (st.rideEnd && st.rideEnd.r.g === h.g);
+    if (!live && t - h.lastIn >= SLIDE_LATCH_S + RIDE_EXIT_WIN_S - 1e-9) resolveTube(t);
+  }
   // A candidate hit, decided: a hard hit (dated at its contact) if it cost HIT_DV, else a brush.
   function decideHit() {
     const h = st.hitC; st.hitC = null;
@@ -725,6 +784,13 @@ export function createAngleLine(opt) {
   function finishThread(p, now, running) {
     if (!running) return;
     const lab = p.names.join('+');
+    // The tube: held to the pass's end (tubeStep), then priced once.
+    const tg = p.tube ? null : tubeGroup(p);
+    if (tg != null) {
+      if (!st.tubeHold || st.tubeHold.g !== tg) { if (st.tubeHold) resolveTube(now); st.tubeHold = { g: tg, t0: p.first, lastIn: now, ps: [] }; }
+      st.tubeHold.ps.push(p);
+      return;
+    }
     if (st.boxT.some((x) => x >= p.first - CLEAN_S && x <= p.last + CLEAN_S)) return refuse('thread', lab, now, 'scraped');
     if (st.lastCrash >= p.first - CLEAN_S) return refuse('thread', lab, now, 'crash');
     const ch = [...new Set(p.names.map((n) => chain[n] || n))];
@@ -739,6 +805,7 @@ export function createAngleLine(opt) {
     const nv = p.names.length;
     const m = nv >= 3 ? THREAD_MERGE3 : nv === 2 ? THREAD_MERGE2 : 1;
     let val = base * m * dec, note = 'opening ' + p.side.toFixed(2) + ' m, ' + nv + ' vol';
+    if (p.cap != null) { val = Math.min(val, p.cap); note += ', tube touch-and-go (the lower of the gaps and SLIDE DOWN)'; st.capUsed = val; }
     // F3: a volume under an object: this pass's Thread total vs its Under, the larger.
     const gs = new Set(); for (const n of p.names) if (gapOver && gapOver[n]) for (const g of gapOver[n]) gs.add(g);
     if (gs.size) {
@@ -834,6 +901,7 @@ export function createAngleLine(opt) {
     const typ = out ? 'ride' : bed && !flown ? 'sit' : 'fly';
     const val = typ === 'ride' ? SLIDE_RIDE : typ === 'sit' ? SLIDE_SIT : SLIDE_FLY;
     const had = st.slidePaid[g] || 0;
+    if (tubeBox && tubeBox.has(g)) st.tubeSlide[g] = t;   // ridden (paid or again): the tube pass is the Slide's
     if (had >= val) return repeat('slide', key, t, 'same slide again (' + typ + ')', { sub: typ });
     st.slidePaid[g] = val;
     pay('slide', key, val - had, t, r.pos, (typ === 'ride' ? 'ridden out ' : typ === 'sit' ? 'sat down ' : 'flown down ') + r.net.toFixed(1) + ' m along, drop ' + drop.toFixed(1) + (r.easyT > 0 ? ', disarmed ' + r.easyT.toFixed(2) + ' s' : '') + (r.exit ? ', exit ' + r.exit.spd.toFixed(1) + ' m/s clr ' + r.exit.clr.toFixed(2) : '') + (had ? ' (upgrade of ' + had + ')' : ''), { sub: typ });
@@ -1008,6 +1076,8 @@ export function createAngleLine(opt) {
       else st.rideEnd = { r, lastOn: Math.max(st.lastRamp, st.lastOver || -1e9) };
     }
 
+    tubeStep(px, pz, cf, rampG, t);
+
     // ---- Perch (createPerch above: settled contact on a pad, any throttle)
     if (o.perchOn !== false) perch.step(Object.assign({}, c, { sample: Object.assign({}, s, { contactFlags: cf }) }), B, tags, (k, key, base, tt, p, note) => pay(k, key, base, tt, p, note), refuse, () => st.lastCrash, repeat);
 
@@ -1107,6 +1177,7 @@ export function createAngleLine(opt) {
     if (st.skimHold) { const h = st.skimHold; st.skimHold = null; finishSkim(h, t, true); }
     if (st.rideEnd) { const e = st.rideEnd; st.rideEnd = null; finishRide(e.r, t, true); }
     if (st.ride) { const r = st.ride; st.ride = null; finishRide(r, t, true); }
+    resolveTube(t);
     if (st.orbHold) closeOrbit(t, true);
   }
   // The map's one-time work (prep: the colliders' groups, slabs, gap passes; the perch pads; the Skim surfaces),
