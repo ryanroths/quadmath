@@ -112,6 +112,11 @@ export async function ownerOn(input, opts = {}) {
   const S = SLIDES.open, slide = () => [...S.to.slice(1), land('down on the bed', S.on), ride(S, 0), S.off];
   return fly(W.pg, { segments: [ARM, hold('up in Acro', 700, 1.2), mode('angle'), hold('in Angle', 600, 1.2), ...slide(), OVER_LAWN, LAWN, idle('sit', 1500), { ...ARM, name: 'again' }, ...slide()] }, { maxS: 90, sampleEvery: 5, input, pageMode: 'acro', radioMode: 'acro', ...opts });
 }
+// The gap flight, flown once a run's 60 s are up with no landing between.
+export async function afterOn(input, opts = {}) {
+  W.pg = W.pg || await loadWorld('playground');
+  return fly(W.pg, { segments: [ARM, hold('the run', 61500, 1.2), ...FLIGHTS.gap.segs().slice(1)] }, { maxS: 90, sampleEvery: 5, input, ...opts });
+}
 export async function startOn(name, input, opts = {}) {
   W.pg = W.pg || await loadWorld('playground');
   const acro = name.startsWith('Acro'), m = acro ? { pageMode: 'acro', radioMode: 'acro' } : {};

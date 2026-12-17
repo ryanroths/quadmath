@@ -709,6 +709,28 @@ test('sim.html: on a radio\'s switches a run ended in the air waits for a landin
   }
 });
 
+test('sim.html: on a radio\'s switches, down on its back and disarmed is no landing: no run in the crash flip\'s hop; upright again, one', () => {
+  const p = packRun();
+  p.page.core = { kind: 'bf', radioArmOn: false };
+  p.step(160); p.runOut(); p.step(16);
+  p.page.air = false; p.page.upZ = -0.9; p.page.cs.armed = false; p.step(1000);
+  p.page.cs.armed = true; p.page.air = true; p.page.upZ = -0.04; p.step(112);
+  assert.equal(p.tricks.runState(), 'idle', 'the flip off the ground');
+  assert.equal(p.tricks.runHudLine(), 'NO RUN · LAND TO START');
+  p.page.air = false; p.page.upZ = 1; p.step(600);
+  p.page.air = true; p.step(16);
+  assert.equal(p.tricks.runState(), 'running', 'landed upright, then off');
+});
+
+test('sim.html: landed armed after a run, the line never says NO RUN on the way to the next', () => {
+  const p = packRun();
+  p.step(160); p.runOut(); p.step(16);
+  p.page.air = false;
+  const lines = new Set();
+  for (let i = 0; i < 60; i++) { p.step(16); lines.add(p.tricks.runHudLine().replace(/[\d,]+/g, 'n')); }
+  assert.deepEqual([...lines], ['RUN n · LAND TO GO AGAIN', 'BRONZE AT n']);
+});
+
 test('sim.html: the no-run line: in the air wherever a landing starts a run; nothing disarmed, in a run, before the first takeoff, in 3D, or in Angle on the js core', () => {
   const line = (p) => p.tricks.runHudLine();
   const held = (page) => { const p = packRun({ page }); p.page.air = true; p.page.rest = false; p.heldStart.on = true; p.step(16); return p; };

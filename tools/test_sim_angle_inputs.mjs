@@ -7,7 +7,7 @@
 //   node --test tools/test_sim_angle_inputs.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { FLIGHTS, COLUMNS, flyOn, cell, RUN_STARTS, START_COLUMNS, startOn, startCell, freeOn, ownerOn } from './angle_input_matrix.mjs';
+import { FLIGHTS, COLUMNS, flyOn, cell, RUN_STARTS, START_COLUMNS, startOn, startCell, freeOn, ownerOn, afterOn } from './angle_input_matrix.mjs';
 
 const PAYS = {
   'slide ride, idle (open)': 'pays +60 ride',
@@ -90,6 +90,7 @@ for (const name of Object.keys(FLIGHTS).filter((n) => FLIGHTS[n].kind !== 'flow'
     for (const col of ['touch', 'switches']) {
       const run = await flyOn(name, ...COLUMNS[col]), free = await freeOn(name, ...COLUMNS[col]);
       assert.equal(free.runs.length, 0, col);
+      assert.deepEqual([free.runScore, free.session], [0, 0], col + ': no points, run or session');
       assert.ok(free.pops.length > 0, col + ': called');
       assert.deepEqual(free.pops.map((p) => p.name), run.pops.map((p) => p.name.replace(/ \+\d+$/, '')), col);
     }
@@ -109,4 +110,11 @@ test('the owner\'s flight: Acro to Angle in the air, a slide called with no run 
 test('no run live, the same slide twice: called each time (a run pays it once)', async () => {
   const r = await ownerOn('switches', { noRun: true });
   assert.deepEqual([r.runs.length, r.pops.filter((p) => /SLIDE/.test(p.name)).map((p) => p.name)], [0, ['SLIDE RIDE', 'SLIDE RIDE']]);
+});
+
+test('after the 60 s, still up: an element is called by name, the run\'s score as it was', async () => {
+  for (const col of ['touch', 'switches']) {
+    const r = await afterOn(...COLUMNS[col]);
+    assert.deepEqual([r.runs.length, r.runState, r.runScore, r.pops.map((p) => p.name)], [1, 'done', 0, ['GAP', 'GAP']], col);
+  }
 });

@@ -13,7 +13,7 @@
 import {
   createAngleLine, ANGLE_CORE, ANGLE_OLD_PAY, ANGLE_YAWSPIN_PER_RUN, ANGLE_DT_FALLBACK, ANGLE_SPIN_AGAIN_POP,
   angleRowPop, angleRowName, angleOldPop, angleOldName, underNeverBoxes,
-} from './sim-angle-line.js?v=f9f79d6e7d41';
+} from './sim-angle-line.js?v=9a126fc6ead6';
 
 export const TRICKS_KEY = 'quadmathSimTricks';
 // 2 (2026-11-14): a gap no longer scores. Bests saved under an older version
@@ -4488,6 +4488,7 @@ export function createTricks(opts) {
     aline.reset();
     clearPops();
     run.angle = boardMode(key) === 'angle' && !!opts && opts.core === ANGLE_CORE;
+    if (run.angle) det.gapVols = null; // a gap entered before the run is no pass in it
     run.state = 'running';
     run.t = 0;
     run.score = 0;

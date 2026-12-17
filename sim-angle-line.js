@@ -509,10 +509,13 @@ export function createAngleLine(opt) {
   // o.free: free flight, where an element is called every time it is flown.
   // A run's limits (once a key, the decays, the caps) start over with each.
   function again() {
-    if (!o.free || !st.dirty) return;
+    if (!o.free) return;
+    // A close pass once it has left the wall: one long pass is one call.
+    if (!st.skimT0 && !st.skimHold) { st.skimFace = Object.create(null); st.skimN = 0; }
+    if (!st.dirty) return;
     st.dirty = false;
     st.paidChain = Object.create(null); st.famN = Object.create(null);
-    st.underPaid = Object.create(null); st.underN = 0; st.skimFace = Object.create(null); st.skimN = 0;
+    st.underPaid = Object.create(null); st.underN = 0;
     st.slidePaid = Object.create(null); st.orbPaid = []; st.orbN = 0; st.orbPaidN = 0;
     perch.again(); shaper.reset();
     if (log.length > FREE_LOG_ROWS) log.splice(0, log.length - FREE_LOG_ROWS);

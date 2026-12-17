@@ -61,7 +61,7 @@ function mk(opt = {}) {
   const mapId = opt.map || 'playground', M = MAPS[mapId];
   const A = L.createAngleLine({
     proxFace: T.proxFace, nearAuthored, perches: opt.perches, start: () => null,
-    underNever: opt.noNever ? null : (m) => L.underNeverBoxes(m, NEVER_LISTS), onPay: () => {},
+    underNever: opt.noNever ? null : (m) => L.underNeverBoxes(m, NEVER_LISTS), onPay: () => {}, free: !!opt.free,
   });
   if (opt.warm) A.warm(M.colliders, M.gaps, mapId, ws);
   let t = 0, prev = null;
@@ -1044,4 +1044,31 @@ test('the Angle board key carries SCORE_VER; Acro keys do not', () => {
   assert.equal(T.recordRun(s, T.runBoardKey('playground', 'deadbeef', 65, 'angle', 9), 130), true, 'a key the store keeps');
   assert.deepEqual({ playground: [...T.medalLines('playground', 'angle')], rig: [...T.medalLines('rig', 'angle')], depot: [...T.medalLines('depot', 'angle')], house: [...T.medalLines('house', 'angle')], bando: [...T.medalLines('bando', 'angle')] },
     { playground: [130, 275, 400], rig: [110, 400, 500], depot: [80, 375, 450], house: [80, 425, 575], bando: [100, 475, 575] });
+});
+
+test('free flight: one unbroken pass along a wall is one CLOSE PASS, not one every 2.5 s; a second pass of it is called again', () => {
+  const R = mk({ free: true }), one = () => { R.path([[-18, 0.5, -14.6], [14, 0.5, -14.6]], 4); R.hold(14, 0.8, -10, 1.5); };
+  one();
+  assert.equal(paid(R.A, 'skim').length, 1, JSON.stringify(R.A.log()));
+  one();
+  assert.equal(paid(R.A, 'skim').length, 2);
+});
+
+test('a gap entered in free flight, landed in and left in a run is no pass in it; flown whole after, it pays', () => {
+  let now = 0, p = null;
+  const M = MAPS.depot, tr = T.createTricks({ document: null, storage: memStore(), muted: () => true, now: () => now, runs: true, angle: ANGLE });
+  tr.setActive(true, 'depot'); tr.setAngleFlight(true);
+  const go = (q, o = {}) => {
+    const v = p ? q.map((c, i) => (c - p[i]) / dt) : [0, 0, 0]; p = q; now += dt;
+    tr.step({ qx: 0, qy: 0, qz: 0, qw: 1, ox: 0, oy: 0, oz: 0, wx: q[0] * ws, wy: q[1] * ws, wz: q[2] * ws, alt: q[1], speed: Math.hypot(...v), vx: -v[2], vy: -v[0], vz: v[1], clearance: o.clr != null ? o.clr : q[1],
+      throttle: 0.5, armed: true, colliders: M.colliders, ws, gaps: M.gaps, frameW: 0.09, contactFlags: o.cf || 0 }, dt);
+  };
+  const line = (b, v) => { const a = p, n = Math.max(1, Math.round(Math.hypot(...b.map((c, i) => c - a[i])) / v / dt)); for (let k = 1; k <= n; k++) go(a.map((c, i) => c + (b[i] - c) * k / n)); };
+  const sit = (s, o) => { for (let k = 0; k < s / dt; k++) go(p.slice(), o); };
+  go([7, 0.5, -3.94]); line([9, 0.5, -3.94], 3); line([9, 0.012, -3.94], 1); sit(0.7, { cf: 1, clr: 0 });
+  assert.ok(tr.beginRun(T.runBoardKey('depot', 'abcdef1', 65, 'angle', 9), { core: 'bf' }) && tr.angleRun());
+  line([9, 0.5, -3.94], 1); line([12, 0.5, -3.94], 4); sit(1.2);
+  assert.equal(tr.runScore(), 0, 'half a gap: ' + JSON.stringify(tr.angleLog()));
+  line([7, 0.5, -3.94], 4); sit(1.2);
+  assert.ok(tr.runScore() > 0, 'the whole of it');
 });

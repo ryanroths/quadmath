@@ -2014,7 +2014,7 @@ import {
 import {
   TRICKS_KEY, createTricks, trickLineupText,
   MEDAL_NAMES, medalRank, nextMedal, geoHash, runBoardKey, medalKey, formatScoreFull,
-} from "./sim-tricks.js?v=23ab5cd9259a";
+} from "./sim-tricks.js?v=34d7ad18a4d8";
 import {
   DAILY_KEY, DAILY_LINE_KEY, BOARD_KEY, SKIN_KEY, SHARE_PREFIX as QM2_PREFIX, DUEL_KIND,
   utcDateId, utcWeekId, dailyTrackFor, weeklyTrackFor, trackFromRetentionId,
@@ -5457,7 +5457,6 @@ function fsRunTick(ms){
     }
   }
   fsRunShow();
-  tricks.setNoRun(noRunWhy());
   if(tricks.runState()==='idle'){
     // No medal line in Angle on the js core (no run begins there); the core
     // in the cache key, so it fills in once Betaflight loads.
@@ -5531,9 +5530,11 @@ function fsPackTick(ms){
       else fsRun.staleWhy=fsRun.downOff||easyArmed?'rest':easy?'throttle':'armed';
     }
   }
-  if(heldStart.landMs>=FS_READY_LAND_MS)fsRun.landed=true;
+  // Upright only: a disarm on its back is no landing (a crash flip's hop began a run).
+  if(heldStart.landMs>=FS_READY_LAND_MS&&bodyUpZ(cs.quaternion)>=LANDED_UP_Z)fsRun.landed=true;
   if(cs.armed&&inTheAir()){packFlown=true;packCore=core;fsRun.landed=false;}
   fsRun.stale=packFlown&&core.kind==='bf'&&!(!easyMode()&&fsRun.landed);
+  if(tricks.isActive()&&!(coach&&coach.isActive()))tricks.setNoRun(noRunWhy());
 }
 // Armed with no run live where a landing starts one: what to do, on the line
 // the run's clock takes (sim-tricks.js runLine, NO RUN · LAND TO START), until
@@ -14329,7 +14330,7 @@ window._tricks=tricks;
 // the file is never fetched.
 try{
   if(new URLSearchParams(location.search).get('tricks')==='debug'){
-    import('./sim-tricks-debug.js?v=2a8abf4a6fba').then((m)=>{
+    import('./sim-tricks-debug.js?v=42195d28b599').then((m)=>{
       trickDebug=m.createTrickDebug({document,tricks,now:()=>performance.now()*0.001,info:()=>({core:cs.kind,map:currentMap,camDeg:CFG.camDeg})});
       window._trickDebug=trickDebug;
       trickDebug.paint();

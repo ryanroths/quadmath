@@ -444,7 +444,7 @@ export async function fly(W, script, opts = {}) {
     if (idle && tricks.runState() === 'running') { runBegan = { t: simMs / 1000, ok: true, key: page.fsKey(page.fsMode()), angle: tricks.angleRun() }; runs.push(runBegan); note('run-begin', runBegan); }
     if (!seg && !segs.length) break;
   }
-  return { samples, events, pops, runs, runState: tricks.runState(), angle: tricks.angleLog(), runScore: tricks.runScore(), runBegan, hullBelow, hover: pilot.hover };
+  return { samples, events, pops, runs, runState: tricks.runState(), angle: tricks.angleLog(), runScore: tricks.runScore(), session: tricks.session(), runBegan, hullBelow, hover: pilot.hover };
 }
 
 // The round-4 perch flight (understand/matrix.mjs): from the start pad up and over to the perch, down
