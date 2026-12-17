@@ -618,15 +618,19 @@ export function createAngleLine(opt) {
       for (let i = 0; i < B.length; i++) {
         if (tags[i] !== 'rampProxy' || !roofed.has(grp[i])) continue;
         const b = B[i], q = tubeBox.get(grp[i]);
-        if (!q) tubeBox.set(grp[i], [b[0], b[2], b[3], b[5]]);
-        else { q[0] = Math.min(q[0], b[0]); q[1] = Math.min(q[1], b[2]); q[2] = Math.max(q[2], b[3]); q[3] = Math.max(q[3], b[5]); }
+        if (!q) tubeBox.set(grp[i], [b[0], b[2], b[3], b[5], b[1], b[4]]);
+        else { q[0] = Math.min(q[0], b[0]); q[1] = Math.min(q[1], b[2]); q[2] = Math.max(q[2], b[3]); q[3] = Math.max(q[3], b[5]); q[4] = Math.min(q[4], b[1]); q[5] = Math.max(q[5], b[4]); }
       }
       for (const g of gaps || []) {
         const v = [g.min.x / ws, g.min.y / ws, g.min.z / ws, g.max.x / ws, g.max.y / ws, g.max.z / ws];
         for (let i = 0; i < B.length && tubeOf[g.name] == null; i++) {
           if (tags[i] !== 'rampProxy' || !roofed.has(grp[i])) continue;
           const b = B[i];
-          if (Math.min(v[3], b[3]) - Math.max(v[0], b[0]) > OVERLAP_TOL_M && Math.min(v[5], b[5]) - Math.max(v[2], b[2]) > OVERLAP_TOL_M && v[1] >= b[4] - OVERLAP_TOL_M && v[1] - b[4] <= TUBE_VOL_M) tubeOf[g.name] = grp[i];
+          if (!(Math.min(v[3], b[3]) - Math.max(v[0], b[0]) > OVERLAP_TOL_M && Math.min(v[5], b[5]) - Math.max(v[2], b[2]) > OVERLAP_TOL_M && v[1] >= b[4] - OVERLAP_TOL_M && v[1] - b[4] <= TUBE_VOL_M)) continue;
+          // ...and under the roof: a slice of the same tube over it (a gate on the roof is not in the tube).
+          let roofed1 = false;
+          for (let k = 0; k < B.length && !roofed1; k++) { const c = B[k]; if (k !== i && grp[k] === grp[i] && c[1] >= v[4] - OVERLAP_TOL_M && Math.min(v[3], c[3]) - Math.max(v[0], c[0]) > OVERLAP_TOL_M && Math.min(v[5], c[5]) - Math.max(v[2], c[2]) > OVERLAP_TOL_M) roofed1 = true; }
+          if (roofed1) tubeOf[g.name] = grp[i];
         }
       }
     }
@@ -719,13 +723,13 @@ export function createAngleLine(opt) {
       } else finishThread(p, t, true);
     }
   }
-  function tubeStep(px, pz, cf, rampG, t) {
+  function tubeStep(px, py, pz, cf, rampG, t) {
     if (!tubeBox) return;
     if ((cf & 4) && rampG >= 0 && tubeBox.has(rampG)) st.tubeBed[rampG] = t;
     const h = st.tubeHold;
     if (!h) return;
     const q = tubeBox.get(h.g);
-    if (px >= q[0] - TUBE_OUT_M && px <= q[2] + TUBE_OUT_M && pz >= q[1] - TUBE_OUT_M && pz <= q[3] + TUBE_OUT_M) h.lastIn = t;
+    if (px >= q[0] - TUBE_OUT_M && px <= q[2] + TUBE_OUT_M && pz >= q[1] - TUBE_OUT_M && pz <= q[3] + TUBE_OUT_M && py >= q[4] - TUBE_OUT_M && py <= q[5] + TUBE_OUT_M) h.lastIn = t;
     const live = (st.ride && st.ride.g === h.g) || (st.rideEnd && st.rideEnd.r.g === h.g);
     if (!live && t - h.lastIn >= SLIDE_LATCH_S + RIDE_EXIT_WIN_S - 1e-9) resolveTube(t);
   }
@@ -787,12 +791,15 @@ export function createAngleLine(opt) {
     // The tube: held to the pass's end (tubeStep), then priced once.
     const tg = p.tube ? null : tubeGroup(p);
     if (tg != null) {
+      // Judged for a scrape or crash now, as any pass is at its end; held only for what it pays.
+      if (st.boxT.some((x) => x >= p.first - CLEAN_S && x <= p.last + CLEAN_S)) return refuse('thread', lab, now, 'scraped');
+      if (st.lastCrash >= p.first - CLEAN_S) return refuse('thread', lab, now, 'crash');
       if (!st.tubeHold || st.tubeHold.g !== tg) { if (st.tubeHold) resolveTube(now); st.tubeHold = { g: tg, t0: p.first, lastIn: now, ps: [] }; }
       st.tubeHold.ps.push(p);
       return;
     }
-    if (st.boxT.some((x) => x >= p.first - CLEAN_S && x <= p.last + CLEAN_S)) return refuse('thread', lab, now, 'scraped');
-    if (st.lastCrash >= p.first - CLEAN_S) return refuse('thread', lab, now, 'crash');
+    if (!p.tube && st.boxT.some((x) => x >= p.first - CLEAN_S && x <= p.last + CLEAN_S)) return refuse('thread', lab, now, 'scraped');
+    if (!p.tube && st.lastCrash >= p.first - CLEAN_S) return refuse('thread', lab, now, 'crash');
     const ch = [...new Set(p.names.map((n) => chain[n] || n))];
     const fresh = ch.filter((c) => !st.paidChain[c]);
     if (!fresh.length) return repeat('thread', lab, now, 'same gate again', { vols: p.names.length });
@@ -1057,7 +1064,8 @@ export function createAngleLine(opt) {
     if (st.rideEnd) {
       const e = st.rideEnd;
       if (!onRamp && exitOk && !e.r.outOk) { e.r.outOk = true; e.r.exit = { armed, clr: s.clearance != null ? s.clearance : 1, spd }; }
-      if (onRamp || e.r.outOk || t - e.lastOn >= SLIDE_LATCH_S + RIDE_EXIT_WIN_S - 1e-9) { st.rideEnd = null; finishRide(e.r, t, running); }
+      // A contact being judged (st.hitC) holds the finish: a hard hit there voids the Slide.
+      if (!st.hitC && (onRamp || e.r.outOk || t - e.lastOn >= SLIDE_LATCH_S + RIDE_EXIT_WIN_S - 1e-9)) { st.rideEnd = null; finishRide(e.r, t, running); }
     }
     if (onRamp) {
       const g = overG >= 0 ? overG : ((cf & 4) && rampG >= 0 ? rampG : -1);
@@ -1074,11 +1082,11 @@ export function createAngleLine(opt) {
     } else if (st.ride) {
       const r = st.ride; st.ride = null;
       r.exit = { armed, clr: s.clearance != null ? s.clearance : 1, spd };
-      if (exitOk) { r.outOk = true; finishRide(r, t, running); }
+      if (exitOk && !st.hitC) { r.outOk = true; finishRide(r, t, running); }
       else st.rideEnd = { r, lastOn: Math.max(st.lastRamp, st.lastOver || -1e9) };
     }
 
-    tubeStep(px, pz, cf, rampG, t);
+    tubeStep(px, py, pz, cf, rampG, t);
 
     // ---- Perch (createPerch above: settled contact on a pad, any throttle)
     if (o.perchOn !== false) perch.step(Object.assign({}, c, { sample: Object.assign({}, s, { contactFlags: cf }) }), B, tags, (k, key, base, tt, p, note) => pay(k, key, base, tt, p, note), refuse, () => st.lastCrash, repeat);
