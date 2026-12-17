@@ -59,7 +59,7 @@ export function normalizeTouch(raw) {
   const mode = src.mode === 1 || src.mode === '1' ? 1 : 2;
   return {
     mode,
-    size: clamp(src.size, 64, 180),
+    size: clamp(src.size, 64, 168), // Tune's slider's top
     opacity: clamp(src.opacity, 0.2, 1),
     deadzone: clamp(src.deadzone, 0, 0.4),
     expo: clamp(src.expo, 0, 0.8),
