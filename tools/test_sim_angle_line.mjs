@@ -62,6 +62,7 @@ function mk(opt = {}) {
   const A = L.createAngleLine({
     proxFace: T.proxFace, nearAuthored, perches: opt.perches, start: () => null,
     underNever: opt.noNever ? null : (m) => L.underNeverBoxes(m, NEVER_LISTS), onPay: () => {}, free: !!opt.free,
+    onAgain: (row) => { if (opt.again) opt.again.push(L.angleAgainPop(row)); },
   });
   if (opt.warm) A.warm(M.colliders, M.gaps, mapId, ws);
   let t = 0, prev = null;
@@ -70,12 +71,15 @@ function mk(opt = {}) {
     t += dt;
     const spd = o.spd != null ? o.spd : prev ? Math.hypot(x - prev[0], y - prev[1], z - prev[2]) / dt : 0;
     const vz = prev ? (y - prev[1]) / dt : 0;
+    // opt.vel: the sample's velocity vector, from the positions (a hard hit reads its change at a contact).
+    const vel = opt.vel ? (prev ? [(x - prev[0]) / dt, (y - prev[1]) / dt, (z - prev[2]) / dt] : [0, 0, 0]) : null;
     prev = [x, y, z];
     T.scanClearance(x * ws, y * ws, z * ws, M.colliders, clr);
     A.step({
       t, dt, running: o.running !== false, indoor: T.mapIsIndoor(mapId), ev: null, mapId,
       sample: {
         ws, wx: x * ws, wy: y * ws, wz: z * ws, vz, speed: spd, contactFlags: o.cf || 0, armed: o.armed !== false, disarmBy: o.by || '',
+        ...(vel ? { vx: vel[0], vy: vel[1], vz: vel[2] } : {}),
         colliders: M.colliders, clearance: o.clearance === 'scan' ? Math.max(0, Math.min(y, clr.over / ws) - 0.03) : o.clearance != null ? o.clearance : Math.max(0, y - 0.03), gaps: M.gaps, qx: o.q || 0, qy: 0, ox: 0, oy: 0, oz: 0,
       },
       det: { gapFace: [], clr, angPassed: o.pass || null },
@@ -1073,4 +1077,82 @@ test('a gap entered in free flight, landed in and left in a run is no pass in it
   assert.equal(tr.runScore(), 0, 'half a gap: ' + JSON.stringify(tr.angleLog()));
   line([7, 0.5, -3.94], 4); sit(1.2);
   assert.ok(tr.runScore() > 0, 'the whole of it');
+});
+
+// ---- Ruled 2026-12-17: repeats are called, a brush is no hard hit, one tube pass pays one thing ----
+
+test('a long wall in a run: one CLOSE PASS, no AGAIN while the pass goes on; back on it after a break, CLOSE PASS AGAIN +0', () => {
+  const again = [];
+  const R = mk({ again }), one = () => { R.path([[-18, 0.5, -14.6], [14, 0.5, -14.6]], 4); R.hold(14, 0.8, -10, 1.5); };
+  one();   // the wall the free-flight test flies: 8 s along it
+  assert.equal(paid(R.A, 'skim').length, 1, JSON.stringify(R.A.log().filter((r) => r.kind === 'skim')));
+  assert.deepEqual(again, [], 'one long pass is one call');
+  R.hold(14, 0.8, -10, 3);
+  one();
+  assert.equal(paid(R.A, 'skim').length, 1);
+  assert.deepEqual(again, ['CLOSE PASS AGAIN +0']);
+});
+
+test('a hard hit needs real speed lost: a brush along a box keeps the flow; a stop against it is a hard hit', () => {
+  // The start deck's edge (the open slide's top, x -1.5, y 3.1): along it at 2.5 m/s, touching, velocity kept.
+  const R = mk({ vel: true });
+  R.path([[-6, 3.12, -9], [-1.6, 3.12, -9]], 2.5);
+  R.path([[-1.6, 3.12, -9], [-1.4, 3.12, -9]], 2.5, { cf: 2 });
+  R.path([[-1.4, 3.12, -9], [-1.2, 3.2, -9]], 2.5);
+  R.hold(-1.2, 3.2, -9, 0.2);
+  const brush = R.A.log().filter((r) => r.kind === 'brush');
+  assert.equal(brush.length, 1, JSON.stringify(R.A.log()));
+  assert.ok(brush[0].note.includes('dv 0.'), brush[0].note);
+  assert.equal(R.A.log().filter((r) => r.kind === 'reset').length, 0);
+  // Into it and stopped: dv = the whole 3 m/s.
+  const W = mk({ vel: true });
+  W.path([[-6, 2.0, -9], [-2.0, 2.0, -9]], 3);
+  W.step(-2.0, 2.0, -9, { cf: 2, spd: 3 });   // the contact sample: stopped dead against it
+  W.hold(-2.0, 2.0, -9, 0.1, { cf: 2 });
+  W.hold(-2.0, 2.0, -9, 0.3);
+  const rs = W.A.log().filter((r) => r.kind === 'reset');
+  assert.equal(rs.length, 1, JSON.stringify(W.A.log()));
+  assert.match(rs[0].note, /^hard hit 3\.0 m\/s, dv [1-9]/);
+  // No velocity on the sample: the old speed rule.
+  const O = mk();
+  O.path([[-6, 3.12, -9], [-1.6, 3.12, -9]], 2.5);
+  O.path([[-1.6, 3.12, -9], [-1.4, 3.12, -9]], 2.5, { cf: 2 });
+  assert.equal(O.A.log().filter((r) => r.kind === 'reset').length, 1);
+});
+
+// The tube (x -2.875 .. -2.125, its bed from y 4.60 at z -7.8 to 0.24 at z 2.0), flown down its middle.
+const TUBE = [[-7.8, 4.60], [-6.4, 3.79], [-3.8, 2.41], [-1.2, 1.25], [0.4, 0.67], [2.0, 0.24]];
+const tubeBed = (z) => { for (let i = 1; i < TUBE.length; i++) if (z <= TUBE[i][0]) return TUBE[i - 1][1] + (TUBE[i][1] - TUBE[i - 1][1]) * (z - TUBE[i - 1][0]) / (TUBE[i][0] - TUBE[i - 1][0]); return 0.24; };
+const tubeVols = PG.gaps.filter((g) => { const cx = (g.min.x + g.max.x) / 2 / ws, cz = (g.min.z + g.max.z) / 2 / ws; return cx > -2.875 && cx < -2.125 && cz > -7.8 && cz < 2.0; });
+function tube(R, h, cfAt, v = 3) {
+  const n = Math.ceil(10.5 / (v * dt));
+  let pz = -7.6;
+  for (let i = 1; i <= n; i++) {
+    const z = -7.6 + 10.5 * i / n;
+    let pass = null;
+    for (const g of tubeVols) { const cz = (g.min.z + g.max.z) / 2 / ws; if ((pz - cz) * (z - cz) <= 0) pass = g; }
+    const y = (z <= 2.0 ? tubeBed(z) : 0.24) + h + (z > 2.0 ? (z - 2.0) * 0.5 : 0);
+    R.step(-2.5, y, z, { spd: v, pass, cf: z <= 2.0 ? cfAt(z) : 0, clearance: z > 2.0 ? 0.5 : h });
+    pz = z;
+  }
+  R.hold(-2.5, 3, 6, 1.5, { clearance: 2 });
+}
+
+test('the tube: one pass pays one thing. Clean through = its gaps; touch-and-go = the gaps up to SLIDE DOWN; ridden = the Slide alone', () => {
+  assert.ok(tubeVols.length >= 3, 'the tube has gap volumes: ' + tubeVols.length);
+  const clean = mk(); tube(clean, 0.25, () => 0);
+  assert.equal(paid(clean.A, 'slide').length, 0);
+  const cleanGap = paid(clean.A, 'thread').reduce((q, r) => q + r.pts, 0);
+  assert.ok(cleanGap > L.SLIDE_FLY, 'clean through pays the gaps in full: ' + cleanGap);
+  // Touched every 2 m for 0.1 s: never a Slide (short rides), the gaps capped at SLIDE DOWN.
+  const tag = mk(); tube(tag, 0.1, (z) => ((z + 10) % 2 < 0.3 ? 6 : 0));
+  assert.equal(paid(tag.A, 'slide').length, 0, JSON.stringify(tag.A.log().filter((r) => r.kind === 'slide')));
+  const tagRows = paid(tag.A, 'thread');
+  assert.equal(tagRows.reduce((q, r) => q + r.pts, 0), L.SLIDE_FLY, JSON.stringify(tag.A.log().filter((r) => r.kind === 'thread')));
+  assert.match(tagRows[0].note, /touch-and-go/);
+  // On the bed the whole way: the Slide pays, the gaps are the same pass.
+  const ride = mk(); tube(ride, 0.02, () => 6);
+  assert.equal(paid(ride.A, 'thread').length, 0, JSON.stringify(ride.A.log().filter((r) => r.kind === 'thread')));
+  assert.equal(paid(ride.A, 'slide').length, 1);
+  assert.ok(refused(ride.A, 'thread').every((r) => /tube ridden/.test(r.note)));
 });
