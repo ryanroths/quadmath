@@ -79,7 +79,7 @@ function mk(opt = {}) {
       t, dt, running: o.running !== false, indoor: T.mapIsIndoor(mapId), ev: null, mapId,
       sample: {
         ws, wx: x * ws, wy: y * ws, wz: z * ws, vz, speed: spd, contactFlags: o.cf || 0, armed: o.armed !== false, disarmBy: o.by || '',
-        ...(vel ? { vx: vel[0], vy: vel[1], vz: vel[2] } : {}),
+        ...(vel ? { vx: vel[0], vy: vel[2], vz: vel[1] } : {}),   // vz is vertical, as the page's sample
         colliders: M.colliders, clearance: o.clearance === 'scan' ? Math.max(0, Math.min(y, clr.over / ws) - 0.03) : o.clearance != null ? o.clearance : Math.max(0, y - 0.03), gaps: M.gaps, qx: o.q || 0, qy: 0, ox: 0, oy: 0, oz: 0,
       },
       det: { gapFace: [], clr, angPassed: o.pass || null },
@@ -1167,4 +1167,20 @@ test('the tube: a hard hit after a clean exit, while its gaps wait to be priced,
   });
   assert.equal(R.A.log().filter((r) => r.kind === 'reset' && /hard hit/.test(r.note)).length, 1, JSON.stringify(R.A.log()));
   assert.ok(paid(R.A, 'thread').reduce((q, r) => q + r.pts, 0) > L.SLIDE_FLY, JSON.stringify(R.A.log().filter((r) => r.kind === 'thread')));
+});
+
+test('a brush then a floor slam within 1 s is a crash dated at the brush (as the old speed rule had it); a brush alone is not', () => {
+  const run = (slam) => {
+    const R = mk({ vel: true });
+    bridge(R, -2, -6.4, 1.0, 3);   // through the bridge's first pier at 1 m
+    R.path([[-6.4, 1.0, -9.0], [-6.4, 1.0, -9.4]], 3, { cf: 2 });   // grazing it, speed kept
+    R.path([[-6.4, 1.0, -9.4], [-6.4, 1.0, -11.5]], 5);             // out from under the bridge
+    if (slam) R.path([[-6.4, 1.0, -11.5], [-6.4, 0.012, -11.6]], 4.5);   // and down onto the floor
+    R.hold(-6.4, slam ? 0.012 : 1.0, slam ? -11.6 : -11.5, 1.5, slam ? { cf: 1, clearance: 0 } : {});
+    return R.A.log();
+  };
+  const kept = run(false), slam = run(true);
+  assert.ok(kept.some((r) => r.kind === 'brush'), JSON.stringify(kept));
+  assert.equal(kept.filter((r) => r.kind === 'reset').length, 0, JSON.stringify(kept));
+  assert.ok(slam.some((r) => r.kind === 'reset' && /after a brush: a crash/.test(r.note)), JSON.stringify(slam));
 });

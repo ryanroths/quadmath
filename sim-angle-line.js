@@ -152,7 +152,9 @@ export const HIT_SPD = 2.0, HIT_GAP_S = 0.3;       // a box contact at >= 2 m/s,
 // over the HIT_WIN_S after it (a few 4 ms samples: the impact itself, not thrust or gravity), must reach HIT_DV.
 // A brush (skimming a deck edge onto a slide) loses ~0.1-0.3 m/s; a wall or post stops the quad.
 // A contact under HIT_DV is logged as a refused 'brush' row. A sample with no velocity keeps the old speed rule.
-export const HIT_DV = 1.0, HIT_WIN_S = 0.02;
+// A brush followed within BRUSH_SLAM_S by a floor hit is a crash dated at the brush: a quad grazing a wall
+// as it falls keeps its speed at the wall and is stopped by the floor (the matrix's 49 such falls).
+export const HIT_DV = 1.0, HIT_WIN_S = 0.02, BRUSH_SLAM_S = 1.0;
 export const FLOOR_VZ = -2.5;                      // a new floor contact at vz < -2.5 m/s
 export const DISARM_WAIT_S = 0.1, PERCH_DISARM_GRACE_S = 2;
 export const DOWN_SPD = 0.3;                       // m/s: a disarm in contact, slower than this, is a landing's: it keeps the flow, as Easy's own does
@@ -545,7 +547,7 @@ export function createAngleLine(opt) {
     st.ride = null; st.rideEnd = null; st.slidePaid = Object.create(null);
     st.tubeHold = null; st.tubeBed = Object.create(null); st.tubeSlide = Object.create(null);
     st.orb = new Map(); st.orbHold = null; st.orbPaid = []; st.orbN = 0; st.orbPaidN = 0; st.orbCd = 0; st.orbPaidAt = []; st.skimRamp = 0; st.skimT0 = 0;
-    st.lastCrash = -1e9; st.vzH = []; st.wasArmed = false; st.disarmAt = null; st.boxT = []; st.called = Object.create(null); st.hitC = null; st.pv = null; st.lastRamp = -1e9; st.wasFloor = false; st.lastFloor = -1e9;
+    st.lastCrash = -1e9; st.vzH = []; st.wasArmed = false; st.disarmAt = null; st.boxT = []; st.called = Object.create(null); st.hitC = null; st.pv = null; st.lastBrush = -1e9; st.lastRamp = -1e9; st.wasFloor = false; st.lastFloor = -1e9;
     st.t = 0; st.recent = []; st.passes = [];
     st.disarmBy = ''; st.offBed = false; st.offDown = false; st.total = 0; st.on = true;
     perch.reset(); shaper.reset();
@@ -739,7 +741,7 @@ export function createAngleLine(opt) {
     if (!h) return;
     const why = 'hit ' + h.spd.toFixed(1) + ' m/s, lost ' + h.dv.toFixed(2);
     if (h.dv >= HIT_DV) { st.lastCrash = h.t; flowReset(h.t, 'hard ' + why); }
-    else refuse('brush', 'box', h.t, why);
+    else { st.lastBrush = h.t; refuse('brush', 'box', h.t, why); }
   }
   // Under/Skim/Orbit on one object within SAME_OBJ_S: the later pays what it beats the earlier by.
   function sameObj(kind, obj, t0, t1, ends) {
@@ -961,7 +963,10 @@ export function createAngleLine(opt) {
     if (floor && !st.wasFloor) {
       const vzMin = st.vzH.reduce((m, h) => Math.min(m, h[1]), s.vz || 0);
       st.vzH.length = 0;
-      if (t - st.lastRamp > UNDER_RAMP_QUIET_S && vzMin < FLOOR_VZ) flowReset(t, 'floor hit ' + vzMin.toFixed(1) + ' m/s');
+      if (t - st.lastRamp > UNDER_RAMP_QUIET_S && vzMin < FLOOR_VZ) {
+        if (t - st.lastBrush <= BRUSH_SLAM_S) st.lastCrash = Math.max(st.lastCrash, st.lastBrush);
+        flowReset(t, 'floor hit ' + vzMin.toFixed(1) + ' m/s' + (t - st.lastBrush <= BRUSH_SLAM_S ? ' (after a brush: a crash)' : ''));
+      }
     }
     st.wasFloor = floor;
     if (!s.armed && s.disarmBy) st.disarmBy = s.disarmBy;
