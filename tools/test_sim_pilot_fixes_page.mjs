@@ -576,6 +576,9 @@ test('desktop, keyboard: the quad on the card, a held Betaflight load, a new pac
       await P.until(() => P.snap().quad === '85 CLASSIC');
       const a = P.snap();
       const low = await P.lowPack(0.01);
+      // Down on its pad first: the class switch drops it there, and P in the
+      // air is LAND FOR A NEW PACK (a slow runner pressed it in the drop).
+      await P.until(() => !s.coreState().airborne);
       P.key('p'); await P.until(() => { const x = P.snap(); return x.charge > 0.99 && x.hint === null; });
       return JSON.stringify([a, low, P.snap()]);`);
     assert.equal(c85[0].core, 'js');

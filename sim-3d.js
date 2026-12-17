@@ -253,6 +253,42 @@ export const KEYS_LIFT_M = 0.3;
 // no key the throttle takes KEYS_DAMP off per m/s up (adds it per m/s down):
 // a rise or a fall stops in about a third of a second. W and S are plain.
 export const KEYS_DAMP = 0.06;             // throttle per m/s
+// A box over the quad (the ceiling, a shelf's underside): headroom, metres
+// from the quad up to it (the page's colliders, sim.html keysHeadroom). Held
+// W met the Rig's 6 m ceiling in 0.6 s and, let go, the spring held it there
+// at the hover, the camera against the ceiling, the screen near black
+// (2026-12-14, notes/kbd-first-flight). So under a box the spring caps the
+// climb: the quad may rise only as fast as it can still stop
+// KEYS_CEIL_CLEAR_M below it, braking at KEYS_CEIL_BRAKE (under g, the throttle
+// at 0), after the slew takes the throttle down; nearer than that it eases
+// down at KEYS_CEIL_EASE per metre too near. W against the box stops there;
+// let go there, it settles there. In a gap (a shelf or a table over a floor
+// or a box) the margin is half the gap at most, so it never pushes the quad
+// down to what is under it. Below the cap's speed and clear of the margin,
+// the spring is as before (its hover reading too). Input only: the core is
+// the same.
+// Only a surface wide enough to pin a quad counts (keysCeilingSurface): a
+// box at least KEYS_CEIL_SURFACE_M across in both x and z, a ceiling, a roof,
+// a deck. A bar, a gate's frame, a rung, a parasol's spoke or hub and the
+// strips a tube is built of are narrower, and under them the spring is as
+// before: on the bf core with the keys (2026-12-14), the cap under any box
+// braked climbs through the Playground's monkey-bar stack and under its rungs
+// (2.2 s to 3.1 s along them) and changed the Warehouse and Playground sprint
+// lines; at 1.12 m none of that, and the bridge deck (1.2 m) still counts.
+// The culvert's roof (1.04 m) is a tube's and does not. Off the nearest
+// boxes on either side: the bando's 1.10 m ledges and the Warehouse's 1.00 m
+// rack shelves do not count, the house's 1.15 x 1.9 m top at 0.84 m and the
+// Rig tower's 1.3 m floors do.
+export const KEYS_CEIL_SURFACE_M = 1.12;
+export function keysCeilingSurface(dxM, dzM) {
+  return Math.min(dxM, dzM) >= KEYS_CEIL_SURFACE_M;
+}
+export const KEYS_CEIL_CLEAR_M = 0.5;
+export const KEYS_CEIL_BRAKE = 6;          // m/s^2
+export const KEYS_CEIL_EASE = 2;           // m/s per metre
+// The throttle per m/s off the cap: stiffer than KEYS_DAMP, so a climb at
+// the cap's speed goes to the brake at once.
+export const KEYS_CEIL_GAIN = 0.25;
 // The hover throttle. Thrust goes as the motor output squared, so at a
 // throttle t with thrust-to-weight twr the hover is about t / sqrt(twr):
 // exact at the hover itself (twr 1), whatever the throttle curve, and near it
@@ -288,11 +324,39 @@ export function hoverFromTwr(t, twr) {
   return t / Math.sqrt(twr);
 }
 
+// The speed cap under a box (KEYS_CEIL_*): headroom (m to the box over the
+// quad; not finite = none), vz (m/s, up), t (the throttle now, which the slew
+// must take down before the brake bites), below (m to what is under it: the
+// gap is headroom + below). null when the cap is above any speed this could
+// fly (no box, or one far off); else m/s, below 0 nearer than the margin
+// (keysCeilingClear).
+const KEYS_CEIL_FAR_VZ = 15;
+export function keysCeilingClear(headroom, below) {
+  const gap = headroom + (Number.isFinite(below) ? Math.max(0, below) : Infinity);
+  return Math.min(KEYS_CEIL_CLEAR_M, gap / 2);
+}
+// dt: the input's step (the page's frame): the throttle set now holds that
+// long before the next can brake, so it rises that far first too (at 4 fps,
+// a 250 ms frame, the cap without it ran a held W to 5 cm off the Rig's
+// ceiling on the bf core; with it, about 0.5 m).
+export function keysCeilingCap(headroom, vz, t, below, dt) {
+  if (!Number.isFinite(headroom)) return null;
+  const off = headroom - keysCeilingClear(headroom, below);
+  if (off <= 0) return KEYS_CEIL_EASE * off;
+  // The slew's time to the brake and a frame, at the speed it rises at now.
+  const wait = Math.max(0, Number.isFinite(t) ? t : 0) / KEYS_SLEW + (Number.isFinite(dt) && dt > 0 ? dt : 0);
+  const lag = wait * Math.max(0, Number.isFinite(vz) ? vz : 0);
+  const room = off - lag;
+  const cap = room > 0 ? Math.sqrt(2 * KEYS_CEIL_BRAKE * room) : 0;
+  return cap >= KEYS_CEIL_FAR_VZ ? null : cap;
+}
+
 // One input sample (every 4 ms), armed. state: { t, hover, phase, settledS },
 // {} to start (phase 'idle': armed, no W yet). sample: dt (s), w, s (held),
 // t (the throttle now), clearance (m), landed (isLanded), upZ (the body's up
 // axis, world z), vz (m/s, up), twr, contact (the core's contactFlags: a box,
 // the ceiling among them, is bit 1), crashed (Easy mode's crash latch),
+// headroom (m up to a box over the quad: keysCeilingCap; none if not finite),
 // seed (the hover before any reading).
 // Returns the next state and the throttle.
 export function stepKeysHover(state, sample) {
@@ -325,10 +389,19 @@ export function stepKeysHover(state, sample) {
   const vz = upright && Number.isFinite(s.vz) ? s.vz : 0;
   const climb = next.hover * (1 + KEYS_CLIMB / KEYS_STEP_AT);
   const sink = next.hover * (1 - KEYS_SINK / KEYS_STEP_AT);
+  // Under a box (keysCeilingCap): the most it may rise at, m/s (below 0: it
+  // must come down), or null with no box near. Past it, W or no key, the
+  // spring's hover law steers to it, stiffer while too fast.
+  // Not for S (it sinks anyway), nor tipped (the damping is off there).
+  // Capped only over that speed, or nearer than the margin (vzTarget < 0).
+  const vzCap = upright && !down ? keysCeilingCap(s.headroom, vz, next.t, clear, dt) : null;
+  const vzTarget = vzCap;
+  const capped = vzTarget != null && (vz > vzTarget || vzTarget < 0);
   let want;
   // A crash (Easy mode's latch, still fresh): 0, so the quad comes to rest
   // and Easy mode disarms it, as on any input; W after that arms again.
   if (next.phase === 'idle' || s.crashed) want = 0;
+  else if (capped && !s.landed) want = next.hover / level - (vz > vzTarget ? KEYS_CEIL_GAIN : KEYS_DAMP) * (vz - vzTarget);
   else if (next.phase === 'lift') want = climb / level;
   else if (s.landed && !w) want = 0;
   else if (w) want = climb / level;
@@ -339,7 +412,7 @@ export function stepKeysHover(state, sample) {
   next.t = clamp(next.t + clamp(want - next.t, -step, step), 0, 1);
   // The hover, read while it is flown: no key, upright, clear, settled on it.
   const est = hoverFromTwr(next.t, s.twr);
-  const reading = next.phase === 'fly' && !w && !down && !s.landed && upZ > 0.9 && clear > 0.1 &&
+  const reading = next.phase === 'fly' && !w && !down && !s.landed && !capped && upZ > 0.9 && clear > 0.1 &&
     !boxed && est != null && Math.abs(next.t - next.hover / level) < KEYS_HOVER_NEAR &&
     Math.abs(want - next.t) < 0.01;
   next.settledS = reading ? next.settledS + dt : 0;
