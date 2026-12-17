@@ -1124,7 +1124,7 @@ test('a hard hit needs real speed lost: a brush along a box keeps the flow; a st
 const TUBE = [[-7.8, 4.60], [-6.4, 3.79], [-3.8, 2.41], [-1.2, 1.25], [0.4, 0.67], [2.0, 0.24]];
 const tubeBed = (z) => { for (let i = 1; i < TUBE.length; i++) if (z <= TUBE[i][0]) return TUBE[i - 1][1] + (TUBE[i][1] - TUBE[i - 1][1]) * (z - TUBE[i - 1][0]) / (TUBE[i][0] - TUBE[i - 1][0]); return 0.24; };
 const tubeVols = PG.gaps.filter((g) => { const cx = (g.min.x + g.max.x) / 2 / ws, cz = (g.min.z + g.max.z) / 2 / ws; return cx > -2.875 && cx < -2.125 && cz > -7.8 && cz < 2.0; });
-function tube(R, h, cfAt, v = 3) {
+function tube(R, h, cfAt, v = 3, after = null) {
   const n = Math.ceil(10.5 / (v * dt));
   let pz = -7.6;
   for (let i = 1; i <= n; i++) {
@@ -1135,6 +1135,7 @@ function tube(R, h, cfAt, v = 3) {
     R.step(-2.5, y, z, { spd: v, pass, cf: z <= 2.0 ? cfAt(z) : 0, clearance: z > 2.0 ? 0.5 : h });
     pz = z;
   }
+  if (after) after();
   R.hold(-2.5, 3, 6, 1.5, { clearance: 2 });
 }
 
@@ -1155,4 +1156,15 @@ test('the tube: one pass pays one thing. Clean through = its gaps; touch-and-go 
   assert.equal(paid(ride.A, 'thread').length, 0, JSON.stringify(ride.A.log().filter((r) => r.kind === 'thread')));
   assert.equal(paid(ride.A, 'slide').length, 1);
   assert.ok(refused(ride.A, 'thread').every((r) => /tube ridden/.test(r.note)));
+});
+
+test('the tube: a hard hit after a clean exit, while its gaps wait to be priced, does not void them (review 2026-12-17)', () => {
+  const R = mk({ vel: true });
+  tube(R, 0.25, () => 0, 3, () => {
+    R.path([[-2.5, 2.1, 3.3], [-2.5, 2.1, 4.0]], 3);
+    R.step(-2.5, 2.1, 4.0, { cf: 2, spd: 3 });   // stopped dead against something
+    R.hold(-2.5, 2.1, 4.0, 0.1, { cf: 2 });
+  });
+  assert.equal(R.A.log().filter((r) => r.kind === 'reset' && /hard hit/.test(r.note)).length, 1, JSON.stringify(R.A.log()));
+  assert.ok(paid(R.A, 'thread').reduce((q, r) => q + r.pts, 0) > L.SLIDE_FLY, JSON.stringify(R.A.log().filter((r) => r.kind === 'thread')));
 });
