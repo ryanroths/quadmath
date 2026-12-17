@@ -29,6 +29,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createCountPings } from '../sim-retention.js';
+import { auxMode } from '../sim-core-adapter.js';
 import * as T from '../sim-tricks.js';
 import {
   createTricks, MEDAL_LINES, MEDAL_NAMES, medalLines, medalRank, nextMedal, geoHash, runBoardKey, medalKey, runClock,
@@ -249,10 +250,10 @@ function pageRun(o = {}) {
   };
   const line = (p) => { const i = html.indexOf(p); assert.ok(i > 0, p); return html.slice(i, html.indexOf('\n', i)); };
   const code = [line('const FS_READY_LAND_MS='), line('const fsRun={'), line('const HELD_START_TOAST='), line('const LANDED_UP_Z='), line('const SPAWN_DROP_M='), line('const LANDED_SPEED='), line('const heldStart='), line('const RUN_ENDED='), ...(o.lines || []).map(line),
-    ...['fsGeo', 'fsMode', 'fsKey', 'fsRunShow', 'fsRunTick', 'fsRunResult', 'countNote', 'landedUpright', 'landedNow', 'inSpawnDrop', 'holdStartFlying', 'tickHeldStart', 'runEndedShows', 'sayHeldStart', 'runEndedUnseen', 'sayRunEnded', ...(o.fns || [])].map(fn)].join('\n');
+    ...['fsGeo', 'switchesOn', 'pageOwnsAngle', 'bfRadio', 'camMode', 'fsMode', 'fsKey', 'fsRunShow', 'fsRunTick', 'fsRunResult', 'countNote', 'landedUpright', 'landedNow', 'inSpawnDrop', 'holdStartFlying', 'tickHeldStart', 'runEndedShows', 'sayHeldStart', 'runEndedUnseen', 'sayRunEnded', ...(o.fns || [])].map(fn)].join('\n');
   const page = {
     currentBuild: { frameMm: 65 }, core: { kind: 'bf' }, cs: { armed: true }, threeD: false, replayOn: false, builderOn: false,
-    currentMap: 'rig', colliders: [box(0, 0, 0, 1, 1, 1)], flightMode: 'angle', coach: null, PHYS_VER: 8, air: true, simClockMs: 0, runEndedHidden: '',
+    currentMap: 'rig', colliders: [box(0, 0, 0, 1, 1, 1)], flightMode: 'angle', coach: null, PHYS_VER: 8, air: true, simClockMs: 0, runEndedHidden: '', stick: { aux: null }, gpConnected: false, radioSwitches: null,
   };
   const toasts = [];
   const toastEl = { style: { opacity: '' }, textContent: '' }; // up until a test takes it down
@@ -265,7 +266,7 @@ function pageRun(o = {}) {
     // Landed (heldStart): on the ground below (air false) and upright.
     onGroundBelow: () => !page.air, bodyUpZ: () => 1, toastEl, toast: (m) => { toasts.push(m); toastEl.textContent = m; toastEl.style.opacity = '1'; },
     document: { hidden: false }, feel: null, bfInputKind: () => 'radio',
-    classId: (mm) => (mm === 75 || mm === 85 ? mm : 65), ...(o.own || {}),
+    classId: (mm) => (mm === 75 || mm === 85 ? mm : 65), auxMode, ...(o.own || {}),
   };
   const env = new Proxy({}, {
     has: (_, k) => k in page || k in own || k in T,
@@ -276,6 +277,34 @@ function pageRun(o = {}) {
   countPings.note('ready', { class: 65, core: 'bf', input: 'radio' });
   return { page, tricks, sent, toasts, toastEl, ...api };
 }
+
+// A radio's switches on (2026-12-17, live: no Angle element paid there): the
+// page's own mode stands still under them, at what it was when they took over.
+test('sim.html: on a radio\'s switches the run goes on the board of the mode its angle switch flies, not the page\'s; the switch over mid-run voids it; a wizard with no angle switch keeps the page\'s', () => {
+  const ranges = [{ box: 0, ch: 0, lo: 1700, hi: 2100 }, { box: 1, ch: 1, lo: 1700, hi: 2100 }];
+  const ANGLE = [2000, 2000, 1000, 1000], ACRO = [2000, 1000, 1000, 1000];
+  const radio = (own, aux, sw = { i: 5, sign: 1 }) => {
+    const p = pageRun({ own: { qp: { flightMode: own } } });
+    Object.assign(p.page, { core: { kind: 'bf', auxRanges: ranges }, gpConnected: true, radioSwitches: { on: true, arm: { i: 4, sign: 1 }, turtle: null, angle: sw }, stick: { aux } });
+    p.fsRunTick(16);
+    assert.equal(p.tricks.runState(), 'running');
+    return p;
+  };
+  for (const own of ['acro', 'angle', 'horizon']) {
+    assert.match(radio(own, ANGLE).tricks.runKey(), /\.angle\./, `the page in ${own}, the radio in Angle`);
+    assert.match(radio(own, ACRO).tricks.runKey(), /\.acro\./, `the page in ${own}, the radio in Acro`);
+  }
+  assert.match(radio('angle', ACRO, null).tricks.runKey(), /\.angle\./, 'no angle switch: the page\'s toggle flies');
+  let p = radio('acro', ANGLE);
+  p.page.stick = { aux: ACRO }; p.fsRunTick(16);
+  assert.equal(p.tricks.runState(), 'idle');
+  assert.deepEqual(p.toasts, ['RUN ENDED · MODE CHANGED']);
+  // A stick turtle takes the AUX channels for its length; the input poll has the
+  // page's mode follow the angle switch meanwhile, so the run goes on.
+  p = radio('acro', ANGLE);
+  p.page.stick = { aux: null }; p.page.qp = { flightMode: 'angle' }; p.fsRunTick(16);
+  assert.equal(p.tricks.runState(), 'running', 'through a stick turtle');
+});
 
 // Rulings 2026-12-08: no timed run begins from a held, lined-up flying
 // start. Tune held on touch sticks in the air (watchTuneHold calls

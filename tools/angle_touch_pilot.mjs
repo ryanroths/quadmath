@@ -11,14 +11,32 @@
 // armed in-the-air frame). Not ported: noise, crash recovery, the pond and the
 // yard respawn (a test flight that needs them has failed anyway).
 //
+// The same flight on each input (opts.input), by the page's own rules: what a
+// contact does, the slide latch, who disarmed, the trick sample, the board a
+// run goes on and the radio's AUX channels are sim.html's functions, cut from
+// it (pageRules), so a rule that reads the input cannot differ here:
+//   'touch'       (default) touch sticks, Easy mode, the touchdown latch
+//   'keys'        Easy mode by the keys' rules: no hold before the first arm,
+//                 the hard latch, its throttle at 0 (an analog stick stands in
+//                 for the keys and their glide)
+//   'radio-easy'  a TX16S, "Use my radio switches" off: Easy mode, no latch,
+//                 its saved arm switch on (off disarms)
+//   'switches'    the TX16S with its switches on: Betaflight arms, disarms and
+//                 picks the flight mode from AUX, with no Easy mode
+// opts.pageMode is the page's own flight mode ('angle'); opts.radioMode the
+// radio's angle switch on 'switches' ('angle'). A pad with no saved mode has
+// the page in Acro, whatever its switch says.
+//
 //   const W = await loadWorld('playground');
 //   const r = await fly(W, { segments: [...] }, { maxS });
-//     -> { samples, angle (the run's ledger rows), runScore, runBegan, events, hullBelow }
+//     -> { samples, angle (the run's ledger rows), runScore, runBegan ({ t, ok, key, angle }), events, hullBelow }
 // Segments (scene metres: x east, y up, z south; the pilot moves RAW thumbs,
 // re-deciding every 100 ms, each thumb slewing at most 1 unit per 60 ms):
 //   { kind: 'arm' }                                   throttle down 1.1 s, then up (Easy arms on the raise)
 //   { kind: 'path', wps: [[x, y, z, v], ...], vEnd, land }   Catmull-Rom path (coach_rig_autopilot buildPath)
-//   { kind: 'sticks', ms, thumbs: (ctx) => ({ rx, ry, lx, ly }) }  ctx: { s, cs, hover, altHold(yM) }
+//   { kind: 'sticks', ms, thumbs: (ctx) => ({ rx, ry, lx, ly }) }  ctx: { s, cs, hover, segT, altHold(yM) }
+//     thumbs may also return done: true (the segment ends) and arm: true or false
+//     (the input's own arm control: the ARM tap, Space, the radio's arm switch)
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import * as THREE from '../vendor/three.module.min.js';
@@ -37,6 +55,33 @@ import { HOUSE_YARD } from '../sim-house-yard.js';
 import * as AP from './coach_rig_autopilot.mjs';
 
 const read = (p) => readFileSync(new URL('../' + p, import.meta.url), 'utf8');
+
+// ---- The page's own rules, cut from sim.html ----
+const html = read('sim.html').replace(/\r\n/g, '\n');
+function cut(name) {
+  const start = html.indexOf(`function ${name}(`);
+  if (start < 0) throw new Error(`${name}() not found in sim.html`);
+  let i = html.indexOf('{', start), depth = 0;
+  for (; i < html.length; i++) {
+    if (html[i] === '{') depth++;
+    else if (html[i] === '}' && --depth === 0) return html.slice(start, i + 1);
+  }
+  throw new Error(`${name}: no end`);
+}
+const SLIDE_BLOCK = html.slice(html.indexOf('// ---------- Slides: a dead slide'), html.indexOf('// What an impact does to the page'));
+const PAGE_FNS = ['hitEffects', 'onCoreEvent', 'tickEasyArmSwitch', 'noteTrickDisarm', 'onTrickSample', 'switchesOn', 'easyMode', 'pageOwnsAngle',
+  'bfRadio', 'bfRadioAux', 'coreArmed', 'camMode', 'fsMode', 'fsKey', 'fsGeo', 'fsRunTick'];
+// env holds every name they read or write (sloppy `with`: their assignments land on it).
+// A swallowed error (catch(e){}) is thrown here: a missing name must fail the test.
+function pageRules(env) {
+  const body = `let slideSeenAt=-Infinity, slideHold=false;\n${SLIDE_BLOCK}\n${PAGE_FNS.map(cut).join('\n').replace(/catch\(e\)\{\}/g, 'catch(e){throw e;}')}
+    return { noteSlideFlags, slideOn, slideDead, ${PAGE_FNS.join(', ')} };`;
+  return new Function('env', `with (env) { ${body} }`)(env);
+}
+// The owner's TX16S in Chrome: roll, pitch, throttle, yaw, then AUX1-4 on axes 4-7 (ARM, ANGLE, turtle).
+const RADIO_MAP = { r: { i: 0 }, p: { i: 1 }, t: { i: 2 }, y: { i: 3 } };
+const RADIO_SWITCHES = { arm: { i: 4, sign: 1 }, turtle: { i: 6, sign: 1 }, angle: { i: 5, sign: 1 } };
+export const INPUTS = ['touch', 'keys', 'radio-easy', 'switches'];
 const WS = A.WS;
 // sim.html's createTricks angle options (o.angle).
 const ANGLE_OPTS = {
@@ -116,6 +161,9 @@ function ratesModel(rates) {
 }
 const DZ = TOUCH.DEFAULT_TOUCH.deadzone, EX = TOUCH.DEFAULT_TOUCH.expo;
 const thumbFor = (shaped) => bisect((v) => TOUCH.shapeAxis(v, { deadzone: DZ, expo: EX }), shaped);
+// Raw thumbs for a tilt (rad) and a yaw rate (rad/s) on the Cruise rates, for a flight's own controller.
+export const stickForAngle = (rad) => thumbFor(ratesModel('cruise').stickForAngle(rad));
+export const stickForYawRate = (w) => thumbFor(ratesModel('cruise').stickForYawRate(w));
 // The raw held throttle thumb (-1..1) for a wanted throttle (0..1): the touch throttle has expo only.
 export function thumbForThrottle(t) {
   const want = clamp(2 * t - 1, -1, 1);
@@ -172,7 +220,9 @@ function trackTilt(path, s, mem, o) {
 // ---- Fly ----
 const POLL_MS = 4, FRAME_MS = 16, UPDATE_MS = 100, SLEW_S = 0.06;
 export async function fly(W, script, opts = {}) {
-  const o = Object.assign({ maxS: 40, rates: 'cruise', battery: null, sampleEvery: 1 }, opts);
+  const o = Object.assign({ maxS: 40, rates: 'cruise', battery: null, sampleEvery: 1, input: 'touch', pageMode: 'angle', radioMode: 'angle' }, opts);
+  if (!INPUTS.includes(o.input)) throw new Error('input ' + o.input);
+  const radio = o.input === 'radio-easy' || o.input === 'switches';
   const RM = ratesModel(o.rates);
   const { core, frameW, hullBelow } = await makeCore(W, o.rates);
   // A sagged pack: the next respawn's reinit carries this charge.
@@ -180,50 +230,64 @@ export async function fly(W, script, opts = {}) {
   const st0 = W.start;
   const h = st0.yaw ? st0.yaw * 0.5 : 0;
   core.respawn(A.toModule({ x: st0.x, y: Math.max(0.15, st0.y), z: st0.z }, {}), { x: 0, y: 0, z: Math.sin(h), w: Math.cos(h) });
-  core.setMode('angle');
+  core.setMode(o.pageMode);
   const touch = makeTouch();
   let simMs = 0;
   const tricks = T.createTricks({ document: null, storage: null, muted: () => true, now: () => simMs / 1000, runs: true, angle: ANGLE_OPTS });
   tricks.setMap(W.mapId);
   tricks.setActive(true, W.mapId);
-  const runKey = T.runBoardKey(W.mapId, W.geo, RET.classId(65), 'angle', RET.PHYS_VER);
   const stick = { r: 0, p: 0, y: 0, t: 0 };
   let thumbs = { rx: 0, ry: 0, lx: 0, ly: -1 }, target = { ...thumbs };
   const cs = A.emptyState(), trickCs = A.emptyState();
   const smp = { qx: 0, qy: 0, qz: 0, qw: 1, ox: 0, oy: 0, oz: 0, wx: 0, wy: 0, wz: 0, alt: 0, speed: 0, vx: 0, vy: 0, vz: 0, clearance: 1, throttle: 0, armed: false, colliders: null, ws: WS };
-  let lastUs = null, easyArm = {}, stuckSt = {}, easyCrashAt = -Infinity, tdLatch = {}, tdHover = {}, tdContact = false;
-  let armAskMs = null, disarmBy = '', disarmSeen = '', wasArmed = false, runBegan = null;
+  let easyArm = {}, stuckSt = {}, tdLatch = {}, tdHover = {};
+  let armAskMs = null, runBegan = null;
   const events = [], samples = [];
   const note = (kind, extra) => events.push(Object.assign({ t: +(simMs / 1000).toFixed(3), kind }, extra || {}));
   const seed = S3.keysHoverSeed('bf', 'whoop65');
+  const nop = () => {};
   const inTheAir = () => {
     const held = (cs.contactFlags | 0) & 2 && Math.hypot(cs.velocity.x, cs.velocity.y, cs.velocity.z) < 0.3 && (cs.twr > 1.15 || bodyUpZ(cs.quaternion) < 0.5);
     return !!cs.airborne && cs.clearance > 0.04 && !held;
   };
-  // onTrickSample: every 4 ms of sim time.
+  // The radio, its arm switch off ('radio-easy' starts with it on: Easy mode reads only its way out of arm).
+  const gp = { id: 'RM TX16S Joystick (Vendor: 1209 Product: 4f54)', buttons: [], axes: [0, 0, -1, 0, o.input === 'radio-easy' ? 1 : -1, o.radioMode === 'angle' ? 1 : -1, -1, -1] };
+  const askArm = (o2) => { env.easyCrashAt = -Infinity; stuckSt = {}; core.setArm(true, { holdThrottle: !!(o2 && o2.fromAuto) }); armAskMs = simMs; note('arm'); return true; };
+  // The page's scope for the functions cut from it.
+  const env = {
+    core, cs, stick, WS, SAMPLE_US: A.SAMPLE_US, simClockMs: 0, threeD: false, coach: null, toast: (x) => note('toast', { text: x }),
+    // the slide latch, contacts, the crash note
+    mapRamps: W.ramps, coreRampOf: A.coreRampOf, tdContact: false, easyCrashAt: -Infinity, camShake: 0, bounce: nop, bfPortal: nop, simAudio: { contact: nop },
+    tricks: Object.assign(Object.create(tricks), { noteCrash: () => { note('crash', { slide: page.slideOn(), armed: !!cs.armed }); return tricks.noteCrash(); } }),
+    // the trick sample
+    trickCs, trickSample: smp, trickLastUs: null, trickWasArmed: false, trickDisarmBy: '', trickDisarmSeen: '', trickDebug: null,
+    colliders: W.colliders, trickGaps: W.gaps, trickFrameW: () => frameW, CFG: { camDeg: 30 }, fpvFov: () => 90, camera: { aspect: 2.1 },
+    // the radio and Easy mode's arm switch
+    gpConnected: radio, radioSwitches: radio ? Object.assign({ on: o.input === 'switches' }, RADIO_SWITCHES) : null, padIsRadio: () => radio, bfWantsEasyTurtle: () => false,
+    switchAux: A.switchAux, auxMode: A.auxMode, armSwitchValue: TOUCH.armSwitchValue, easySwPrev: null, easySwOff: false, jsTurtle: null,
+    tryArm: askArm, coreDisarm: () => core.setArm(false), syncTouchModeBtn: nop,
+    // the run: which board, when it begins, what voids it
+    qp: { flightMode: o.pageMode }, flightMode: o.pageMode, currentMap: W.mapId, currentBuild: { frameMm: 65 }, runBoardKey: T.runBoardKey, classId: RET.classId, PHYS_VER: RET.PHYS_VER, geoHash: T.geoHash, medalKey: T.medalKey,
+    fsRun: { landMs: 0, acro: false, map: '', build: null, core: '', geoMap: '', geo: '', info: '', stale: false, staleSaid: false, staleWhy: 'armed' }, FS_READY_LAND_MS: 500,
+    fsRunShow: nop, inTheAir, replayOn: false, builderOn: false, heldStart: { on: false }, sayHeldStart: nop, runEndedShows: () => false, STALE_PACK_TOASTS: {}, sayRunEnded: (why) => note('run-void', { why }), holdStartFlying: nop,
+  };
+  const page = pageRules(env);
+  // Every 4 ms of sim time: the page's sample into the detector.
   let nSample = 0;
   function onTrickSample() {
-    const s = core.tickState(trickCs);
-    const us = core.simTimeUs;
-    let dt = lastUs === null ? -1 : (us - lastUs) / 1e6;
-    lastUs = us;
-    const q = s.quaternion, om = s.omega, p = s.position, v = s.velocity;
-    Object.assign(smp, { qx: q.x, qy: q.y, qz: q.z, qw: q.w, ox: om.x, oy: om.y, oz: om.z, wx: -p.y * WS, wy: p.z * WS, wz: -p.x * WS, alt: p.z,
-      speed: Math.hypot(v.x, v.y, v.z), vx: v.x, vy: v.y, vz: v.z, clearance: s.clearance, throttle: stick.t, sr: stick.r, sp: stick.p, sy: stick.y,
-      armed: s.armed, colliders: W.colliders, ws: WS, gaps: W.gaps, frameW, camDeg: 30, vfov: 90, aspect: 2.1, contactFlags: s.contactFlags });
-    if (wasArmed && !s.armed) { disarmSeen = disarmBy; disarmBy = ''; tricks.noteDisarm(disarmSeen); }
-    wasArmed = !!s.armed;
-    smp.disarmBy = s.armed ? '' : disarmSeen;
-    if (!(dt > 0 && dt <= 0.05)) { tricks.resetDetector(smp); dt = A.SAMPLE_US / 1e6; }
-    tricks.step(smp, dt);
+    page.onTrickSample();
     if (++nSample % o.sampleEvery === 0) {
-      samples.push({ t: simMs / 1000, x: -p.y, y: p.z, z: -p.x, speed: smp.speed, omega: Math.hypot(om.x, om.y, om.z), upZ: bodyUpZ(q),
+      const s = trickCs, p = s.position, om = s.omega;
+      samples.push({ t: simMs / 1000, x: -p.y, y: p.z, z: -p.x, speed: smp.speed, omega: Math.hypot(om.x, om.y, om.z), upZ: bodyUpZ(s.quaternion),
         clr: s.clearance, cf: s.contactFlags | 0, armed: s.armed, thr: stick.t, lat: tdLatch.latched ? 1 : 0, soc: s.soc, battV: s.battV });
     }
   }
-  function onEvent(e) {
-    if (e.kind === 'contact' || e.kind === 'floorTouch') tdContact = true;
-    if (e.kind === 'contact' && e.crashed) { if (cs.armed) easyCrashAt = simMs; tricks.noteCrash(); note('crash', { box: e.box }); }
+  const onEvent = (e) => page.onCoreEvent(e);
+  // The input's own arm control.
+  function setArm(on) {
+    if (radio) { gp.axes[4] = on ? 1 : -1; return; }
+    if (on === page.coreArmed()) return;
+    if (on) askArm(); else { page.noteTrickDisarm('button'); core.setArm(false); note('disarm', { reason: 'button' }); }
   }
   // The pilot.
   const segs = (script.segments || []).slice();
@@ -232,7 +296,7 @@ export async function fly(W, script, opts = {}) {
   const ctxOf = () => {
     const s = AP.sceneState(cs);
     return {
-      s, cs, hover: pilot.hover,
+      s, cs, hover: pilot.hover, segT: (simMs - segT0) / 1000,
       altHold: (yM, maxVy = 2) => {
         const vyDes = clamp((yM - s.p.y) * 2.5, -maxVy, maxVy);
         return thumbForThrottle(clamp(pilot.hover * (1 + 0.25 * (vyDes - s.v.y)) / Math.max(0.5, bodyUpZ(cs.quaternion)), 0, 1));
@@ -257,12 +321,16 @@ export async function fly(W, script, opts = {}) {
     if (!seg) { target = { rx: 0, ry: 0, lx: 0, ly: thumbs.ly }; return; }
     const segMs = simMs - segT0;
     if (seg.kind === 'arm') {
-      if (segMs < 1100) target = { rx: 0, ry: 0, lx: 0, ly: -1 };
+      const sw = o.input === 'switches';   // its arm switch off, then on with the throttle down
+      if (sw && !cs.armed) setArm(segMs > 700);
+      if (segMs < 1100 || (sw && !cs.armed && segMs < 4000)) target = { rx: 0, ry: 0, lx: 0, ly: -1 };
       else { target = { rx: 0, ry: 0, lx: 0, ly: thumbForThrottle(0.55) }; if (cs.armed && cs.clearance > 0.05) startSeg(); else if (segMs > 4000) { note('arm-failed'); startSeg(); } }
       return;
     }
     if (seg.kind === 'sticks') {
       const th = seg.thumbs(ctxOf());
+      if (th.arm != null) setArm(!!th.arm);
+      if (th.done) { startSeg(); return; }
       target = { rx: th.rx || 0, ry: th.ry || 0, lx: th.lx || 0, ly: th.ly };
       const m = Math.hypot(target.rx, target.ry);
       if (m > 1) { target.rx /= m; target.ry /= m; }
@@ -282,7 +350,7 @@ export async function fly(W, script, opts = {}) {
   // Main loop: 4 ms polls, a frame every 16 ms.
   core.getState(cs, 1);
   let wall = 0;
-  for (let i = 0; i < 100; i++) { const ts = core.stamp(wall); if (ts !== null) core.input(stick, ts); core.advance(POLL_MS, true, onEvent, null); wall += POLL_MS; core.anchor(wall); simMs = wall; }
+  for (let i = 0; i < 100; i++) { if (radio) stick.aux = page.bfRadioAux(gp, RADIO_MAP); const ts = core.stamp(wall); if (ts !== null) core.input(stick, ts); core.advance(POLL_MS, true, onEvent, null); wall += POLL_MS; core.anchor(wall); simMs = wall; }
   core.getState(cs, 1);
   startSeg();
   const slew = POLL_MS / (SLEW_S * 1000);
@@ -293,46 +361,54 @@ export async function fly(W, script, opts = {}) {
       for (const ax of ['rx', 'ry', 'lx', 'ly']) thumbs[ax] += clamp(target[ax] - thumbs[ax], -slew, slew);
       const sh = touch(thumbs);
       stick.r = sh.r; stick.p = sh.p; stick.y = sh.y; stick.t = sh.t;
-      // The page's stuck test and Easy arm.
-      const v = cs.velocity, w = cs.omega, speed = Math.hypot(v.x, v.y, v.z), omega = Math.hypot(w.x, w.y, w.z);
-      stuckSt = FEEL.stepStuck(stuckSt, { upZ: bodyUpZ(cs.quaternion), clearanceM: cs.clearance, contactFlags: cs.contactFlags, speed, omega, twr: cs.twr, threeD: false }, dt);
-      const stuck = !!stuckSt.stuck;
-      const flipped = bodyUpZ(cs.quaternion) < FEEL.EASY_TURTLE_UP_Z && cs.clearance <= 0.04;
-      const out = S3.stepEasyArm(easyArm, {
-        t: stick.t, threeD: false, dt, armed: !!(cs.armed || core.aux.arm), autoArm: true, seenLow: false, ready: true,
-        landed: S3.isLanded({ clearanceM: cs.clearance, speed, omega }), crashed: flipped || simMs - easyCrashAt < 3000,
-        blocked: flipped || (stuck && bodyUpZ(cs.quaternion) < FEEL.EASY_TURTLE_UP_Z), stuck,
-      });
-      easyArm = out.state;
-      if (out.arm) { easyCrashAt = -Infinity; stuckSt = {}; core.setArm(true, { holdThrottle: true }); armAskMs = simMs; note('arm'); }
-      else if (out.disarm) { if (out.reason === 'stuck') stuckSt = {}; easyCrashAt = -Infinity; disarmBy = 'easy-' + out.reason; core.setArm(false); note('disarm', { reason: out.reason }); }
+      // The keys' throttle is at 0 while their latch holds (keysHoverStep).
+      if (o.input === 'keys' && tdLatch.latched && stick.t <= (tdHover.hover ?? seed) + S3.LATCH_LINE_MARGIN) stick.t = 0;
+      // A radio: its throttle is the stick's, its AUX channels Betaflight's with the switches on.
+      if (radio) { gp.axes[2] = 2 * stick.t - 1; stick.aux = page.bfRadioAux(gp, RADIO_MAP); }
+      if (page.easyMode()) {
+        page.tickEasyArmSwitch(gp);
+        // The page's stuck test and Easy arm.
+        const v = cs.velocity, w = cs.omega, speed = Math.hypot(v.x, v.y, v.z), omega = Math.hypot(w.x, w.y, w.z);
+        stuckSt = page.slideDead() ? {} : FEEL.stepStuck(stuckSt, { upZ: bodyUpZ(cs.quaternion), clearanceM: cs.clearance, contactFlags: cs.contactFlags, speed, omega, twr: cs.twr, threeD: false }, dt);
+        const stuck = !!stuckSt.stuck;
+        const flipped = bodyUpZ(cs.quaternion) < FEEL.EASY_TURTLE_UP_Z && cs.clearance <= 0.04;
+        const out = S3.stepEasyArm(easyArm, {
+          t: stick.t, threeD: false, dt, armed: page.coreArmed(), autoArm: true, seenLow: o.input === 'keys', ready: true,
+          landed: S3.isLanded({ clearanceM: cs.clearance, speed, omega }), crashed: flipped || simMs - env.easyCrashAt < 3000,
+          blocked: flipped || (stuck && bodyUpZ(cs.quaternion) < FEEL.EASY_TURTLE_UP_Z), stuck,
+        });
+        easyArm = out.state;
+        if (out.arm && !env.easySwOff) askArm({ fromAuto: true });
+        else if (out.disarm) { if (out.reason === 'stuck') stuckSt = {}; env.easyCrashAt = -Infinity; page.noteTrickDisarm('easy-' + out.reason); core.setArm(false); note('disarm', { reason: out.reason }); }
+      }
       // The touchdown latch's hover line and release.
-      if (cs.armed) tdHover = S3.stepTouchHover(tdHover, { dt, t: stick.t, twr: cs.twr, clearance: cs.clearance, upZ: bodyUpZ(cs.quaternion), vz: cs.velocity.z, latched: !!tdLatch.latched, seed, soc: cs.soc });
+      if (cs.armed && !radio) tdHover = S3.stepTouchHover(tdHover, { dt, t: stick.t, twr: cs.twr, clearance: cs.clearance, upZ: bodyUpZ(cs.quaternion), vz: cs.velocity.z, latched: !!tdLatch.latched, seed, soc: cs.soc });
       const line = (tdHover.hover ?? seed) + S3.LATCH_LINE_MARGIN;
-      if (tdLatch.latched && (!cs.armed || stick.t > line)) tdLatch = S3.releaseTouchdownLatch(tdLatch, { hard: !cs.armed });
+      if (tdLatch.latched && (!cs.armed || stick.t > line)) tdLatch = S3.releaseTouchdownLatch(tdLatch, { hard: !cs.armed || o.input === 'keys' });
       const flown = tdLatch.latched ? { r: stick.r, p: stick.p, y: stick.y, t: 0 } : stick;
       const ts = core.stamp(wall);
       if (ts !== null) core.input(flown, ts);
       core.advance(POLL_MS, true, onEvent, onTrickSample);
       wall += POLL_MS; core.anchor(wall); simMs = wall;
       core.getState(cs, 1);
+      env.simClockMs = simMs;
     }
-    // The touchdown latch, once a frame.
-    if (cs.armed) {
+    // Once a frame (syncStateFromCore): the slide latch on the frame's flags.
+    page.noteSlideFlags(cs.contactFlags);
+    // The touchdown latch, once a frame; a radio never latches.
+    if (cs.armed && !radio) {
       const was = !!tdLatch.latched;
-      tdLatch = S3.stepTouchdownLatch(tdLatch, { nowMs: simMs, up: stick.t > (tdHover.hover ?? seed) + S3.LATCH_LINE_MARGIN, hard: false, contact: tdContact || (cs.contactFlags & 3) !== 0, vz: cs.velocity.z, z: cs.position.z, clearance: cs.clearance, hs: Math.hypot(cs.velocity.x, cs.velocity.y) });
+      tdLatch = S3.stepTouchdownLatch(tdLatch, { nowMs: simMs, up: stick.t > (tdHover.hover ?? seed) + S3.LATCH_LINE_MARGIN, hard: o.input === 'keys', contact: env.tdContact || (cs.contactFlags & 3) !== 0, vz: cs.velocity.z, z: cs.position.z, clearance: cs.clearance, hs: Math.hypot(cs.velocity.x, cs.velocity.y) });
       if (tdLatch.latched && !was) note('td-latch');
     } else tdLatch = {};
-    tdContact = false;
+    env.tdContact = false;
     // An arm Betaflight has not taken in 300 ms is let go.
     if (cs.armed) armAskMs = null;
-    else if (armAskMs != null && simMs - armAskMs > 300) { armAskMs = null; core.setArm(false); note('arm-refused'); }
-    // fsRunTick: the run begins at the first armed in-the-air frame.
-    if (tricks.runState() === 'idle' && cs.armed && inTheAir()) {
-      const ok = tricks.beginRun(runKey, { core: 'bf' });
-      runBegan = { t: simMs / 1000, ok };
-      note('run-begin', runBegan);
-    }
+    else if (armAskMs != null && simMs - armAskMs > 300) { armAskMs = null; core.setArm(false); note('arm-refused', { flags: A.armingFlagNames(cs.armingDisableFlags) }); }
+    // The page's run: begun at the first armed in-the-air frame, on the board of the mode flown.
+    const idle = tricks.runState() === 'idle';
+    page.fsRunTick(FRAME_MS);
+    if (idle && tricks.runState() === 'running') { runBegan = { t: simMs / 1000, ok: true, key: page.fsKey(page.fsMode()), angle: tricks.angleRun() }; note('run-begin', runBegan); }
     if (!seg && !segs.length) break;
   }
   return { samples, events, angle: tricks.angleLog(), runScore: tricks.runScore(), runBegan, hullBelow, hover: pilot.hover };

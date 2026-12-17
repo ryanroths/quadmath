@@ -2010,7 +2010,7 @@ import {
 import {
   TRICKS_KEY, createTricks, trickLineupText,
   MEDAL_NAMES, medalRank, nextMedal, geoHash, runBoardKey, medalKey, formatScoreFull,
-} from "./sim-tricks.js?v=cc56654677eb";
+} from "./sim-tricks.js?v=bb34fd96954a";
 import {
   DAILY_KEY, DAILY_LINE_KEY, BOARD_KEY, SKIN_KEY, SHARE_PREFIX as QM2_PREFIX, DUEL_KIND,
   utcDateId, utcWeekId, dailyTrackFor, weeklyTrackFor, trackFromRetentionId,
@@ -5394,7 +5394,10 @@ function fsGeo(){
   if(fsRun.geoMap!==currentMap){fsRun.geoMap=currentMap;fsRun.geo=geoHash(colliders);}
   return fsRun.geo;
 }
-function fsMode(){return (qp.flightMode||flightMode)==='angle'?'angle':'acro';}
+// The mode flown (camMode), so with a radio's switches on it is the radio's:
+// the page's own stands still under them, at whatever it was when they took
+// over (the angle switch down at load: Acro, and no Angle element paid).
+function fsMode(){return camMode()==='angle'?'angle':'acro';}
 function fsKey(mode){return runBoardKey(currentMap,fsGeo(),classId(currentBuild&&currentBuild.frameMm),mode,PHYS_VER);}
 // Each step of the core (stepCore), with the sim time it ran.
 // The result once: a run ended as free flight was left (a race picked in its
@@ -14290,7 +14293,7 @@ window._tricks=tricks;
 // the file is never fetched.
 try{
   if(new URLSearchParams(location.search).get('tricks')==='debug'){
-    import('./sim-tricks-debug.js?v=bd94b6965fc9').then((m)=>{
+    import('./sim-tricks-debug.js?v=c66313d0c3f8').then((m)=>{
       trickDebug=m.createTrickDebug({document,tricks,now:()=>performance.now()*0.001,info:()=>({core:cs.kind,map:currentMap,camDeg:CFG.camDeg})});
       window._trickDebug=trickDebug;
       trickDebug.paint();

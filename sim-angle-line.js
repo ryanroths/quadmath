@@ -4,8 +4,8 @@
 // Units: metres, seconds.
 //
 // Elements: Thread (an authored gap volume passed), Under (an overhead object,
-// not an authored volume), Skim (a close pass at thumb speed), Slide (an armed
-// ride or a fly-down on a slide), Perch (settled on a perch pad), Orbit (the
+// not an authored volume), Skim (a close pass at thumb speed), Slide (a ride
+// down a slide, armed or disarmed on its bed, or a fly-down), Perch (settled on a perch pad), Orbit (the
 // path winds 360 beside an object). Paid only on a run begun on an Angle board
 // on the bf core (sim-tricks.js run.angle), straight into the run score: a flat
 // ledger, no comboMul, never lost to a crash.
@@ -136,6 +136,8 @@ export const NEVER_MATCH_M = 0.02;                 // F2: a collider is a never-
 export const HIT_SPD = 2.0, HIT_GAP_S = 0.3;       // a box contact at >= 2 m/s, 0.3 s after the last one, is a hard hit
 export const FLOOR_VZ = -2.5;                      // a new floor contact at vz < -2.5 m/s
 export const DISARM_WAIT_S = 0.1, PERCH_DISARM_GRACE_S = 2;
+export const DOWN_SPD = 0.3;                       // m/s: a disarm in contact, slower than this, is a landing's: it keeps the flow, as Easy's own does
+export const FAILED_OFF = Object.freeze({ 'easy-stuck': 1, 'easy-crash': 1, 'easy-turtle': 1, pond: 1 });   // disarms that end the flow and a ride, wherever they come
 export const ANGLE_DT_FALLBACK = 0.004;            // sim-tricks.js: a step dt outside (0, 0.12) s is read as the 4 ms sample
 // --- Shaper ---
 export const SHAPE = Object.freeze({
@@ -507,7 +509,7 @@ export function createAngleLine(opt) {
     st.orb = new Map(); st.orbHold = null; st.orbPaid = []; st.orbN = 0; st.orbPaidN = 0; st.orbCd = 0; st.orbPaidAt = []; st.skimRamp = 0; st.skimT0 = 0;
     st.lastCrash = -1e9; st.vzH = []; st.wasArmed = false; st.disarmAt = null; st.boxT = []; st.lastRamp = -1e9; st.wasFloor = false; st.lastFloor = -1e9;
     st.t = 0; st.recent = []; st.passes = [];
-    st.disarmBy = ''; st.total = 0; st.on = true;
+    st.disarmBy = ''; st.offBed = false; st.offDown = false; st.total = 0; st.on = true;
     perch.reset(); shaper.reset();
     log.length = 0;
   }
@@ -766,7 +768,7 @@ export function createAngleLine(opt) {
     if (g < 0) return refuse('slide', key, t, 'no slide under the ride');
     if (r.net < SLIDE_MIN_M) return refuse('slide', key, t, 'short ride ' + r.net.toFixed(1) + ' m along');
     if (drop < SLIDE_MIN_DROP) return refuse('slide', key, t, 'not down the slide (drop ' + drop.toFixed(1) + ' m)');
-    if (r.armedT < SLIDE_ARMED_FRAC * r.allT) return refuse('slide', key, t, 'dead ride (Slide Disarm, #383)');
+    if (r.armedT < SLIDE_ARMED_FRAC * r.allT) return refuse('slide', key, t, 'dead ride (disarmed off the slide)');
     if (st.lastCrash > r.t0 - SLIDE_CRASH_S) return refuse('slide', key, t, 'crash');
     const bed = r.bedT >= SLIDE_BED_S;
     const out = bed && r.exit && r.exit.armed && r.exit.clr > RIDE_EXIT_CLR && r.exit.spd >= RIDE_EXIT_SPD;
@@ -775,7 +777,7 @@ export function createAngleLine(opt) {
     const had = st.slidePaid[g] || 0;
     if (had >= val) return refuse('slide', key, t, 'same slide again (' + typ + ')');
     st.slidePaid[g] = val;
-    pay('slide', key, val - had, t, r.pos, (typ === 'ride' ? 'ridden out ' : typ === 'sit' ? 'sat down ' : 'flown down ') + r.net.toFixed(1) + ' m along, drop ' + drop.toFixed(1) + (r.easyT > 0 ? ', Easy-landed ' + r.easyT.toFixed(2) + ' s' : '') + (r.exit ? ', exit ' + r.exit.spd.toFixed(1) + ' m/s clr ' + r.exit.clr.toFixed(2) : '') + (had ? ' (upgrade of ' + had + ')' : ''), { sub: typ });
+    pay('slide', key, val - had, t, r.pos, (typ === 'ride' ? 'ridden out ' : typ === 'sit' ? 'sat down ' : 'flown down ') + r.net.toFixed(1) + ' m along, drop ' + drop.toFixed(1) + (r.easyT > 0 ? ', disarmed ' + r.easyT.toFixed(2) + ' s' : '') + (r.exit ? ', exit ' + r.exit.spd.toFixed(1) + ' m/s clr ' + r.exit.clr.toFixed(2) : '') + (had ? ' (upgrade of ' + had + ')' : ''), { sub: typ });
   }
 
   // Per step. ctx: { t, dt, sample, det, ev, indoor, running, mapId }
@@ -816,17 +818,22 @@ export function createAngleLine(opt) {
     }
     st.wasFloor = floor;
     if (!s.armed && s.disarmBy) st.disarmBy = s.disarmBy;
-    if (st.wasArmed && !s.armed) st.disarmAt = t;
+    if (st.wasArmed && !s.armed) {
+      st.disarmAt = t;
+      st.offBed = t - st.lastRamp <= SLIDE_LATCH_S;             // off on a slide's bed
+      st.offDown = st.offBed || (cf !== 0 && spd < DOWN_SPD);   // or down and still
+    }
     if (st.disarmAt != null && t - st.disarmAt >= DISARM_WAIT_S) {
       const by = st.disarmBy || '';
       st.disarmAt = null;
-      if (by === 'easy-stuck' || by === 'easy-crash' || by === 'easy-turtle' || by === 'pond') flowReset(t, by);
-      else if (!perch.settling() && t - perch.lastPerch() > PERCH_DISARM_GRACE_S && by !== 'easy-landed') flowReset(t, 'disarm ' + (by || 'button'));
+      if (FAILED_OFF[by]) flowReset(t, by);
+      else if (!perch.settling() && t - perch.lastPerch() > PERCH_DISARM_GRACE_S && by !== 'easy-landed' && !st.offDown) flowReset(t, 'disarm ' + (by || 'button'));
     }
-    if (s.armed) { st.disarmBy = ''; st.disarmAt = null; }
+    if (s.armed) { st.disarmBy = ''; st.disarmAt = null; st.offBed = false; st.offDown = false; }
     st.wasArmed = !!s.armed;
     const armed = !!s.armed;
-    const armedish = armed || st.disarmBy === 'easy-landed';
+    // Disarmed on the bed it came down on armed, whoever did it (Easy's landing, the ARM tap, a radio's switch): still its ride.
+    const armedish = armed || st.disarmBy === 'easy-landed' || (st.offBed && !FAILED_OFF[st.disarmBy]);
 
     // ---- Thread
     const pv = d.angPassed;
@@ -901,7 +908,7 @@ export function createAngleLine(opt) {
       if (t - st.skimHold.lastClose > SKIM_TAIL_S || t - st.skimHold.h0 > SKIM_MAX_WAIT_S) { const h = st.skimHold; st.skimHold = null; finishSkim(h, t, running); }
     }
 
-    // ---- Slide (armed ride on the bed, or flown down over it)
+    // ---- Slide (a ride on the bed, armed or disarmed on it, or flown down over it)
     if (overG >= 0) st.lastOver = t;
     const onRamp = t - st.lastRamp <= SLIDE_LATCH_S || t - (st.lastOver || -1e9) <= SLIDE_LATCH_S;
     if (onRamp) {

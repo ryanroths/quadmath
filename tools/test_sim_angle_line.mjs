@@ -993,6 +993,31 @@ test('a disarm\'s source reaches the ledger: easy-landed keeps the flow, a butto
   }
 });
 
+test('a disarm down and still keeps the flow whoever did it; a crash, stuck or turtle disarm there resets it', () => {
+  for (const [by, spd, resets] of [['', 0, false], ['button', 0, false], ['switch', 0.2, false], ['switch', 1, true], ['easy-stuck', 0, true], ['easy-crash', 0, true], ['easy-turtle', 0, true]]) {
+    const R = mk();
+    R.hold(0, 0.03, 12, 0.5, { cf: 1, spd });
+    R.hold(0, 0.03, 12, 0.3, { cf: 1, spd, armed: false, by });
+    const rs = R.A.log().filter((r) => r.kind === 'reset').map((r) => r.key);
+    assert.equal(rs.length > 0, resets, `${by || 'a radio'} at ${spd} m/s: ${JSON.stringify(rs)}`);
+  }
+});
+
+test('Slide: disarmed on the bed it came down on, the ride pays; disarmed in the air over it, or by Easy\'s crash or stuck, it does not', () => {
+  const BED = [[-0.9, 2.86, -9], [0.9, 1.76, -9], [2.1, 1.2, -9], [3.3, 0.74, -9], [4.1, 0.53, -9]];
+  const ride = (by, touch) => {
+    const R = mk();
+    R.hold(-0.9, touch ? 2.86 : 3.4, -9, 0.4, { cf: touch ? 4 : 0 });
+    if (!touch) R.hold(-0.9, 3.4, -9, 0.4, { armed: false, by });
+    R.path(BED, 2, { cf: 4, armed: false, by });
+    R.path([[4.1, 0.53, -9], [5.6, 1.1, -9], [8.5, 1.5, -9]], 2);
+    return R.A.log().filter((r) => r.kind === 'slide').map((r) => [r.sub || r.note, r.pts]);
+  };
+  for (const by of ['', 'button', 'switch', 'easy-landed']) assert.deepEqual(ride(by, true), [['ride', 60]], by || 'a radio');
+  for (const by of ['easy-crash', 'easy-stuck', 'pond']) assert.deepEqual(ride(by, true), [['dead ride (disarmed off the slide)', 0]], by);
+  for (const by of ['', 'button', 'switch']) assert.deepEqual(ride(by, false), [['dead ride (disarmed off the slide)', 0]], (by || 'a radio') + ', in the air');
+});
+
 test('it is registered as sim-tricks.js is: imported by it, stamped, published', () => {
   assert.match(read('sim-tricks.js'), /\} from '\.\/sim-angle-line\.js\?v=[0-9a-f]{12}';/);
   assert.match(read('scripts/ci/stamp_asset_cache.py'), /"sim-angle-line\.js",/);
