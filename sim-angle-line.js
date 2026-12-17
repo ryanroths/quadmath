@@ -8,7 +8,8 @@
 // down a slide, armed or disarmed on its bed, or a fly-down), Perch (settled on a perch pad), Orbit (the
 // path winds 360 beside an object). Paid only on a run begun on an Angle board
 // on the bf core (sim-tricks.js run.angle), straight into the run score: a flat
-// ledger, no comboMul, never lost to a crash.
+// ledger, no comboMul, never lost to a crash. In free flight a second ledger
+// (o.free) calls the same elements by name, for no points (owner, 2026-12-17).
 //
 // The DETECTORS below decide WHAT paid and its base points (once a key, family
 // decay, merges, refusals): each paid element is a ROW { kind, key, base, t }.
@@ -140,6 +141,7 @@ export const DOWN_SPD = 0.3;                       // m/s: a disarm in contact, 
 export const DOWN_UP_Z = 0.5;                      // and no more than 60 degrees over (Easy's crash line, sim-feel.js EASY_TURTLE_UP_Z)
 export const OFF_BED_S = 0.05;                     // a disarm on the bed is in contact with it (the contact holds all the way down): not one in a bounce
 export const FAILED_OFF = Object.freeze({ 'easy-stuck': 1, 'easy-crash': 1, 'easy-turtle': 1, pond: 1 });   // disarms that end the flow and a ride, wherever they come
+export const FREE_LOG_ROWS = 60;                   // free flight keeps its last rows only: it has no end
 export const ANGLE_DT_FALLBACK = 0.004;            // sim-tricks.js: a step dt outside (0, 0.12) s is read as the 4 ms sample
 // --- Shaper ---
 export const SHAPE = Object.freeze({
@@ -291,6 +293,7 @@ export function createPerch(opt) {
   function reset() { st.paid = Object.create(null); st.n = 0; st.ep = null; st.on = null; st.touch = null; st.flownIn = false; st.visit = null; st.airT = 0; st.lastAirLong = -1e9; st.lastArmed = -1e9; st.leftOk = true; st.lift = null; st.lastPerch = -1e9; st.spdHist = []; st.wasContact = false; st.touchMax = 0; }
   reset();
   let builds = 0;
+  function again() { st.paid = Object.create(null); st.n = 0; }   // free flight: a perch is called every time
   // The pads of a map's boxes, built once a box list (warm, or a step's first).
   function pads(B, tags, mapId) {
     if (memo !== B || memoMap !== mapId) { memo = B; memoMap = mapId; P = buildPads(B, tags, mapId, o.perches, o.start ? o.start(mapId) : null); builds++; }
@@ -377,7 +380,7 @@ export function createPerch(opt) {
       pay('perch', k, pd.pts * dec, now, ep.pos, note + ', base ' + pd.pts + ' x' + dec);
     }
   }
-  return { step, reset, warm: pads, builds: () => builds, pads: () => P, settling: () => !!st.ep, lastPerch: () => st.lastPerch };
+  return { step, reset, again, warm: pads, builds: () => builds, pads: () => P, settling: () => !!st.ep, lastPerch: () => st.lastPerch };
 }
 
 // ---------------- The shaper (run-level decay + flow) ----------------
@@ -503,6 +506,17 @@ export function createAngleLine(opt) {
   let never = null, gapOver = null, overGapG = null, skimSurf = null, slab = null;
   const st = {};
   let rowId = 0, builds = 0;
+  // o.free: free flight, where an element is called every time it is flown.
+  // A run's limits (once a key, the decays, the caps) start over with each.
+  function again() {
+    if (!o.free || !st.dirty) return;
+    st.dirty = false;
+    st.paidChain = Object.create(null); st.famN = Object.create(null);
+    st.underPaid = Object.create(null); st.underN = 0; st.skimFace = Object.create(null); st.skimN = 0;
+    st.slidePaid = Object.create(null); st.orbPaid = []; st.orbN = 0; st.orbPaidN = 0;
+    perch.again(); shaper.reset();
+    if (log.length > FREE_LOG_ROWS) log.splice(0, log.length - FREE_LOG_ROWS);
+  }
   function reset() {
     st.paidChain = Object.create(null); st.famN = Object.create(null); st.pend = null;
     st.under = null; st.underPaid = Object.create(null); st.underN = 0;
@@ -608,6 +622,7 @@ export function createAngleLine(opt) {
   function slabFace(k, py) { return !!slab && slab[k] === 1 && (py < B[k][1] || py > B[k][4]); }
   function emit(row) {
     if (!st.on) return 0;
+    st.dirty = true;
     row.id = ++rowId;
     const pts = shaper.apply(row);
     row.pts = pts;
@@ -621,7 +636,7 @@ export function createAngleLine(opt) {
     emit(row);
     return row;
   }
-  function refuse(kind, key, t, why) { if (st.on) log.push({ t: +t.toFixed(2), kind, key, pts: 0, note: why, refused: 1 }); }
+  function refuse(kind, key, t, why) { st.dirty = true; if (st.on) log.push({ t: +t.toFixed(2), kind, key, pts: 0, note: why, refused: 1 }); }
   function flowReset(t, why) { emit({ t: +t.toFixed(2), kind: 'reset', key: why, note: why }); }
   // Under/Skim/Orbit on one object within SAME_OBJ_S: the later pays what it beats the earlier by.
   function sameObj(kind, obj, t0, t1, ends) {
@@ -790,6 +805,7 @@ export function createAngleLine(opt) {
     if (s.contactFlags == null) return;   // R5: a js-core sample (no contact flags): no ledger
     st.t = t;
     prep(s.colliders, ws, s.gaps, c.mapId);
+    again();
     const px = s.wx / ws, py = s.wy / ws, pz = s.wz / ws, spd = s.speed || 0;
     const pos = [px, py, pz];
     const running = c.running;
@@ -1078,5 +1094,7 @@ export function angleRowName(row) {
   if (row.kind === 'orbit' && row.pole) return ANGLE_POLE_ORBIT_POP;
   return ANGLE_POP_NAMES[row.kind] || String(row.kind || '').toUpperCase();
 }
+// In free flight the name alone: no points without a run.
+export function angleOldName(id) { return ANGLE_OLD_POPS[id] || String(id).toUpperCase(); }
 export function angleRowPop(row) { return angleRowName(row) + ' +' + Math.round((row && row.pts) || 0); }
-export function angleOldPop(id, pts) { return (ANGLE_OLD_POPS[id] || String(id).toUpperCase()) + ' +' + Math.round(pts || 0); }
+export function angleOldPop(id, pts) { return angleOldName(id) + ' +' + Math.round(pts || 0); }

@@ -12,8 +12,8 @@
 // nothing). Do not change flight physics.
 import {
   createAngleLine, ANGLE_CORE, ANGLE_OLD_PAY, ANGLE_YAWSPIN_PER_RUN, ANGLE_DT_FALLBACK, ANGLE_SPIN_AGAIN_POP,
-  angleRowPop, angleOldPop, underNeverBoxes,
-} from './sim-angle-line.js?v=57b6ec9f1a18';
+  angleRowPop, angleRowName, angleOldPop, angleOldName, underNeverBoxes,
+} from './sim-angle-line.js?v=f9f79d6e7d41';
 
 export const TRICKS_KEY = 'quadmathSimTricks';
 // 2 (2026-11-14): a gap no longer scores. Bests saved under an older version
@@ -3999,6 +3999,8 @@ const HUD_CSS = '#trickHud{position:fixed;left:50%;top:20%;transform:translateX(
   + 'font-family:\'JetBrains Mono\',ui-monospace,monospace;font-size:12px;letter-spacing:.12em;color:#00f0ff;'
   + 'text-shadow:0 0 10px rgba(0,240,255,.35),0 1px 6px rgba(0,0,0,.8);display:none}'
   + '#trickScore.on{display:block}'
+  + '#trickScore.wait{background:#ffb020;color:#140a00;font-size:18px;font-weight:700;letter-spacing:.06em;'
+  + 'line-height:26px;padding:2px 14px;border-radius:6px;text-shadow:none;width:max-content;max-width:calc(100vw - 16px)}'
   + '#trickDbg{position:fixed;left:8px;top:92px;z-index:16;pointer-events:none;display:none;margin:0;'
   + 'font-family:\'JetBrains Mono\',ui-monospace,monospace;font-size:11px;line-height:1.45;letter-spacing:.02em;'
   + 'color:#00f0ff;background:rgba(8,6,18,.78);border:1px solid rgba(0,240,255,.28);padding:8px 10px;max-width:420px;'
@@ -4189,6 +4191,25 @@ export function createTricks(opts) {
       pushPop(angleRowPop(row), nowFn(), row.mul);
     },
   });
+  // Free flight in Angle on the bf core (setAngleFlight, from the page): the
+  // same elements are called, by name and for no points, so a pilot with no run
+  // live sees what they flew. A ledger of its own: the run's is never touched.
+  let angleFlight = false;
+  let freeWas = false;
+  const angleFree = () => angleFlight && active && run.state !== 'running';
+  const freeLine = createAngleLine({
+    free: true,
+    perches: ao.perches || null,
+    start: ao.start || null,
+    proxFace,
+    nearAuthored,
+    underNever: (m) => underNeverBoxes(m, ao.underNever),
+    onPay: (pts, kind, row) => pushPop(angleRowName(row), nowFn(), 0),
+  });
+  // Armed with no run live, what starts one (setNoRun, from the page): the
+  // run's line says it until it is done.
+  let noRun = '';
+  let lastScoreCls = '';
   let scoreShown = '';
   let lastHudOn = -1;
   let lastDbgOn = -1;
@@ -4296,6 +4317,7 @@ export function createTricks(opts) {
       return runClock(RUN_S - run.t) + ' · ' + formatScoreFull(run.score + (combo.live ? combo.points : 0));
     }
     if (run.state === 'done') return 'RUN ' + formatScoreFull(run.score) + ' · LAND TO GO AGAIN';
+    if (noRun) return 'NO RUN · ' + noRun;
     const best = runBest(store, runInfo.key);
     const held = medalFor(store, runInfo.medal);
     const nx = nextMedal(runInfo.map, runInfo.mode, best, held);
@@ -4317,8 +4339,10 @@ export function createTricks(opts) {
     if (hudCls !== lastHudOn) {
       lastHudOn = hudCls;
       hudEls.hud.className = hudCls;
-      hudEls.score.className = on ? 'on' : '';
     }
+    // .wait: no run live until the pilot lands, loud (the CSS) in the clock's place.
+    const scoreCls = on ? (runHud && (run.state === 'done' || (run.state === 'idle' && noRun)) ? 'on wait' : 'on') : '';
+    if (scoreCls !== lastScoreCls) { lastScoreCls = scoreCls; hudEls.score.className = scoreCls; }
     if (on) {
       const remain = comboRemain(combo, simT);
       const showPop = t < popUntil;
@@ -4384,6 +4408,11 @@ export function createTricks(opts) {
     // R1: on an Angle run only ANGLE_OLD_PAY pays; every other old trick
     // scores 0, counts as nothing and is not called (no pop).
     if (angleRun() && !ANGLE_OLD_PAY[id]) return 0;
+    // Free flight in Angle calls what a run would, for nothing: no combo.
+    if (angleFree()) {
+      if (ANGLE_OLD_PAY[id]) pushPop(angleOldName(id), t, 0);
+      return 0;
+    }
     if (run.state === 'done') return callOnly(id, t);
     // After the time, only a trick flown before it scores.
     if (run.state === 'running' && run.cut >= 0 && det.callAt > run.cut + 2e-3) return callOnly(id, t);
@@ -4576,6 +4605,10 @@ export function createTricks(opts) {
         const ev = stepDetector(det, sample, dt);
         lastEv = ev;
         if (angleRun()) aline.step({ t: simT, dt: dt > 0 && dt < 0.12 ? dt : ANGLE_DT_FALLBACK, sample, det, ev, indoor, running: angleBoard(), mapId });
+        const free = angleFree();
+        if (free && !freeWas) freeLine.reset();
+        freeWas = free;
+        if (free) freeLine.step({ t: simT, dt: dt > 0 && dt < 0.12 ? dt : ANGLE_DT_FALLBACK, sample, det, ev, indoor, running: true, mapId });
         if (ev === 'land' || ev === 'disarm') bank(ev);
         else if (ev && BY_ID[ev]) award(ev);
       }
@@ -4606,6 +4639,7 @@ export function createTricks(opts) {
       if (!active) return 0;
       streak = 1;
       if (angleRun()) aline.noteCrash(simT);
+      else if (angleFree()) freeLine.noteCrash(simT);
       if (det.live) {
         det.live = 0;
         resetFeat(det.feat);
@@ -4629,6 +4663,7 @@ export function createTricks(opts) {
       if (run.state === 'running') finishRun('respawn');
       if (active) bank('reset');
       resetDetector(det, null);
+      freeWas = false;
     } catch (e) { /* ignore */ }
   }
 
@@ -4695,11 +4730,16 @@ export function createTricks(opts) {
     angleTotal: () => aline.total(),
     // The map's one-time Angle work (sim-angle-line.js warm), before a run's
     // first step: the page calls it once a map's colliders and gaps are set.
-    angleWarm: (cols, gaps, ws) => aline.warm(cols, gaps, mapId, ws),
+    angleWarm: (cols, gaps, ws) => { aline.warm(cols, gaps, mapId, ws); freeLine.warm(cols, gaps, mapId, ws); },
     angleBuilds: () => aline.builds(),
     angleRun: () => angleRun(),
     angleNever: () => aline.neverCount(),
-    noteDisarm: (by) => aline.noteDisarm(by),
+    noteDisarm: (by) => { aline.noteDisarm(by); freeLine.noteDisarm(by); },
+    // Angle flown on the bf core, run or not; and what starts a run when none
+    // is live ('': nothing to say). The page, each step of the core.
+    setAngleFlight: (on) => { angleFlight = !!on; },
+    setNoRun: (why) => { noRun = why ? String(why) : ''; },
+    freeLog: () => freeLine.log(),
     popText: () => popName,
     // A pop showing or waiting (the page holds the race offer's showing for it
     // where the offer would cover it: sim.html tickRaceOffer).

@@ -2,11 +2,12 @@
 // Every Angle element on every input: touch, keys, a radio in Easy mode, and a
 // radio with "Use my radio switches" on (2026-12-17: no slide paid there, live).
 // The same flight on each must pay the same (tools/angle_input_matrix.mjs; the
-// page's own rules are cut from sim.html, tools/angle_touch_pilot.mjs).
+// page's own rules are cut from sim.html, tools/angle_touch_pilot.mjs). And when
+// each input's next 60 s run begins; and each element with no run live.
 //   node --test tools/test_sim_angle_inputs.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { FLIGHTS, COLUMNS, flyOn, cell } from './angle_input_matrix.mjs';
+import { FLIGHTS, COLUMNS, flyOn, cell, RUN_STARTS, START_COLUMNS, startOn, startCell, freeOn, ownerOn } from './angle_input_matrix.mjs';
 
 const PAYS = {
   'slide ride, idle (open)': 'pays +60 ride',
@@ -52,4 +53,55 @@ test('a radio flying Acro on its switches is on the Acro board, whatever the pag
   const r = await flyOn('gap', 'switches', { pageMode: 'angle', radioMode: 'acro' });
   assert.match(r.runBegan.key, /\.acro\./);
   assert.equal(r.runBegan.angle, false);
+});
+
+// When the next run begins, and on which pack (owner, 2026-12-17: a switch
+// pilot's after an armed landing too, on the pack in hand; Easy mode, or a
+// disarm on the ground: a fresh one; a mode change needs a landing on all).
+const EASY = 'touch keys radio-easy'.split(' '), SW = ['switches', 'switches, arm only'];
+const STARTS = {
+  'takeoff': { easy: '1 run; running', sw: '1 run; running' },
+  'Acro to Angle in the air, landed, off again': { easy: '2 runs, fresh pack; running; NO RUN · LAND TO START, SIT STILL', sw: '2 runs, pack in hand; running; NO RUN · LAND TO START' },
+  'after a 60 s run, landed, off again': { easy: '2 runs, fresh pack; running; NO RUN · SIT STILL', sw: '2 runs, pack in hand; running' },
+  'after a 60 s run, landed, disarmed, off again': { easy: '2 runs, fresh pack; running; NO RUN · SIT STILL', sw: '2 runs, fresh pack; running' },
+  'after a 60 s run, a second one in the air': { easy: '1 run; done', sw: '1 run; done' },
+};
+test('the run starts cover every row and input', () => {
+  assert.deepEqual(Object.keys(STARTS), Object.keys(RUN_STARTS));
+  assert.deepEqual(Object.keys(START_COLUMNS), [...EASY, ...SW]);
+});
+for (const name of Object.keys(RUN_STARTS)) {
+  test(`run starts, ${name}: on every input`, async () => {
+    const got = {}, want = {};
+    for (const col of Object.keys(START_COLUMNS)) {
+      const r = await startOn(name, ...START_COLUMNS[col]);
+      got[col] = startCell(r);
+      want[col] = STARTS[name][SW.includes(col) ? 'sw' : 'easy'];
+      if (name.startsWith('Acro')) assert.deepEqual(r.runs.map((x) => x.angle), [false, true], col + ': Acro\'s board, then Angle\'s');
+    }
+    assert.deepEqual(got, want);
+  });
+}
+
+// With no run live every element is called all the same, by its name alone:
+// only the score and the medals need a run (owner, 2026-12-17).
+for (const name of Object.keys(FLIGHTS).filter((n) => FLIGHTS[n].kind !== 'flow')) {
+  test(`no run live, ${name}: called as in a run, no points`, async () => {
+    for (const col of ['touch', 'switches']) {
+      const run = await flyOn(name, ...COLUMNS[col]), free = await freeOn(name, ...COLUMNS[col]);
+      assert.equal(free.runs.length, 0, col);
+      assert.ok(free.pops.length > 0, col + ': called');
+      assert.deepEqual(free.pops.map((p) => p.name), run.pops.map((p) => p.name.replace(/ \+\d+$/, '')), col);
+    }
+  });
+}
+
+test('the owner\'s flight: Acro to Angle in the air, a slide called with no run live, landed armed, off again: a run is live and the same slide pays', async () => {
+  for (const col of ['touch', ...SW]) {
+    const r = await ownerOn(...START_COLUMNS[col]);
+    assert.deepEqual(r.runs.map((x) => x.angle), [false, true], col);
+    const at = r.runs[1].t, slides = r.pops.filter((p) => /SLIDE/.test(p.name)).map((p) => [p.t > at, p.name]);
+    assert.deepEqual(slides, [[false, 'SLIDE RIDE'], [true, 'SLIDE RIDE +60']], col);
+    assert.deepEqual(r.angle.filter((a) => a.kind === 'slide' && !a.refused).map((a) => a.pts), [60], col + ': the run\'s own rows');
+  }
 });

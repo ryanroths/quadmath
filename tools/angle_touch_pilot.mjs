@@ -52,6 +52,7 @@ import * as TR from '../sim-tracks.js';
 import * as RET from '../sim-retention.js';
 import { PLAYGROUND } from '../sim-playground.js';
 import { HOUSE_YARD } from '../sim-house-yard.js';
+import * as GH from '../sim-gap-hunt.js';
 import * as AP from './coach_rig_autopilot.mjs';
 
 const read = (p) => readFileSync(new URL('../' + p, import.meta.url), 'utf8');
@@ -70,11 +71,17 @@ function cut(name) {
 }
 const SLIDE_BLOCK = html.slice(html.indexOf('// ---------- Slides: a dead slide'), html.indexOf('// What an impact does to the page'));
 const PAGE_FNS = ['hitEffects', 'onCoreEvent', 'tickEasyArmSwitch', 'noteTrickDisarm', 'onTrickSample', 'switchesOn', 'easyMode', 'pageOwnsAngle',
-  'bfRadio', 'bfRadioAux', 'coreArmed', 'camMode', 'fsMode', 'fsKey', 'fsGeo', 'fsRunTick'];
+  'bfRadio', 'bfRadioAux', 'coreArmed', 'camMode', 'fsMode', 'fsKey', 'fsGeo', 'fsRunTick',
+  // When a run begins: the landing it waits for, the pack it starts on.
+  'onGroundBelow', 'landedUpright', 'landedNow', 'inSpawnDrop', 'tickHeldStart', 'holdStartFlying', 'sayHeldStart', 'heldByBox', 'inTheAir',
+  'fsPackTick', 'freshPackAtArm', 'easyCrashFresh', ...(html.includes('function noRunWhy(') ? ['noRunWhy'] : [])];
+// The page's own numbers for them.
+const PAGE_CONSTS = ['LANDED_SPEED', 'LANDED_UP_Z', 'SPAWN_DROP_M', 'AIR_CLEARANCE_M', 'HELD_START_TOAST', 'FS_READY_LAND_MS', 'FS_EASY_SWAP_REST_MS', 'AUTO_FRESH', 'STALE_PACK_TOASTS', 'EASY_CRASH_MEMORY_MS']
+  .map((n) => { const l = html.split('\n').find((x) => x.startsWith(`const ${n}=`)); if (!l) throw new Error(`${n} not found in sim.html`); return l; }).join('\n');
 // env holds every name they read or write (sloppy `with`: their assignments land on it).
 // A swallowed error (catch(e){}) is thrown here: a missing name must fail the test.
 function pageRules(env) {
-  const body = `let slideSeenAt=-Infinity, slideHold=false, fsRadio=null;\n${SLIDE_BLOCK}\n${PAGE_FNS.map(cut).join('\n').replace(/catch\(e\)\{\}/g, 'catch(e){throw e;}')}
+  const body = `let slideSeenAt=-Infinity, slideHold=false, fsRadio=null;\n${PAGE_CONSTS}\n${SLIDE_BLOCK}\n${PAGE_FNS.map(cut).join('\n').replace(/catch\(e\)\{\}/g, 'catch(e){throw e;}')}
     return { noteSlideFlags, slideOn, slideDead, ${PAGE_FNS.join(', ')} };`;
   return new Function('env', `with (env) { ${body} }`)(env);
 }
@@ -220,7 +227,7 @@ function trackTilt(path, s, mem, o) {
 // ---- Fly ----
 const POLL_MS = 4, FRAME_MS = 16, UPDATE_MS = 100, SLEW_S = 0.06;
 export async function fly(W, script, opts = {}) {
-  const o = Object.assign({ maxS: 40, rates: 'cruise', battery: null, sampleEvery: 1, input: 'touch', pageMode: 'angle', radioMode: 'angle' }, opts);
+  const o = Object.assign({ maxS: 40, rates: 'cruise', battery: null, sampleEvery: 1, input: 'touch', pageMode: 'angle', radioMode: 'angle', angleSwitch: true }, opts);
   if (!INPUTS.includes(o.input)) throw new Error('input ' + o.input);
   const radio = o.input === 'radio-easy' || o.input === 'switches';
   const RM = ratesModel(o.rates);
@@ -242,17 +249,23 @@ export async function fly(W, script, opts = {}) {
   const smp = { qx: 0, qy: 0, qz: 0, qw: 1, ox: 0, oy: 0, oz: 0, wx: 0, wy: 0, wz: 0, alt: 0, speed: 0, vx: 0, vy: 0, vz: 0, clearance: 1, throttle: 0, armed: false, colliders: null, ws: WS };
   let easyArm = {}, stuckSt = {}, tdLatch = {}, tdHover = {};
   let armAskMs = null, runBegan = null;
-  const events = [], samples = [];
+  const events = [], samples = [], pops = [], runs = [];
+  let lastPop = '', lastWhy = '';
+  const hunt = o.hunt && GH.hasHunt(W.mapId) ? GH.makeHunt(W.mapId, null, WS) : null;
   const note = (kind, extra) => events.push(Object.assign({ t: +(simMs / 1000).toFixed(3), kind }, extra || {}));
   const seed = S3.keysHoverSeed('bf', 'whoop65');
   const nop = () => {};
-  const inTheAir = () => {
-    const held = (cs.contactFlags | 0) & 2 && Math.hypot(cs.velocity.x, cs.velocity.y, cs.velocity.z) < 0.3 && (cs.twr > 1.15 || bodyUpZ(cs.quaternion) < 0.5);
-    return !!cs.airborne && cs.clearance > 0.04 && !held;
-  };
   // The radio, its arm switch off ('radio-easy' starts with it on: Easy mode reads only its way out of arm).
   const gp = { id: 'RM TX16S Joystick (Vendor: 1209 Product: 4f54)', buttons: [], axes: [0, 0, -1, 0, o.input === 'radio-easy' ? 1 : -1, o.radioMode === 'angle' ? 1 : -1, -1, -1] };
-  const askArm = (o2) => { env.easyCrashAt = -Infinity; stuckSt = {}; core.setArm(true, { holdThrottle: !!(o2 && o2.fromAuto) }); armAskMs = simMs; note('arm'); return true; };
+  // The fresh-pack rule's own swap: a respawn where it sits (bfSpawn).
+  const placeQuadAt = (x, y, z, yaw, o2) => {
+    const p = cs.position, q = cs.quaternion;
+    core.respawn({ x: p.x, y: p.y, z: p.z }, (() => { const w = Math.atan2(2 * (q.w * q.z + q.x * q.y), 1 - 2 * (q.y * q.y + q.z * q.z)) / 2; return { x: 0, y: 0, z: Math.sin(w), w: Math.cos(w) }; })(), { freshPack: !!(o2 && o2.freshPack), keepLink: !!(o2 && o2.auto) });
+    core.setMode(env.flightMode);
+    env.packFlown = false; stuckSt = {}; tdLatch = {}; tdHover = {}; env.heldStart.flown = false;
+    note('pack', { fresh: !!(o2 && o2.freshPack) });
+  };
+  const askArm = (o2) => { page.freshPackAtArm(); env.easyCrashAt = -Infinity; stuckSt = {}; core.setArm(true, { holdThrottle: !!(o2 && o2.fromAuto) }); armAskMs = simMs; note('arm'); return true; };
   // The page's scope for the functions cut from it.
   const env = {
     core, cs, stick, WS, SAMPLE_US: A.SAMPLE_US, simClockMs: 0, threeD: false, coach: null, toast: (x) => note('toast', { text: x }),
@@ -263,13 +276,16 @@ export async function fly(W, script, opts = {}) {
     trickCs, trickSample: smp, trickLastUs: null, trickWasArmed: false, trickDisarmBy: '', trickDisarmSeen: '', trickDebug: null,
     colliders: W.colliders, trickGaps: W.gaps, trickFrameW: () => frameW, CFG: { camDeg: 30 }, fpvFov: () => 90, camera: { aspect: 2.1 },
     // the radio and Easy mode's arm switch
-    gpConnected: radio, gpName: gp.id, radioSwitches: radio ? Object.assign({ on: o.input === 'switches' }, RADIO_SWITCHES) : null, padIsRadio: () => radio, bfWantsEasyTurtle: () => false,
+    gpConnected: radio, gpName: gp.id, radioSwitches: radio ? Object.assign({ on: o.input === 'switches' }, RADIO_SWITCHES, o.angleSwitch ? {} : { turtle: null, angle: null }) : null, padIsRadio: () => radio, bfWantsEasyTurtle: () => false,
     switchAux: A.switchAux, auxMode: A.auxMode, armSwitchValue: TOUCH.armSwitchValue, easySwPrev: null, easySwOff: false, jsTurtle: null,
     tryArm: askArm, coreDisarm: () => core.setArm(false), syncTouchModeBtn: nop,
     // the run: which board, when it begins, what voids it
     qp: { flightMode: o.pageMode }, flightMode: o.pageMode, currentMap: W.mapId, currentBuild: { frameMm: 65 }, runBoardKey: T.runBoardKey, classId: RET.classId, PHYS_VER: RET.PHYS_VER, geoHash: T.geoHash, medalKey: T.medalKey,
-    fsRun: { landMs: 0, acro: false, map: '', build: null, core: '', geoMap: '', geo: '', info: '', stale: false, staleSaid: false, staleWhy: 'armed' }, FS_READY_LAND_MS: 500,
-    fsRunShow: nop, inTheAir, replayOn: false, builderOn: false, heldStart: { on: false }, sayHeldStart: nop, runEndedShows: () => false, STALE_PACK_TOASTS: {}, sayRunEnded: (why) => note('run-void', { why }), holdStartFlying: nop,
+    fsRun: { landMs: 0, acro: false, map: '', build: null, core: '', geoMap: '', geo: '', info: '', stale: false, staleSaid: false, staleWhy: 'armed', downOff: false, restMs: 0, landed: false },
+    heldStart: { on: false, landMs: 0, said: false, flown: false }, packFlown: false, packCore: null, battCharge: 1, battV: 4.2, BATT_FULL: 4.2,
+    easyArmState: {}, EASY_TURTLE_UP_Z: FEEL.EASY_TURTLE_UP_Z, FS_ARM_SWAP_UP_Z: 0.9, bodyUpZ, isLanded: S3.isLanded, throttleSafeToArm: S3.throttleSafeToArm || TOUCH.throttleSafeToArm, stuckNow: () => !!stuckSt.stuck, state: { pos: { x: 0, y: 0, z: 0 } }, curHeading: () => 0,
+    placeQuadAt,
+    fsRunShow: nop, replayOn: false, builderOn: false, runEndedShows: () => false, sayRunEnded: (why) => note('run-void', { why }),
   };
   const page = pageRules(env);
   // Every 4 ms of sim time: the page's sample into the detector.
@@ -288,6 +304,12 @@ export async function fly(W, script, opts = {}) {
     if (radio) { gp.axes[4] = on ? 1 : -1; return; }
     if (on === page.coreArmed()) return;
     if (on) askArm(); else { page.noteTrickDisarm('button'); core.setArm(false); note('disarm', { reason: 'button' }); }
+  }
+  // The flight mode switched: on the radio's switch where it has one, else the page's button.
+  function setMode(m) {
+    if (page.switchesOn() && !page.pageOwnsAngle()) { gp.axes[5] = m === 'angle' ? 1 : -1; return; }
+    if (env.flightMode === m) return;
+    env.flightMode = env.qp.flightMode = m; core.setMode(m);
   }
   // The pilot.
   const segs = (script.segments || []).slice();
@@ -323,6 +345,7 @@ export async function fly(W, script, opts = {}) {
     if (seg.kind === 'arm') {
       const sw = o.input === 'switches';   // its arm switch off, then on with the throttle down
       if (sw && !cs.armed) setArm(segMs > 700);
+      if (o.input === 'radio-easy') setArm(true);   // Easy arms on the throttle, its switch back at arm
       if (segMs < 1100 || (sw && !cs.armed && segMs < 4000)) target = { rx: 0, ry: 0, lx: 0, ly: -1 };
       else { target = { rx: 0, ry: 0, lx: 0, ly: thumbForThrottle(0.55) }; if (cs.armed && cs.clearance > 0.05) startSeg(); else if (segMs > 4000) { note('arm-failed'); startSeg(); } }
       return;
@@ -330,6 +353,7 @@ export async function fly(W, script, opts = {}) {
     if (seg.kind === 'sticks') {
       const th = seg.thumbs(ctxOf());
       if (th.arm != null) setArm(!!th.arm);
+      if (th.mode) setMode(th.mode);
       if (th.done) { startSeg(); return; }
       target = { rx: th.rx || 0, ry: th.ry || 0, lx: th.lx || 0, ly: th.ly };
       const m = Math.hypot(target.rx, target.ry);
@@ -377,7 +401,7 @@ export async function fly(W, script, opts = {}) {
           landed: S3.isLanded({ clearanceM: cs.clearance, speed, omega }), crashed: flipped || simMs - env.easyCrashAt < 3000,
           blocked: flipped || (stuck && bodyUpZ(cs.quaternion) < FEEL.EASY_TURTLE_UP_Z), stuck,
         });
-        easyArm = out.state;
+        easyArm = env.easyArmState = out.state;
         if (out.arm && !env.easySwOff) askArm({ fromAuto: true });
         else if (out.disarm) { if (out.reason === 'stuck') stuckSt = {}; env.easyCrashAt = -Infinity; page.noteTrickDisarm('easy-' + out.reason); core.setArm(false); note('disarm', { reason: out.reason }); }
       }
@@ -407,11 +431,20 @@ export async function fly(W, script, opts = {}) {
     else if (armAskMs != null && simMs - armAskMs > 300) { armAskMs = null; core.setArm(false); note('arm-refused', { flags: A.armingFlagNames(cs.armingDisableFlags) }); }
     // The page's run: begun at the first armed in-the-air frame, on the board of the mode flown.
     const idle = tricks.runState() === 'idle';
+    if (o.noRun) env.heldStart.on = true;   // free flight: no run ever begins
+    page.tickHeldStart(FRAME_MS);
+    if (o.noRun) env.heldStart.on = true;
     page.fsRunTick(FRAME_MS);
-    if (idle && tricks.runState() === 'running') { runBegan = { t: simMs / 1000, ok: true, key: page.fsKey(page.fsMode()), angle: tricks.angleRun() }; note('run-begin', runBegan); }
+    page.fsPackTick(FRAME_MS);
+    const pop = tricks.popBusy() ? tricks.popText() : '';
+    if (pop !== lastPop) { lastPop = pop; if (pop) pops.push({ t: +(simMs / 1000).toFixed(2), name: pop, run: tricks.runState() }); }
+    if (hunt) { const s = AP.sceneState(cs).p, ev = GH.huntStep(hunt, { x: s.x * WS, y: s.y * WS, z: s.z * WS }); if (ev) note('gap-hunt', { text: 'GAP ' + ev.gap.toUpperCase() + ' · ' + ev.found + ' / ' + ev.total }); }
+    const why = page.noRunWhy ? page.noRunWhy() : '';
+    if (why !== lastWhy) { lastWhy = why; note('no-run', { why }); }
+    if (idle && tricks.runState() === 'running') { runBegan = { t: simMs / 1000, ok: true, key: page.fsKey(page.fsMode()), angle: tricks.angleRun() }; runs.push(runBegan); note('run-begin', runBegan); }
     if (!seg && !segs.length) break;
   }
-  return { samples, events, angle: tricks.angleLog(), runScore: tricks.runScore(), runBegan, hullBelow, hover: pilot.hover };
+  return { samples, events, pops, runs, runState: tricks.runState(), angle: tricks.angleLog(), runScore: tricks.runScore(), runBegan, hullBelow, hover: pilot.hover };
 }
 
 // The round-4 perch flight (understand/matrix.mjs): from the start pad up and over to the perch, down

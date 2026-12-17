@@ -4,6 +4,8 @@
 // Node, the page's own rules). Asserted by tools/test_sim_angle_inputs.mjs;
 // run here, it prints the table:
 //   node tools/angle_input_matrix.mjs [flight ...] [--rows]
+// Then each input's run starts (RUN_STARTS): when the next 60 s run begins and
+// on which pack; and each element with no run live (FREE: called, no points).
 import { fileURLToPath } from 'node:url';
 import { loadWorld, fly, INPUTS, thumbForThrottle, stickForAngle, stickForYawRate } from './angle_touch_pilot.mjs';
 export { INPUTS };
@@ -89,6 +91,40 @@ export const FLIGHTS = {
   'orbit': { kind: 'orbit', segs: () => [ARM, path('to the flower stem', [[-2, 1.5, 9, 3], [-5, 1.4, 4, 3], [-7, 1.3, 0.8, 1.5]], 0.6), orbit('round it', { cx: -8, cz: 0.8, R: 1.0, om: 1.85, y: 1.3, laps: 1.2 }), hold('hold', 3500, 1.3)] },
   'yaw spin': { kind: 'yawspin', segs: () => [ARM, hold('up', 1000, 1.4), { kind: 'sticks', name: 'spin', ms: 1500, thumbs: (c) => ({ rx: 0, ry: 0, lx: 1, ly: c.altHold(1.4) }) }, hold('hold', 1500, 1.4)] },
 };
+// The columns for the run starts: a radio with an arm switch alone too (the
+// page's button holds its flight mode), the owner's own set-up.
+export const START_COLUMNS = { ...COLUMNS, 'switches, arm only': ['switches', { angleSwitch: false }] };
+delete START_COLUMNS['switches, loaded in Acro'];
+const mode = (m) => ({ kind: 'sticks', name: 'mode ' + m, ms: 40, thumbs: (c) => ({ rx: 0, ry: 0, lx: 0, ly: c.altHold(1.2), mode: m }) });
+const LAWN = land('down on the grass', [0, 0, 6]);
+const OVER_LAWN = path('over the grass', [[0, 1.4, 8, 1.5], [0, 1, 6, 0.6]], 0.2);
+export const RUN_STARTS = {
+  'takeoff': () => [ARM, hold('up', 800, 1.2)],
+  'Acro to Angle in the air, landed, off again': () => [ARM, hold('up in Acro', 700, 1.2), mode('angle'), hold('in Angle', 1200, 1.2), OVER_LAWN, LAWN, idle('sit', 1500), { ...ARM, name: 'again' }, hold('up', 800, 1.2)],
+  'after a 60 s run, landed, off again': () => [ARM, hold('the run', 61500, 1.2), OVER_LAWN, LAWN, idle('sit', 1500), { ...ARM, name: 'again' }, hold('up', 800, 1.2)],
+  'after a 60 s run, landed, disarmed, off again': () => [ARM, hold('the run', 61500, 1.2), OVER_LAWN, LAWN, idle('settle', 500), off('disarm', 1200), { ...ARM, name: 'again' }, hold('up', 800, 1.2)],
+  'after a 60 s run, a second one in the air': () => [ARM, hold('the run', 61500, 1.2), hold('on', 2500, 1.2)],
+};
+// The owner's flight, 2026-12-17: up in Acro, Angle in the air, a slide with no
+// run live, landed armed, off again, the slide again in the run.
+export async function ownerOn(input, opts = {}) {
+  W.pg = W.pg || await loadWorld('playground');
+  const S = SLIDES.open, slide = () => [...S.to.slice(1), land('down on the bed', S.on), ride(S, 0), S.off];
+  return fly(W.pg, { segments: [ARM, hold('up in Acro', 700, 1.2), mode('angle'), hold('in Angle', 600, 1.2), ...slide(), OVER_LAWN, LAWN, idle('sit', 1500), { ...ARM, name: 'again' }, ...slide()] }, { maxS: 90, sampleEvery: 5, input, pageMode: 'acro', radioMode: 'acro', ...opts });
+}
+export async function startOn(name, input, opts = {}) {
+  W.pg = W.pg || await loadWorld('playground');
+  const acro = name.startsWith('Acro'), m = acro ? { pageMode: 'acro', radioMode: 'acro' } : {};
+  return fly(W.pg, { segments: RUN_STARTS[name]() }, { maxS: 90, sampleEvery: 5, input, ...m, ...opts });
+}
+// What the last takeoff got: a run or none, on which pack, and the line with none.
+export function startCell(r) {
+  const n = r.runs.length, last = r.runs[n - 1], said = r.events.filter((e) => e.kind === 'no-run' && e.why).map((e) => e.why);
+  const pack = r.events.some((e) => e.kind === 'pack' && e.fresh && last && e.t <= last.t);
+  return `${n} run${n === 1 ? '' : 's'}${n > 1 ? (pack ? ', fresh pack' : ', pack in hand') : ''}; ${r.runState}${said.length ? '; NO RUN · ' + [...new Set(said)].join(', ') : ''}`;
+}
+// An element with no run live: what it calls, and what it scores (nothing).
+export async function freeOn(name, input, opts = {}) { return flyOn(name, input, { noRun: true, ...opts }); }
 const W = {};
 export async function flyOn(name, input, opts = {}) {
   W.pg = W.pg || await loadWorld('playground');
@@ -116,5 +152,9 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     if (!rows) continue;
     for (const e of r.events.filter((x) => x.kind !== 'td-latch')) console.log('    ', JSON.stringify(e));
     for (const a of r.angle) console.log('   LINE', JSON.stringify(a));
+  }
+  if (!finds.length) {
+    for (const name of Object.keys(RUN_STARTS)) for (const col of cols.length ? cols : Object.keys(START_COLUMNS)) console.log(`${name} | ${col} | ${startCell(await startOn(name, ...START_COLUMNS[col]))}`);
+    for (const name of Object.keys(FLIGHTS).filter((n) => FLIGHTS[n].kind !== 'flow')) { const r = await freeOn(name, 'switches'); console.log(`no run: ${name} | switches | calls ${r.pops.map((p) => p.name).join(', ') || 'nothing'}, score ${r.runScore}`); }
   }
 }

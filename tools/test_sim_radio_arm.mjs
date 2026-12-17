@@ -825,3 +825,53 @@ test('the 65 on the Playground, its switches saved, loaded with the angle switch
     await new Promise((res) => server.close(res));
   }
 });
+
+// The owner's own steps (2026-12-17, live): the arm switch picked in Tune with
+// no angle switch, auto-arm off, up in Acro, Angle by the page's own control in
+// the air, landed armed, off again. No run was live for the rest of the flight,
+// and its slides paid nothing.
+test('the 65 on the Playground, an arm switch alone: Acro to Angle in the air ends the run, NO RUN · LAND TO START stays up and a slide is called for no points; landed armed and off again, an Angle run is live and the slide pays', { timeout: 6 * 60 * 1000 }, async (t) => {
+  if (process.env.SKIP_CHROME_BOOT === '1') { t.skip('SKIP_CHROME_BOOT'); return; }
+  const { server, port } = await serveRoot();
+  try {
+    await withChrome(port, { seed: { ryflyDroneType: 'whoop65' }, plugged: ['tx'], query: '&map=playground&nocount=1' }, async ({ run }) => {
+      const LINE = 'NO RUN · LAND TO START';
+      const place = (x, y, z) => `R.thr(0); s.bfCore().teleport({ x: ${-z}, y: ${-x}, z: ${y} }, { x: 0, y: 0, z: 0, w: 1 }); await R.simWait(150);`;
+      // The line as the pilot has it: its text, shown, its size on screen; and
+      // every frame since the last step that it read otherwise.
+      const watch = `const tr = window._tricks;
+        const W = window.__nr = window.__nr || { frames: 0, off: 0, pops: [], last: '' };
+        if (!W.on) { W.on = true; (function f() { W.frames++; const el = document.getElementById('trickScore'); if (!el || el.textContent !== ${JSON.stringify(LINE)} || !el.classList.contains('wait') || el.getClientRects().length === 0) W.off++; const p = tr.popBusy() ? tr.popText() : ''; if (p && p !== W.last) W.pops.push(p); W.last = p; requestAnimationFrame(f); })(); }
+        const since = () => { const r = { frames: W.frames, off: W.off, pops: W.pops.splice(0) }; W.frames = 0; W.off = 0; return r; };`;
+      const st = `({ ...since(), run: tr.runState(), angle: tr.angleRun(), key: tr.runKey(), armed: s.coreState().armed, line: document.getElementById('trickScore').textContent, slides: tr.angleLog().filter((r) => r.kind === 'slide' && !r.refused).map((r) => r.pts), soc: s.coreState().soc, auto: document.getElementById('cbAutoArm').checked, switches: R.state().switches, page: window._qp.flightMode })`;
+      const step = async (name, body) => { const r = await run(`${watch}\n${body}\nreturn JSON.stringify(${st});`); console.log('owner steps, ' + name + ': ' + JSON.stringify(r)); return r; };
+      let r = await step('the arm switch picked, auto-arm off', `await R.simWait(800);
+        const sel = document.getElementById('armSwitch');
+        if (!sel.querySelector('option[value=a4]')) sel.add(new Option('ax4', 'a4')); // the list fills as Tune opens
+        sel.value = 'a4'; sel.dispatchEvent(new Event('change'));
+        const cb = document.getElementById('cbAutoArm'); cb.checked = false; cb.dispatchEvent(new Event('change'));
+        await R.simWait(2500);`);
+      assert.ok(r.switches.on, 'on the radio\'s switches: ' + JSON.stringify(r));
+      r = await step('up in Acro', `R.axis(4, 1); await R.untilSim(() => s.coreState().armed, 2500, 12000); R.thr(0.6); await R.untilSim(() => s.coreState().clearance > 0.5, 3000, 12000); R.thr(0.42); await R.simWait(1000);`);
+      assert.ok(r.armed && r.run === 'running' && /\.acro\./.test(r.key), 'an Acro run: ' + JSON.stringify(r));
+      r = await step('Angle by the page\'s control, in the air', `const b = document.querySelector('.cb-angle-mode'); b.checked = true; b.dispatchEvent(new Event('change')); await R.simWait(300); since();`);
+      assert.deepEqual([r.run, r.page, r.line], ['idle', 'angle', LINE], JSON.stringify(r));
+      const ride = `${place(-0.9, 2.95, -9.0)} const foot = await R.untilSim(() => -s.coreState().position.y > 3.6, 7000, 20000); R.thr(0.65); await R.simWait(900); R.thr(0.42); await R.simWait(1500);`;
+      r = await step('a slide, no run live', ride);
+      assert.equal(r.run, 'idle');
+      assert.ok(r.frames > 20 && r.off === 0, 'the line up in every frame, down the slide and off it: ' + JSON.stringify(r));
+      assert.ok(r.pops.includes('SLIDE RIDE'), 'called, by name alone: ' + JSON.stringify(r.pops));
+      assert.deepEqual(r.slides, [], 'for nothing');
+      const soc = r.soc;
+      r = await step('landed armed, off again', `${place(5.5, 0.4, -9.0)} await R.simWait(2500); const armed = s.coreState().armed, down = document.getElementById('trickScore').textContent; R.thr(0.6); await R.simWait(900); R.thr(0.42); await R.simWait(400); W.armed = armed; W.down = down;`);
+      assert.ok(r.armed && r.run === 'running' && r.angle && /\.angle\./.test(r.key), 'an Angle run: ' + JSON.stringify(r));
+      assert.ok(r.soc < soc, 'on the pack in hand: ' + JSON.stringify([soc, r.soc]));
+      assert.match(r.line, /^\d:\d\d · /, 'the clock in the line\'s place');
+      r = await step('a slide, in the run', ride);
+      assert.deepEqual(r.slides, [60], 'the slide pays: ' + JSON.stringify(r));
+      assert.ok(r.pops.includes('SLIDE RIDE +60'), JSON.stringify(r.pops));
+    });
+  } finally {
+    await new Promise((res) => server.close(res));
+  }
+});
