@@ -59,9 +59,9 @@
 //     best kept (the control).
 //   - Phone, touch, 375x812 portrait, the Worker in the test: the sprint's
 //     medal line on the card (the gap to bronze; the card in the top half),
-//     then on the lap panel; flown again at twice the speed, BRONZE! and
-//     the gap to silver on the toast and the lap panel, kept. In each of
-//     the three, every form of the line (sim-sprint-medals.js
+//     then on the lap panel; flown again at twice the speed, the time alone
+//     on the toast, BRONZE! and the gap to silver on the lap panel, kept;
+//     NEW PACK in Full loop's place on a low pack. In both, every form of the line (sim-sprint-medals.js
 //     sprintMedalShapes), each digit the font's widest, is one line and not
 //     cut, at the page's own text size.
 //   - In the source: no offer for a test's pilot; T is not in SIM_KEYS (a
@@ -1479,7 +1479,7 @@ test('phone, touch, 812x375, the Worker in the test, a named pilot: TUNE mid-spr
   } finally { await P.close(); }
 });
 
-test('phone, touch, 375x812 portrait, the Worker in the test: the sprint\'s medal line on the card, the lap panel and the finish toast, a bronze held from before; every form of it one line, uncut, at the page\'s text size', { timeout: 10 * 60 * 1000 }, async (t) => {
+test('phone, touch, 375x812 portrait, the Worker in the test: the sprint\'s medal line on the card and the lap panel, the time alone on the finish toast, a bronze held from before; every form of it one line, uncut, at the page\'s text size', { timeout: 10 * 60 * 1000 }, async (t) => {
   if (process.env.SKIP_CHROME_BOOT === '1') { t.skip('SKIP_CHROME_BOOT'); return; }
   const P = await openPage({ mobile: true, w: 375, h: 812, worker: true });
   try {
@@ -1516,19 +1516,34 @@ test('phone, touch, 375x812 portrait, the Worker in the test: the sprint\'s meda
     // (later), BRONZE! and the gap to silver on the toast and the lap panel,
     // the bronze kept on this browser.
     s = await fly(2 * SPRINT_SPEED);
-    assert.match(s.flight.toastMedal || '', /^BRONZE! \d+\.\d\d TO SILVER$/, 'the toast: ' + s.flight.toast);
-    // Upright, the finish toast keeps its buttons, a thumb's 44 px, and its
-    // splits on one line (on its side the result panel has them instead).
-    assert.ok(s.flight.toastButtons && s.flight.toastButtons.length && s.flight.toastButtons.every((h) => h >= 44), 'the toast\'s buttons, 44 px: ' + JSON.stringify(s.flight.toastButtons));
-    assert.ok(s.flight.toastSplits && s.flight.toastSplits.h <= s.flight.toastSplits.lh * 1.5 && s.flight.toastSplits.right <= 375, 'the toast\'s splits on one line: ' + JSON.stringify(s.flight.toastSplits));
-    assertMedalFits(await P.medalFit('#toast .toast-medal'), 'the finish toast', '13px');
+    // Upright on a phone, as on its side, the finish toast is the time alone:
+    // the result panel has the medal and the buttons, a thumb's 44 px.
+    assert.match(s.flight.toast, /^LINE \d+:\d\d\.\d\d — NEW BEST!$/, 'the toast: ' + s.flight.toast);
+    assert.ok(!s.flight.toastMedal && !(s.flight.toastButtons || []).length, 'no medal and no buttons on it: ' + JSON.stringify(s.flight));
     s = await P.until(async () => { const x = await P.run(); return x.lapMedal && /^BRONZE/.test(x.lapMedal) ? x : null; }, 10000, 'the lap panel, bronze');
     assert.ok(s.medal.rank === 1 && s.medal.isNew, JSON.stringify(s.medal));
-    assert.equal(s.flight.toastMedal, 'BRONZE! ' + s.medal.rest);
     assert.equal(s.lapMedal, 'BRONZE! ' + s.medal.rest);
     assert.equal(s.lapTone, 'medal-b', 'BRONZE in bronze');
+    const btns = JSON.parse(await P.evaluate(`JSON.stringify([...document.querySelectorAll('#osdLap button')].map((e) => { const r = e.getBoundingClientRect(); return [e.id, Math.round(r.height), Math.round(r.top), r.left >= 0 && r.right <= innerWidth]; }))`));
+    assert.deepEqual(btns.map((b) => b[0]).slice(0, 3), ['lapReplay', 'lapShare', 'lapLoop'], JSON.stringify(btns));
+    assert.ok(btns.every((b) => b[1] >= 44 && b[2] === btns[0][2] && b[3]), 'the panel\'s buttons, 44 px, one row, on screen: ' + JSON.stringify(btns));
     assert.equal(s.cards, 1, 'no second card');
     assert.deepEqual(JSON.parse(s.medalStore), { v: 1, medals: { 's.rig-sprint.65': { r: 1, p: 9 } } }, 'kept: ' + s.medalStore);
+    // A low pack, landed: NEW PACK in Full loop's place, the pack hint gone,
+    // one row of 44 px buttons down to 320 px wide; a tap is a fresh pack.
+    if (await P.evaluate(`!!window._sim.coreState().armed`)) await arm();
+    await P.until(() => P.evaluate(`!window._sim.coreState().armed`), 8000, 'disarmed');
+    await P.evaluate(`(() => { const s = window._sim, cs = s.coreState(); s.bfCore().sim.reinit({ battery: { soc: 0.02, vbatFiltered: 3.32 } }); s.placeQuadAt(-cs.position.y * 3.5, cs.position.z * 3.5, -cs.position.x * 3.5); return true; })()`);
+    await P.until(() => P.evaluate(`!!document.getElementById('lapPack')`), 10000, 'NEW PACK on the result panel');
+    for (const [W, H] of [[375, 812], [320, 568]]) {
+      await P.resized(W, H);
+      const low = JSON.parse(await P.evaluate(`JSON.stringify({ loop: !!document.getElementById('lapLoop'), hint: getComputedStyle(document.getElementById('packHint')).visibility === 'visible' && document.getElementById('packHint').getBoundingClientRect().height > 0,
+        b: [...document.querySelectorAll('#osdLap button')].map((e) => { const r = e.getBoundingClientRect(); return [e.id, Math.round(r.height), Math.round(r.top), r.left >= 0 && r.right <= innerWidth]; }) })`));
+      assert.ok(!low.loop && !low.hint, `${W}x${H}: no Full loop, no second NEW PACK: ` + JSON.stringify(low));
+      assert.ok(low.b.some((b) => b[0] === 'lapPack') && low.b.every((b) => b[1] >= 44 && b[2] === low.b[0][2] && b[3]), `${W}x${H}: one row, 44 px, on screen: ` + JSON.stringify(low));
+    }
+    await P.tap('#lapPack');
+    await P.until(() => P.evaluate(`!document.getElementById('lapPack') && !!document.getElementById('lapLoop')`), 10000, 'Full loop back after NEW PACK');
   } finally { await P.close(); }
 });
 

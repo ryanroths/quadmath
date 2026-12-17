@@ -874,8 +874,13 @@ test('the stick overlay in Chrome: keyboard, radio, gamepad, touch', { timeout: 
         assert.ok(r.o.stick.t > 0.6, 'throttle up ' + JSON.stringify(r.o.stick));
         await send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
 
-        // Portrait with the biggest sticks: no room between them, so it moves up, never over them.
+        // A phone upright (body.port-hud): the touch sticks are on screen, so
+        // the overlay steps aside. A wider screen upright with the biggest
+        // sticks: never over them.
         await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 2, mobile: true, screenOrientation: { type: 'portraitPrimary', angle: 0 } });
+        const up = await js(`await S.wait(400); await S.frame(); return JSON.stringify({ port: document.body.classList.contains('port-hud'), vis: getComputedStyle(document.getElementById('stickOverlay')).visibility });`);
+        assert.deepEqual(up, { port: true, vis: 'hidden' }, 'a phone upright: no overlay');
+        await send('Emulation.setDeviceMetricsOverride', { width: 520, height: 844, deviceScaleFactor: 2, mobile: true, screenOrientation: { type: 'portraitPrimary', angle: 0 } });
         r = await js(`
           const s = document.getElementById('s_touchSize');
           s.value = s.max; s.dispatchEvent(new Event('input', { bubbles: true })); s.dispatchEvent(new Event('change', { bubbles: true }));
@@ -884,7 +889,6 @@ test('the stick overlay in Chrome: keyboard, radio, gamepad, touch', { timeout: 
           return JSON.stringify({ o: S.s.stickOverlay(), seen: S.seen(), sticks: st, vh: innerHeight });`);
         assert.ok(r.sticks[0].right - r.sticks[0].left >= 160, 'big sticks ' + JSON.stringify(r.sticks[0]));
         for (const b of r.sticks) assert.equal(overlaps(r.seen.rect, b), false, 'portrait: never over a stick ' + JSON.stringify({ o: r.seen.rect, b }));
-        assert.ok(r.seen.rect.bottom <= Math.min(...r.sticks.map((b) => b.top)), 'above the sticks');
         assert.ok(r.seen.rect.top >= 0);
         await hintClear(js, r, 'portrait');
       });
@@ -989,9 +993,10 @@ test('the stick overlay in Chrome: keyboard, radio, gamepad, touch', { timeout: 
 // throttle where it landed) are the stick's to the hit test, and all of the
 // stick, the knob, #osdBC and the stick overlay sit above the footer, which
 // stays on screen and lets a touch through, its links too (with the menu
-// open they tap: menuLinks). A phone on its side under 500 px tall (the
-// short-landscape layout, body.land-touch): the footer is hidden in flight,
-// and the sticks, the knob and #osdBC stand on the screen's floor. Returns
+// open they tap: menuLinks). A phone on its side under 500 px tall
+// (body.land-touch) or upright (body.port-hud): the footer is hidden in
+// flight, and the sticks and the knob stand on the screen's floor, #osdBC too
+// on its side, over the sticks upright. Returns
 // the knob's centre.
 async function footerClear(js, label) {
   const g = await js(`await S.frame();
@@ -1011,7 +1016,7 @@ async function footerClear(js, label) {
       footer: R(f), shown: fs.display !== 'none' && fs.visibility === 'visible' && +fs.opacity === 1, lic, logo,
       logoHit: inside(mid(logo), 'a.sf-logo'), licHit: inside(mid(lic), 'a.sf-license'), creditHit: what(mid(credit)), creditIn: inside(mid(credit), 'footer'),
       osdBC: R(document.getElementById('osdBC')), overlay: S.seen().rect, sticks: [...document.querySelectorAll('#touchLayer .vstick')].map(R),
-      land: document.body.classList.contains('land-touch'), footerVis: fs.visibility });`);
+      land: document.body.classList.contains('land-touch'), port: document.body.classList.contains('port-hud'), footerVis: fs.visibility });`);
   console.log(`touch ${label}: footer ${JSON.stringify(g.footer)}, left stick ${JSON.stringify(g.stick)}, knob ${JSON.stringify(g.knobHit)}, #osdBC ${JSON.stringify(g.osdBC)}, overlay ${JSON.stringify(g.overlay)}`);
   assert.equal(g.knobHit.on, true, `${label}: the knob is the left stick's to a thumb, not ${g.knobHit.what}`);
   for (const b of g.band) {
@@ -1019,21 +1024,24 @@ async function footerClear(js, label) {
     assert.equal(b.on, true, `${label}: the stick's bottom is the left stick's to a thumb, not ${b.what} ${JSON.stringify(b.p)}`);
   }
   assert.equal(g.land, g.vw > g.vh && g.vh <= 500, `${label}: the short-landscape layout on a phone on its side only`);
-  if (g.land) {
-    // On its side: the footer hidden in flight; the sticks, the knob and
-    // #osdBC on screen, on its floor (headless: no safe-area inset).
-    assert.equal(g.footerVis, 'hidden', `${label}: on its side the footer is hidden in flight`);
+  assert.equal(g.port, g.vh > g.vw && g.vw <= 500, `${label}: the upright phone's layout on a phone upright only`);
+  if (g.land || g.port) {
+    // A phone: the footer hidden in flight; the sticks and the knob on
+    // screen, on its floor (headless: no safe-area inset), #osdBC too on its
+    // side, over the sticks upright.
+    assert.equal(g.footerVis, 'hidden', `${label}: on a phone the footer is hidden in flight`);
     for (const s of g.sticks) assert.ok(s.bottom <= g.vh && g.vh - s.bottom <= 24, `${label}: a stick on the floor ${JSON.stringify({ s, vh: g.vh })}`);
     assert.ok(g.knobBox.bottom <= g.vh, `${label}: the knob on screen ${JSON.stringify(g.knobBox)}`);
-    assert.ok(g.osdBC.bottom <= g.vh && g.vh - g.osdBC.bottom <= 6, `${label}: #osdBC on the floor ${JSON.stringify(g.osdBC)}`);
+    if (g.land) assert.ok(g.osdBC.bottom <= g.vh && g.vh - g.osdBC.bottom <= 6, `${label}: #osdBC on the floor ${JSON.stringify(g.osdBC)}`);
+    else assert.ok(g.osdBC.bottom <= g.stick.top && g.stick.top - g.osdBC.bottom <= 16, `${label}: #osdBC over the sticks ${JSON.stringify([g.osdBC, g.stick])}`);
   } else {
     for (const s of g.sticks) assert.ok(s.bottom <= g.footer.top, `${label}: a stick above the footer ${JSON.stringify({ s, footer: g.footer })}`);
     assert.ok(g.knobBox.bottom <= g.footer.top, `${label}: the knob above the footer ${JSON.stringify({ knob: g.knobBox, footer: g.footer })}`);
     assert.ok(g.osdBC.bottom <= g.footer.top, `${label}: #osdBC above the footer ${JSON.stringify({ osdBC: g.osdBC, footer: g.footer })}`);
   }
-  assert.equal(overlaps(g.overlay, g.osdBC), false, `${label}: the stick overlay clear of #osdBC ${JSON.stringify({ o: g.overlay, osdBC: g.osdBC })}`);
-  for (const s of g.sticks) assert.equal(overlaps(g.overlay, s), false, `${label}: the stick overlay clear of a stick ${JSON.stringify({ o: g.overlay, s })}`);
-  if (!g.land) assert.equal(g.shown, true, `${label}: the footer shows`);
+  if (!g.port) assert.equal(overlaps(g.overlay, g.osdBC), false, `${label}: the stick overlay clear of #osdBC ${JSON.stringify({ o: g.overlay, osdBC: g.osdBC })}`);
+  if (!g.port) for (const s of g.sticks) assert.equal(overlaps(g.overlay, s), false, `${label}: the stick overlay clear of a stick ${JSON.stringify({ o: g.overlay, s })}`);
+  if (!g.land && !g.port) assert.equal(g.shown, true, `${label}: the footer shows`);
   assert.ok(g.lic.top >= g.footer.top && g.lic.bottom <= g.vh && g.lic.right <= g.vw && g.lic.left >= 0, `${label}: the licence notice on screen ${JSON.stringify(g.lic)}`);
   assert.equal(g.logoHit, false, `${label}: the footer's QuadMath link takes no touch while flying`);
   assert.equal(g.licHit, false, `${label}: the footer's licence link takes no touch while flying`);
@@ -1048,7 +1056,7 @@ async function footerClear(js, label) {
 async function menuLinks(js, label) {
   const m = await js(`const R = (e) => { const b = e.getBoundingClientRect(); return [b.left, b.top, b.right, b.bottom].map(Math.round).join(','); };
     const boxes = () => [...document.querySelectorAll('#touchLayer .vstick'), document.getElementById('osdBC')].map(R).join(' | ');
-    const land = document.body.classList.contains('land-touch'), flying = boxes();
+    const land = document.body.classList.contains('land-touch') || document.body.classList.contains('port-hud'), flying = boxes();
     document.getElementById('menuBtn').click();
     await S.until(() => document.body.classList.contains('menu-open'), 3000); await S.frame();
     const f = document.querySelector('footer');
@@ -1058,7 +1066,7 @@ async function menuLinks(js, label) {
       land, footer: getComputedStyle(f).visibility, same: boxes() === flying, flying, menuBoxes: boxes() });`);
   assert.deepEqual({ menu: m.menu, logo: m.logo, lic: m.lic }, { menu: true, logo: true, lic: true }, `${label}: with the menu open, the footer's links tap`);
   assert.equal(m.footer, 'visible', `${label}: the footer shows with the menu`);
-  if (m.land) assert.equal(m.same, true, `${label}: on its side the sticks and #osdBC keep their boxes as the menu comes ${JSON.stringify([m.flying, m.menuBoxes])}`);
+  if (m.land) assert.equal(m.same, true, `${label}: on a phone the sticks and #osdBC keep their boxes as the menu comes ${JSON.stringify([m.flying, m.menuBoxes])}`);
 }
 
 // Under touch, the arm hint's slot is laid out (whether the hint shows or not)

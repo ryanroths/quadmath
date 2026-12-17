@@ -29,14 +29,15 @@
 //   - The cards at 751x260 and 812x319: the first-flight card, the tutorial
 //     (Skip takes it away), the Coach card in flight (Menu ends the drill)
 //     and with its result (Retry, Next, Menu take a tap).
-//   - Untouched elsewhere: a desktop (1280x720), a phone upright (390x844,
-//     375x812), a touch tablet on its side (1024x768) and a phone on its side
-//     flown on a radio (812x375): no land-* class, no --land-stick, the
-//     footer shown, #osdTR laid out.
+//   - Untouched elsewhere: a desktop (1280x720), a touch tablet upright and on
+//     its side (768x1024, 1024x768) and a phone on its side flown on a radio
+//     (812x375): no land-* class, no --land-stick, the footer shown, #osdTR
+//     laid out. A phone upright (390x844) has its own layout, body.port-hud.
 //   - A phone upright at 360x677, a first visit: no toast over the launch
 //     card's buttons from boot on (the core's toasts are not said over it);
 //     the rates toast, said once, waits for the flight.
-// Upright, the trick score line and the trick call (body.port-touch) are
+// Upright, the phone's layout (body.port-hud) and a tablet's trick column
+// (body.port-touch) are
 // checked in tools/test_sim_fs_run_page.mjs. Both drive the page with
 // tools/phone_page_kit.mjs.
 // Requires Chrome (CHROME, as tools/test_sim_map_boot.mjs); SKIP_CHROME_BOOT=1
@@ -473,7 +474,7 @@ test('a phone upright at 360x677, a first visit: no toast over the launch card (
   }
 });
 
-test('untouched elsewhere: a desktop, a phone upright, a touch tablet on its side and a phone on its side on a radio have no land-* class, no --land-stick, the footer and #osdTR', { timeout: 15 * 60 * 1000 }, async (t) => {
+test('untouched elsewhere: a desktop, a touch tablet upright and on its side and a phone on its side on a radio have no land-* class, no --land-stick, the footer and #osdTR; a phone upright has its own layout, turned and turned back', { timeout: 15 * 60 * 1000 }, async (t) => {
   if (process.env.SKIP_CHROME_BOOT === '1') { t.skip('SKIP_CHROME_BOOT'); return; }
   const { server, port } = await serveRoot();
   const off = `(() => { const b = document.body; return { land: [...b.classList].filter((c) => /^land-/.test(c)), stick: b.style.getPropertyValue('--land-stick'),
@@ -500,17 +501,24 @@ test('untouched elsewhere: a desktop, a phone upright, a touch tablet on its sid
     // A desktop.
     let P = await openPage(port, { view: [1280, 720], mobile: false, storage: { quadmathSimFirstFlight: SEEN } });
     try { await fly(P); want(await P.evaluate(off), false, '1280x720'); } finally { await P.close(); }
-    // A phone upright, then a touch tablet on its side: touch sticks on.
+    // A phone upright (its own layout, body.port-hud), then a touch tablet
+    // upright and on its side: touch sticks on.
     P = await openPage(port, { view: [390, 844], mobile: true, storage: phoneStorage() });
     try {
       await fly(P);
-      want(await P.evaluate(off), true, '390x844');
-      for (const [W, H] of [[375, 812], [1024, 768]]) { await P.resize(W, H); want(await P.evaluate(off), true, W + 'x' + H); }
+      const upright = async (what) => {
+        const o = await P.evaluate(off), cls = (await P.state()).cls;
+        assert.match(cls, /\bport-hud\b/, what + ': the upright layout');
+        assert.ok(!/\bport-touch\b/.test(cls), what + ': not the tablet\'s');
+        assert.deepEqual([o.land, o.stick, o.footer, o.osdTR, o.touch], [[], '', 'hidden', 'none', true], what + ': ' + JSON.stringify(o));
+      };
+      await upright('390x844');
+      for (const [W, H] of [[768, 1024], [1024, 768]]) { await P.resize(W, H); want(await P.evaluate(off), true, W + 'x' + H); }
       // On its side the layout comes on (the switch is the view's, live).
       await P.resize(812, 319);
       assert.match((await P.state()).cls, /\bland-touch\b/, '812x319 on touch: on');
       await P.resize(390, 844);
-      want(await P.evaluate(off), true, '390x844 again');
+      await upright('390x844 again');
     } finally { await P.close(); }
     // A phone on its side flown on a radio: touch sticks off, so the layout is.
     P = await openPage(port, { view: [812, 375], mobile: true, storage: { quadmathSimFirstFlight: SEEN },

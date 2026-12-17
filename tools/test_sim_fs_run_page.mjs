@@ -20,18 +20,20 @@
 //     board, and no run begins until the quad has been down (LAND TO START
 //     A RUN, after the reason). R respawns it: no run toast (RESET says it).
 //   - A third run, landed: P ends it (pack), the score kept.
-//   - A phone upright on the touch sticks (body.port-touch, placeTrickCol) at
+//   - A phone upright on the touch sticks (body.port-hud, placePort) at
 //     360x677 (Ryan's S25+ in Brave upright), 375x667, 390x844, 412x915 and
-//     320x568: the trick score line and the trick call in a column left of
-//     the status card, each in view and over no other piece: on the pad (the
+//     320x568, and a tablet upright (body.port-touch, placeTrickCol) at
+//     768x1024: the trick score line and the trick call (on the phone in rows
+//     4 and 5, on the tablet in a column left of the status card), each in view and over no other piece: on the pad (the
 //     longest line between runs, the longest Acro call, Trippy Spin round no
 //     object, the arm hint up; that call on two lines with FLOW x1.6 and the
 //     bar, its tallest, over the arm hint's slot; the first-flight card under
 //     them); in an Angle run (its clock and score, and
 //     DOUBLE GAP +120, POLE ORBIT +200, TRIPLE GAP +160 with FLOW x1.6, each
 //     one line, its points in view); at the run's end a call paid in its
-//     close shown whole before the race offer comes, then the offer under the
-//     line (a later call gives way), the result toast clear of them, and at
+//     close shown whole, then the race offer (on a tablet under the line, a
+//     later call giving way; on a phone over the sticks, both shown), the
+//     result toast clear of them, and at
 //     its second showing on a disarm (the arm hint up, RACE THE PLAYGROUND).
 //     Boxes in the log. Here, not in the landscape HUD file, whose CI job has
 //     no time left for it.
@@ -370,21 +372,26 @@ test('the freestyle run on the page: the line before, in and after a run; the ra
   }
 });
 
-// Upright on the touch sticks (sim.html placeTrickCol, body.port-touch): the
-// trick score line and the trick call in a column left of the status card,
-// under the touch bar, the top-left readouts and the rotate note. Every piece
-// of the HUD a check reads there, by its box; the pieces the column places
-// (MINE) must be clear of all of them. Out of this check's scope (another
+// Upright on the touch sticks. A phone (body.port-hud, placePort): the trick
+// score line in row 4, the width of the screen, the trick call 2 px under it,
+// the race offer, the arm hint and the first-flight card over THR FLT TWR at
+// the bottom. A wider screen (body.port-touch, placeTrickCol; 768x1024, a
+// tablet): the line and the call in a column left of the status card, under
+// the touch bar, the top-left readouts and the rotate note. Every piece of the
+// HUD a check reads there, by its box; the pieces it places (MINE) must be
+// clear of all of them. Out of this check's scope on the tablet (another
 // pass): #osdTL under the touch bar, #osdTR under the card and the note.
-const PORTRAIT = [[360, 677], [375, 667], [390, 844], [412, 915], [320, 568]];
+// The tablet second: an offer's 10 s may run out before the last size.
+const PORTRAIT = [[360, 677], [768, 1024], [375, 667], [390, 844], [412, 915], [320, 568]];
+const PHONE_W = 500;
 const PORT = String.raw`(() => {
   const L = window.__lh;
   const PP = { card: '#feelHud .feel-meta', armSlot: '#hudArmSlot', armHint: '#hudArmHint.show', touchBtns: '#touchBtns', note: '#touchLandscape', hudBtns: '#hudBtns',
-    osdTL: '#osdTL', osdTR: '#osdTR', osdLap: '#osdLap', osdLand: '#osdLand', packHint: '#packHint', raceOffer: '#raceOffer', stickL: '#touchLayer .vstick.left',
+    osdBC: '#osdBC', osdTL: '#osdTL', osdTR: '#osdTR', osdLap: '#osdLap', osdLand: '#osdLand', packHint: '#packHint', raceOffer: '#raceOffer', stickL: '#touchLayer .vstick.left',
     stickR: '#touchLayer .vstick.right', stickOverlay: '#stickOverlay', firstFlight: '#firstFlight', trickScore: '#trickScore', trickHud: '#trickHud:has(.show)', toast: '#toast' };
   const MINE = ['trickScore', 'trickHud', 'raceOffer', 'firstFlight'];
   const ALLOW = [['osdTL', 'touchBtns'], ['osdTR', 'card'], ['osdTR', 'note']];
-  const allowed = (a, b) => { const k = (x) => x.replace(/^osdTR\d+$/, 'osdTR'); a = k(a); b = k(b); return ALLOW.some(([x, y]) => (x === a && y === b) || (x === b && y === a)); };
+  const allowed = (a, b) => { if (!document.body.classList.contains('port-touch')) return false; const k = (x) => x.replace(/^osdTR\d+$/, 'osdTR'); a = k(a); b = k(b); return ALLOW.some(([x, y]) => (x === a && y === b) || (x === b && y === a)); };
   const box = (b) => ({ l: Math.round(b.left), t: Math.round(b.top), r: Math.round(b.right), b: Math.round(b.bottom) });
   const inter = (a, b) => Math.min(a.r, b.r) - Math.max(a.l, b.l) > 1 && Math.min(a.b, b.b) - Math.max(a.t, b.t) > 1;
   // #osdTR by its lines (text, right-aligned: the short ones end over the
@@ -456,12 +463,12 @@ const PORT = String.raw`(() => {
   const T = () => window._tricks;
   const state = () => ({ view: [innerWidth, innerHeight], cls: document.body.className, run: T().runState(), angle: T().angleRun(), line: document.getElementById('trickScore').textContent,
     pop: document.getElementById('trickPop').textContent, mul: document.getElementById('trickMul').textContent, offer: window._sim.raceOffer().shown,
-    vars: ['--trk-top', '--trk-left', '--trk-w', '--trk-pop'].map((v) => document.body.style.getPropertyValue(v)) });
+    vars: ['--trk-top', '--trk-left', '--trk-w', '--trk-pop', '--port-pop', '--port-toast', '--port-hint'].map((v) => document.body.style.getPropertyValue(v)) });
   window.__pt = { pieces, check, textIn, lines, state };
   return true;
 })()`;
 
-test('a phone upright on the touch sticks, 360x677 (Ryan\'s S25+) and 375x667, 390x844, 412x915, 320x568: the run line and the trick call in a column left of the status card, clear of every piece; the longest Angle pops one line, whole; the longest Acro call whole; the run\'s end with the race offer, clear', { timeout: 15 * 60 * 1000 }, async (t) => {
+test('upright on the touch sticks, a phone at 360x677 (Ryan\'s S25+), 375x667, 390x844, 412x915, 320x568 and a tablet at 768x1024: the run line and the trick call clear of every piece; the longest Angle pops one line, whole; the longest Acro call whole; the run\'s end with the race offer, clear', { timeout: 15 * 60 * 1000 }, async (t) => {
   if (process.env.SKIP_CHROME_BOOT === '1') { t.skip('SKIP_CHROME_BOOT'); return; }
   const { server, port } = await serveKitRoot();
   const P = await openPage(port, { view: PORTRAIT[0], mobile: true, storage: phoneStorage({ [BF_RATES_TOAST_KEY]: 'cruise' }) });
@@ -511,7 +518,7 @@ test('a phone upright on the touch sticks, 360x677 (Ryan\'s S25+) and 375x667, 3
       await placed();
       await callUp(`window._tricks._award('trippy', {})`);
       const s = await st();
-      assert.equal(s.cls.includes('port-touch'), true, W + 'x' + H + ': the column is on');
+      assert.ok(s.cls.split(' ').includes(W <= PHONE_W ? 'port-hud' : 'port-touch') && !s.cls.split(' ').includes(W <= PHONE_W ? 'port-touch' : 'port-hud'), W + 'x' + H + ': its layout is on: ' + s.cls);
       assert.equal(s.pop, 'Trippy Spin · NO OBJECT', W + 'x' + H + ': the Acro call');
       await look(`on the pad ${W}x${H}`, { need: ['trickScore', 'trickHud', 'armHint'] }, [['#trickScore', 'BEST 1,234'], ['#trickScore', 'GOLD AT 1,450'], ['#trickPop', 'Trippy Spin · NO OBJECT']]);
       // Its tallest: the call on two lines with FLOW x1.6 and the bar, the arm hint up.
@@ -522,7 +529,7 @@ test('a phone upright on the touch sticks, 360x677 (Ryan\'s S25+) and 375x667, 3
       // The first-flight card (a first touch flight), as the page paints it: under the column and the arm hint.
       await P.evaluate(`(() => { const f = document.getElementById('firstFlight'); f.textContent = ''; const a = document.createElement('div'); a.textContent = ${JSON.stringify(FIRST_FLIGHT_TEXT.replace(' · Esc for menu', ' · ☰ for menu'))}; const b = document.createElement('div'); b.className = 'ff-pack'; b.textContent = ${JSON.stringify(FIRST_FLIGHT_PACK_TEXT.touch)}; f.append(a, b); f.classList.add('show'); return true; })()`);
       await placed();
-      await look(`the first-flight card ${W}x${H}`, { need: ['trickScore', 'firstFlight', 'armHint'] }, [['#trickScore', 'BEST 1,234'], ['#trickScore', 'GOLD AT 1,450']]);
+      await look(`the first-flight card ${W}x${H}`, { need: W <= PHONE_W ? ['trickScore', 'firstFlight'] : ['trickScore', 'firstFlight', 'armHint'] }, [['#trickScore', 'BEST 1,234'], ['#trickScore', 'GOLD AT 1,450']]);
       await P.evaluate(`(document.getElementById('firstFlight').classList.remove('show'), true)`);
     }
     // 2. A run on Angle: its clock and score, and the widest Angle pops, each
@@ -550,10 +557,12 @@ test('a phone upright on the touch sticks, 360x677 (Ryan\'s S25+) and 375x667, 3
     // 3. The run's end (run out at once, as the race test does) and the race
     // offer beside its result, after 30 s in the air: RUN n · LAND TO GO
     // AGAIN, the offer under it, RACE takes a tap; a call while the offer is
-    // up gives way.
+    // up shows clear of it (on a tablet, where it is in the call's place, the
+    // call gives way).
     // The offer due (30 s in the air) waits for the run; the run then run
-    // out with a call paid in its close (THREAD +40): the call is shown whole
-    // and the offer waits for it, then comes.
+    // out with a call paid in its close (THREAD +40): the call is shown whole,
+    // and the offer comes (on a tablet once the call has gone,
+    // tools/test_sim_fs_run.mjs).
     await at(...PORTRAIT[0]);
     await P.until(`window._sim.raceOffer().due || window._sim.raceOffer().shown || window._tricks.runState() !== 'running'`, 240000, 'the offer due in the run');
     const due = await ev(`({ due: window._sim.raceOffer().due, shown: window._sim.raceOffer().shown, run: window._tricks.runState() })`);
@@ -562,7 +571,7 @@ test('a phone upright on the touch sticks, 360x677 (Ryan\'s S25+) and 375x667, 3
     await P.frames(3);
     await sleep(150);
     const close = await ev(`({ run: window._tricks.runState(), offer: window._sim.raceOffer().shown, pop: document.getElementById('trickPop').textContent })`);
-    if (close.offer) fails.push('the race offer came over the call paid at the run\'s end: ' + JSON.stringify(close));
+    t.diagnostic('the run\'s close ' + JSON.stringify(close)); // the offer, at the other end of the screen, may be up with it
     await look(`the run's close, its last call ${PORTRAIT[0].join('x')}`, { need: ['trickScore', 'trickHud'] }, [['#trickPop', 'THREAD +40']]);
     let offerUp = false;
     for (const t0 = Date.now(); !offerUp && Date.now() - t0 < 10000;) {
@@ -593,14 +602,15 @@ test('a phone upright on the touch sticks, 360x677 (Ryan\'s S25+) and 375x667, 3
       await P.frames(2);
       const c = await ev(`window.__pt.check({ need: ['trickScore', 'raceOffer'] })`);
       for (const e of c.bad) fails.push(`the run's end, a call ${W}x${H}: ${e}`);
-      if (c.P.trickHud) fails.push(`${W}x${H}: the call shows with the race offer up`);
+      if (W > PHONE_W && c.P.trickHud) fails.push(`${W}x${H}: the call shows with the race offer up`);
+      if (W <= PHONE_W && !c.P.trickHud) t.diagnostic(`${W}x${H}: the call gone before it was read`);
       if (await ranOut(`the offer's 10 s ran out in ${W}x${H}`, n0)) break;
       sized++;
     }
-    assert.ok(sized >= 2, 'the offer checked at 360x677 and 375x667 at least: ' + sized);
+    assert.ok(sized >= 2, 'the offer checked at 360x677 and on the tablet at least: ' + sized);
     // 4. Its second showing, at a disarm (the arm hint up), between runs:
     // the longest line between runs and the longest map's name
-    // (RACE THE PLAYGROUND, 19 gates), each size; the call gives way.
+    // (RACE THE PLAYGROUND, 19 gates), each size.
     await at(...PORTRAIT[0]);
     await P.until(`!window._sim.raceOffer().shown`, 20000, 'the first showing gone');
     await P.tap('#touchArm');
@@ -622,10 +632,81 @@ test('a phone upright on the touch sticks, 360x677 (Ryan\'s S25+) and 375x667, 3
       if (await ranOut(`the second showing's 10 s ran out in ${W}x${H}`, n0)) break;
       sized++;
     }
-    assert.ok(sized >= 2, 'the second showing checked at 360x677 and 375x667 at least: ' + sized);
+    assert.ok(sized >= 2, 'the second showing checked at 360x677 and on the tablet at least: ' + sized);
     assert.deepEqual(fails, []);
   } finally {
     await P.close();
+    await new Promise((r) => server.close(r));
+  }
+});
+
+test('upright on a phone: the footer and the ACRO and 3D buttons gone in flight, back with the menu, the builder and on a tablet; the sticks out of the builder\'s taps; the rotate note until the first arm, never again; ANGLE to ACRO and back; ARM\'s light off at a disarm; H hides the status line; no Horizon row on the 65', { timeout: 10 * 60 * 1000 }, async (t) => {
+  if (process.env.SKIP_CHROME_BOOT === '1') { t.skip('SKIP_CHROME_BOOT'); return; }
+  const { server, port } = await serveRoot();
+  const read = `JSON.stringify((() => { const cs = (s) => getComputedStyle(document.querySelector(s)), cl = document.body.classList;
+    const note = cs('#touchLandscape');
+    return { port: cl.contains('port-hud'), footer: cs('footer').visibility, acro: cs('#hudAcro').display, d3: cs('#hud3d').display, feel: cs('#feelHud').display,
+      stick: cs('#touchLayer .vstick').visibility, note: note.display !== 'none' && note.visibility === 'visible', kept: localStorage.getItem('quadmathSimPortArmed'),
+      mode: document.getElementById('touchMode').textContent, light: document.getElementById('touchArm').classList.contains('on'), hz: !document.getElementById('rowHorizon').hidden, cb3d: !!document.querySelector('#panel #cb3d') }; })())`;
+  const open = async (storage) => {
+    const P = await openPage(port, { view: [360, 677], mobile: true, storage });
+    await P.tap('#menuFly'); await sleep(800); await P.tap('#menuLayer .fly-map.on');
+    await P.until(`!document.body.classList.contains('menu-open')`, 15000, 'flying');
+    await P.toastGone('on the pad');
+    await P.frames(3);
+    return P;
+  };
+  const get = async (P) => JSON.parse(await P.evaluate(read));
+  const key = async (P, k, code, vk) => { for (const type of ['keyDown', 'keyUp']) await P.cdp('Input.dispatchKeyEvent', { type, key: k, code, windowsVirtualKeyCode: vk }); await P.frames(3); };
+  try {
+    let P = await open(phoneStorage({ [BF_RATES_TOAST_KEY]: 'cruise' }));
+    try {
+      let s = await get(P);
+      assert.ok(s.port && s.cb3d, JSON.stringify(s));
+      assert.deepEqual([s.footer, s.acro, s.d3, s.stick, s.feel], ['hidden', 'none', 'none', 'visible', 'block'], 'in flight: ' + JSON.stringify(s));
+      // Out of a toast's way while one is up (FREESTYLE, on the pad).
+      await P.until(`(() => { const c = getComputedStyle(document.getElementById('touchLandscape')); return c.display !== 'none' && c.visibility === 'visible'; })()`, 15000, 'the rotate note before the first arm');
+      assert.equal(s.kept, null);
+      assert.equal(s.hz, false, 'no Horizon row: the 65\'s tune has no Horizon range');
+      for (const m of ['ACRO', 'ANGLE', 'ACRO', 'ANGLE']) { await P.tap('#touchMode'); await P.frames(2); assert.equal((await get(P)).mode, m, 'a tap'); }
+      await key(P, 'h', 'KeyH', 72);
+      assert.equal((await get(P)).feel, 'none', 'H: the status line hidden');
+      await key(P, 'h', 'KeyH', 72);
+      assert.equal((await get(P)).feel, 'block', 'H again: back');
+      assert.ok(await P.armUp(), 'armed');
+      await P.frames(3);
+      s = await get(P);
+      assert.ok(!s.note && s.kept === '1' && s.light, 'armed: the note gone and kept so, ARM lit: ' + JSON.stringify(s));
+      await P.tap('#touchArm');
+      await P.until(`!window._sim.coreState().armed`, 8000, 'disarmed');
+      await P.toastGone('disarmed');
+      await P.frames(3);
+      s = await get(P);
+      assert.ok(!s.note && !s.light, 'disarmed: no note, ARM not lit: ' + JSON.stringify(s));
+      // A tablet's width: the buttons and the footer are back.
+      await P.resize(768, 1024);
+      s = await get(P);
+      assert.ok(!s.port && s.acro !== 'none' && s.d3 !== 'none' && s.footer === 'visible', '768x1024: ' + JSON.stringify(s));
+      await P.resize(360, 677);
+      // The menu, then the builder: the footer back, the sticks out of it.
+      await P.tap('#menuBtn');
+      await P.until(`document.body.classList.contains('menu-open')`, 5000, 'the menu');
+      s = await get(P);
+      assert.deepEqual([s.footer, s.stick], ['visible', 'hidden'], 'the menu: ' + JSON.stringify(s));
+      const spots = await P.evaluate(`JSON.stringify([...document.querySelectorAll('#touchLayer .vstick')].map((e) => { const r = e.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; }))`);
+      await P.evaluate(`(document.getElementById('menuBuilder').click(), true)`);
+      await P.until(`document.body.classList.contains('builder-on')`, 5000, 'the builder');
+      s = await get(P);
+      assert.deepEqual([s.footer, s.stick], ['visible', 'hidden'], 'the builder: ' + JSON.stringify(s));
+      assert.equal(await P.evaluate(`${spots}.some(([x, y]) => !!document.elementFromPoint(x, y).closest('#touchLayer'))`), false, 'a tap where a stick was is the builder\'s');
+      await P.tap('#builderClose');
+      await P.frames(3);
+      assert.equal((await get(P)).stick, 'visible', 'the sticks back');
+    } finally { await P.close(); }
+    // The next visit: the note does not come back.
+    P = await open(phoneStorage({ [BF_RATES_TOAST_KEY]: 'cruise', quadmathSimPortArmed: '1' }));
+    try { assert.equal((await get(P)).note, false, 'the next visit: no note'); } finally { await P.close(); }
+  } finally {
     await new Promise((r) => server.close(r));
   }
 });
