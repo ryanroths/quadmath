@@ -105,3 +105,8 @@ test('the owner\'s flight: Acro to Angle in the air, a slide called with no run 
     assert.deepEqual(r.angle.filter((a) => a.kind === 'slide' && !a.refused).map((a) => a.pts), [60], col + ': the run\'s own rows');
   }
 });
+
+test('no run live, the same slide twice: called each time (a run pays it once)', async () => {
+  const r = await ownerOn('switches', { noRun: true });
+  assert.deepEqual([r.runs.length, r.pops.filter((p) => /SLIDE/.test(p.name)).map((p) => p.name)], [0, ['SLIDE RIDE', 'SLIDE RIDE']]);
+});

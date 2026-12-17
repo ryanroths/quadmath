@@ -687,7 +687,8 @@ test('sim.html: on a radio\'s switches a run ended in the air waits for a landin
   for (const how of ['mode', 'build']) {
     const p = packRun();
     p.page.core = { kind: 'bf', radioArmOn: true };
-    p.step(160);
+    p.page.air = false; p.step(600); // off the pad: a landing before the flight is not one after it
+    p.page.air = true; p.step(160);
     assert.equal(p.tricks.runState(), 'running');
     if (how === 'mode') p.page.qp = { flightMode: 'acro' }; else p.tricks.voidRun('build');
     p.step(160);
