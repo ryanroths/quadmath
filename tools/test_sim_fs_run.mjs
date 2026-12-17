@@ -249,11 +249,11 @@ function pageRun(o = {}) {
     throw new Error('unbalanced ' + name);
   };
   const line = (p) => { const i = html.indexOf(p); assert.ok(i > 0, p); return html.slice(i, html.indexOf('\n', i)); };
-  const code = [line('const FS_READY_LAND_MS='), line('const fsRun={'), line('const HELD_START_TOAST='), line('const LANDED_UP_Z='), line('const SPAWN_DROP_M='), line('const LANDED_SPEED='), line('const heldStart='), line('const RUN_ENDED='), ...(o.lines || []).map(line),
+  const code = [line('const FS_READY_LAND_MS='), line('const fsRun={'), line('const HELD_START_TOAST='), line('const LANDED_UP_Z='), line('const SPAWN_DROP_M='), line('const LANDED_SPEED='), line('const heldStart='), line('const RUN_ENDED='), line('let fsRadio='), ...(o.lines || []).map(line),
     ...['fsGeo', 'switchesOn', 'pageOwnsAngle', 'bfRadio', 'camMode', 'fsMode', 'fsKey', 'fsRunShow', 'fsRunTick', 'fsRunResult', 'countNote', 'landedUpright', 'landedNow', 'inSpawnDrop', 'holdStartFlying', 'tickHeldStart', 'runEndedShows', 'sayHeldStart', 'runEndedUnseen', 'sayRunEnded', ...(o.fns || [])].map(fn)].join('\n');
   const page = {
     currentBuild: { frameMm: 65 }, core: { kind: 'bf' }, cs: { armed: true }, threeD: false, replayOn: false, builderOn: false,
-    currentMap: 'rig', colliders: [box(0, 0, 0, 1, 1, 1)], flightMode: 'angle', coach: null, PHYS_VER: 8, air: true, simClockMs: 0, runEndedHidden: '', stick: { aux: null }, gpConnected: false, radioSwitches: null,
+    currentMap: 'rig', colliders: [box(0, 0, 0, 1, 1, 1)], flightMode: 'angle', coach: null, PHYS_VER: 8, air: true, simClockMs: 0, runEndedHidden: '', stick: { aux: null }, gpConnected: false, gpName: '', radioSwitches: null,
   };
   const toasts = [];
   const toastEl = { style: { opacity: '' }, textContent: '' }; // up until a test takes it down
@@ -299,11 +299,24 @@ test('sim.html: on a radio\'s switches the run goes on the board of the mode its
   p.page.stick = { aux: ACRO }; p.fsRunTick(16);
   assert.equal(p.tricks.runState(), 'idle');
   assert.deepEqual(p.toasts, ['RUN ENDED · MODE CHANGED']);
-  // A stick turtle takes the AUX channels for its length; the input poll has the
-  // page's mode follow the angle switch meanwhile, so the run goes on.
-  p = radio('acro', ANGLE);
-  p.page.stick = { aux: null }; p.page.qp = { flightMode: 'angle' }; p.fsRunTick(16);
-  assert.equal(p.tricks.runState(), 'running', 'through a stick turtle');
+  // A calibration or a stick turtle stops the AUX channels for its length: the
+  // run goes on, whatever the page's own mode is or is made meanwhile; the
+  // switch moved by the time they are back ends it.
+  for (const [own, aux, other] of [['acro', ANGLE, ACRO], ['angle', ACRO, ANGLE]]) {
+    p = radio(own, aux);
+    p.page.stick = { aux: null }; p.fsRunTick(16);
+    for (const m of ['angle', 'acro']) { p.page.qp = { flightMode: m }; p.fsRunTick(16); }
+    p.page.stick = { aux }; p.fsRunTick(16);
+    assert.equal(p.tricks.runState(), 'running', `no AUX for a while, the page in ${own}`);
+    p.page.stick = { aux: null }; p.fsRunTick(16); p.page.stick = { aux: other }; p.fsRunTick(16);
+    assert.deepEqual([p.tricks.runState(), p.toasts], ['idle', ['RUN ENDED · MODE CHANGED']]);
+  }
+  // The switches off, or the radio gone: the page's own mode flies, and counts.
+  for (const gone of [{ gpConnected: false, gpName: '' }, { radioSwitches: { on: false } }]) {
+    p = radio('acro', ANGLE);
+    Object.assign(p.page, { stick: { aux: null } }, gone); p.fsRunTick(16);
+    assert.equal(p.tricks.runState(), 'idle', JSON.stringify(gone));
+  }
 });
 
 // Rulings 2026-12-08: no timed run begins from a held, lined-up flying

@@ -2010,7 +2010,7 @@ import {
 import {
   TRICKS_KEY, createTricks, trickLineupText,
   MEDAL_NAMES, medalRank, nextMedal, geoHash, runBoardKey, medalKey, formatScoreFull,
-} from "./sim-tricks.js?v=bb34fd96954a";
+} from "./sim-tricks.js?v=754c43cbd7f3";
 import {
   DAILY_KEY, DAILY_LINE_KEY, BOARD_KEY, SKIN_KEY, SHARE_PREFIX as QM2_PREFIX, DUEL_KIND,
   utcDateId, utcWeekId, dailyTrackFor, weeklyTrackFor, trackFromRetentionId,
@@ -5397,7 +5397,15 @@ function fsGeo(){
 // The mode flown (camMode), so with a radio's switches on it is the radio's:
 // the page's own stands still under them, at whatever it was when they took
 // over (the angle switch down at load: Acro, and no Angle element paid).
-function fsMode(){return camMode()==='angle'?'angle':'acro';}
+// Where the AUX channels stop for a while (a calibration, the switch wizard, a
+// stick turtle the page drives) the radio's last mode stands: no switch moved,
+// so no run ends for it. fsRadio: that mode, and the pad it was read from.
+let fsRadio=null;
+function fsMode(){
+  if(bfRadio()&&!pageOwnsAngle()&&!threeD)fsRadio={pad:gpName,mode:camMode()};
+  else if(threeD||!switchesOn()||pageOwnsAngle()||(fsRadio&&fsRadio.pad!==gpName)||core.kind!=='bf')fsRadio=null;
+  return (fsRadio?fsRadio.mode:camMode())==='angle'?'angle':'acro';
+}
 function fsKey(mode){return runBoardKey(currentMap,fsGeo(),classId(currentBuild&&currentBuild.frameMm),mode,PHYS_VER);}
 // Each step of the core (stepCore), with the sim time it ran.
 // The result once: a run ended as free flight was left (a race picked in its
@@ -14293,7 +14301,7 @@ window._tricks=tricks;
 // the file is never fetched.
 try{
   if(new URLSearchParams(location.search).get('tricks')==='debug'){
-    import('./sim-tricks-debug.js?v=c66313d0c3f8').then((m)=>{
+    import('./sim-tricks-debug.js?v=61e16cbfe54c').then((m)=>{
       trickDebug=m.createTrickDebug({document,tricks,now:()=>performance.now()*0.001,info:()=>({core:cs.kind,map:currentMap,camDeg:CFG.camDeg})});
       window._trickDebug=trickDebug;
       trickDebug.paint();

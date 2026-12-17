@@ -74,7 +74,7 @@ const PAGE_FNS = ['hitEffects', 'onCoreEvent', 'tickEasyArmSwitch', 'noteTrickDi
 // env holds every name they read or write (sloppy `with`: their assignments land on it).
 // A swallowed error (catch(e){}) is thrown here: a missing name must fail the test.
 function pageRules(env) {
-  const body = `let slideSeenAt=-Infinity, slideHold=false;\n${SLIDE_BLOCK}\n${PAGE_FNS.map(cut).join('\n').replace(/catch\(e\)\{\}/g, 'catch(e){throw e;}')}
+  const body = `let slideSeenAt=-Infinity, slideHold=false, fsRadio=null;\n${SLIDE_BLOCK}\n${PAGE_FNS.map(cut).join('\n').replace(/catch\(e\)\{\}/g, 'catch(e){throw e;}')}
     return { noteSlideFlags, slideOn, slideDead, ${PAGE_FNS.join(', ')} };`;
   return new Function('env', `with (env) { ${body} }`)(env);
 }
@@ -263,7 +263,7 @@ export async function fly(W, script, opts = {}) {
     trickCs, trickSample: smp, trickLastUs: null, trickWasArmed: false, trickDisarmBy: '', trickDisarmSeen: '', trickDebug: null,
     colliders: W.colliders, trickGaps: W.gaps, trickFrameW: () => frameW, CFG: { camDeg: 30 }, fpvFov: () => 90, camera: { aspect: 2.1 },
     // the radio and Easy mode's arm switch
-    gpConnected: radio, radioSwitches: radio ? Object.assign({ on: o.input === 'switches' }, RADIO_SWITCHES) : null, padIsRadio: () => radio, bfWantsEasyTurtle: () => false,
+    gpConnected: radio, gpName: gp.id, radioSwitches: radio ? Object.assign({ on: o.input === 'switches' }, RADIO_SWITCHES) : null, padIsRadio: () => radio, bfWantsEasyTurtle: () => false,
     switchAux: A.switchAux, auxMode: A.auxMode, armSwitchValue: TOUCH.armSwitchValue, easySwPrev: null, easySwOff: false, jsTurtle: null,
     tryArm: askArm, coreDisarm: () => core.setArm(false), syncTouchModeBtn: nop,
     // the run: which board, when it begins, what voids it

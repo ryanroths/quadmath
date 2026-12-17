@@ -76,7 +76,7 @@ function mk(opt = {}) {
       t, dt, running: o.running !== false, indoor: T.mapIsIndoor(mapId), ev: null, mapId,
       sample: {
         ws, wx: x * ws, wy: y * ws, wz: z * ws, vz, speed: spd, contactFlags: o.cf || 0, armed: o.armed !== false, disarmBy: o.by || '',
-        colliders: M.colliders, clearance: o.clearance === 'scan' ? Math.max(0, Math.min(y, clr.over / ws) - 0.03) : o.clearance != null ? o.clearance : Math.max(0, y - 0.03), gaps: M.gaps, qx: 0, qy: 0, ox: 0, oy: 0, oz: 0,
+        colliders: M.colliders, clearance: o.clearance === 'scan' ? Math.max(0, Math.min(y, clr.over / ws) - 0.03) : o.clearance != null ? o.clearance : Math.max(0, y - 0.03), gaps: M.gaps, qx: o.q || 0, qy: 0, ox: 0, oy: 0, oz: 0,
       },
       det: { gapFace: [], clr, angPassed: o.pass || null },
     });
@@ -994,12 +994,12 @@ test('a disarm\'s source reaches the ledger: easy-landed keeps the flow, a butto
 });
 
 test('a disarm down and still keeps the flow whoever did it; a crash, stuck or turtle disarm there resets it', () => {
-  for (const [by, spd, resets] of [['', 0, false], ['button', 0, false], ['switch', 0.2, false], ['switch', 1, true], ['easy-stuck', 0, true], ['easy-crash', 0, true], ['easy-turtle', 0, true]]) {
+  for (const [by, spd, resets, q = 0] of [['', 0, true, 1], ['', 0, true, 0.6], ['button', 0, true, 1], ['', 0, false, 0.3], ['', 0, false], ['button', 0, false], ['switch', 0.2, false], ['switch', 1, true], ['easy-stuck', 0, true], ['easy-crash', 0, true], ['easy-turtle', 0, true]]) {
     const R = mk();
-    R.hold(0, 0.03, 12, 0.5, { cf: 1, spd });
-    R.hold(0, 0.03, 12, 0.3, { cf: 1, spd, armed: false, by });
+    R.hold(0, 0.03, 12, 0.5, { cf: 1, spd, q });
+    R.hold(0, 0.03, 12, 0.3, { cf: 1, spd, armed: false, by, q });
     const rs = R.A.log().filter((r) => r.kind === 'reset').map((r) => r.key);
-    assert.equal(rs.length > 0, resets, `${by || 'a radio'} at ${spd} m/s: ${JSON.stringify(rs)}`);
+    assert.equal(rs.length > 0, resets, `${by || 'a radio'}${q ? ', tipped' : ''} at ${spd} m/s: ${JSON.stringify(rs)}`);
   }
 });
 
@@ -1016,6 +1016,19 @@ test('Slide: disarmed on the bed it came down on, the ride pays; disarmed in the
   for (const by of ['', 'button', 'switch', 'easy-landed']) assert.deepEqual(ride(by, true), [['ride', 60]], by || 'a radio');
   for (const by of ['easy-crash', 'easy-stuck', 'pond']) assert.deepEqual(ride(by, true), [['dead ride (disarmed off the slide)', 0]], by);
   for (const by of ['', 'button', 'switch']) assert.deepEqual(ride(by, false), [['dead ride (disarmed off the slide)', 0]], (by || 'a radio') + ', in the air');
+  // In a bounce, 0.2 s off the bed: in the air too, and the flow goes with it.
+  const R = mk();
+  R.hold(-0.9, 2.86, -9, 0.4, { cf: 4 }); R.hold(-0.9, 3.1, -9, 0.2); R.hold(-0.9, 3.1, -9, 0.15, { armed: false });
+  assert.deepEqual(R.A.log().filter((r) => r.kind === 'reset').map((r) => r.key), ['disarm button']);
+});
+
+test('Slide: flown down, set on the bed near its end and disarmed there pays the fly-down (40) still, not a sit', () => {
+  const R = mk();
+  R.path([[-1.2, 3.3, -9], [-0.3, 2.75, -9], [0.9, 2.05, -9], [2.1, 1.5, -9]], 1.5);
+  R.path([[2.1, 1.2, -9], [2.2, 1.17, -9]], 1.2, { cf: 4 });
+  R.path([[2.2, 1.17, -9], [3.3, 0.74, -9], [5.0, 0.29, -9]], 1.8, { cf: 4, armed: false });
+  R.path([[5.0, 0.2, -9], [6.5, 0.05, -9]], 1.8, { armed: false, cf: 1 }); R.hold(6.5, 0.05, -9, 0.5, { armed: false, cf: 1 });
+  assert.deepEqual(R.A.log().filter((r) => r.kind === 'slide').map((r) => [r.sub || r.note, r.pts]), [['fly', 40]]);
 });
 
 test('it is registered as sim-tricks.js is: imported by it, stamped, published', () => {

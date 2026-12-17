@@ -36,6 +36,7 @@ for (const name of Object.keys(FLIGHTS)) {
       const r = await flyOn(name, ...COLUMNS[col]);
       got[col] = cell(r, FLIGHTS[name].kind);
       want[col] = PAYS[name];
+      if (name.startsWith('slide disarm')) assert.deepEqual(r.angle.filter((a) => a.kind === 'reset').map((a) => a.note), [], col + ': the flow is kept');
       if (col.startsWith('switches')) {
         // It was really flown on the switches: no Easy arm or disarm, nothing of the page's own.
         assert.deepEqual(r.events.filter((e) => e.kind === 'arm' || e.kind === 'disarm'), [], col);

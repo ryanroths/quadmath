@@ -51,7 +51,8 @@ const TO_TUBE = [ARM, path('climb, round to the north', [[2.5, 3, 6, 3], [3, 5.2
   path('through the 4.6 m level to over the trough', [[-2.5, 5.1, -9.6, 1.2], [-2.5, 5.0, -7.9, 0.6], [-2.5, 4.9, -7.35, 0.3]], 0.2)];
 const FLY_TUBE = [...TO_TUBE.slice(0, 3), path('through the 4.6 m level', [[-2.5, 5.1, -9.6, 1.5], [-2.5, 4.95, -8.2, 1.5]], 1.5)];
 const SLIDES = {
-  open: { to: TO_OPEN, on: [-0.9, openBed(-0.9), -9.0], along: (s) => s.p.x, out: 4.0, off: path('off the end', [[5.5, 0.9, -9.0, 2.5], [7.5, 1.4, -8.0, 2.5], [9, 1.5, -7, 2]], 1.5),
+  // quick: down on it with no hover over it first (time flown over the bed counts to the ride's armed share).
+  open: { to: TO_OPEN, quick: [...TO_OPEN.slice(0, 2), path('through the tower', [[-4.5, 3.6, -9.0, 2], [-1.8, 3.5, -9.0, 1.5]], 1.2)], on: [-0.9, openBed(-0.9), -9.0], along: (s) => s.p.x, out: 4.0, off: path('off the end', [[5.5, 0.9, -9.0, 2.5], [7.5, 1.4, -8.0, 2.5], [9, 1.5, -7, 2]], 1.5),
     down: [-1.0, -0.3, 0.3, 0.9, 1.5, 2.1, 2.7, 3.3, 4.1, 5.0].map((x) => [x, openBed(x) + 0.3, -9.0, 4]) },
   tube: { to: TO_TUBE, on: [-2.5, tubeBed(-7.35), -7.35], along: (s) => s.p.z, out: 1.0, off: path('off the end', [[-2.5, 0.9, 2.6, 2.5], [-2.5, 1.4, 4.5, 2.5], [-1, 1.5, 6, 2]], 1.5),
     down: [-7.6, -7.0, -6.4, -5.5, -4.6, -3.8, -3.0, -2.2, -1.2, -0.4, 0.4, 1.2, 2.0].map((z) => [-2.5, tubeBed(z) + 0.33, z, 2.5]) },
@@ -76,7 +77,7 @@ export const FLIGHTS = {
   'slide ride, throttle 0.15 (open)': { kind: 'slide', segs: () => [...SLIDES.open.to, land('down on the bed', SLIDES.open.on), ride(SLIDES.open, 0.15), SLIDES.open.off] },
   'flown down (open)': { kind: 'slide', segs: () => [...SLIDES.open.to, path('down it', SLIDES.open.down, 4), path('out', [[7.5, 1.0, -9.0, 3.5], [10, 1.2, -8.8, 2]], 1), hold('hold', 500, 1.2)] },
   'flown down (tube, a Gap)': { kind: 'thread', segs: () => [...FLY_TUBE, path('down it', SLIDES.tube.down, 2.5), path('out', [[-2.5, 0.8, 5, 3], [0, 1.4, 6, 2]], 1), hold('hold', 500, 1.4)] },
-  'slide disarm (open)': { kind: 'slide', segs: () => [...SLIDES.open.to, land('down on the bed', SLIDES.open.on), ride(SLIDES.open, 0, false), REARM, SLIDES.open.off] },
+  'slide disarm (open)': { kind: 'slide', segs: () => [...SLIDES.open.quick, land('down on the bed', SLIDES.open.on), ride(SLIDES.open, 0, false), REARM, SLIDES.open.off] },
   'slide disarm (tube)': { kind: 'slide', segs: () => [...SLIDES.tube.to, land('down in the trough', SLIDES.tube.on), ride(SLIDES.tube, 0, false), REARM, SLIDES.tube.off] },
   'perch, throttle down, off again': { kind: 'perch', segs: () => [...TO_CULVERT, idle('sit', 1200), ARM, hold('up', 1200, 1.9)] },
   'perch, disarm, off again': { kind: 'perch', segs: () => [...TO_CULVERT, idle('settle', 900), off('disarm', 600), ARM, hold('up', 1200, 1.9)] },

@@ -769,7 +769,8 @@ test('the 65 on the Playground, its switches saved, loaded with the angle switch
         const air = await R.untilSim(() => window._tricks.runState() === 'running' && s.coreState().clearance > 0.5, 3000, 12000);
         return JSON.stringify({ page, armed, air, run: window._tricks.runState(), angle: window._tricks.angleRun(), key: window._tricks.runKey(), st: R.state() });`);
       console.log('Angle on the switches, up: ' + JSON.stringify({ page: up.page, armed: up.armed, air: up.air, run: up.run, key: up.key }));
-      assert.ok(up.st.switches, 'on the radio\'s switches');
+      assert.equal(up.page, 'acro', 'the angle switch, down at load, is the page\'s own mode: the live bug\'s start');
+      assert.ok(up.st.switches.on, 'on the radio\'s switches');
       assert.ok(up.armed && up.air, 'armed and up: ' + JSON.stringify(up));
       assert.equal(up.angle, true, 'an Angle run (' + up.key + ')');
 
