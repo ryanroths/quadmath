@@ -13013,7 +13013,12 @@ function stepCore(frameMs,now){
       // A run's ghost rides on the same samples (onGhostSample).
       ghostTickBaseUs=core.simTimeUs;ghostTickBaseMs=simClockMs;ghostTickWith=onSample;
       const sampler=ghostRec&&runActive?(onSample?ghostAndSample:onGhostSample):onSample;
-      simClockMs+=core.advance(frameMs,!calib,onCoreEvent,sampler)*TICK_US/1000;
+      // A test's sampled frames (_sim.setSampledFrames): a long frame in 200 ms
+      // pieces, each sampled, not one unsampled piece (a pause), so a slow
+      // runner's frame of 249 ms or more neither goes unread nor resets the
+      // trick detector. The pad's sticks and switches fly as ever.
+      if(testSampledFrames&&sampler&&frameMs>=200){let left=frameMs,ran=0;do{const ms=Math.min(left,200);ran+=core.advance(ms,!calib,onCoreEvent,sampler);left-=ms;}while(left>0);simClockMs+=ran*TICK_US/1000;}
+      else simClockMs+=core.advance(frameMs,!calib,onCoreEvent,sampler)*TICK_US/1000;
     }
   }catch(e){
     // A plant fault stops a bf instance; start over at the map start.
@@ -13507,6 +13512,7 @@ let testStick=null;
 // this poll sends the core no sticks of its own (the core takes samples in
 // time order). null in normal use.
 let testPilot=null;
+let testSampledFrames=false;
 let testPilotError=null;
 // Once a test's pilot has flown in this page (set at any point, even if
 // cleared since), every run here is a test pilot's: its ghost carries
@@ -14630,7 +14636,7 @@ Object.assign(window._sim,{usingGltf:()=>usingGltf,confirmSaves:()=>looks&&looks
   // Tune's bf rates: what they ask for and where from, what the flying class's
   // Betaflight holds (read back), whether a paste's fly, the OSD's word.
   bfRates:()=>{const b=bfCore?bfOf(bfFlyingType()):null;return JSON.parse(JSON.stringify({want:bfRatesWant(),from:bfRatesFrom(),saved:bfRatesSaved,link:bfRatesLinkRP,back:b&&b.ratesBack,thrBack:b&&b.thrBack,thrWant:bfThrWant(),thrDefault:bfCore?bfThrDefaultOf(bfFlyingType()):null,thrSaved:bfThrSaved,pending:bfTunePending,pasteWins:!!b&&bfPasteWins(b),ratesLast:!!b&&b.ratesLast,osd:bfRatesOsdText,source:(document.getElementById('ratesSourceBf')||{}).textContent,status:(document.getElementById('bfRatesStatus')||{}).textContent}));},
-  audio:simAudio,music:()=>{const t=musicEl.src?currentTrack():null;return {on:musicOn,idx:musicIdx,n:musicOrder.length,src:musicEl.src,title:t&&t.title,artist:t&&t.artist,t:musicEl.currentTime,paused:musicEl.paused,err:musicEl.error?musicEl.error.code:0,tracks:TRACKS.map((x)=>x.src)};},setTestStick(s){testStick=s?{r:+s.r||0,p:+s.p||0,y:+s.y||0,t:+s.t||0}:null;},setTestPilot(fn){testPilot=typeof fn==='function'?fn:null;if(testPilot)testPilotUsed=true;testPilotError=null;},testPilotError:()=>testPilotError,testPilotUsed:()=>testPilotUsed,
+  audio:simAudio,music:()=>{const t=musicEl.src?currentTrack():null;return {on:musicOn,idx:musicIdx,n:musicOrder.length,src:musicEl.src,title:t&&t.title,artist:t&&t.artist,t:musicEl.currentTime,paused:musicEl.paused,err:musicEl.error?musicEl.error.code:0,tracks:TRACKS.map((x)=>x.src)};},setTestStick(s){testStick=s?{r:+s.r||0,p:+s.p||0,y:+s.y||0,t:+s.t||0}:null;},setTestPilot(fn){testPilot=typeof fn==='function'?fn:null;if(testPilot)testPilotUsed=true;testPilotError=null;},setSampledFrames(on){testSampledFrames=!!on;},testPilotError:()=>testPilotError,testPilotUsed:()=>testPilotUsed,
   // A built-in track's online board floor (sim-retention.js builtinFloorMs, as the Worker has it), or null.
   builtinFloorMs:(id,c)=>{const t=findTrack(id);return t?builtinFloorMs(t,c):null;},
   firstFlight:()=>({show:firstFlightState.show||null,seen:{...firstFlightSeen},liveS:firstFlightState.liveS||0,shownS:firstFlightState.shownS||0}),

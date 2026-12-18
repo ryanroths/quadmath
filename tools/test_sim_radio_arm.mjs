@@ -752,6 +752,15 @@ for (const [cls, name] of [['whoop65', 'the 65'], ['whoop75', 'the 75']]) {
   });
 }
 
+// The throttle down, and read by Betaflight (its rcData[3]), before a teleport: the page reads the pad once a
+// frame, so the quad would fly that frame on the throttle it had.
+const THR0 = 'R.thr(0); if (!(await R.until(() => s.bfCore().sim.fc.rcData[3] < 1050, 5000))) throw new Error(\'Betaflight never read the throttle down\');';
+// Every 4 ms of sim time sampled, however long the frame: a frame of 249 ms or more (a CI runner's, at times)
+// goes to the core in one piece with no samples (sim-core-adapter.js SAMPLE_MAX_FRAME_MS), and the trick
+// detector, missing it, starts over: a slide ridden is read as flown down, a perch never settles. The page's
+// test hook feeds such a frame in sampled 200 ms pieces; the radio flies as ever.
+const SAMPLED = 's.setSampledFrames(true);';
+
 test('the 65 on the Playground, its switches saved, loaded with the angle switch down: up in Angle, a slide ride, a slide disarm and an armed perch pay', { timeout: 6 * 60 * 1000 }, async (t) => {
   if (process.env.SKIP_CHROME_BOOT === '1') { t.skip('SKIP_CHROME_BOOT'); return; }
   const { server, port } = await serveRoot();
@@ -759,6 +768,7 @@ test('the 65 on the Playground, its switches saved, loaded with the angle switch
     const seed = { ryflyDroneType: 'whoop65', quadmathSimFlightMode: 'angle', [SWITCHES_PREFIX + sanitizeId(TX_ID)]: JSON.stringify(OWNER_SWITCHES) };
     await withChrome(port, { seed, plugged: ['tx'], query: '&map=playground&nocount=1' }, async ({ run }) => {
       const up = await run(`
+        ${SAMPLED}
         await R.simWait(1200);
         const page = window._qp.flightMode;
         R.axis(5, 1);
@@ -779,7 +789,7 @@ test('the 65 on the Playground, its switches saved, loaded with the angle switch
       const place = (x, y, z) => `
         const X = () => -s.coreState().position.y, Z = () => -s.coreState().position.x;
         const n0 = window._tricks.angleLog().length;
-        R.thr(0);
+        ${THR0}
         s.bfCore().teleport({ x: ${-z}, y: ${-x}, z: ${y} }, { x: 0, y: 0, z: 0, w: 1 });`;
       const rows = (kind) => `window._tricks.angleLog().slice(n0).filter((r) => r.kind === '${kind}')`;
       const out = 'R.thr(0.65); await R.simWait(900); R.thr(0.42);';
@@ -836,7 +846,7 @@ test('the 65 on the Playground, an arm switch alone: Acro to Angle in the air en
   try {
     await withChrome(port, { seed: { ryflyDroneType: 'whoop65' }, plugged: ['tx'], query: '&map=playground&nocount=1' }, async ({ run }) => {
       const LINE = 'NO RUN · LAND TO START';
-      const place = (x, y, z) => `R.thr(0); s.bfCore().teleport({ x: ${-z}, y: ${-x}, z: ${y} }, { x: 0, y: 0, z: 0, w: 1 }); await R.simWait(150);`;
+      const place = (x, y, z) => `${THR0} s.bfCore().teleport({ x: ${-z}, y: ${-x}, z: ${y} }, { x: 0, y: 0, z: 0, w: 1 }); await R.simWait(150);`;
       // The line as the pilot has it: its text, shown, its size on screen; and
       // every frame since the last step that it read otherwise.
       const watch = `const tr = window._tricks;
@@ -845,7 +855,7 @@ test('the 65 on the Playground, an arm switch alone: Acro to Angle in the air en
         const since = () => { const r = { frames: W.frames, off: W.off, pops: W.pops.splice(0) }; W.frames = 0; W.off = 0; return r; };`;
       const st = `({ ...since(), run: tr.runState(), angle: tr.angleRun(), key: tr.runKey(), armed: s.coreState().armed, line: document.getElementById('trickScore').textContent, slides: tr.angleLog().filter((r) => r.kind === 'slide' && !r.refused).map((r) => r.pts), soc: s.coreState().soc, auto: document.getElementById('cbAutoArm').checked, switches: R.state().switches, page: window._qp.flightMode })`;
       const step = async (name, body) => { const r = await run(`${watch}\n${body}\nreturn JSON.stringify(${st});`); console.log('owner steps, ' + name + ': ' + JSON.stringify(r)); return r; };
-      let r = await step('the arm switch picked, auto-arm off', `await R.simWait(800);
+      let r = await step('the arm switch picked, auto-arm off', `${SAMPLED} await R.simWait(800);
         const sel = document.getElementById('armSwitch');
         if (!sel.querySelector('option[value=a4]')) sel.add(new Option('ax4', 'a4')); // the list fills as Tune opens
         sel.value = 'a4'; sel.dispatchEvent(new Event('change'));
@@ -859,7 +869,8 @@ test('the 65 on the Playground, an arm switch alone: Acro to Angle in the air en
       const ride = `${place(-0.9, 2.95, -9.0)} const foot = await R.untilSim(() => -s.coreState().position.y > 3.6, 7000, 20000); R.thr(0.65); await R.simWait(900); R.thr(0.42); await R.simWait(1500);`;
       r = await step('a slide, no run live', ride);
       assert.equal(r.run, 'idle');
-      assert.ok(r.frames > 20 && r.off === 0, 'the line up in every frame, down the slide and off it: ' + JSON.stringify(r));
+      // Frames seen at all (a slow runner draws 15 to 30 here), and the line up in each.
+      assert.ok(r.frames >= 10 && r.off === 0, 'the line up in every frame, down the slide and off it: ' + JSON.stringify(r));
       assert.ok(r.pops.includes('SLIDE RIDE'), 'called, by name alone: ' + JSON.stringify(r.pops));
       assert.deepEqual(r.slides, [], 'for nothing');
       const soc = r.soc;
