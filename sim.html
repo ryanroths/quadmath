@@ -257,6 +257,7 @@
      call gives way; the Coach card and the tutorial come down the middle. */
   body.port-touch #trickScore{top:var(--trk-top, 118px);left:var(--trk-left, 12px);transform:none;
     width:var(--trk-w, 216px);text-align:center;line-height:16px}
+  body.port-touch #trickScore.wait{box-sizing:border-box;width:var(--trk-w, 216px);font-size:14px;line-height:19px;padding:3px 6px;letter-spacing:.04em;max-width:none}
   body.port-touch #trickHud{top:var(--trk-pop, 156px);left:var(--trk-left, 12px);transform:none;
     width:var(--trk-w, 216px);max-width:none}
   body.port-touch #trickPop{font-size:18px;letter-spacing:.12em;line-height:22px}
@@ -1043,6 +1044,8 @@
   body.land-touch #osdLap .land-vs{color:#FF4D1A}
   body.land-touch.land-free #osdLap{display:none}
   body.land-touch #trickScore{top:40px;line-height:18px}
+  /* NO RUN / LAND TO GO AGAIN (sim-tricks.js .wait) in the score line's own row. */
+  body.land-touch #trickScore.wait{font-size:14px;line-height:18px;padding:0 10px;letter-spacing:.04em}
   body.land-touch #trickHud{top:60px}
   body.land-touch #trickPop{font-size:20px}
   @media (max-width:720px){
@@ -1230,6 +1233,7 @@
   body.port-hud.port-free #osdLap{display:none}
   body.port-hud #trickScore{top:calc(var(--port-top) + 86px);left:var(--port-x);right:var(--port-x);transform:none;
     width:auto;text-align:center;line-height:16px}
+  body.port-hud #trickScore.wait{width:auto;max-width:none;font-size:15px;line-height:20px;padding:1px 6px;letter-spacing:.05em}
   body.port-hud #trickHud{top:var(--port-pop, 104px);left:var(--port-x);right:var(--port-x);transform:none;width:auto;max-width:none}
   body.port-hud #trickPop{font-size:18px;letter-spacing:.12em;line-height:22px}
   body.port-hud #trickMul{font-size:15px;line-height:18px;margin-top:2px}
@@ -1690,7 +1694,7 @@ document.addEventListener('click',function(e){
   </select>
   <div class="row"><label>Stick overlay</label><input type="checkbox" id="cbStickOverlay" style="accent-color:var(--orange)" title="Your two sticks as the sim reads them (Mode 2). On for keyboard and touch, off for a radio or gamepad, until you choose. H hides it with the HUD."></div>
   <div class="row"><label>Trick HUD</label><input type="checkbox" id="cbTricksHud" checked style="accent-color:var(--orange)" title="Freestyle combo meter. Hidden in races."></div>
-  <div class="row"><label>Trick debug</label><input type="checkbox" id="cbTrickDebug" style="accent-color:var(--orange)" title="Classifier overlay. Records last maneuver JSON — Copy last trace. Also ?trickdebug=1"></div>
+  <div class="row"><label>Trick debug</label><input type="checkbox" id="cbTrickDebug" style="accent-color:var(--orange)" title="Classifier overlay (Copy last trace), and SAVE TRICK LOG at each freestyle run's end. Also ?trickdebug=1"></div>
 
   <h2>Quality</h2>
   <select id="qualityPanel" class="dev-only">
@@ -2011,7 +2015,7 @@ import {
 import {
   TRICKS_KEY, createTricks, trickLineupText, trickName,
   MEDAL_NAMES, medalRank, nextMedal, geoHash, runBoardKey, medalKey, formatScoreFull,
-} from "./sim-tricks.js?v=cc56654677eb";
+} from "./sim-tricks.js?v=c081973446bc";
 import {
   DAILY_KEY, DAILY_LINE_KEY, BOARD_KEY, SKIN_KEY, SHARE_PREFIX as QM2_PREFIX, DUEL_KIND,
   utcDateId, utcWeekId, dailyTrackFor, weeklyTrackFor, trackFromRetentionId,
@@ -2762,6 +2766,7 @@ let lastRunLine=null;
 let coach=null;
 let tricks=null;
 let trickDebug=null; // ?tricks=debug only (sim-tricks-debug.js); null otherwise
+let trickLogAsked=false; // Trick debug's run log (loadTrickLog)
 let trickGaps=[];    // the map's authored gap volumes (sim-maps.js mapGaps), for the trick detector's gap passes (not a trick)
 let mapRamps=[];     // the map's sloped ramps (sim-maps.js buildMap ramps, world units): sent to a bf core that takes them (bfWorld)
 let bfWorldKeys=null; // the loaded sim-core.js's WORLD_KEYS (null: v0.9.0, which has none and takes no ramps)
@@ -5255,9 +5260,11 @@ function placeQuadAt(x,y,z,yaw,opts){
 // placeQuadAt(..., FRESH) reinits sim-core with a full SoC; the js core's
 // battery refills. Freestyle keeps its draining pack on the bf core: R there
 // respawns on a pack never flown (one set by hand), and P (newPack) swaps it.
-// A timed freestyle run starts on a full pack all the same (fsPackTick): a
-// pack flown since it was fresh swaps (AUTO_FRESH) once the run is ready and
-// the quad is down, and R on it with the runs on swaps it there (resetQuad).
+// A timed freestyle run in Easy mode starts on a full pack all the same
+// (fsPackTick): a pack flown since it was fresh swaps (AUTO_FRESH) once the
+// run is ready and the quad is down, and R on it with the runs on swaps it
+// there (resetQuad). A pilot on the radio's switches gets that swap by
+// disarming, and flies on with the pack in hand after an armed landing.
 const FRESH={freshPack:true};
 const AUTO_FRESH={freshPack:true,auto:true};
 // A sprint too: R (and P) is a new attempt from its pad.
@@ -5342,7 +5349,7 @@ function newPack(){
 // instead, on the board it flew its 60 s on. The result is a toast: nothing
 // waits on the pilot, and the race offer waits for the run (tickRaceOffer).
 const FS_READY_LAND_MS=500;
-const fsRun={landMs:0,acro:false,map:'',build:null,core:'',shown:null,geoMap:'',geo:'',info:'',stale:false,staleSaid:false,staleWhy:'armed',downOff:false,restMs:0};
+const fsRun={landMs:0,acro:false,map:'',build:null,core:'',shown:null,geoMap:'',geo:'',info:'',stale:false,staleSaid:false,staleWhy:'armed',downOff:false,restMs:0,landed:false};
 // No timed run begins from a held, lined-up flying start (rulings
 // 2026-12-08, 2026-12-14): once any clock-holder has held the flight off the
 // ground (holdBegins, watchTuneHold, openNamedBoard), neither the 60 s
@@ -5402,7 +5409,18 @@ function fsGeo(){
   if(fsRun.geoMap!==currentMap){fsRun.geoMap=currentMap;fsRun.geo=geoHash(colliders);}
   return fsRun.geo;
 }
-function fsMode(){return (qp.flightMode||flightMode)==='angle'?'angle':'acro';}
+// The mode flown (camMode), so with a radio's switches on it is the radio's:
+// the page's own stands still under them, at whatever it was when they took
+// over (the angle switch down at load: Acro, and no Angle element paid).
+// Where the AUX channels stop for a while (a calibration, the switch wizard, a
+// stick turtle the page drives) the radio's last mode stands: no switch moved,
+// so no run ends for it. fsRadio: that mode, and the pad it was read from.
+let fsRadio=null;
+function fsMode(){
+  if(bfRadio()&&!pageOwnsAngle()&&!threeD)fsRadio={pad:gpName,mode:camMode()};
+  else if(threeD||!switchesOn()||pageOwnsAngle()||(fsRadio&&fsRadio.pad!==gpName)||core.kind!=='bf')fsRadio=null;
+  return (fsRadio?fsRadio.mode:camMode())==='angle'?'angle':'acro';
+}
 function fsKey(mode){return runBoardKey(currentMap,fsGeo(),classId(currentBuild&&currentBuild.frameMm),mode,PHYS_VER);}
 // Each step of the core (stepCore), with the sim time it ran.
 // The result once: a run ended as free flight was left (a race picked in its
@@ -5411,9 +5429,14 @@ function fsRunShow(){const r=tricks.runResult();if(r&&r!==fsRun.shown){fsRun.sho
 function fsRunTick(ms){
   if(!tricks)return;
   fsRunShow();
+  // Angle flown on the bf core: with no run live its elements are called all
+  // the same (free flight), for no points.
+  const coached=!!(coach&&coach.isActive());
+  tricks.setAngleFlight(!coached&&!threeD&&core.kind==='bf'&&fsMode()==='angle');
+  if(!tricks.isActive()||coached)tricks.setNoRun('');
   if(!tricks.isActive())return;
   const st=tricks.runState();
-  if(coach&&coach.isActive()){if(st==='running')tricks.voidRun('coach');return;}
+  if(coached){if(st==='running')tricks.voidRun('coach');return;}
   if(st==='running'){
     if(currentBuild!==fsRun.build||core.kind!==fsRun.core||threeD)tricks.voidRun('build');
     // The flight mode switched (Angle to Acro or Horizon, or back): the run
@@ -5450,8 +5473,12 @@ function fsRunTick(ms){
     if(info!==fsRun.info){fsRun.info=info;tricks.setRunInfo(mode==='angle'&&core.kind!=='bf'?{}:{key,medal:medalKey(currentMap,mode),map:currentMap,mode});}
   }
 }
-// The fresh-pack rule (owner, 2026-12-14): every timed freestyle run, Angle
-// and Acro on either core, starts on a full pack. A pack flown since it was
+// The fresh-pack rule (owner, 2026-12-14, 2026-12-17): in Easy mode every
+// timed freestyle run, Angle and Acro on either core, starts on a full pack; a
+// pilot on the radio's switches starts fresh if they disarm on the ground, else
+// on the pack in hand, after an armed landing (fsRun.landed: 500 ms down,
+// tickHeldStart; Easy disarms every landing, a switch pilot need not, and no
+// run ever began for one who stayed armed). A pack flown since it was
 // fresh (packFlown) swaps once the run is ready (idle) and the quad is down,
 // where a run could begin, silently (no toast, no pack2 count). On the bf
 // core a swap is a respawn in place that reboots Betaflight disarmed (its
@@ -5461,9 +5488,10 @@ function fsRunTick(ms){
 // through the swap). In Easy mode a quad down armed that Easy will not disarm
 // (not raised: a turtle's own re-arm, Space on the ground), its throttle at
 // the bottom, swaps too: the reboot disarms it as Easy's landed disarm would,
-// and the next raise arms. Landed armed otherwise (a switch, or Easy with the
-// throttle up), or taken off before the swap, the next run waits instead
-// (fsRun.stale), its toast saying what held the swap (fsRun.staleWhy). The js
+// and the next raise arms. Landed armed otherwise in Easy mode (the throttle
+// up), or taken off before the swap, the next run waits instead (fsRun.stale),
+// its toast saying what held the swap (fsRun.staleWhy). On the switches it
+// waits only for a landing since it last flew with no run. The js
 // core refills its own pack, armed or not. Each step of the core, after
 // fsRunTick: a takeoff's begin reads the flag from before it, then the flight
 // sets it.
@@ -5488,7 +5516,7 @@ function freshPackAtArm(){
 }
 const FS_EASY_SWAP_REST_MS=100,FS_ARM_SWAP_UP_Z=0.9;
 function easyCrashFresh(){return simClockMs-easyCrashAt<EASY_CRASH_MEMORY_MS;}
-const STALE_PACK_TOASTS={armed:'DISARM FOR A NEW PACK',throttle:'THROTTLE DOWN FOR A NEW PACK',rest:'SIT STILL FOR A NEW PACK'};
+const STALE_PACK_TOASTS={armed:HELD_START_TOAST,throttle:'THROTTLE DOWN FOR A NEW PACK',rest:'SIT STILL FOR A NEW PACK'};
 function fsPackTick(ms){
   if(!tricks)return;
   const down=!inTheAir();
@@ -5511,8 +5539,21 @@ function fsPackTick(ms){
       else fsRun.staleWhy=fsRun.downOff||easyArmed?'rest':easy?'throttle':'armed';
     }
   }
-  if(cs.armed&&inTheAir()){packFlown=true;packCore=core;}
-  fsRun.stale=packFlown&&core.kind==='bf';
+  // Upright only: a disarm on its back is no landing (a crash flip's hop began a run).
+  if(heldStart.landMs>=FS_READY_LAND_MS&&bodyUpZ(cs.quaternion)>=LANDED_UP_Z)fsRun.landed=true;
+  if(cs.armed&&inTheAir()){packFlown=true;packCore=core;fsRun.landed=false;}
+  fsRun.stale=packFlown&&core.kind==='bf'&&!(!easyMode()&&fsRun.landed);
+  if(tricks.isActive()&&!(coach&&coach.isActive()))tricks.setNoRun(noRunWhy());
+}
+// Armed with no run live where a landing starts one: what to do, on the line
+// the run's clock takes (sim-tricks.js runLine, NO RUN · LAND TO START), until
+// it is done. '' where none is owed: no run begins there (3D, Angle on the js
+// core), or the next takeoff starts one.
+function noRunWhy(){
+  if(!cs.armed||threeD||replayOn||builderOn||tricks.runState()!=='idle'||(fsMode()==='angle'&&core.kind!=='bf'))return '';
+  if(!heldStart.on&&!fsRun.stale)return '';
+  if(!inTheAir()&&!heldStart.on&&easyMode())return throttleSafeToArm(stick.t,threeD)?'SIT STILL':'THROTTLE DOWN';
+  return 'LAND TO START';
 }
 // A run's end: its medal kept, its counts, and one toast (RUN 420 · BEST
 // 440 · SILVER · GOLD AT 500: the Rig on Angle), none for an early end that
@@ -8342,7 +8383,7 @@ function updateOSD(){
   }
   // An upright phone: BATT at the right end of SPD · ALT's line, at all times.
   if(portOn)battLine='<span class="port-batt">'+(battLine?battLine.replace('<br>','')+(battV<=BATT_CRIT?' <span class="land-now">LAND NOW</span>':''):'BATT OFF')+'</span>';
-  // Not while a timed freestyle run flies: it started on a full pack
+  // Not while a timed freestyle run flies: most start on a full pack
   // (fsPackTick), and a punch sags a full Air65 under BATT_WARN in seconds.
   // LAND NOW and the BATT colour stay.
   syncPackHint((CFG.battSimOn||cs.kind==='bf')&&battV<=BATT_WARN&&!replayOn&&!(tricks&&tricks.runState()==='running'));
@@ -9413,7 +9454,7 @@ function wireLooksUI(){
   const trickDbgCb=document.getElementById('cbTrickDebug');
   if(trickDbgCb&&tricks){
     trickDbgCb.checked=tricks.debugOn();
-    trickDbgCb.onchange=()=>tricks.setDebugOn(!!trickDbgCb.checked);
+    trickDbgCb.onchange=()=>{tricks.setDebugOn(!!trickDbgCb.checked);loadTrickLog();};
   }
   if(looks)looks.setMenuOpen(true);
   syncQualityUI();
@@ -13053,7 +13094,12 @@ function stepCore(frameMs,now){
       // A run's ghost rides on the same samples (onGhostSample).
       ghostTickBaseUs=core.simTimeUs;ghostTickBaseMs=simClockMs;ghostTickWith=onSample;
       const sampler=ghostRec&&runActive?(onSample?ghostAndSample:onGhostSample):onSample;
-      simClockMs+=core.advance(frameMs,!calib,onCoreEvent,sampler)*TICK_US/1000;
+      // A test's sampled frames (_sim.setSampledFrames): a long frame in 200 ms
+      // pieces, each sampled, not one unsampled piece (a pause), so a slow
+      // runner's frame of 249 ms or more neither goes unread nor resets the
+      // trick detector. The pad's sticks and switches fly as ever.
+      if(testSampledFrames&&sampler&&frameMs>=200){let left=frameMs,ran=0;do{const ms=Math.min(left,200);ran+=core.advance(ms,!calib,onCoreEvent,sampler);left-=ms;}while(left>0);simClockMs+=ran*TICK_US/1000;}
+      else simClockMs+=core.advance(frameMs,!calib,onCoreEvent,sampler)*TICK_US/1000;
     }
   }catch(e){
     // A plant fault stops a bf instance; start over at the map start.
@@ -13547,6 +13593,7 @@ let testStick=null;
 // this poll sends the core no sticks of its own (the core takes samples in
 // time order). null in normal use.
 let testPilot=null;
+let testSampledFrames=false;
 let testPilotError=null;
 // Once a test's pilot has flown in this page (set at any point, even if
 // cleared since), every run here is a test pilot's: its ghost carries
@@ -14373,7 +14420,7 @@ window._tricks=tricks;
 // the file is never fetched.
 try{
   if(new URLSearchParams(location.search).get('tricks')==='debug'){
-    import('./sim-tricks-debug.js?v=bd94b6965fc9').then((m)=>{
+    import('./sim-tricks-debug.js?v=9ddec11b8310').then((m)=>{
       trickDebug=m.createTrickDebug({document,tricks,now:()=>performance.now()*0.001,info:()=>({core:cs.kind,map:currentMap,camDeg:CFG.camDeg})});
       window._trickDebug=trickDebug;
       trickDebug.paint();
@@ -14381,6 +14428,19 @@ try{
     }).catch((e)=>console.warn('tricks debug: failed to load',e));
   }
 }catch(e){}
+// Trick debug's run log (sim-trick-log.js): each freestyle run's samples, and
+// SAVE TRICK LOG at its end. Fetched the first time Trick debug is on (kept
+// in the store), never without it.
+function loadTrickLog(){
+  if(trickLogAsked||!tricks||!tricks.debugOn())return;
+  trickLogAsked=true;
+  import('./sim-trick-log.js?v=4da26c548f2e').then((m)=>{
+    window._trickLog=m.createTrickLog({document,tricks,
+      save:(text,name)=>downloadBlob(new Blob([text],{type:'application/json'}),name),
+      info:()=>({phys:PHYS_VER,core:core.kind,quad:droneType})});
+  }).catch((e)=>{trickLogAsked=false;console.warn('trick log: failed to load',e);});
+}
+loadTrickLog();
 const tricksCbBoot=document.getElementById('cbTricksHud');
 if(tricksCbBoot)tricksCbBoot.checked=tricks.hudOn();
 const trickDbgBoot=document.getElementById('cbTrickDebug');
@@ -14673,7 +14733,7 @@ Object.assign(window._sim,{usingGltf:()=>usingGltf,confirmSaves:()=>looks&&looks
   // Tune's bf rates: what they ask for and where from, what the flying class's
   // Betaflight holds (read back), whether a paste's fly, the OSD's word.
   bfRates:()=>{const b=bfCore?bfOf(bfFlyingType()):null;return JSON.parse(JSON.stringify({want:bfRatesWant(),from:bfRatesFrom(),saved:bfRatesSaved,link:bfRatesLinkRP,back:b&&b.ratesBack,thrBack:b&&b.thrBack,thrWant:bfThrWant(),thrDefault:bfCore?bfThrDefaultOf(bfFlyingType()):null,thrSaved:bfThrSaved,pending:bfTunePending,pasteWins:!!b&&bfPasteWins(b),ratesLast:!!b&&b.ratesLast,osd:bfRatesOsdText,source:(document.getElementById('ratesSourceBf')||{}).textContent,status:(document.getElementById('bfRatesStatus')||{}).textContent}));},
-  audio:simAudio,music:()=>{const t=musicEl.src?currentTrack():null;return {on:musicOn,idx:musicIdx,n:musicOrder.length,src:musicEl.src,title:t&&t.title,artist:t&&t.artist,t:musicEl.currentTime,paused:musicEl.paused,err:musicEl.error?musicEl.error.code:0,tracks:TRACKS.map((x)=>x.src)};},setTestStick(s){testStick=s?{r:+s.r||0,p:+s.p||0,y:+s.y||0,t:+s.t||0}:null;},setTestPilot(fn){testPilot=typeof fn==='function'?fn:null;if(testPilot)testPilotUsed=true;testPilotError=null;},testPilotError:()=>testPilotError,testPilotUsed:()=>testPilotUsed,
+  audio:simAudio,music:()=>{const t=musicEl.src?currentTrack():null;return {on:musicOn,idx:musicIdx,n:musicOrder.length,src:musicEl.src,title:t&&t.title,artist:t&&t.artist,t:musicEl.currentTime,paused:musicEl.paused,err:musicEl.error?musicEl.error.code:0,tracks:TRACKS.map((x)=>x.src)};},setTestStick(s){testStick=s?{r:+s.r||0,p:+s.p||0,y:+s.y||0,t:+s.t||0}:null;},setTestPilot(fn){testPilot=typeof fn==='function'?fn:null;if(testPilot)testPilotUsed=true;testPilotError=null;},setSampledFrames(on){testSampledFrames=!!on;},testPilotError:()=>testPilotError,testPilotUsed:()=>testPilotUsed,
   // A built-in track's online board floor (sim-retention.js builtinFloorMs, as the Worker has it), or null.
   builtinFloorMs:(id,c)=>{const t=findTrack(id);return t?builtinFloorMs(t,c):null;},
   firstFlight:()=>({show:firstFlightState.show||null,seen:{...firstFlightSeen},liveS:firstFlightState.liveS||0,shownS:firstFlightState.shownS||0}),

@@ -387,6 +387,21 @@ What counts as a pass:
   through at least 10 cm and out the far end. A floor or ceiling is never a
   side: flying under a loft or a deck is not a gap.
 
+### How to save a run's trick log
+
+1. Freestyle, Tune panel → **Trick debug** on (kept between visits).
+2. Fly a run. At its end a **SAVE TRICK LOG · RUN n** button shows under the
+   run line: one tap saves `tricklog-<map>-<mode>-<score>-<date>-<time>.json`
+   to the browser's download folder (about 2 MB). It stays until the next run
+   begins. Nothing is sent anywhere.
+3. `node tools/replay_trick_log.mjs <file>` flies it again through this tree's
+   detector and prints the calls in flight beside the calls now; `--attempts`
+   adds each attempt that got no name.
+
+The file (`kind: quadmath-trick-run`, `sim-trick-log.js`) holds every sample
+the detector was given, from about 5 s before takeoff, so a run can be scored
+again after a rule changes.
+
 ### How to record a real trace
 
 1. Freestyle, Tune panel → **Trick debug** (or `?trickdebug=1`).

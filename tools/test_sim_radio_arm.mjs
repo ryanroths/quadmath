@@ -23,6 +23,11 @@
 //    landed armed, the arm switch off swaps the pack and reboots Betaflight.
 //    The switch back on at once, within 0.3 s and within 0.6 s of the swap
 //    arms every time, on the full pack: the radio's link stays up through it.
+// 5. The Angle line on the switches (2026-12-17, live: no slide paid there):
+//    the page loaded with the angle switch down, then up to fly. A slide
+//    ridden armed at idle, a slide disarmed on its bed and armed again at its
+//    foot, and a perch sat armed all pay. Every element on every input is
+//    flown in Node (tools/test_sim_angle_inputs.mjs).
 // Requires Chrome (CHROME, as tools/test_sim_map_boot.mjs).
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -120,7 +125,7 @@ function killTree(child) {
 // them and the TX16S axes; it lives in sessionStorage, so a reload keeps it.
 // seed: localStorage set once, before the first page load (a reload keeps
 // what the page made of it).
-const fakePads = (seed) => String.raw`(() => {
+const fakePads = (seed, plugged = []) => String.raw`(() => {
   try {
     if (!sessionStorage.getItem('__seeded')) {
       const seed = ${JSON.stringify(seed || {})};
@@ -131,7 +136,9 @@ const fakePads = (seed) => String.raw`(() => {
   const KEY = '__fakePads';
   let saved = null;
   try { saved = JSON.parse(sessionStorage.getItem(KEY)); } catch (e) { /* none */ }
-  const pads = window.__pads = saved || { slots: [null, null, null, null], axes: ${JSON.stringify(TX_REST)} };
+  const pads = window.__pads = saved || { slots: Object.assign([null, null, null, null], ${JSON.stringify(plugged)}), axes: ${JSON.stringify(TX_REST)} };
+  // Plugged before the page loads: Chrome says so once its scripts listen.
+  if (${JSON.stringify(plugged)}.length) document.addEventListener('DOMContentLoaded', () => window.dispatchEvent(new Event('gamepadconnected')));
   const btns = (n) => Array.from({ length: n }, () => ({ pressed: false, touched: false, value: 0 }));
   const make = (which, index) => which === 'xbox'
     ? { id: ${JSON.stringify(XBOX_ID)}, index, mapping: 'standard', connected: true, timestamp: performance.now(), axes: [0, 0, 0, 0], buttons: btns(17) }
@@ -311,7 +318,7 @@ async function withChrome(port, opts, flow) {
     await cdp(ws, 'Runtime.enable');
     await cdp(ws, 'Log.enable');
     await cdp(ws, 'Page.enable');
-    await cdp(ws, 'Page.addScriptToEvaluateOnNewDocument', { source: fakePads(opts.seed) });
+    await cdp(ws, 'Page.addScriptToEvaluateOnNewDocument', { source: fakePads(opts.seed, opts.plugged) });
     const boot = async () => {
       let ready = false;
       for (let i = 0; i < 240 && !ready; i++) {
@@ -334,7 +341,7 @@ async function withChrome(port, opts, flow) {
       })()`);
       await evaluate(ws, PAGE);
     };
-    await cdp(ws, 'Page.navigate', { url: `http://127.0.0.1:${port}/sim.html?quality=low` });
+    await cdp(ws, 'Page.navigate', { url: `http://127.0.0.1:${port}/sim.html?quality=low${opts.query || ''}` });
     await boot();
     const run = async (js) => JSON.parse(await evaluate(ws, `(async () => { const R = window.__radio, s = R.s; ${js} })()`));
     const reload = async () => { await cdp(ws, 'Page.reload', {}); await boot(); };
@@ -744,3 +751,138 @@ for (const [cls, name] of [['whoop65', 'the 65'], ['whoop75', 'the 75']]) {
     }
   });
 }
+
+// The throttle down, and read by Betaflight (its rcData[3]), before a teleport: the page reads the pad once a
+// frame, so the quad would fly that frame on the throttle it had.
+const THR0 = 'R.thr(0); if (!(await R.until(() => s.bfCore().sim.fc.rcData[3] < 1050, 5000))) throw new Error(\'Betaflight never read the throttle down\');';
+// Every 4 ms of sim time sampled, however long the frame: a frame of 249 ms or more (a CI runner's, at times)
+// goes to the core in one piece with no samples (sim-core-adapter.js SAMPLE_MAX_FRAME_MS), and the trick
+// detector, missing it, starts over: a slide ridden is read as flown down, a perch never settles. The page's
+// test hook feeds such a frame in sampled 200 ms pieces; the radio flies as ever.
+const SAMPLED = 's.setSampledFrames(true);';
+
+test('the 65 on the Playground, its switches saved, loaded with the angle switch down: up in Angle, a slide ride, a slide disarm and an armed perch pay', { timeout: 6 * 60 * 1000 }, async (t) => {
+  if (process.env.SKIP_CHROME_BOOT === '1') { t.skip('SKIP_CHROME_BOOT'); return; }
+  const { server, port } = await serveRoot();
+  try {
+    const seed = { ryflyDroneType: 'whoop65', quadmathSimFlightMode: 'angle', [SWITCHES_PREFIX + sanitizeId(TX_ID)]: JSON.stringify(OWNER_SWITCHES) };
+    await withChrome(port, { seed, plugged: ['tx'], query: '&map=playground&nocount=1' }, async ({ run }) => {
+      const up = await run(`
+        ${SAMPLED}
+        await R.simWait(1200);
+        const page = window._qp.flightMode;
+        R.axis(5, 1);
+        await R.simWait(400);
+        R.axis(4, 1);
+        const armed = await R.untilSim(() => s.coreState().armed, 2500, 12000);
+        R.thr(0.6);
+        const air = await R.untilSim(() => window._tricks.runState() === 'running' && s.coreState().clearance > 0.5, 3000, 12000);
+        return JSON.stringify({ page, armed, air, run: window._tricks.runState(), angle: window._tricks.angleRun(), key: window._tricks.runKey(), st: R.state() });`);
+      console.log('Angle on the switches, up: ' + JSON.stringify({ page: up.page, armed: up.armed, air: up.air, run: up.run, key: up.key }));
+      assert.equal(up.page, 'acro', 'the angle switch, down at load, is the page\'s own mode: the live bug\'s start');
+      assert.ok(up.st.switches.on, 'on the radio\'s switches');
+      assert.ok(up.armed && up.air, 'armed and up: ' + JSON.stringify(up));
+      assert.equal(up.angle, true, 'an Angle run (' + up.key + ')');
+
+      // Set down 5 cm over the point (scene metres), still, the throttle down.
+      // Waits on the sim's clock; the run ends at 60 s of it, the three take about 20.
+      const place = (x, y, z) => `
+        const X = () => -s.coreState().position.y, Z = () => -s.coreState().position.x;
+        const n0 = window._tricks.angleLog().length;
+        ${THR0}
+        s.bfCore().teleport({ x: ${-z}, y: ${-x}, z: ${y} }, { x: 0, y: 0, z: 0, w: 1 });`;
+      const rows = (kind) => `window._tricks.angleLog().slice(n0).filter((r) => r.kind === '${kind}')`;
+      const out = 'R.thr(0.65); await R.simWait(900); R.thr(0.42);';
+
+      const ride = await run(`${place(-0.9, 2.95, -9.0)}
+        const foot = await R.untilSim(() => X() > 3.6, 7000, 20000), armed = s.coreState().armed;
+        ${out}
+        await R.untilSim(() => ${rows('slide')}.length > 0, 2500, 9000);
+        return JSON.stringify({ foot, armed, rows: ${rows('slide')}, st: R.state() });`);
+      console.log('slide ride: ' + JSON.stringify(ride.rows));
+      assert.ok(ride.foot && ride.armed, 'down the open slide, armed at idle: ' + JSON.stringify(ride.st));
+      assert.ok(ride.rows.length === 1 && ride.rows[0].pts > 0, 'the slide ride pays: ' + JSON.stringify(ride));
+
+      const dis = await run(`${place(-2.5, 4.45, -7.35)}
+        await R.untilSim(() => s.coreState().contactFlags & 4, 1500, 6000);
+        R.axis(4, -1);
+        const off = await R.untilSim(() => !s.coreState().armed, 1000, 6000), offAt = Z();
+        const foot = await R.untilSim(() => Z() > 1.0, 7000, 20000), dead = !s.coreState().armed;
+        R.axis(4, 1);
+        const armed = await R.untilSim(() => s.coreState().armed, 2000, 8000);
+        ${out}
+        await R.untilSim(() => ${rows('slide')}.length > 0, 2500, 9000);
+        return JSON.stringify({ off, offAt, foot, dead, armed, rows: ${rows('slide')}, st: R.state() });`);
+      console.log('slide disarm: ' + JSON.stringify(dis.rows));
+      assert.ok(dis.off && dis.foot && dis.dead && dis.armed, 'disarmed on the tube, down it, armed again: ' + JSON.stringify(dis));
+      assert.ok(dis.rows.length === 1 && dis.rows[0].pts > 0, 'the slide disarm pays: ' + JSON.stringify(dis));
+
+      // Down on it by air, the throttle a little under the hover (0.4), then off.
+      const sit = await run(`${place(0, 1.5, -0.1)}
+        R.thr(0.35);
+        await R.untilSim(() => s.coreState().clearance < 0.02, 3000, 12000);
+        R.thr(0);
+        await R.untilSim(() => ${rows('perch')}.length > 0, 3000, 12000);
+        await R.simWait(300);
+        const armed = s.coreState().armed;
+        ${out}
+        return JSON.stringify({ armed, rows: ${rows('perch')}, st: R.state(), run: window._tricks.runState(), score: window._tricks.runScore() });`);
+      console.log('perch: ' + JSON.stringify(sit.rows) + ', run ' + sit.run + ' ' + sit.score);
+      assert.equal(sit.armed, true, 'it sits armed');
+      assert.ok(sit.rows.some((r) => r.pts > 0), 'the perch pays: ' + JSON.stringify(sit));
+    });
+  } finally {
+    await new Promise((res) => server.close(res));
+  }
+});
+
+// The owner's own steps (2026-12-17, live): the arm switch picked in Tune with
+// no angle switch, auto-arm off, up in Acro, Angle by the page's own control in
+// the air, landed armed, off again. No run was live for the rest of the flight,
+// and its slides paid nothing.
+test('the 65 on the Playground, an arm switch alone: Acro to Angle in the air ends the run, NO RUN · LAND TO START stays up and a slide is called for no points; landed armed and off again, an Angle run is live and the slide pays', { timeout: 6 * 60 * 1000 }, async (t) => {
+  if (process.env.SKIP_CHROME_BOOT === '1') { t.skip('SKIP_CHROME_BOOT'); return; }
+  const { server, port } = await serveRoot();
+  try {
+    await withChrome(port, { seed: { ryflyDroneType: 'whoop65' }, plugged: ['tx'], query: '&map=playground&nocount=1' }, async ({ run }) => {
+      const LINE = 'NO RUN · LAND TO START';
+      const place = (x, y, z) => `${THR0} s.bfCore().teleport({ x: ${-z}, y: ${-x}, z: ${y} }, { x: 0, y: 0, z: 0, w: 1 }); await R.simWait(150);`;
+      // The line as the pilot has it: its text, shown, its size on screen; and
+      // every frame since the last step that it read otherwise.
+      const watch = `const tr = window._tricks;
+        const W = window.__nr = window.__nr || { frames: 0, off: 0, pops: [], last: '' };
+        if (!W.on) { W.on = true; (function f() { W.frames++; const el = document.getElementById('trickScore'); if (!el || el.textContent !== ${JSON.stringify(LINE)} || !el.classList.contains('wait') || el.getClientRects().length === 0) W.off++; const p = tr.popBusy() ? tr.popText() : ''; if (p && p !== W.last) W.pops.push(p); W.last = p; requestAnimationFrame(f); })(); }
+        const since = () => { const r = { frames: W.frames, off: W.off, pops: W.pops.splice(0) }; W.frames = 0; W.off = 0; return r; };`;
+      const st = `({ ...since(), run: tr.runState(), angle: tr.angleRun(), key: tr.runKey(), armed: s.coreState().armed, line: document.getElementById('trickScore').textContent, slides: tr.angleLog().filter((r) => r.kind === 'slide' && !r.refused).map((r) => r.pts), soc: s.coreState().soc, auto: document.getElementById('cbAutoArm').checked, switches: R.state().switches, page: window._qp.flightMode })`;
+      const step = async (name, body) => { const r = await run(`${watch}\n${body}\nreturn JSON.stringify(${st});`); console.log('owner steps, ' + name + ': ' + JSON.stringify(r)); return r; };
+      let r = await step('the arm switch picked, auto-arm off', `${SAMPLED} await R.simWait(800);
+        const sel = document.getElementById('armSwitch');
+        if (!sel.querySelector('option[value=a4]')) sel.add(new Option('ax4', 'a4')); // the list fills as Tune opens
+        sel.value = 'a4'; sel.dispatchEvent(new Event('change'));
+        const cb = document.getElementById('cbAutoArm'); cb.checked = false; cb.dispatchEvent(new Event('change'));
+        await R.simWait(2500);`);
+      assert.ok(r.switches.on, 'on the radio\'s switches: ' + JSON.stringify(r));
+      r = await step('up in Acro', `R.axis(4, 1); await R.untilSim(() => s.coreState().armed, 2500, 12000); R.thr(0.6); await R.untilSim(() => s.coreState().clearance > 0.5, 3000, 12000); R.thr(0.42); await R.simWait(1000);`);
+      assert.ok(r.armed && r.run === 'running' && /\.acro\./.test(r.key), 'an Acro run: ' + JSON.stringify(r));
+      r = await step('Angle by the page\'s control, in the air', `const b = document.querySelector('.cb-angle-mode'); b.checked = true; b.dispatchEvent(new Event('change')); await R.simWait(300); since();`);
+      assert.deepEqual([r.run, r.page, r.line], ['idle', 'angle', LINE], JSON.stringify(r));
+      const ride = `${place(-0.9, 2.95, -9.0)} const foot = await R.untilSim(() => -s.coreState().position.y > 3.6, 7000, 20000); R.thr(0.65); await R.simWait(900); R.thr(0.42); await R.simWait(1500);`;
+      r = await step('a slide, no run live', ride);
+      assert.equal(r.run, 'idle');
+      // Frames seen at all (a slow runner draws 15 to 30 here), and the line up in each.
+      assert.ok(r.frames >= 10 && r.off === 0, 'the line up in every frame, down the slide and off it: ' + JSON.stringify(r));
+      assert.ok(r.pops.includes('SLIDE RIDE'), 'called, by name alone: ' + JSON.stringify(r.pops));
+      assert.deepEqual(r.slides, [], 'for nothing');
+      const soc = r.soc;
+      r = await step('landed armed, off again', `${place(5.5, 0.4, -9.0)} await R.simWait(2500); const armed = s.coreState().armed, down = document.getElementById('trickScore').textContent; R.thr(0.6); await R.simWait(900); R.thr(0.42); await R.simWait(400); W.armed = armed; W.down = down;`);
+      assert.ok(r.armed && r.run === 'running' && r.angle && /\.angle\./.test(r.key), 'an Angle run: ' + JSON.stringify(r));
+      assert.ok(r.soc < soc, 'on the pack in hand: ' + JSON.stringify([soc, r.soc]));
+      assert.match(r.line, /^\d:\d\d · /, 'the clock in the line\'s place');
+      r = await step('a slide, in the run', ride);
+      assert.deepEqual(r.slides, [60], 'the slide pays: ' + JSON.stringify(r));
+      assert.ok(r.pops.includes('SLIDE RIDE +60'), JSON.stringify(r.pops));
+    });
+  } finally {
+    await new Promise((res) => server.close(res));
+  }
+});
