@@ -62,6 +62,8 @@ site lists both 150 and 50).
 | `trippy` | Trippy Spin | Intermediate | 500 | 500 | **≥360° of yaw at ≥150°/s while the path orbits a centre ≥360°**, radius **0.3 m or more** (the path's curvature), its direction turning a **full 360°** one way over the whole spin, at ≥1 m/s, **the tail to the centre or the body inverted** for **≥70 %** of the orbit: tilted back round it (nose up, away from the centre, within 0.7 of the plane through it) or upside down. Tilt-independent: the body's attitude, not the camera's. Yaw is the turn about the vertical, so a tilted spin counts in full. The body may roll as it spins (the owner's rolls 600–1490°). An upright orbit with the nose on the centre is an Orbit, never a Trippy. A nearby pole/post at the centre (within 0.5 m) is a bonus: 1.25× points. |
 | `orbit` | Orbit | Beginner | 75 | 100 | **An upright orbit**: **≥360° of yaw inside 4.4 s at ≥90°/s** while the path orbits a centre ≥360° (0.3 m or more, at ≥1 m/s, as Trippy's), the tail to the centre or inverted **≤30 %** of it (the nose on the centre, or the nose all round). One orbit scores once, however long it goes on: a piece after the 4.5 s cap that goes on orbiting the same way scores nothing. The same pole bonus as the Trippy's. |
 | `barani` | Barani | **Master** | **750** | **800** | **The loop gate** (below), the Tricktionary's: **under an object**, a **half loop back to upside down over the same object**, the **horizon in view before the yaw** (where the yaw begins, the camera no more than half the vertical FOV above the horizon: 45° at the default 90°), **120–225° of yaw upside down** (each step's yaw times up-Z, counted while up-Z is below −0.5), then the **Matty back under the same object**: ≥90° forward, **upright**, **flying backwards** (velocity·nose ≤ −0.3), inside **4 s** of the first pass. Pulled back ≥135° before the yaw. A touch voids it. The roll measure (a twist about the flight path) no longer counts: a flip with a twist in open air is no Barani. |
+| `slide` (disarm) | Slide Disarm | Acro (ruled 2026-12-18) | 250 | 250 | **The Playground's slides** (the open slide and the tube), either way down: **disarmed on the bed ≥0.4 s and ≥1.0 m**, **re-armed while still on it**, ridden out armed, still flying 0.3 s on. `ACRO_SLIDE_DISARM`, one constant. Below. |
+| `slide` (ride) | Slide Ride | Acro | 25 | 25 | The same slide ridden out armed with no such disarm. `ACRO_SLIDE_RIDE`. |
 
 ## Decision boundaries
 
@@ -538,6 +540,39 @@ every step, which replay to the same verdict. A miss's inputs run on to
 2.5 s past its first pass (every 8 ms: a row carries the turn of the step
 left out before it, and any touch on it), and a miss inside the last miss
 record's window shares its rows (`inputs.same`).
+
+### Slide Disarm and Slide Ride (Acro)
+
+On an Acro run (the bf core; the js core has no slide contact) the slide is
+scored by `sim-angle-line.js`'s line with `o.acro` on: the Angle line's own
+slide logic (the bed, the latch, the exit window, a disarm just before the
+bed counts as one on it), nothing else of that line. The rule:
+
+- On the bed **≥0.5 s**, **≥3 m** along it, **≥1 m** of drop.
+- **SLIDE DISARM** (`ACRO_SLIDE_DISARM`, **250**, about a Powerloop or a
+  Matty, owner 2026-12-18): disarmed on the bed for **0.4 s and 1.0 m**
+  (`DISARM_BED_S`, `DISARM_BED_M`), by any hand (the radio's switch, Easy
+  mode's arm switch, Space, the ARM tap, Easy's own landing), re-armed while
+  still on the bed (`REARM_BED_S`), ridden out armed (clear of it, ≥1.2
+  m/s), and **no crash and no disarm for 0.3 s** after (`DISARM_HOLD_S`): the
+  pop waits for that.
+- **SLIDE RIDE** (`ACRO_SLIDE_RIDE`, **25**): ridden out armed with no such
+  disarm (a shorter disarm on it is a ride).
+- **Nothing**: a disarm Easy mode makes on a crash, a stuck quad or a turtle,
+  or the pond; a crash on the slide; slid off its end still disarmed.
+- One pass pays one of the two. A slide pays once a run: a ride then a
+  Slide Disarm pays the difference (+225), a repeat pops `AGAIN +0`.
+- Flat points, straight into the run score: no combo multiplier, no streak.
+  The disarm itself still banks the combo, as any disarm does. In free
+  flight (no run) the name pops for no points.
+
+**Acro score version** (`ACRO_SCORE_VER`, `sim-tricks.js`). An Acro run's
+board key carries `.a<ACRO_SCORE_VER>` (`f.<map>.<track>.<class>.acro.p<PHYS>.a1`),
+as an Angle key carries `.s<SCORE_VER>`. Slide Disarm went in at `.a1`: Acro
+bests from before it start empty on the new key; the old ones stay in the
+store, unread, never deleted. Angle keys, the medals (`m.<map>.<mode>`, no
+version) and every other setting are untouched, and `STORE_VER` is not
+bumped. A later change to what an Acro run can score bumps it again.
 
 ## Scoring (TPW-inspired)
 

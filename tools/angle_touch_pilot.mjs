@@ -350,6 +350,16 @@ export async function fly(W, script, opts = {}) {
       else { target = { rx: 0, ry: 0, lx: 0, ly: thumbForThrottle(0.55) }; if (cs.armed && cs.clearance > 0.05) startSeg(); else if (segMs > 4000) { note('arm-failed'); startSeg(); } }
       return;
     }
+    // Set down at a point (metres, scene axes), nose at yaw (radians about the vertical), moving at vel
+    // (scene m/s): the core's teleport, as test_sim_radio_arm.mjs places the quad. An Acro flight can't
+    // fly the paths (they steer by tilt), so it is put where its element starts.
+    if (seg.kind === 'place') {
+      const [x, y, z] = seg.at, h = (seg.yaw || 0) / 2, v = seg.vel || [0, 0, 0];
+      core.teleport({ x: -z, y: -x, z: y }, { x: 0, y: 0, z: Math.sin(h), w: Math.cos(h) }, { x: -v[2], y: -v[0], z: v[1] });
+      note('place', { at: seg.at, yaw: seg.yaw || 0 });
+      startSeg();
+      return;
+    }
     if (seg.kind === 'sticks') {
       const th = seg.thumbs(ctxOf());
       if (th.arm != null) setArm(!!th.arm);
@@ -444,7 +454,7 @@ export async function fly(W, script, opts = {}) {
     if (idle && tricks.runState() === 'running') { runBegan = { t: simMs / 1000, ok: true, key: page.fsKey(page.fsMode()), angle: tricks.angleRun() }; runs.push(runBegan); note('run-begin', runBegan); }
     if (!seg && !segs.length) break;
   }
-  return { samples, events, pops, runs, runState: tricks.runState(), angle: tricks.angleLog(), runScore: tricks.runScore(), session: tricks.session(), runBegan, hullBelow, hover: pilot.hover };
+  return { samples, events, pops, runs, runState: tricks.runState(), angle: tricks.angleLog(), acro: tricks.acroLog(), runScore: tricks.runScore(), session: tricks.session(), runBegan, hullBelow, hover: pilot.hover };
 }
 
 // The round-4 perch flight (understand/matrix.mjs): from the start pad up and over to the perch, down

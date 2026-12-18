@@ -10,6 +10,9 @@
 // on the bf core (sim-tricks.js run.angle), straight into the run score: a flat
 // ledger, no comboMul, never lost to a crash. In free flight a second ledger
 // (o.free) calls the same elements by name, for no points (owner, 2026-12-17).
+// o.acro: an Acro run's line (ruled 2026-12-18): the Slide alone, priced as
+// SLIDE DISARM (ACRO_SLIDE_DISARM) or SLIDE RIDE (ACRO_SLIDE_RIDE), flat (no
+// shaper, no flow); every other element is left to the Acro tricks.
 //
 // The DETECTORS below decide WHAT paid and its base points (once a key, family
 // decay, merges, refusals): each paid element is a ROW { kind, key, base, t }.
@@ -111,6 +114,16 @@ export const RIDE_EXIT_SPD = 1.2, RIDE_EXIT_CLR = 0.08;   // ride-out: armed, > 
 // before the latch's end: both slides end ~0.25 m over the floor, so a quad dropping off is briefly clear and moving.
 export const RIDE_EXIT_WIN_S = 0.5;
 export const SLIDE_ARMED_FRAC = 0.5, SLIDE_CRASH_S = 0.5;
+// --- Acro (o.acro; ruled 2026-12-18): the slide on an Acro run, and nothing else of this line ---
+// SLIDE DISARM: on a slide's bed (open or the tube, either way down), disarmed on it for DISARM_BED_S and
+// DISARM_BED_M along it, re-armed while still on it (REARM_BED_S after its last bed contact at most), ridden out
+// (the exit above: armed, clear, moving), and still flying DISARM_HOLD_S on (no crash, not disarmed): the pop
+// waits for that. A disarm Easy makes on a crash, a stuck quad or a turtle (FAILED_OFF) is never one.
+// SLIDE RIDE: ridden out armed, with no such disarm. One pass pays one of the two; a slide pays once a run
+// (the disarm after a paid ride pays the difference), a repeat pops NAME AGAIN +0. Flat: no shaper, no flow.
+export const ACRO_SLIDE_DISARM = 250;
+export const ACRO_SLIDE_RIDE = 25;
+export const DISARM_BED_S = 0.4, DISARM_BED_M = 1.0, REARM_BED_S = 0.05, DISARM_HOLD_S = 0.3;
 // --- Orbit (Angle Orbit; replaces the old Orbit on Angle) ---
 export const ORBIT_PTS = 75, ORBIT_PTS_IN = 100;
 export const ORBIT_WIDE = Object.freeze([[1.6, 1], [3.0, 0.6], [Infinity, 1 / 3]]);   // x by mean radius
@@ -550,7 +563,7 @@ export function createAngleLine(opt) {
     st.orb = new Map(); st.orbHold = null; st.orbPaid = []; st.orbN = 0; st.orbPaidN = 0; st.orbCd = 0; st.orbPaidAt = []; st.skimRamp = 0; st.skimT0 = 0;
     st.lastCrash = -1e9; st.vzH = []; st.wasArmed = false; st.disarmAt = null; st.boxT = []; st.called = Object.create(null); st.hitC = null; st.pv = null; st.lastBrush = -1e9; st.lastRamp = -1e9; st.wasFloor = false; st.lastFloor = -1e9;
     st.t = 0; st.recent = []; st.passes = [];
-    st.disarmBy = ''; st.offBed = false; st.offDown = false; st.offPend = null; st.total = 0; st.on = true;
+    st.disarmBy = ''; st.offBed = false; st.offDown = false; st.offPend = null; st.total = 0; st.on = true; st.acroHold = null;
     perch.reset(); shaper.reset();
     log.length = 0;
   }
@@ -675,7 +688,7 @@ export function createAngleLine(opt) {
     if (!st.on) return 0;
     st.dirty = true;
     row.id = ++rowId;
-    const pts = shaper.apply(row);
+    const pts = o.acro ? (ELEMENT_KINDS.has(row.kind) ? row.base : 0) : shaper.apply(row);
     row.pts = pts;
     st.total += pts;
     log.push(row);
@@ -910,6 +923,7 @@ export function createAngleLine(opt) {
     if (drop < SLIDE_MIN_DROP) return refuse('slide', key, t, 'not down the slide (drop ' + drop.toFixed(1) + ' m)');
     if (r.armedT < SLIDE_ARMED_FRAC * r.allT) return refuse('slide', key, t, 'dead ride (disarmed off the slide)');
     if (st.lastCrash > r.t0 - SLIDE_CRASH_S) return refuse('slide', key, t, 'crash');
+    if (o.acro) return finishAcroRide(r, t, running, g, key, drop);
     const bed = r.bedT >= SLIDE_BED_S;
     const out = bed && !!r.outOk;
     // Flown down, set on the bed near its end and disarmed there: the fly-down still, not the less a sit pays.
@@ -921,6 +935,32 @@ export function createAngleLine(opt) {
     if (had >= val) return repeat('slide', key, t, 'same slide again (' + typ + ')', { sub: typ });
     st.slidePaid[g] = val;
     pay('slide', key, val - had, t, r.pos, (typ === 'ride' ? 'ridden out ' : typ === 'sit' ? 'sat down ' : 'flown down ') + r.net.toFixed(1) + ' m along, drop ' + drop.toFixed(1) + (r.easyT > 0 ? ', disarmed ' + r.easyT.toFixed(2) + ' s' : '') + (r.exit ? ', exit ' + r.exit.spd.toFixed(1) + ' m/s clr ' + r.exit.clr.toFixed(2) : '') + (had ? ' (upgrade of ' + had + ')' : ''), { sub: typ });
+  }
+
+  // o.acro: the ride's kind (SLIDE DISARM or SLIDE RIDE), held DISARM_HOLD_S for the stay-flying check.
+  function finishAcroRide(r, t, running, g, key, drop) {
+    if (r.bedT < SLIDE_BED_S) return refuse('slide', key, t, 'not on the bed ' + SLIDE_BED_S + ' s (' + r.bedT.toFixed(2) + ')');
+    if (r.failed) return refuse('slide', key, t, 'disarmed by ' + r.failed + ' on it');
+    const dis = r.dBedT >= DISARM_BED_S - 1e-9 && r.dBedM >= DISARM_BED_M - 1e-9;
+    const onBed = r.armAt != null && r.armAt <= r.lastBed + REARM_BED_S + 1e-9;
+    if (!r.outOk) return refuse('slide', key, t, dis && !onBed ? 'off the end disarmed' : 'not ridden out');
+    // Disarmed on it but re-armed off it: slid off the end disarmed, neither a Slide Disarm nor a powered ride.
+    if (r.dBedT > 0 && !onBed) return refuse('slide', key, t, 'off the end disarmed (' + (r.armAt == null ? 'not re-armed on the ride' : 're-armed ' + (r.armAt - r.lastBed).toFixed(2) + ' s after the bed') + ')');
+    const typ = dis ? 'disarm' : 'ride';
+    const note = (typ === 'disarm' ? 'disarmed ' + r.dBedT.toFixed(2) + ' s / ' + r.dBedM.toFixed(1) + ' m on the bed, re-armed on it, ' : 'ridden out armed' + (r.dBedT > 0 ? ' (off ' + r.dBedT.toFixed(2) + ' s / ' + r.dBedM.toFixed(1) + ' m: too short a disarm)' : '') + ', ')
+      + r.net.toFixed(1) + ' m along, drop ' + drop.toFixed(1) + (r.exit ? ', exit ' + r.exit.spd.toFixed(1) + ' m/s clr ' + r.exit.clr.toFixed(2) : '');
+    st.acroHold = { r, t, typ, g, key, note, running, off: 0 };
+  }
+  function payAcroHold(t) {
+    const h = st.acroHold; st.acroHold = null;
+    if (!h || !h.running) return;
+    if (st.lastCrash > h.r.t0 - SLIDE_CRASH_S) return refuse('slide', h.key, t, 'crash after the exit');
+    if (h.off) return refuse('slide', h.key, t, 'disarmed after the exit');
+    const val = h.typ === 'disarm' ? ACRO_SLIDE_DISARM : ACRO_SLIDE_RIDE;
+    const had = st.slidePaid[h.g] || 0;
+    if (had >= val) return repeat('slide', h.key, t, 'same slide again (' + h.typ + ')', { sub: h.typ });
+    st.slidePaid[h.g] = val;
+    pay('slide', h.key, val - had, t, h.r.pos, h.note + (had ? ' (upgrade of ' + had + ')' : ''), { sub: h.typ });
   }
 
   // Per step. ctx: { t, dt, sample, det, ev, indoor, running, mapId }
@@ -1000,11 +1040,13 @@ export function createAngleLine(opt) {
       else if (!perch.settling() && t - perch.lastPerch() > PERCH_DISARM_GRACE_S && by !== 'easy-landed' && !st.offDown) flowReset(t, 'disarm ' + (by || 'button'));
     }
     if (s.armed) { st.disarmBy = ''; st.disarmAt = null; st.offBed = false; st.offDown = false; st.offPend = null; }
+    if (s.armed && !st.wasArmed && st.ride) st.ride.armAt = t;   // re-armed on the ride (o.acro: on the bed or not)
     st.wasArmed = !!s.armed;
     const armed = !!s.armed;
     // Disarmed on the bed it came down on armed, whoever did it (Easy's landing, the ARM tap, a radio's switch): still its ride.
     const armedish = armed || st.disarmBy === 'easy-landed' || (st.offBed && !FAILED_OFF[st.disarmBy]);
 
+    if (!o.acro) {
     // ---- Thread
     let pv = d.angPassed;
     // The tube (ruled 2026-12-17, never nothing): its gap volumes fill only part of its height (0.15-0.7 m over the
@@ -1096,6 +1138,7 @@ export function createAngleLine(opt) {
       if (closeNow) { st.skimHold.lastClose = t; st.skimHold.endPos = pos; if (overSlide) st.skimHold.ramp = true; }
       if (t - st.skimHold.lastClose > SKIM_TAIL_S || t - st.skimHold.h0 > SKIM_MAX_WAIT_S) { const h = st.skimHold; st.skimHold = null; finishSkim(h, t, running); }
     }
+    }
 
     // ---- Slide (a ride on the bed, armed or disarmed on it, or flown down over it)
     if (overG >= 0) st.lastOver = t;
@@ -1108,12 +1151,20 @@ export function createAngleLine(opt) {
       // A contact being judged (st.hitC) holds the finish: a hard hit there voids the Slide.
       if (!st.hitC && (onRamp || e.r.outOk || t - e.lastOn >= SLIDE_LATCH_S + RIDE_EXIT_WIN_S - 1e-9)) { st.rideEnd = null; finishRide(e.r, t, running); }
     }
+    if (st.acroHold) {
+      if (!armed) st.acroHold.off = 1;
+      if (!st.hitC && t - st.acroHold.t >= DISARM_HOLD_S - 1e-9) payAcroHold(t);
+    }
     if (onRamp) {
       const g = overG >= 0 ? overG : ((cf & 4) && rampG >= 0 ? rampG : -1);
-      if (!st.ride) st.ride = { g, x0: px, z0: pz, x: px, z: pz, net: 0, armedT: 0, allT: 0, bedT: 0, easyT: 0, offT: 0, offBedT: 0, pos, top0: rampTop, topMin: rampTop, t0: t };
+      if (!st.ride) st.ride = { g, x0: px, z0: pz, x: px, z: pz, net: 0, armedT: 0, allT: 0, bedT: 0, easyT: 0, offT: 0, offBedT: 0, dBedT: 0, dBedM: 0, lastBed: (cf & 4) ? t : -1e9, armAt: null, failed: '', pos, top0: rampTop, topMin: rampTop, t0: t };
       else {
         const r = st.ride;
         if (r.g < 0 && g >= 0) r.g = g;
+        const stepM = Math.hypot(px - r.x, pz - r.z);
+        if (cf & 4) r.lastBed = t;
+        if (!armed && FAILED_OFF[st.disarmBy]) r.failed = st.disarmBy;
+        if (!armed && armedish && (cf & 4)) { r.dBedT += c.dt; r.dBedM += stepM; }   // disarmed on the bed, moving along it
         r.x = px; r.z = pz; r.net = Math.max(r.net, Math.hypot(px - r.x0, pz - r.z0));
         r.allT += c.dt; if (armedish) r.armedT += c.dt; if (!armed && armedish) r.easyT += c.dt;
         if ((cf & 4) && armedish) r.bedT += c.dt;
@@ -1127,6 +1178,7 @@ export function createAngleLine(opt) {
       else st.rideEnd = { r, lastOn: Math.max(st.lastRamp, st.lastOver || -1e9) };
     }
 
+    if (o.acro) return;
     tubeStep(px, py, pz, cf, rampG, t);
 
     // ---- Perch (createPerch above: settled contact on a pad, any throttle)
@@ -1228,6 +1280,7 @@ export function createAngleLine(opt) {
     if (st.skimHold) { const h = st.skimHold; st.skimHold = null; finishSkim(h, t, true); }
     if (st.rideEnd) { const e = st.rideEnd; st.rideEnd = null; finishRide(e.r, t, true); }
     if (st.ride) { const r = st.ride; st.ride = null; finishRide(r, t, true); }
+    if (st.acroHold) payAcroHold(t);
     resolveTube(t);
     if (st.orbHold) closeOrbit(t, true);
   }
@@ -1268,7 +1321,7 @@ export const ANGLE_POP_NAMES = Object.freeze({
   thread: 'GAP', under: 'UNDER', skim: 'CLOSE PASS', perch: 'PERCH', orbit: 'ORBIT',
 });
 export const ANGLE_THREAD_POPS = Object.freeze(['GAP', 'DOUBLE GAP', 'TRIPLE GAP']);   // 1, 2, 3+ volumes in the pass
-export const ANGLE_SLIDE_POPS = Object.freeze({ sit: 'SLIDE SIT', fly: 'SLIDE DOWN', ride: 'SLIDE RIDE' });
+export const ANGLE_SLIDE_POPS = Object.freeze({ sit: 'SLIDE SIT', fly: 'SLIDE DOWN', ride: 'SLIDE RIDE', disarm: 'SLIDE DISARM' });
 export const ANGLE_POLE_ORBIT_POP = 'POLE ORBIT';
 // The old tricks still paid on Angle (ANGLE_OLD_PAY), by the name they pop.
 export const ANGLE_OLD_POPS = Object.freeze({ yawspin: 'YAW SPIN', cradle: 'CRADLE', dive: 'DIVE' });

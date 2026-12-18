@@ -2014,7 +2014,7 @@ import {
 import {
   TRICKS_KEY, createTricks, trickLineupText,
   MEDAL_NAMES, medalRank, nextMedal, geoHash, runBoardKey, medalKey, formatScoreFull,
-} from "./sim-tricks.js?v=c081973446bc";
+} from "./sim-tricks.js?v=48be600a9e12";
 import {
   DAILY_KEY, DAILY_LINE_KEY, BOARD_KEY, SKIN_KEY, SHARE_PREFIX as QM2_PREFIX, DUEL_KIND,
   utcDateId, utcWeekId, dailyTrackFor, weeklyTrackFor, trackFromRetentionId,
@@ -5330,7 +5330,7 @@ function newPack(){
 // is ready again 0.5 s after the quad lands, or at a disarm, so a bounce
 // starts nothing (the HUD says LAND TO GO AGAIN). Its board: the map, the
 // map's geometry (geoHash), the class, the mode and PHYS_VER (runBoardKey;
-// an Angle key also carries .s<SCORE_VER>). An Angle run begins only on the
+// an Angle key also carries .s<SCORE_VER>, an Acro key .a<ACRO_SCORE_VER>). An Angle run begins only on the
 // bf core (it flies the Angle line); on the js core in Angle none begins and
 // the idle line is empty. A flight-mode switch mid-run (Angle to Acro or
 // back) voids it and says so (RUN ENDED · MODE CHANGED), and the next
@@ -14337,7 +14337,7 @@ window._tricks=tricks;
 // the file is never fetched.
 try{
   if(new URLSearchParams(location.search).get('tricks')==='debug'){
-    import('./sim-tricks-debug.js?v=9ddec11b8310').then((m)=>{
+    import('./sim-tricks-debug.js?v=cc6155c58ebb').then((m)=>{
       trickDebug=m.createTrickDebug({document,tricks,now:()=>performance.now()*0.001,info:()=>({core:cs.kind,map:currentMap,camDeg:CFG.camDeg})});
       window._trickDebug=trickDebug;
       trickDebug.paint();

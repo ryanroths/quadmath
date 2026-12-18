@@ -13,7 +13,7 @@
 import {
   createAngleLine, ANGLE_CORE, ANGLE_OLD_PAY, ANGLE_YAWSPIN_PER_RUN, ANGLE_DT_FALLBACK, ANGLE_SPIN_AGAIN_POP,
   angleRowPop, angleRowName, angleOldPop, angleOldName, angleAgainPop, underNeverBoxes,
-} from './sim-angle-line.js?v=0cbcea848d2e';
+} from './sim-angle-line.js?v=a41b11ee08d1';
 
 export const TRICKS_KEY = 'quadmathSimTricks';
 // 2 (2026-11-14): a gap no longer scores. Bests saved under an older version
@@ -273,12 +273,18 @@ export function geoHash(colliders) {
 // Angle best scored before it is on the old key, so Angle bests start empty;
 // Acro bests and every medal are untouched.
 export const SCORE_VER = 1;
+// The Acro board's scoring version (runBoardKey: '.a' + ACRO_SCORE_VER on the
+// Acro key only; ruling G, 2026-12-17). 1 (2026-12-18): SLIDE DISARM and SLIDE
+// RIDE pay on an Acro run (sim-angle-line.js o.acro). An Acro best scored
+// before it is on the old key (kept in the store, never shown), so Acro bests
+// start empty; Angle bests and every medal are untouched.
+export const ACRO_SCORE_VER = 1;
 // A run board's key (the run's best): map, geometry, class, mode, physics
 // (and on Angle the scoring version). A medal's key: map and mode only, so
 // neither a map edit nor a physics release takes one away.
 export function runBoardKey(map, geo, cls, mode, physVer) {
   return 'f.' + map + '.' + geo + '.' + cls + '.' + (mode === 'angle' ? 'angle' : 'acro') + '.p' + physVer
-    + (mode === 'angle' ? '.s' + SCORE_VER : '');
+    + (mode === 'angle' ? '.s' + SCORE_VER : '.a' + ACRO_SCORE_VER);
 }
 // A run board key's mode ('angle', 'acro'; '' for none).
 function boardMode(key) { return String(key || '').split('.')[4] || ''; }
@@ -4209,6 +4215,30 @@ export function createTricks(opts) {
     onPay: (pts, kind, row) => pushPop(angleRowName(row), nowFn(), 0),
     onAgain: (row) => pushPop(angleRowName(row), nowFn(), 0),
   });
+  // The Acro line (sim-angle-line.js o.acro): on a run begun on an Acro board,
+  // the slide alone (SLIDE DISARM, SLIDE RIDE), flat into the run score; in
+  // free flight (Angle not flown) the same calls, by name, for no points.
+  const acroRun = () => run.state === 'running' && boardMode(run.key) !== 'angle';
+  const acroBoard = () => acroRun() && !(run.cut >= 0);
+  const acroLine = createAngleLine({
+    acro: true,
+    perchOn: false,
+    onPay: (pts, kind, row) => {
+      session += pts;
+      if (run.state === 'running') run.score += pts;
+      pushPop(angleRowPop(row), nowFn(), 0);
+    },
+    onAgain: (row) => pushPop(angleAgainPop(row), nowFn(), 0),
+  });
+  let acroFreeWas = false;
+  const acroFree = () => !angleFlight && active && run.state !== 'running';
+  const acroFreeLine = createAngleLine({
+    acro: true,
+    free: true,
+    perchOn: false,
+    onPay: (pts, kind, row) => pushPop(angleRowName(row), nowFn(), 0),
+    onAgain: (row) => pushPop(angleRowName(row), nowFn(), 0),
+  });
   // Armed with no run live, what starts one (setNoRun, from the page): the
   // run's line says it until it is done.
   let noRun = '';
@@ -4489,6 +4519,7 @@ export function createTricks(opts) {
     resetCombo(combo);
     clearSessionHits();
     aline.reset();
+    acroLine.reset();
     clearPops();
     run.angle = boardMode(key) === 'angle' && !!opts && opts.core === ANGLE_CORE;
     if (run.angle) det.gapVols = null; // a gap entered before the run is no pass in it
@@ -4506,6 +4537,7 @@ export function createTricks(opts) {
     if (run.state !== 'running') return null;
     // An open Thread, Under, Skim or Slide pays before the bank.
     if (angleRun() && !(run.cut >= 0)) aline.flush(simT);
+    if (acroRun() && !(run.cut >= 0)) acroLine.flush(simT);
     // Past its time (calls still coming): ended by the time, whatever ends it.
     if (run.cut >= 0) why = 'time';
     run.cut = -1;
@@ -4599,6 +4631,7 @@ export function createTricks(opts) {
           // banks. A trick flown after it is called, but scores nothing.
           if (run.t >= RUN_S && run.cut < 0) {
             if (angleRun()) aline.flush(simT);
+            if (acroRun()) acroLine.flush(simT);
             if (active && waiting()) run.cut = flushCalls(det);
             else finishRun('time');
           }
@@ -4613,6 +4646,11 @@ export function createTricks(opts) {
         if (free && !freeWas) freeLine.reset();
         freeWas = free;
         if (free) freeLine.step({ t: simT, dt: dt > 0 && dt < 0.12 ? dt : ANGLE_DT_FALLBACK, sample, det, ev, indoor, running: true, mapId });
+        if (acroRun()) acroLine.step({ t: simT, dt: dt > 0 && dt < 0.12 ? dt : ANGLE_DT_FALLBACK, sample, det, ev, indoor, running: acroBoard(), mapId });
+        const afree = acroFree();
+        if (afree && !acroFreeWas) acroFreeLine.reset();
+        acroFreeWas = afree;
+        if (afree) acroFreeLine.step({ t: simT, dt: dt > 0 && dt < 0.12 ? dt : ANGLE_DT_FALLBACK, sample, det, ev, indoor, running: true, mapId });
         if (ev === 'land' || ev === 'disarm') bank(ev);
         else if (ev && BY_ID[ev]) award(ev);
       }
@@ -4644,6 +4682,8 @@ export function createTricks(opts) {
       streak = 1;
       if (angleRun()) aline.noteCrash(simT);
       else if (angleFree()) freeLine.noteCrash(simT);
+      if (acroRun()) acroLine.noteCrash(simT);
+      else if (acroFree()) acroFreeLine.noteCrash(simT);
       if (det.live) {
         det.live = 0;
         resetFeat(det.feat);
@@ -4668,6 +4708,7 @@ export function createTricks(opts) {
       if (active) bank('reset');
       resetDetector(det, null);
       freeWas = false;
+      acroFreeWas = false;
     } catch (e) { /* ignore */ }
   }
 
@@ -4734,11 +4775,14 @@ export function createTricks(opts) {
     angleTotal: () => aline.total(),
     // The map's one-time Angle work (sim-angle-line.js warm), before a run's
     // first step: the page calls it once a map's colliders and gaps are set.
-    angleWarm: (cols, gaps, ws) => { aline.warm(cols, gaps, mapId, ws); freeLine.warm(cols, gaps, mapId, ws); },
+    angleWarm: (cols, gaps, ws) => { aline.warm(cols, gaps, mapId, ws); freeLine.warm(cols, gaps, mapId, ws); acroLine.warm(cols, gaps, mapId, ws); acroFreeLine.warm(cols, gaps, mapId, ws); },
     angleBuilds: () => aline.builds(),
     angleRun: () => angleRun(),
     angleNever: () => aline.neverCount(),
-    noteDisarm: (by) => { aline.noteDisarm(by); freeLine.noteDisarm(by); },
+    noteDisarm: (by) => { aline.noteDisarm(by); freeLine.noteDisarm(by); acroLine.noteDisarm(by); acroFreeLine.noteDisarm(by); },
+    // The Acro line's rows (SLIDE DISARM, SLIDE RIDE and their refusals), run and free flight.
+    acroLog: () => acroLine.log(),
+    acroFreeLog: () => acroFreeLine.log(),
     // Angle flown on the bf core, run or not; and what starts a run when none
     // is live ('': nothing to say). The page, each step of the core.
     setAngleFlight: (on) => { angleFlight = !!on; },
