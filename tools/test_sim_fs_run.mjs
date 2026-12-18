@@ -636,6 +636,42 @@ test('sim.html: the fresh-pack rule (bf): a flown pack swaps once the run is rea
   assert.equal(said(), 1);
 });
 
+// A radio's own arm switch (core.radioArmOn): on, it holds the swap whether or
+// not Betaflight is armed, so the reboot never meets it on; off, the swap, and
+// straight back on takes off on the full pack. The toasts name what to do.
+test('sim.html: the fresh-pack rule (bf, a radio): no swap under an arm switch left on; off, swapped at once, and back on is a run; off and on before 500 ms at rest: SIT STILL; landed armed: DISARM', () => {
+  const said = (p) => p.toasts.filter((x) => /NEW PACK/.test(x));
+  const land = () => {
+    const p = packRun();
+    p.page.core = { kind: 'bf', radioArmOn: true };
+    p.step(16); p.runOut(); p.step(16);
+    p.page.air = false;
+    return p;
+  };
+  let p = land();
+  p.page.cs.armed = false; p.step(1200);
+  assert.deepEqual(p.placed, [], 'disarmed under the switch (Betaflight refusing it): none');
+  p.page.core.radioArmOn = false; p.step(16);
+  assert.deepEqual(p.placed, [{ freshPack: true, auto: true }], 'the switch off: swapped at the next step');
+  p.page.core.radioArmOn = true; p.page.cs.armed = true; p.step(16);
+  p.page.air = true; p.step(16);
+  assert.equal(p.tricks.runState(), 'running', 'straight back on and off the ground: a run');
+  assert.deepEqual(said(p), []);
+  p = land();
+  p.step(240);
+  p.page.core.radioArmOn = false; p.page.cs.armed = false; p.step(80);
+  p.page.core.radioArmOn = true; p.page.cs.armed = true; p.step(16);
+  p.page.air = true; p.step(16);
+  assert.deepEqual(p.placed, [], 'under 500 ms at rest: none');
+  assert.deepEqual(said(p), ['SIT STILL FOR A NEW PACK']);
+  p = land();
+  p.step(800); p.page.air = true; p.step(16);
+  assert.deepEqual(p.placed, []);
+  assert.deepEqual(said(p), ['DISARM FOR A NEW PACK'], 'landed armed and off again: the disarm is what it needs');
+  const src = readFileSync(new URL('../sim.html', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+  assert.ok(src.includes('core.respawn(pos,q,{freshPack:!!(opts&&opts.freshPack),world,keepLink:!!(opts&&opts.auto)});'), 'the swap alone keeps the link');
+});
+
 // Review 2026-12-14: Easy mode down armed where Easy will not disarm (a
 // turtle's own re-arm, Space on the ground: not raised), the throttle at the
 // bottom: the swap's reboot disarms it, and the next takeoff is a run.

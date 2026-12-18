@@ -23,6 +23,9 @@
 //      Radio picked with nothing there: 10 s later three steps, big (USB
 //      Joystick, wiggle a stick, another cable), on Safari with that line; a
 //      pad arriving, the keyboard picked, or OK takes them away.
+//   5. The camera with no angle set (sim-feel.js autoCamDeg): lower in Angle,
+//      by what flies, the class's own in Acro and Horizon; a set angle saved,
+//      Tune's Auto clearing it.
 // Requires Chrome (CHROME, as tools/test_sim_map_boot.mjs) for the page parts;
 // SKIP_CHROME_BOOT=1 runs the Node parts only.
 import test from 'node:test';
@@ -38,7 +41,7 @@ import {
   sticksUnsafe, stepThrottleWatch, throttlePct, throttleReadout, controllerArmHelp, armHintText,
   RADIO_CENTRE_TOL, PAD_CENTRE_TOL, THR_STUCK_MAX,
 } from '../sim-3d.js';
-import { applyAxisMap, PAD_MAP, AETR_MAP, PAD_THR_DEADZONE, detectDesktopSafari } from '../sim-touch.js';
+import { applyAxisMap, PAD_MAP, AETR_MAP, PAD_THR_DEADZONE, detectDesktopSafari, SWITCHES_PREFIX, sanitizeId } from '../sim-touch.js';
 import { CUES, DISARM_BEEPER_MUTE_S } from '../sim-audio.js';
 import { HOTKEYS, HOTKEY_GROUPS, legendHtml, SAFARI_RADIO_LINE } from '../sim-feel.js';
 
@@ -1224,6 +1227,113 @@ test('first flights in Chrome: the input pick, the arm said, the arm frame', { t
         const rec = await a.js(`await I.until(() => I.snap().armed, 3000); await I.wait(300); await I.frames(3); return JSON.stringify(I.stopRec());`);
         checkArm(rec, 'bf keyboard Space', false);
       });
+    });
+
+    // The FPV camera's tilt: what Tune says, what is drawn (the quad level on
+    // its pad), and every change of it, a frame at a time.
+    const CAM = String.raw`const $ = (id) => document.getElementById(id);
+      const drawn = () => { const q = s.camera.quaternion; return Math.asin(Math.max(-1, Math.min(1, 2 * (q.w * q.x - q.y * q.z)))) * 180 / Math.PI; };
+      const log = [];
+      let last = null;
+      (function f() { const v = +$('s_cam').value; if (v !== last) { last = v; log.push(v); } requestAnimationFrame(f); })();
+      window.__cam = { log, read: () => ({ deg: +$('s_cam').value, label: $('v_cam').textContent, drawn: +drawn().toFixed(1), preset: $('camTiltPreset').value,
+        said: $('camTiltPreset').selectedOptions[0].textContent, saved: localStorage.getItem('quadmathSimCamDeg'), kind: I.snap().help.kind }) };
+      return 1;`;
+    const camIs = async (a, deg, preset, saved, what) => {
+      const r = await a.js('await I.frames(4); return JSON.stringify(window.__cam.read());');
+      assert.deepEqual([r.deg, r.label, r.preset, r.saved], [deg, deg + '°', preset, saved], what + ': ' + JSON.stringify(r));
+      return r;
+    };
+    const camDrawn = async (a, deg) => {
+      const r = await a.js(`await I.until(() => Math.abs(window.__cam.read().drawn - ${deg}) <= 1, 8000); return JSON.stringify(window.__cam.read());`);
+      assert.ok(Math.abs(r.drawn - deg) <= 1, 'drawn at ' + deg + ': ' + JSON.stringify(r));
+    };
+    const camKey = (a, k) => a.js(`for (const e of ['keydown', 'keyup']) document.body.dispatchEvent(new KeyboardEvent(e, { key: '${k}', bubbles: true })); return 1;`);
+    const camLog = async (a, body, want, what) => {
+      const r = await a.js(`window.__cam.log.length = 0; ${body}; return JSON.stringify(window.__cam.log);`);
+      assert.deepEqual(r, want, what);
+    };
+    const pick = (a, v) => a.js(`const e = document.getElementById('camTiltPreset'); e.value = '${v}'; e.dispatchEvent(new Event('change')); return 1;`);
+    const step = (a, id) => a.js(`document.getElementById('${id}').click(); return 1;`);
+    const cls = (a, c) => a.js(`document.querySelector('#panel .class-pick [data-class="${c}"]').click(); await I.wait(500); return 1;`);
+
+    await t.test('the camera on the keyboard with no angle set: 20 in Angle, 30 in Acro and Horizon, the 85 its own 15; a set angle is saved and flies everywhere, Auto clears it', async () => {
+      await pass({ query: 'map=rig', storage: { quadmathSimInputChoice: 'keyboard' } }, async (a) => {
+        await a.js(CAM);
+        await camIs(a, 20, 'auto', null, 'Angle');
+        await camDrawn(a, 20);
+        await camLog(a, `for (const k of ['3', '2', '1']) { document.body.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true })); document.body.dispatchEvent(new KeyboardEvent('keyup', { key: k, bubbles: true })); await I.frames(4); }`,
+          [30, 20], 'Acro, Horizon, Angle: one move in, one back');
+        await camKey(a, '3');
+        await camIs(a, 30, 'auto', null, 'Acro');
+        await camDrawn(a, 30);
+        await camKey(a, '1');
+        await cls(a, 'whoop85');
+        await camIs(a, 15, 'auto', null, 'the 85 in Angle');
+        await cls(a, 'whoop65');
+        await camIs(a, 20, 'auto', null, 'the 65 back');
+        await step(a, 'btnCamUp');
+        await camIs(a, 25, '25', '25', '+5');
+        await camKey(a, '3');
+        await camIs(a, 25, '25', '25', 'a set angle in Acro');
+        await cls(a, 'whoop85');
+        await camIs(a, 25, '25', '25', 'a set angle on the 85');
+        await cls(a, 'whoop65');
+        await step(a, 'btnCamUp');
+        await step(a, 'btnCamUp');
+        assert.equal((await camIs(a, 35, 'custom', '35', 'off the list')).said, 'Custom');
+        await pick(a, '30');
+        await camIs(a, 30, '30', '30', 'a preset picked from Custom');
+        await step(a, 'btnCamDown');
+        await camIs(a, 25, '25', '25', '-5');
+        await pick(a, 'auto');
+        await camIs(a, 30, 'auto', null, 'Auto, in Acro');
+        await camKey(a, '1');
+        await camIs(a, 20, 'auto', null, 'and it follows the mode again');
+      });
+    });
+
+    await t.test('the camera on a phone at 751x260: 15 in Angle on touch, a mode switch in Tune moves it with the flight held, the buttons fit a thumb; the keyboard picked flies 20', async () => {
+      await pass({ view: [751, 260], mobile: true, query: 'map=rig', storage: { quadmathSimInputChoice: 'touch' } }, async (a) => {
+        await a.js(CAM);
+        assert.equal((await camIs(a, 15, 'auto', null, 'Angle on touch')).kind, 'touch');
+        await camDrawn(a, 15);
+        await a.js(`document.getElementById('gear').click(); await I.until(() => document.getElementById('panel').classList.contains('open'), 5000); return 1;`);
+        const flip = `const c = document.querySelector('#panel .cb-angle-mode'); c.checked = !c.checked; c.dispatchEvent(new Event('change')); return 1;`;
+        await a.js(flip);
+        await camIs(a, 30, 'auto', null, 'Acro, the flight held');
+        await a.js(flip);
+        await camIs(a, 15, 'auto', null, 'Angle, the flight held');
+        const small = await a.js(`document.getElementById('camStep').scrollIntoView({ block: 'center' }); await I.wait(300);
+          return JSON.stringify(['btnCamDown', 'btnCamUp', 'camTiltPreset'].map((id) => { const b = document.getElementById(id).getBoundingClientRect(); return [id, Math.round(b.width), Math.round(b.height)]; }).filter((b) => b[1] < 44 || b[2] < 44));`);
+        assert.deepEqual(small, []);
+        await a.tapSel('#btnCamUp');
+        await a.js('await I.until(() => window.__cam.read().deg === 20, 3000); return 1;');
+        await camIs(a, 20, 'custom', '20', '+5 by a tap');
+        await pick(a, 'auto');
+        await camIs(a, 15, 'auto', null, 'Auto on touch');
+        await a.js(`document.getElementById('gear').click(); document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+          await I.until(() => document.body.classList.contains('menu-open'), 3000); document.getElementById('menuControlsFlight').click(); await I.wait(300);
+          document.querySelector('#menuLayer [data-input="keyboard"]').click(); return 1;`);
+        assert.equal((await camIs(a, 20, 'auto', null, 'the keyboard picked, the menu up')).kind, 'keyboard');
+      });
+    });
+
+    await t.test('the camera on a radio whose own switch picks Angle: it follows the switch, still through a respawn; a saved angle flies from the load', async () => {
+      const on = JSON.stringify({ on: true, arm: { i: 4, sign: 1 }, turtle: null, angle: { i: 5, sign: 1 } });
+      const pad = () => ({ ...txPad(-1), axes: [0, 0, -1, 0, -1, 1, -1, -1] });
+      for (const saved of [null, '40']) {
+        await pass({ query: 'map=rig', pads: [pad()], storage: { [SWITCHES_PREFIX + sanitizeId(TX)]: on, ...(saved ? { quadmathSimCamDeg: saved } : {}) } }, async (a) => {
+          await a.js(CAM);
+          await a.js(`await I.until(() => I.snap().help.kind === 'radio' && s.coreState().flightMode === 'angle', 10000); return 1;`);
+          if (saved) { await camIs(a, 40, 'custom', '40', 'saved'); return; }
+          await camIs(a, 20, 'auto', null, 'Angle on the switch');
+          await camLog(a, `I.axis(0, 5, -1); await I.until(() => s.coreState().flightMode === 'acro', 8000); await I.frames(4);
+            I.axis(0, 5, 1); await I.until(() => s.coreState().flightMode === 'angle', 8000); await I.frames(4);
+            document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'r', bubbles: true })); await I.wait(1200)`,
+            [30, 20], 'one move a switch, none on a respawn');
+        });
+      }
     });
   } finally {
     server.close();

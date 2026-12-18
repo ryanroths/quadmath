@@ -41,7 +41,7 @@ import { gzipSync } from 'node:zlib';
 import { spawnBrowser } from './browser_guard.mjs';
 import {
   stepKeysHover, keysHoverSeed, hoverFromTwr, KEYS_CLIMB, KEYS_SINK, KEYS_SLEW, KEYS_LIFT_M, KEYS_HINT, KEYS_DAMP, KEYS_STEP_AT,
-  KEYS_HOVER_SEED, KEYS_HOVER_SEED_ANY, armHintText,
+  KEYS_HOVER_SEED, KEYS_HOVER_SEED_ANY, armHintText, keysCeilingCap, KEYS_CEIL_CLEAR_M, keysCeilingSurface, KEYS_CEIL_SURFACE_M,
 } from '../sim-3d.js';
 import { HOTKEYS, legendHtml, FIRST_FLIGHT_KEYS_ALT, FIRST_FLIGHT_KEYS_IMG } from '../sim-feel.js';
 
@@ -170,6 +170,97 @@ test('the hover: a fixed point on throttle / sqrt(thrust-to-weight), read only w
   }
 });
 
+// A quad under a ceiling, in one dimension: thrust as the motor output
+// squared (the output f of the throttle, 30 ms behind it), drag 0.25 v|v|
+// (with it the Air65 meets a 6 m ceiling at 8.7 m/s on the old spring;
+// measured on the Rig: 7.7), the ceiling and the floor stop it. Samples of
+// 4 ms. Returns the end and the nearest it came to the ceiling.
+function underCeiling({ ceil = 6, f = (t) => t, h = 0.407, seed = h, z0 = 0.02, phase = 'idle', t0 = 0, wS = 3, wAt = null, secs = 7, headroom = true } = {}) {
+  let st = { phase }, z = z0, vz = 0, t = t0, mot = f(t0), minHead = Infinity, minBelow = Infinity, hitV = 0;
+  const trace = [];
+  for (let i = 0; i < Math.round(secs / 0.004); i++) {
+    const w = wAt ? wAt(i * 0.004) : i * 0.004 < wS;
+    const head = ceil - z;
+    const out = stepKeysHover(st, { dt: 0.004, w, s: false, t, clearance: z, landed: z < 0.03 && Math.abs(vz) < 0.05 && !w, upZ: 1, vz,
+      twr: (mot / f(h)) ** 2, contact: head < 0.03 ? 2 : 0, crashed: false, headroom: headroom ? head : undefined, seed });
+    st = out.state; t = out.t; trace.push(t);
+    mot += (f(t) - mot) * Math.min(1, 0.004 / 0.03);
+    vz += (9.81 * ((mot / f(h)) ** 2 - 1) - 0.25 * vz * Math.abs(vz)) * 0.004;
+    z += vz * 0.004;
+    if (z > ceil - 0.02) { hitV = Math.max(hitV, vz); z = ceil - 0.02; vz = Math.min(0, vz); }
+    if (z < 0.02) { z = 0.02; vz = Math.max(0, vz); }
+    minHead = Math.min(minHead, ceil - z);
+    if (i * 0.004 > 0.5) minBelow = Math.min(minBelow, z);
+  }
+  return { head: ceil - z, z, vz, minHead, minBelow, hitV, trace, hover: st.hover };
+}
+
+// Which boxes overhead count (keysCeilingSurface): measured on the
+// Playground's own rows (sim-playground.js). A surface wide enough to pin a
+// quad does; a bar, a gate's frame, a rung, a parasol's spoke or hub, a tube's
+// strip and the culvert's roof do not.
+test('the cap counts only a surface wide enough to pin a quad: a ceiling, a deck, a canopy; never a bar, a frame or a tube', () => {
+  const src = readFileSync(join(root, 'sim-playground.js'), 'utf8');
+  const box = (g, n) => {
+    const m = src.match(new RegExp("\\['" + g + "', '" + n.replace(/[~.]/g, (c) => '\\' + c) + "', '[^']*', ([-\\d.]+), [-\\d.]+, ([-\\d.]+), ([-\\d.]+), [-\\d.]+, ([-\\d.]+),"));
+    assert.ok(m, 'row ' + g + ' ' + n);
+    return [+m[3] - +m[1], +m[4] - +m[2]];
+  };
+  assert.equal(KEYS_CEIL_SURFACE_M, 1.12);
+  const yes = [['BRIDGE', 'deck1'], ['TREES', 'T1-leaf']];
+  const no = [['GATE', 'bar-top'], ['MONKEY', 'rung1'], ['MONKEY', 'N-barD'], ['HOPBARS', 'H1-bar'], ['PARASOL', 'P1-hub'], ['PARASOL', 'P1-spokeW'],
+    ['PARASOL', 'P1-rimN'], ['TUBE', 'roof3~4'], ['CULVERT', 'roof'], ['TOWER', 'deck1-N'], ['DIVEGATE', 'bar-N']];
+  for (const [g, n] of yes) assert.equal(keysCeilingSurface(...box(g, n)), true, g + ' ' + n + ' ' + box(g, n));
+  for (const [g, n] of no) assert.equal(keysCeilingSurface(...box(g, n)), false, g + ' ' + n + ' ' + box(g, n));
+  // The culvert's roof is the widest that does not count, the bridge deck the narrowest that does.
+  assert.ok(box('CULVERT', 'roof')[0] < KEYS_CEIL_SURFACE_M - 0.05 && box('BRIDGE', 'deck1')[1] > KEYS_CEIL_SURFACE_M + 0.05);
+  const html = readFileSync(join(root, 'sim.html'), 'utf8');
+  assert.ok(html.includes('if(!keysCeilingSurface((bb.max.x-bb.min.x)/WS,(bb.max.z-bb.min.z)/WS))continue;'), 'keysHeadroom skips narrower boxes');
+});
+
+test('under a ceiling (the Rig\'s 6 m): W held 3 s and let go ends in a hover about 0.5 m below it, never pinned; a quad already against it eases down; with no box near, the spring is as before', () => {
+  assert.equal(keysCeilingCap(undefined, 3, 0.7), null, 'no box: no cap');
+  assert.equal(keysCeilingCap(40, 3, 0.7), null, 'a box far off: no cap');
+  assert.ok(keysCeilingCap(0.2, 0, 0.4) < 0, 'nearer than KEYS_CEIL_CLEAR_M: down');
+  assert.equal(keysCeilingCap(KEYS_CEIL_CLEAR_M, 0, 0.4), 0);
+  assert.ok(keysCeilingCap(2, 3, 0.5, undefined, 0.25) < keysCeilingCap(2, 3, 0.5), 'a long frame (the throttle held 250 ms) brakes sooner');
+  assert.equal(keysCeilingCap(2, 3, 0.5, undefined, 0), keysCeilingCap(2, 3, 0.5), 'no frame: as before');
+  for (const [name, f, h] of [['the Air65 (linear)', (t) => t, 0.407], ['the Fractal75 (a curve)', (t) => Math.pow(t, 1.6), 0.232]]) {
+    // The old spring, for the record: pinned.
+    const old = underCeiling({ f, h, headroom: false });
+    assert.ok(old.head < 0.05, `${name}: the old spring ends pinned (${old.head.toFixed(2)} m)`);
+    const r = underCeiling({ f, h });
+    assert.ok(r.head > KEYS_CEIL_CLEAR_M - 0.15 && r.head < KEYS_CEIL_CLEAR_M + 0.15 && Math.abs(r.vz) < 0.1,
+      `${name}: W 3 s then 4 s let go ends in a hover ${KEYS_CEIL_CLEAR_M} m below (head ${r.head.toFixed(2)} m, vz ${r.vz.toFixed(2)})`);
+    assert.ok(r.minHead > 0.1 && r.hitV === 0, `${name}: never met the ceiling (nearest ${r.minHead.toFixed(2)} m, hit at ${r.hitV.toFixed(2)} m/s)`);
+    // Pinned (the old spring's end, the throttle at the hover): let go, it comes down to the clear hover.
+    const p = underCeiling({ f, h, z0: 5.98, phase: 'fly', t0: h, wS: 0, secs: 4 });
+    assert.ok(p.head > KEYS_CEIL_CLEAR_M - 0.15 && p.head < KEYS_CEIL_CLEAR_M + 0.15 && Math.abs(p.vz) < 0.1,
+      `${name}: from against the ceiling, no key: a hover below it (head ${p.head.toFixed(2)} m, vz ${p.vz.toFixed(2)})`);
+    // W held against it the whole time: held off it, not pinned.
+    const held = underCeiling({ f, h, wS: 7, secs: 7 });
+    assert.ok(held.minHead > 0.1 && held.head > 0.2, `${name}: W held 7 s: off the ceiling (head ${held.head.toFixed(2)} m, nearest ${held.minHead.toFixed(2)})`);
+  }
+  // Open sky (a 72 m ceiling: the cap is off at these heights): the same throttle, sample for sample, as with no headroom at all.
+  const sky = underCeiling({ ceil: 72, wS: 1.2, secs: 4 });
+  const none = underCeiling({ ceil: 72, wS: 1.2, secs: 4, headroom: false });
+  assert.deepEqual(sky.trace, none.trace, 'far from any box the spring is unchanged');
+  // Indoors, under the Rig's 6 m: a lift and a few W taps (0.1 s every 2 s) is the old spring sample
+  // for sample; and the hover is still read there (from a seed 0.03 high, as a sagged pack's).
+  const taps = (tt) => tt < 0.25 || (tt > 2 && tt % 2 < 0.1);
+  const rig = underCeiling({ wAt: taps, secs: 6 });
+  const rigNone = underCeiling({ wAt: taps, secs: 6, headroom: false });
+  assert.ok(rig.minHead > 1.5, `the taps stay well under the ceiling (nearest ${rig.minHead.toFixed(2)} m)`);
+  assert.deepEqual(rig.trace, rigNone.trace, 'under a ceiling but well clear and slow: the spring is unchanged');
+  const read = underCeiling({ wAt: (tt) => tt < 0.25, secs: 8, seed: 0.407 + 0.03 });
+  assert.ok(Math.abs(read.hover - 0.407) < 0.005 && read.minHead > 1, `the hover read under a 6 m ceiling (${read.hover.toFixed(3)} for 0.407, nearest ${read.minHead.toFixed(2)} m)`);
+  // A 0.8 m gap (a shelf over the floor): W lifts and is let go; it hovers in the gap, clear of both, never
+  // pushed down to the floor (half the gap is the margin there).
+  const gap = underCeiling({ ceil: 0.8, wS: 0.6, secs: 5 });
+  assert.ok(gap.z > 0.25 && gap.head > 0.25 && Math.abs(gap.vz) < 0.1 && gap.minBelow > 0.1,
+    `a 0.8 m gap: hovering in it (z ${gap.z.toFixed(2)}, head ${gap.head.toFixed(2)}, lowest after lift-off ${gap.minBelow.toFixed(2)} m)`);
+});
+
 test('the seeds: the hovers measured per core and class; the keys\' hint; Space\'s note in the legend, the keys card and the layout', () => {
   assert.equal(keysHoverSeed('bf', 'whoop65'), 0.41);
   assert.equal(keysHoverSeed('bf', 'whoop75'), 0.23);
@@ -191,7 +282,7 @@ test('the seeds: the hovers measured per core and class; the keys\' hint; Space\
 test('the page: the spring on the keys in Easy mode, 2D, not Acro, armed only; flew30 and the race offer stop when a box holds it (pinned or propped); the card hides the toast and the hint; the launch buttons wait; the watchdog keeps an early click and says no WebGL', () => {
   assert.ok(html.includes("function keysSpringOn(){return easyMode()&&!threeD&&flightMode!=='acro';}"));
   assert.ok(html.includes('if(!disarmed&&keysSpringOn())kbThrottle=keysHoverStep(dt);'), 'armed only: disarmed, the keys arm as before');
-  assert.ok(html.includes("twr:cs.twr,contact:cs.contactFlags,crashed:simClockMs-easyCrashAt<EASY_CRASH_MEMORY_MS,seed:keysHoverSeed(core.kind,droneType)"), 'the core\'s own thrust-to-weight and contacts, and Easy mode\'s crash latch');
+  assert.ok(html.includes("twr:cs.twr,contact:cs.contactFlags,crashed:simClockMs-easyCrashAt<EASY_CRASH_MEMORY_MS,headroom:keysHeadroom(),seed:keysHoverSeed(core.kind,droneType)"), 'the core\'s own thrust-to-weight and contacts, Easy mode\'s crash latch, and the headroom to a box above');
   assert.ok(html.includes('function inTheAir(){return !!cs.airborne&&cs.clearance>AIR_CLEARANCE_M&&!heldByBox();}'));
   assert.ok(html.includes("if(!((cs.contactFlags|0)&2))return false;") && html.includes('return cs.twr>1.15||bodyUpZ(cs.quaternion)<0.5;'), 'held by a box: still, pinned (pushing) or propped (tipped)');
   assert.ok(html.includes('if(armed&&inTheAir())raceOffer.airMs+=ms;') && html.includes('if(!countPings.has(\'arm\')||!inTheAir()||countPings.has(\'flew30\'))return;'), 'both counts use it');
@@ -721,7 +812,17 @@ test('keyboard first flights in Chrome: the hover spring flown by a novice, the 
         console.log('angle again: ' + JSON.stringify(r));
         assert.equal(r.mode, 'angle');
         assert.ok(Math.abs(r.t - after.b) > 0.02, 'in Angle the spring has it (' + r.t + ' from ' + after.b + ')');
-        if (r.clr > 0.5) assert.ok(r.armed && r.t > 0.2, 'taken over in the air: it flies on at the hover ' + JSON.stringify(r));
+        // In the air it flies on at the hover. Read once it has settled: W in
+        // Acro leaves it climbing at the Rig's ceiling, where the spring brakes
+        // under it first, the throttle near 0 for a moment.
+        if (r.clr > 0.5) {
+          const st = await api.js(`const t0 = K.sim(); let since = null;
+            const read = () => { const k = K.state(); return { t: ${T}, armed: k.armed, clr: +k.clr.toFixed(2), vz: +k.vz.toFixed(2), head: +K.s.keysHeadroom().toFixed(2) }; };
+            const ok = await K.until(() => { const k = read(); if (!(k.armed && k.clr > 0.5 && k.t > 0.2 && Math.abs(k.vz) < 0.3)) since = null; else if (since === null) since = K.sim(); return since !== null && K.sim() - since >= 500; }, 30000);
+            return JSON.stringify({ ok, simMs: Math.round(K.sim() - t0), ...read() });`);
+          console.log('settled: ' + JSON.stringify(st));
+          assert.ok(st.ok, 'taken over in the air: it flies on at the hover, 0.5 s of it ' + JSON.stringify({ at600ms: r, then: st }));
+        }
       });
     });
 

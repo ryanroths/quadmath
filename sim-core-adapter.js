@@ -183,7 +183,10 @@ export class InputClock {
 // channels: its arm intent is forced low on every boot, so no stale switch
 // can arm a fresh instance. With a radio's own channels passing through
 // (radioAux), createBfCore drops the link at every boot, as the fly harness
-// does, so a switch already on meets Betaflight's guard.
+// does, so a switch already on meets Betaflight's guard. All but one: the
+// page's own pack swap (respawn keepLink) with the radio's arm switch off.
+// Nothing is on to arm it, and a dropped link keeps RX_FAILSAFE up for about
+// 600 ms, in which an arm is refused until the switch is cycled again.
 export class RadioLink {
   constructor(core) {
     this.reset(core);
@@ -471,6 +474,19 @@ export function pageAux(ranges, want) {
   return out;
 }
 
+// The flight mode a radio's AUX channels ask Betaflight for on the loaded
+// config's switches, known as they are read: fc.mode says Acro from a respawn
+// until Betaflight has had a frame of them, and stands still with the sim.
+// ANGLE beats HORIZON, as in Betaflight (fc/core.c processRxModes).
+export function auxMode(aux, ranges) {
+  const on = (box) => {
+    const own = ranges.filter((r) => r.box === box);
+    const hit = (r) => rangeActive(r, Number.isFinite(aux[r.ch]) ? aux[r.ch] : 1000);
+    return own.length > 0 && (own.some((r) => r.and) ? own.every(hit) : own.some(hit));
+  };
+  return on(1) ? 'angle' : on(2) ? 'horizon' : 'acro';
+}
+
 // A radio's AUX channels as Betaflight should get them, unchanged: every
 // gamepad axis the stick map leaves free, in axis order, as AUX1, AUX2, ...
 // (a TX16S in USB joystick mode: CH5..CH8 on axes 4..7), at 1500 + 500 x the
@@ -667,6 +683,13 @@ export async function createBfCore({ SimCore, wasm, airframe, diff, world }) {
   // 'page' (the page drives AUX) or 'radio' (a radio's AUX pass through):
   // whichever the last input() sample was.
   let auxSource = 'page';
+  // Whether the last sample was a radio's with ARM on (its arm switch).
+  let radioArm = false;
+  const armOn = (values) => {
+    const own = ranges.filter((r) => r.box === 0);
+    const hit = (r) => rangeActive(r, Number.isFinite(values[r.ch]) ? values[r.ch] : 1000);
+    return own.length > 0 && (own.some((r) => r.and) ? own.every(hit) : own.some(hit));
+  };
   const clock = new InputClock();
   const link = new RadioLink(sim);
   const aux = { arm: false, mode: 'angle', turtle: false, holdThrottle: false };
@@ -730,11 +753,12 @@ export async function createBfCore({ SimCore, wasm, airframe, diff, world }) {
   const weightN = airframe.values.mass.value * g;
   const tmaxN = airframe.values.tmax.value;
   // Whatever reboots the instance: a fresh clock, ring and link, disarmed.
-  const rebooted = () => {
+  // keepLink: a radio's link stays up, unless its arm switch is on.
+  const rebooted = (keepLink = false) => {
     clock.rebase();
     lastInputUs = -1;
     link.reset(sim);
-    if (auxSource === 'radio') link.drop();
+    if (auxSource === 'radio' && !(keepLink && !radioArm)) link.drop();
     aux.arm = false;
     aux.holdThrottle = false;
     aux.turtle = false;
@@ -767,6 +791,8 @@ export async function createBfCore({ SimCore, wasm, airframe, diff, world }) {
     // AUX numbers on them.
     get auxRanges() { return ranges; },
     get auxSource() { return auxSource; },
+    // The radio's arm switch is on, whether or not Betaflight has armed.
+    get radioArmOn() { return auxSource === 'radio' && radioArm; },
     hasMode(mode) {
       return mode === 'acro' || ranges.some((r) => PAGE_BOXES[r.box] === mode && r.box !== 36);
     },
@@ -790,6 +816,7 @@ export async function createBfCore({ SimCore, wasm, airframe, diff, world }) {
         // guard (NOT_DISARMED), as at a boot.
         if (source === 'radio') link.drop();
       }
+      radioArm = source === 'radio' && armOn(sample.aux);
       // An F flip flies its own sticks until the quad is upright: centred with
       // the throttle low, and in the 'flip' step its roll.
       if (auto && turtle !== 'rearm') {
@@ -1086,7 +1113,8 @@ export async function createBfCore({ SimCore, wasm, airframe, diff, world }) {
     },
     // A fresh instance at pos/q, disarmed. world: a new world (configure again,
     // full pack); otherwise reinit, the pack carried unless freshPack.
-    respawn(pos, q, { freshPack = false, world = null } = {}) {
+    // keepLink: the page's own pack swap (RadioLink).
+    respawn(pos, q, { freshPack = false, world = null, keepLink = false } = {}) {
       if (world) {
         config = { ...config, world };
         configured(sim.configure(config));
@@ -1094,7 +1122,7 @@ export async function createBfCore({ SimCore, wasm, airframe, diff, world }) {
         sim.reinit({ freshPack });
       }
       pending = [];
-      rebooted();
+      rebooted(keepLink);
       core.teleport(pos, q);
     },
     // A new CLI diff on the same world: configure again (Betaflight reboots).

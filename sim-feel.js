@@ -78,7 +78,7 @@ export function saveFov(v, storage) {
 
 // The FPV camera tilt the pilot set on the Cam angle slider (degrees, the
 // slider's 0..60), or null when they never have: a saved angle beats the
-// class default (sim.html DRONE_TYPES[...].cam).
+// automatic one (autoCamDeg).
 export function loadCamDeg(storage) {
   const store = fovStore(storage);
   if (!store || typeof store.getItem !== 'function') return null;
@@ -98,15 +98,36 @@ export function saveCamDeg(v, storage) {
   catch (e) { /* ignore quota / private mode */ }
 }
 
+// Tune's Auto: no angle chosen, the automatic one flies again.
+export function clearCamDeg(storage) {
+  const store = fovStore(storage);
+  if (!store || typeof store.removeItem !== 'function') return;
+  try { store.removeItem(CAM_KEY); } catch (e) { /* ignore private mode */ }
+}
+
+// The camera tilt with no angle chosen. Acro, Horizon and 3D fly the class's
+// own (sim.html DRONE_TYPES[...].cam), an Acro angle: level in Angle it looks
+// at the sky, and on a short phone screen no ground is in view at a hover. So
+// Angle flies lower, and never above the class's own. Touch is lowest: half a
+// stick leans the quad about 9 degrees. A held arrow key leans it 60, where 15
+// would look at the floor, so the keyboard (and a radio or gamepad) gets 20.
+export const ANGLE_CAM_TOUCH_DEG = 15;
+export const ANGLE_CAM_DEG = 20;
+export function autoCamDeg({ classDeg, mode, input } = {}) {
+  const own = Number.isFinite(classDeg) ? classDeg : ANGLE_CAM_TOUCH_DEG;
+  if (mode !== 'angle') return own;
+  return Math.min(own, input === 'touch' ? ANGLE_CAM_TOUCH_DEG : ANGLE_CAM_DEG);
+}
+
 // The arrow-key nudge (sim.html): the Cam angle 5 degrees up or down a press,
 // within 0..45. An angle the slider set above 45 is not raised; down brings
-// it back into range.
+// it back into range. Tune's -5 and +5 pass the slider's own top.
 export const CAM_NUDGE_DEG = 5;
 export const CAM_NUDGE_MAX = 45;
-export function nudgeCamDeg(cur, dir) {
+export function nudgeCamDeg(cur, dir, max = CAM_NUDGE_MAX) {
   const c = Number.isFinite(Number(cur)) ? Number(cur) : 0;
-  if (dir > 0 && c >= CAM_NUDGE_MAX) return c;
-  return Math.max(0, Math.min(CAM_NUDGE_MAX, c + (dir > 0 ? CAM_NUDGE_DEG : -CAM_NUDGE_DEG)));
+  if (dir > 0 && c >= max) return c;
+  return Math.max(0, Math.min(max, c + (dir > 0 ? CAM_NUDGE_DEG : -CAM_NUDGE_DEG)));
 }
 
 // True when a FOV the pilot set on the slider is saved, old or new: it beats
@@ -989,6 +1010,17 @@ export function createFeel(ctx) {
       '</div>';
     promptEl.classList.add('show');
     promptEl.setAttribute('aria-hidden', 'false');
+    // A click off the card (on the dimmed launch menu, say): the card's first
+    // button is the way on, so it takes the focus and nudges (sim.html CSS).
+    promptEl.onclick = function (e) {
+      if (e.target !== promptEl) return;
+      const first = promptEl.querySelector('button.primary');
+      if (!first) return;
+      try { first.focus({ preventScroll: true }); } catch (err) { /* ignore */ }
+      first.classList.remove('nudge');
+      void first.offsetWidth;
+      first.classList.add('nudge');
+    };
     const kb = document.getElementById('feelKeys');
     if (kb) kb.onclick = function () {
       saveInputChoice('keyboard');

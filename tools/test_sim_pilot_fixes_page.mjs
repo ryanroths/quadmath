@@ -209,9 +209,9 @@ const PAGE = `(() => {
       landVis: getComputedStyle(land).visibility, tl: rect(document.getElementById('osdTL')),
       landNowTL: ((e) => e ? { text: e.textContent, rect: rect(e), shown: shown(e) } : null)(document.querySelector('#osdTL .land-now')),
       armSlotVis: getComputedStyle(document.getElementById('hudArmSlot')).visibility,
-      // Upright on touch (body.port-touch): the trick score line and the trick
-      // call, in their column left of the card.
-      portTouch: document.body.classList.contains('port-touch'),
+      // Upright on touch (a phone, body.port-hud): the trick score line and the trick
+      // call, in the rows under the card's line.
+      portHud: document.body.classList.contains('port-hud'),
       trick: shown(document.getElementById('trickScore')) ? rect(document.getElementById('trickScore')) : null,
       trickHud: document.querySelector('#trickHud .show') && shown(document.getElementById('trickHud')) ? rect(document.getElementById('trickHud')) : null };
   }
@@ -576,6 +576,9 @@ test('desktop, keyboard: the quad on the card, a held Betaflight load, a new pac
       await P.until(() => P.snap().quad === '85 CLASSIC');
       const a = P.snap();
       const low = await P.lowPack(0.01);
+      // Down on its pad first: the class switch drops it there, and P in the
+      // air is LAND FOR A NEW PACK (a slow runner pressed it in the drop).
+      await P.until(() => !s.coreState().airborne);
       P.key('p'); await P.until(() => { const x = P.snap(); return x.charge > 0.99 && x.hint === null; });
       return JSON.stringify([a, low, P.snap()]);`);
     assert.equal(c85[0].core, 'js');
@@ -730,7 +733,7 @@ for (const [w, h] of [[844, 390], [667, 375], [390, 844]]) {
       // overlay and the sticks. In the air the tricks on with no run (inAir.col):
       // the line and a scoring call; landed, the run line.
       if (h > w) for (const x of [inAir.col, landed]) {
-        assert.ok(x && x.portTouch && x.trick, 'upright: the trick column, the run line shown: ' + JSON.stringify(x && [x.portTouch, x.trick]));
+        assert.ok(x && x.portHud && x.trick, 'upright: the phone layout, the run line shown: ' + JSON.stringify(x && [x.portHud, x.trick]));
         if (x === inAir.col) {
           console.log('in the air, the tricks on: ' + JSON.stringify({ run: x.run, core: x.core, toast: x.toastNow }));
           assert.ok(x.trickHud && x.airborne && x.land, 'in the air at LAND NOW: the call shown: ' + JSON.stringify([x.trickHud, x.airborne, x.land]));

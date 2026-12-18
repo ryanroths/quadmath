@@ -895,7 +895,9 @@ const FLY = String.raw`import('/tools/coach_rig_autopilot.mjs').then((A) => {
         const r = (q) => { const e = document.querySelector(q); if (!e) return null; const b = e.getBoundingClientRect(); return b.width ? { top: Math.round(b.top), bottom: Math.round(b.bottom), left: Math.round(b.left), right: Math.round(b.right) } : null; };
         return { rows: [...st.querySelectorAll('.nb-row')].filter((e) => !e.hidden).map((e) => e.textContent), hidden: [...st.querySelectorAll('.nb-row')].filter((e) => e.hidden).length,
           me: [...st.querySelectorAll('.nb-row.nb-me')].filter((e) => !e.hidden).length, gapTo: (st.querySelector('.nb-gap-to') || {}).textContent || '',
-          lapBottom: Math.round(lap.bottom), stickL: r('#touchLayer .vstick.left'), legend: getComputedStyle($('legend')).visibility !== 'hidden' && !document.body.classList.contains('touch-on') ? r('#legend') : null }; })(),
+          lapTop: Math.round(lap.top), lapBottom: Math.round(lap.bottom), under: Math.round($('feelHud').querySelector('.feel-meta').getBoundingClientRect().bottom),
+          port: document.body.classList.contains('port-res'), btnTops: [...document.querySelectorAll('#osdLap button')].map((e) => Math.round(e.getBoundingClientRect().top)), btnH: Math.min(...[...document.querySelectorAll('#osdLap button')].map((e) => Math.round(e.getBoundingClientRect().height))),
+          btnIn: [...document.querySelectorAll('#osdLap button')].every((e) => { const b = e.getBoundingClientRect(); return b.left >= lap.left && b.right <= lap.right; }), stickL: r('#touchLayer .vstick.left'), legend: getComputedStyle($('legend')).visibility !== 'hidden' && !document.body.classList.contains('touch-on') ? r('#legend') : null }; })(),
       rcList: (() => { const l = document.querySelector('#rcRows .board-list'); return l ? { scroll: l.scrollHeight > l.clientHeight, gaps: document.querySelectorAll('#rcRows .board-gap').length } : null; })(),
       toast: $('toast').textContent, lap: $('osdLap').innerText, touchLayer: getComputedStyle($('touchLayer') || document.body).visibility,
       land: document.body.classList.contains('land-touch'), lapText: $('osdLap').textContent, lapVis: getComputedStyle($('osdLap')).visibility,
@@ -1719,8 +1721,9 @@ test('phone, touch, 812x375: a fresh visitor finishes the Rig Loop, names, taps 
     const thumbStore = await P.evaluate(`JSON.stringify(Object.assign({}, localStorage))`);
     // The named pilot's strip: none on a phone on its side (that layout's
     // own form comes later); upright at 375 wide, page heights as a real
-    // phone's browser leaves them, sticks 112 and 180: drawn, clear of the
-    // sticks (or down to their own row), Board on top at its centre.
+    // phone's browser leaves them, sticks 112 and 180 (drawn at the size that
+    // fits): drawn, clear of the sticks (or down to their own row), Board on
+    // top at its centre, in one row with the other buttons.
     await P.until(async () => !(await P.evaluate(`window.__fn.state().toastButtons.length`)), 10000, 'the finish toast gone');
     await sleep(300);
     assert.equal((await P.state()).strip, null, '812x375: no strip');
@@ -1734,6 +1737,7 @@ test('phone, touch, 812x375: a fresh visitor finishes the Rig Loop, names, taps 
         assert.ok(s.strip && s.strip.me === 1, `375x${H} sticks ${px}: the strip, theirs lit: ` + JSON.stringify(s.strip) + ' ' + s.lap);
         assert.ok(s.strip.stickL, 'the sticks shown');
         if (H === 812 && px === 112) assert.equal(s.strip.hidden, 0, 'every row with room: ' + JSON.stringify(s.strip));
+        assert.ok(s.strip.port && new Set(s.strip.btnTops).size === 1 && s.strip.btnIn && s.strip.btnH >= 44, `375x${H} sticks ${px}: one row of 44 px buttons inside the panel: ` + JSON.stringify(s.strip));
         assert.ok(s.strip.lapBottom <= s.strip.stickL.top - 8 || s.strip.rows.length === 1, `375x${H} sticks ${px}: clear of the stick: ` + JSON.stringify(s.strip));
         const top = JSON.parse(await P.evaluate(`JSON.stringify(window.__fn.top('lapNamedBoard'))`));
         assert.ok(top.found && top.hit, `375x${H} sticks ${px}: Board on top at its centre: ` + JSON.stringify(top));
@@ -1791,6 +1795,27 @@ test('phone, touch, 812x375: a fresh visitor finishes the Rig Loop, names, taps 
       assert.ok(fs.rows.length >= 6 && fs.rows.some((r) => /···/.test(r)), 'top 3, ···, the rows beside theirs: ' + JSON.stringify(fs.rows));
       assert.ok(fs.lapBottom <= fs.stickL.top - 8, `375x${H}: clear of the stick: ` + JSON.stringify(fs));
     }
+    // The upright phone's panel (body.port-hud) stands on THR FLT TWR and grows
+    // up: every row at both stick sizes, the panel's top under row 3 and the
+    // toast line; a 480 px screen gives up the top 3, never the rows beside
+    // theirs; the buttons stay.
+    for (const px of [112, 168]) {
+      await P.evaluate(`(() => { const z = document.getElementById('s_touchSize'); z.value = ${px}; z.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`);
+      for (const [W, H] of [[360, 677], [375, 553], [390, 664], [320, 568], [320, 480]]) {
+        await P.size(W, H);
+        await P.frames();
+        await sleep(300);
+        const n = (await P.state()).strip, at = `${W}x${H} sticks ${px}: `;
+        assert.ok(n && n.port && n.me === 1, at + 'the rows, theirs lit: ' + JSON.stringify(n));
+        if (H > 480) assert.equal(n.hidden, 0, at + 'every row: ' + JSON.stringify(n));
+        else assert.deepEqual(n.rows.map((r) => r.slice(0, 1)), ['·', '5', '6', '7'], at + 'the top 3 gone first, the rows beside theirs kept: ' + JSON.stringify(n));
+        assert.ok(n.lapTop >= n.under + 30, at + 'the panel under the toast line: ' + JSON.stringify(n));
+        assert.ok(n.lapBottom <= n.stickL.top - 8, at + 'clear of the stick: ' + JSON.stringify(n));
+        assert.ok(new Set(n.btnTops).size === 1 && n.btnTops.length === 3 && n.btnIn && n.btnH >= 44, at + 'one row of 44 px buttons inside the panel: ' + JSON.stringify(n));
+        t.diagnostic(at + JSON.stringify(n));
+      }
+    }
+    await P.evaluate(`(() => { const z = document.getElementById('s_touchSize'); z.value = 112; z.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`);
     // On its side after a sprint: one line in place of ONLINE #k OF N, and it
     // is Board. First on the board, then a place among 9 (NEXT, the row above).
     await P.size(812, 375);

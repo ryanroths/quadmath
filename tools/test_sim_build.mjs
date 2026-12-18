@@ -151,9 +151,10 @@ test('sim.html: a build of another class loads its PIDs; Mass spans the build AU
   const change = apply.slice(apply.indexOf('if(droneType!==prevType){'), apply.indexOf('}finally{'));
   assert.ok(change.includes('qp.setTune(STOCK_TUNES[t.preset]||STOCK_TUNES.whoop65);'),
     'applyBuild loads the new class PIDs on a class change only');
-  assert.ok(change.includes("if(t.cam!=null)setSlider('cam',camSaved!=null?camSaved:t.cam);"),
+  assert.ok(change.includes("setSlider('cam',camToFly());"),
     'and its camera angle, a saved one beating it, as applyDroneType does');
-  assert.ok(html.includes("if(d.cam!=null)setSlider('cam',camSaved!=null?camSaved:d.cam);"), 'the Drone type picker rule it copies');
+  const pick = html.slice(html.indexOf('function applyDroneType('), html.indexOf('function classSwitchEndsRun('));
+  assert.ok(pick.includes("setSlider('cam',camToFly());"), 'the Drone type picker rule it copies');
   const m = html.match(/<input type="range" id="s_mass" min="(\d+)" max="(\d+)"/);
   assert.ok(m, 'the Mass slider');
   assert.equal(+m[1], normalizeBuild({ ...DEFAULT_BUILD, auwG: 1 }).auwG, 'Mass min is the build AUW floor');

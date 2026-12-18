@@ -292,6 +292,7 @@
     border-bottom:1px solid var(--line);padding-bottom:6px;font-weight:600}
   /* A heading scrolled to (the menu's Ghost / Duel codes) lands below the sticky CLOSE, not under it. */
   #panel h2{scroll-margin-top:48px}
+  #rowHorizon[hidden]{display:none}
   .row{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;font-size:12px}
   .row .val{color:var(--orange);min-width:52px;text-align:right}
   input[type=range]{width:100%;margin:0 0 10px;accent-color:var(--orange);height:4px}
@@ -648,9 +649,9 @@
   body.menu-open #legend,body.menu-open #audioHint,body.menu-open #gear,body.menu-open #menuBtn,body.menu-open #fpsHud,
     body.menu-open .osd,body.menu-open #feelHud,body.menu-open #feelTutorial,body.menu-open #coachHud,
     body.menu-open #trickHud,body.menu-open #trickScore,body.menu-open #touchLayer,body.menu-open #replayHud{opacity:0;pointer-events:none}
-  /* #touchBtns sets its own pointer-events: behind the menu the bar is out of
-     reach, not just transparent. */
-  body.menu-open #touchLayer{visibility:hidden}
+  /* #touchBtns and the sticks set their own pointer-events: behind the menu and
+     under the builder they are out of reach, not just transparent. */
+  body.menu-open #touchLayer,body.builder-on #touchLayer{visibility:hidden}
   body:has(#panel.open) #feelHud{opacity:0}
   /* Tune open over touch sticks holds the flight (tuneHolds): ARM/ANGLE/
      RESPAWN take no touch under it. The sticks stay live (the held sim reads
@@ -778,6 +779,13 @@
   #feelPrompt.show{display:flex}
   /* Nothing over the No controller card (sim-feel.js showFirstRun). */
   body.prompt-open #toast,body.prompt-open #hudArmHint{visibility:hidden}
+  /* The launch menu under it reads as behind it: its buttons take no click
+     there (the card's backdrop has them), so they do not look live. A click
+     off the card nudges its first button (sim-feel.js). */
+  body.prompt-open #startMenu .menu-card{opacity:.35;filter:grayscale(.7)}
+  #feelPrompt button.nudge{animation:feelNudge .45s ease-in-out 2}
+  @keyframes feelNudge{0%,100%{transform:none}50%{transform:scale(1.06)}}
+  @media (prefers-reduced-motion:reduce){#feelPrompt button.nudge{animation:none;outline:2px solid currentColor;outline-offset:2px}}
   /* The launch buttons until the module has wired them (menuWired): each keeps
      its label, reads Loading…, and looks inert; a click on one is kept
      (the click capture in the head) and done once they are wired. */
@@ -1162,6 +1170,158 @@
      builder: the touch bar and sticks take no tap under it. */
   body.land-touch #replayHud{bottom:calc(var(--footer-h, 29px) + 4px);width:min(520px, var(--land-gap))}
   body.land-touch.builder-on #touchLayer{visibility:hidden}
+  /* An upright phone on the touch sticks (syncLandLayout: body.port-hud, 500 px
+     wide or less). Every rule starts with body.port-hud, so desktop, a phone
+     on its side, an upright tablet (body.port-touch) and a phone on a radio
+     match none of them. From the top: the touch bar with MENU and TUNE
+     (8 px), SPD ALT and BATT (46), the quad, the mode and ARMED (64), the race
+     line or the trick score (86), the live line or the trick call (104), then
+     the toasts (--port-toast). At the bottom the sticks on the screen's edge,
+     THR FLT TWR over them (--port-bc), and over that (--port-over) one of:
+     the race offer, NEW PACK, the first-flight card, a result; the arm hint
+     on top of it (--port-hint, placePort). The footer is off while flying and
+     back with the menu, Tune, the result card, a replay and the builder.
+     Sized on Ryan's page, 360x677 (notes/portrait-hud). */
+  body.port-hud{--port-floor:env(safe-area-inset-bottom, 0px);--port-top:env(safe-area-inset-top, 0px);--port-x:12px;
+    --port-bc:calc(var(--port-floor) + var(--port-stick, 112px) + 22px);
+    --port-over:calc(var(--port-bc) + 24px);
+    --port-out:0 0 2px #000,0 0 3px #000,0 1px 3px rgba(0,0,0,.9)}
+  body.port-hud #touchLayer .vstick{width:var(--port-stick, 112px);height:var(--port-stick, 112px);
+    bottom:calc(var(--port-floor) + var(--stick-inset-y))}
+  body.port-hud footer{visibility:hidden}
+  body.port-hud.menu-open footer,body.port-hud.builder-on footer,body.port-hud.calibrating footer{visibility:visible}
+  body.port-hud:has(#panel.open) footer{visibility:visible}
+  body.port-hud:has(#resultCard:not([hidden])) footer{visibility:visible}
+  body.port-hud:has(#replayHud.show) footer{visibility:visible}
+  /* Row 1. */
+  body.port-hud #touchBtns{top:calc(var(--port-top) + 8px);left:var(--port-x);transform:none;gap:6px}
+  body.port-hud #hudBtns{top:calc(var(--port-top) + 2px);right:var(--port-x)}
+  /* Row 2: SPD · ALT on the left, BATT on the right (OFF where the battery is
+     not simulated). LAND NOW stays across the view; over a result, which may
+     reach it, it is on BATT's line. */
+  body.port-hud #osdTL{top:calc(var(--port-top) + 46px);left:var(--port-x);right:var(--port-x);line-height:16px;
+    white-space:nowrap;text-shadow:var(--port-out)}
+  body.port-hud #osdTL br{display:none}
+  body.port-hud #osdTL .osd-spd.off{display:none}
+  body.port-hud #osdTL .osd-spd::after{content:' · '}
+  body.port-hud #osdTL .port-batt{position:absolute;right:0;font-weight:700}
+  body.port-hud #osdTL .land-now{display:none;color:#ff3b2f}
+  body.port-hud.port-res #osdTL .land-now{display:inline}
+  body.port-hud.port-res #osdLand{visibility:hidden}
+  body.port-hud #osdTR,body.port-hud #osdGate,body.port-hud #osdBR{display:none}
+  /* Row 3: the status card as one line. ACRO is the touch bar's ANGLE, and 3D
+     is Tune's here. */
+  body.port-hud #feelHud{top:calc(var(--port-top) + 64px);left:var(--port-x);right:var(--port-x);bottom:auto;
+    max-height:none;z-index:20}
+  body.port-hud #feelHud:not(.hide){display:block}
+  body.port-hud #feelHud .feel-meta{display:flex;flex-direction:row;align-items:center;width:auto;min-width:0;max-width:none;
+    height:16px;padding:0;gap:0;border:0;border-radius:0;background:none;backdrop-filter:none;-webkit-backdrop-filter:none;
+    font-size:12px;line-height:16px;white-space:nowrap;text-shadow:var(--port-out)}
+  body.port-hud #hudThr,body.port-hud #hudBatt,body.port-hud #hudAcro,body.port-hud #hud3d{display:none}
+  body.port-hud #hudMode::before{content:'·';margin:0 6px;color:var(--txt)}
+  body.port-hud #hudArm{margin-left:auto;font-weight:700}
+  /* Rows 4 and 5: the lap panel's lines (portLapHtml); in free flight the
+     trick score and, under it, the trick call (--port-pop). */
+  body.port-hud #osdLap{top:calc(var(--port-top) + 86px);left:var(--port-x);right:var(--port-x);max-width:none;
+    text-align:center;font-size:12px;line-height:17px;z-index:12;text-shadow:var(--port-out)}
+  body.port-hud #osdLap .land-a,body.port-hud #osdLap .land-b,body.port-hud #osdLap .land-c{display:block}
+  body.port-hud #osdLap .land-b{font-size:11px}
+  body.port-hud #osdLap .land-vs{color:#FF4D1A}
+  body.port-hud.port-free #osdLap{display:none}
+  body.port-hud #trickScore{top:calc(var(--port-top) + 86px);left:var(--port-x);right:var(--port-x);transform:none;
+    width:auto;text-align:center;line-height:16px}
+  body.port-hud #trickHud{top:var(--port-pop, 104px);left:var(--port-x);right:var(--port-x);transform:none;width:auto;max-width:none}
+  body.port-hud #trickPop{font-size:18px;letter-spacing:.12em;line-height:22px}
+  body.port-hud #trickMul{font-size:15px;line-height:18px;margin-top:2px}
+  body.port-hud #trickBar{margin-top:5px}
+  /* A shared line's banner: the live line's place before its start. */
+  body.port-hud #lineBanner{top:calc(var(--port-top) + 104px);max-width:calc(100vw - 2 * var(--port-x));box-sizing:border-box;
+    padding:1px 12px;font-size:12px}
+  body.port-hud.port-run #lineBanner,body.port-hud.port-res #lineBanner{display:none}
+  body.port-hud:not(.port-run):not(.port-res):has(#lineBanner.show) #osdLap .land-b{visibility:hidden}
+  /* Toasts under all of that, the screen's width; over a result, at the top. */
+  body.port-hud #toast{top:var(--port-toast, 156px);left:var(--port-x);right:var(--port-x);transform:none;max-width:none;
+    font-size:20px;line-height:1.25;text-align:center}
+  body.port-hud #toast.arm-flash{font-size:26px;line-height:1.1}
+  body.port-hud #toast.radio-msg,body.port-hud #toast.gap-toast,body.port-hud #toast.flip-toast,body.port-hud #toast.music-toast{font-size:15px;line-height:1.3}
+  /* The rotate note, until this phone's first arm (port-armed), under the rows
+     and out of a toast's or a trick call's way. */
+  body.port-hud #touchLandscape{top:calc(var(--port-top) + 122px);padding:4px 12px;white-space:nowrap}
+  body.port-hud.port-armed #touchLandscape{display:none}
+  body.port-hud:has(#toast[style*="opacity: 1"]) #touchLandscape,body.port-hud:has(#coachHud.show) #touchLandscape,
+    body.port-hud:has(#feelTutorial.show) #touchLandscape,body.port-hud:has(#replayHud.show) #touchLandscape,
+    body.port-hud:has(#trickHud .show) #touchLandscape,body.port-hud.port-res #touchLandscape{visibility:hidden}
+  /* THR FLT TWR, one line over the sticks; disarmed, why it will not arm
+     takes FLT and TWR's place (portBcHtml). */
+  body.port-hud #osdBC{bottom:var(--port-bc);line-height:16px;max-width:calc(100vw - 2 * var(--port-x));overflow:hidden;
+    text-overflow:ellipsis;text-shadow:var(--port-out)}
+  body.port-hud #stickOverlay{visibility:hidden}
+  /* A result over it: its lines, a named pilot's rows on the board
+     (fitNamedStrip keeps them under the toast line), then one row of buttons. */
+  body.port-hud.port-res #osdLap{top:auto;bottom:var(--port-over);box-sizing:border-box;padding:8px 6px;font-size:11px;line-height:14px;
+    background:var(--glass);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border:1px solid var(--line);border-radius:12px;text-shadow:none}
+  body.port-hud.port-res #osdLap .lap-note{margin:0}
+  body.port-hud.port-res #osdLap .nb-rows{width:max-content;max-width:100%;margin:0 auto;text-align:left;
+    grid-template-columns:auto minmax(0,150px) auto;column-gap:10px}
+  body.port-hud.port-res #osdLap .lap-actions{display:flex;flex-wrap:nowrap;justify-content:center;gap:6px;margin-top:6px}
+  body.port-hud.port-res #osdLap button{flex:none;margin:0;min-height:44px;padding:0 12px;white-space:nowrap}
+  body.port-hud.port-res #osdLap #lapPack{color:#ffd400;border-color:#ffd400}
+  body.port-hud.menu-open #osdLap,body.port-hud.builder-on #osdLap,body.port-hud.calibrating #osdLap{visibility:hidden}
+  body.port-hud:has(#resultCard:not([hidden])) #osdLap{visibility:hidden}
+  body.port-hud:has(#replayHud.show) #osdLap{visibility:hidden}
+  /* On a builder track's pad, the times to beat: a tap. */
+  body.port-hud #osdLap .port-online{display:block;margin-top:4px}
+  body.port-hud #osdLap .port-online button{margin:0 0 0 10px;min-height:32px;text-shadow:none}
+  body.port-hud:has(#osdLap .port-online) #touchLandscape{visibility:hidden}
+  /* The race offer: its name and gates with RACE beside them, in one row. */
+  body.port-hud #raceOffer{left:50%;right:auto;top:auto;bottom:var(--port-over);transform:translateX(-50%);min-height:54px;
+    box-sizing:border-box;justify-content:center;padding:4px 92px 4px 14px;max-width:calc(100vw - 2 * var(--port-x))}
+  body.port-hud #raceOfferGo{position:absolute;right:5px;top:50%;transform:translateY(-50%);margin:0}
+  body.port-hud #packHint{top:auto;bottom:var(--port-over);max-width:calc(100vw - 2 * var(--port-x));letter-spacing:.5px}
+  body.port-hud:has(#raceOffer:not([hidden])) #packHint:not(.tap){visibility:hidden}
+  body.port-hud:has(#packHint.tap:not([hidden])) #raceOffer{visibility:hidden}
+  body.port-hud.port-res:has(#lapPack) #packHint{display:none}
+  body.port-hud.port-res #packHint{bottom:calc(var(--port-over) + var(--port-hint, 0px))}
+  body.port-hud #firstFlight{top:auto;bottom:var(--port-over);max-width:calc(100vw - 2 * var(--port-x));box-sizing:border-box}
+  body.port-hud.port-res #firstFlight{visibility:hidden}
+  /* The arm hint on top of whichever is up; the first-flight card says the
+     same, and NEW PACK comes first. */
+  body.port-hud #hudArmSlot{position:fixed;top:auto;right:auto;left:50%;bottom:calc(var(--port-over) + var(--port-hint, 0px));
+    transform:translateX(-50%);width:max-content;max-width:calc(100vw - 2 * var(--port-x));height:auto;align-items:flex-end;justify-content:center}
+  body.port-hud #hudArmHint{text-align:center}
+  body.port-hud:has(#firstFlight.show):not(.port-res) #hudArmSlot,body.port-hud:has(#packHint.tap:not([hidden])) #hudArmSlot{visibility:hidden}
+  body.port-hud.port-res:has(#toast[style*="opacity: 1"]) #hudArmSlot{visibility:hidden}
+  /* The tutorial and the Coach card: under row 3, the screen's width. */
+  body.port-hud #feelTutorial,body.port-hud #coachHud{top:calc(var(--port-top) + 86px);width:calc(100vw - 2 * var(--port-x));max-width:none;
+    box-sizing:border-box;max-height:calc(100dvh - var(--port-top) - 120px - var(--port-over));overflow-y:auto;overscroll-behavior:contain;touch-action:pan-y}
+  /* Its result: the text, then Retry Next Menu, always in view; the tips
+     scroll where the screen is short (guardPageGestures lets them). */
+  body.port-hud #coachHud.show:has(#coachActions.show){display:flex;flex-direction:column;overflow:hidden}
+  body.port-hud #coachHud.show:has(#coachActions.show)>*{flex:none}
+  body.port-hud #coachHud.show:has(#coachActions.show) #coachTips{flex:0 1 auto;min-height:0;overflow-y:auto;
+    overscroll-behavior:contain;touch-action:pan-y}
+  body.port-hud #coachHud:has(#coachActions.show) #coachDelta:empty{display:none}
+  @media (max-height:600px){
+    body.port-hud #coachHud{padding:8px 12px}
+    body.port-hud #coachTips{gap:3px;margin:4px 0}
+  }
+  body.port-hud:has(#coachHud.show) :is(#trickScore,#trickHud,#firstFlight),
+    body.port-hud:has(#feelTutorial.show) :is(#trickScore,#trickHud,#firstFlight){visibility:hidden}
+  body.port-hud:has(#coachHud.show) #toast,body.port-hud:has(#feelTutorial.show) #toast{top:auto;bottom:calc(var(--port-over) + 2px)}
+  body.port-hud:has(#feelTutorial.show) #raceOffer{visibility:hidden}
+  /* A replay's bar, where it was over the sticks: they do nothing in one. */
+  body.port-hud:has(#replayHud.show) #touchLayer .vstick{visibility:hidden}
+  body.port-hud #replayHud{bottom:var(--port-over);width:calc(100vw - 2 * var(--port-x));box-sizing:border-box}
+  body.port-hud:has(#replayHud.show) :is(#raceOffer,#packHint,#hudArmSlot,#firstFlight,#trickScore,#trickHud){visibility:hidden}
+  @media (max-width:350px){
+    body.port-hud{--port-x:8px}
+    body.port-hud #touchBtns{gap:4px}
+    body.port-hud #touchBtns button{padding:8px 9px}
+    body.port-hud #osdTL,body.port-hud #osdLap,body.port-hud #feelHud .feel-meta{font-size:11px}
+    body.port-hud #osdLap .land-b,body.port-hud.port-res #osdLap{font-size:10px}
+    body.port-hud #trickPop{font-size:15px;line-height:19px}
+    body.port-hud.port-res #osdLap button{padding:0 9px}
+  }
 </style>
 <script>
 // The launch buttons until the module wires them (#startMenu.wait): a click
@@ -1498,9 +1658,15 @@ document.addEventListener('click',function(e){
   <h2>Camera</h2>
   <div class="row"><label>Cam angle</label><span class="val" id="v_cam"></span></div>
   <input type="range" id="s_cam" min="0" max="60" step="1" value="15">
-  <div class="row"><label>Tilt preset</label></div>
-  <select id="camTiltPreset" title="Indoor whoop 15°. Race whoop 25°. 30°: the 65mm and 75mm defaults (the owner's Air65 and Fractal75).">
-    <option value="15" selected>Indoor whoop 15°</option>
+  <div class="seg" id="camStep">
+    <button type="button" id="btnCamDown" aria-label="Cam angle down 5 degrees">−5°</button>
+    <button type="button" id="btnCamUp" aria-label="Cam angle up 5 degrees">+5°</button>
+  </div>
+  <div class="row"><label for="camTiltPreset">Tilt preset</label></div>
+  <select id="camTiltPreset" title="Auto: in Angle 15° on touch, 20° on keys or a radio; in Acro and Horizon the quad's own, 30° on the 65mm and 75mm, 15° on the 85mm. A set angle flies in every mode.">
+    <option value="auto" selected>Auto (by flight mode)</option>
+    <option value="custom" disabled hidden>Custom</option>
+    <option value="15">Indoor whoop 15°</option>
     <option value="25">Race whoop 25°</option>
     <option value="30">Freestyle 30°</option>
   </select>
@@ -1640,6 +1806,7 @@ document.addEventListener('click',function(e){
 
   <h2>Controls</h2>
   <div class="row"><label>Angle mode</label><input type="checkbox" class="cb-angle-mode" style="accent-color:var(--orange)" title="Off is acro."></div>
+  <div class="row" id="rowHorizon"><label>Horizon mode</label><input type="checkbox" id="cbHorizon" style="accent-color:var(--orange)" title="Levels like Angle near centre stick, flips at full stick."></div>
   <div class="row"><label>Use my radio switches</label><input type="checkbox" class="cb-radio-switches" style="accent-color:var(--orange)" title="Arm, turtle and angle on your own switches. Off: the throttle arms and full stick turtles."></div>
   <div class="kbd switches-info"></div>
   <div class="kbd">
@@ -1731,9 +1898,9 @@ import * as THREE from "three";
 import {QuadPhysics,PRESETS,PHYSICS_HZ_DEFAULT,PHYSICS_HZ_FAST,FLOATINESS_DEFAULT,FLOOR_CLEARANCE_M} from "./quadphysics.js?v=40cba11373b4";
 import {
   WS as CORE_WS, TICK_US, SAMPLE_US, toScene, toModule, boxToModule, coreWorld, coreRampOf, emptyState,
-  createJsCore, createBfCore, contactPlant, armingFlagNames, switchAux, rangeActive,
+  createJsCore, createBfCore, contactPlant, armingFlagNames, switchAux, rangeActive, auxMode,
   BF_CLASS_TUNES, bfClassDiff,
-} from "./sim-core-adapter.js?v=ea9df4873302";
+} from "./sim-core-adapter.js?v=1152001cb818";
 import {LINE_URL_MAX,LINE_ID_RE,lineForLink,lineLink,lineFromHash,decodeLineCode,lineBannerText} from "./sim-share.js?v=c7b112319e28";
 import {pilotNameProblem,pilotNameKey} from "./sim-pilot-names.js?v=265d8504aeef";
 import {openRoom,createRoom,roomsUrl,normalizeRoomCode,roomPilotName,POSE_HZ,ROOM_MAX} from "./sim-ghost-rooms.js?v=11abf898ae0b";
@@ -1743,17 +1910,17 @@ import {
   loadThreeD, saveThreeD, mapThrottle3d, throttleSafeToArm,
   parseThreeDQuery, runCountsForBoards, throttleHudText,
   throttleCollective, armHintText, stepEasyArm, isLanded, EASY_ARM_HOLD_S,
-  stepKeysHover, keysHoverSeed, KEYS_HINT,
+  stepKeysHover, keysHoverSeed, KEYS_HINT, keysCeilingSurface,
   stepTouchdownLatch, releaseTouchdownLatch, stepTouchHover, LATCH_LINE_MARGIN,
   sticksUnsafe, stepThrottleWatch, controllerArmHelp, armStallText, RADIO_CENTRE_TOL, PAD_CENTRE_TOL,
-} from "./sim-3d.js?v=0c93c4d6075d";
+} from "./sim-3d.js?v=daedead6558e";
 import {
   WHOOP_KEY, PHYSICS_VER, BOUNCE_MAPS,
   normalizeWhoop, loadWhoop, saveWhoop, whoopScale, whoopGroundK,
   stepBattery, resolveDuctHit, jsContact, jsSupportZ, stepPropwash, indoorDraft, combineDisturbance,
   emptyWake, tagGhost, ghostSamples, washLevelFromStr, washStrFromLevel,
 } from "./sim-whoop.js?v=87ad278f4a37";
-import {createLooks,decorateGate,pulseGate,QUALITY_KEY,CROSSHAIR_KEY,loadCrosshairOn,saveCrosshairOn} from "./sim-looks.js?v=1e38ff5266c0";
+import {createLooks,decorateGate,pulseGate,QUALITY_KEY,CROSSHAIR_KEY,loadCrosshairOn,saveCrosshairOn} from "./sim-looks.js?v=04fa38b34f38";
 import {
   VIBES, vibeFor, resolveMapLighting, restyleCity, restyleLandmarks, decorateVibeGate, pulseCityGate, tickCityArt,
   decorateRigGate, pulseRigGate,
@@ -1786,7 +1953,7 @@ import {
   armSwitchValue, stepArmSwitch,
   loadRadioSwitches, saveRadioSwitches, switchesAxisMap, auxNumberOfAxis,
   createSwitchWizard, stepSwitchWizard, skipSwitchWizard, switchWizardResult,
-} from "./sim-touch.js?v=9d9c9dc57565";
+} from "./sim-touch.js?v=50d9133489dd";
 import {
   FROZEN_CITY, MAPS, MISS_PENALTY_MS, CUSTOM_TRACKS_KEY, SELECTED_TRACK_KEY,
   cityTrackJson, normalizeTrack, lapLengthMetres, startPad, detectPassOrMiss, quadHalfWidth,
@@ -1813,11 +1980,11 @@ import {
   normalizeRoomSpec, loadRoom, saveRoom, planRoom, roomSignature,
   formatRoomSize, parseRoomQuery,
 } from "./sim-room.js?v=8bf6d4023d48";
-import {createFeel,applyRatePreset,RATE_PRESETS,loadFloatiness,saveFloatiness,FLOATINESS_KEY,loadFov,saveFov,fovChosen,VFOV_DEFAULT,CAM_TILT_PRESETS,loadCamDeg,saveCamDeg,nudgeCamDeg,bodyUpZ,wantsTurtle,wantsEasyTurtle,EASY_TURTLE_UP_Z,stepStuck,stuckRespawnText,
+import {createFeel,applyRatePreset,RATE_PRESETS,loadFloatiness,saveFloatiness,FLOATINESS_KEY,loadFov,saveFov,fovChosen,VFOV_DEFAULT,CAM_TILT_PRESETS,loadCamDeg,saveCamDeg,clearCamDeg,autoCamDeg,nudgeCamDeg,bodyUpZ,wantsTurtle,wantsEasyTurtle,EASY_TURTLE_UP_Z,stepStuck,stuckRespawnText,
   loadFirstFlight,saveFirstFlight,stepFirstFlight,firstFlightInput,FIRST_FLIGHT_TEXT,FIRST_FLIGHT_KEYS_IMG,FIRST_FLIGHT_KEYS_ALT,FIRST_FLIGHT_PACK_TEXT,
   loadStickOverlay,saveStickOverlay,stickOverlayOn,createStickOverlay,STICK_OVERLAY_PHONE,
   SPEED_UNITS,SPEED_UNITS_KEY,loadSpeedUnits,saveSpeedUnits,speedUnitsOn,speedText,
-  legendHtml,keysCardHtml,SAFARI_RADIO_LINE} from "./sim-feel.js?v=387ba5ba9fba";
+  legendHtml,keysCardHtml,SAFARI_RADIO_LINE} from "./sim-feel.js?v=37400bc7e7af";
 import {LOOK,lookVfov,yawBlurPx,lookShadowProxy,lookEnableKtx2} from "./sim-look.js?v=80d078d46f9c";
 import {
   RATE_TYPES, RATE_TYPE_LABELS, RATE_FIELDS, RATE_SLIDER_RANGES,
@@ -2017,6 +2184,8 @@ const RACE_OFFER_SHOW_MS=10000;
 const raceOffer={airMs:0,shows:0,due:false,until:0,wasArmed:false,raceStarted:false,track:null,shownAt:null,hiddenAt:null,placedAt:-Infinity};
 // The short-landscape touch layout is on (syncLandLayout): body.land-touch.
 let landOn=false;
+// An upright phone on the touch sticks (body.port-hud), set with it.
+let portOn=false;
 const raceOfferEl=document.getElementById('raceOffer');
 // The map's loop: its first built-in track with gates (sim-tracks.js
 // BUILTIN_TRACK_FILES order: Rig Loop, House Loop, Warehouse Loop, Bando
@@ -2108,6 +2277,8 @@ function placeRaceOffer(){
     st.bottom=Math.round(innerHeight-bc.top+6)+'px';
     return;
   }
+  // An upright phone: the stylesheet's place, over THR FLT TWR.
+  if(portOn){st.top=st.right=st.bottom=st.left='';return;}
   const stick=touchCtl&&touchCtl.enabled?document.querySelector('#touchLayer .vstick.left'):null;
   const r=stick?stick.getBoundingClientRect():null;
   if(r&&r.height){
@@ -2130,7 +2301,7 @@ function placeRaceOffer(){
   st.right='16px';
   st.top=Math.round(Math.max(tr.bottom,56)+10)+'px';
 }
-// Upright on the touch sticks (not the short-landscape layout): the trick
+// Upright on the touch sticks and wider than a phone (not portOn): the trick
 // score line (#trickScore) and the trick call (#trickHud) in a column from
 // 12 px to 10 px short of the status card, its top 6 px under the touch bar,
 // #osdTL, #osdLap, the rotate note and the lines of #osdTR that reach the
@@ -2143,7 +2314,7 @@ function placeRaceOffer(){
 let trkAt=0,trkSeen='',trkRight=0;
 function placeTrickCol(){
   const b=document.body,cl=b.classList;
-  const on=!!(touchCtl&&touchCtl.enabled&&!landOn&&innerHeight>innerWidth);
+  const on=!!(touchCtl&&touchCtl.enabled&&!landOn&&!portOn&&innerHeight>innerWidth);
   if(!on){
     if(cl.contains('port-touch')){
       cl.remove('port-touch');
@@ -2194,6 +2365,51 @@ function tickTrickCol(){
   const sc=document.getElementById('trickScore');
   const k=(sc?sc.className+'|'+sc.textContent:'')+'|'+(raceOfferEl&&!raceOfferEl.hidden?1:0);
   if(k!==trkSeen||performance.now()-trkAt>250){trkSeen=k;placeTrickCol();}
+}
+// An upright phone (portOn): the few places of its HUD that follow what is
+// showing. The trick call 2 px under the score line (one line in a run, two
+// between) and the toast line under the call's block or the lap panel's lines,
+// over a result at the top; the arm hint over whatever stands on THR FLT TWR.
+// Its first arm on the touch sticks takes the rotate note away for good.
+const PORT_ARMED_KEY='quadmathSimPortArmed';
+// The score line is sim-tricks.js's, made when the tricks load.
+function trickScoreText(){const e=document.getElementById('trickScore');return e?e.textContent:'';}
+let portAt=0,portSeen='',touchSeen='',portArmed=false;
+try{portArmed=localStorage.getItem(PORT_ARMED_KEY)==='1';}catch(e){}
+function placePort(){
+  if(!portOn)return;
+  portAt=performance.now();
+  const b=document.body,res=b.classList.contains('port-res');
+  const box=(sel)=>{const r=document.querySelector(sel).getBoundingClientRect();return r.width&&r.height?r:null;};
+  const set=(k,v)=>{if(b.style.getPropertyValue(k)!==v)b.style.setProperty(k,v);};
+  const meta=box('#feelHud .feel-meta'),top=meta?meta.bottom:80;
+  const sc=trickScoreText()?box('#trickScore'):null;
+  const pop=Math.round(Math.max(top+24,sc?sc.bottom+2:0));
+  set('--port-pop',pop+'px');
+  let toastY=pop+52;
+  if(res)toastY=top+4;
+  else for(const sel of ['#osdLap','#lineBanner']){const r=box(sel);if(r)toastY=Math.max(toastY,r.bottom+6);}
+  set('--port-toast',Math.round(toastY)+'px');
+  let h=0;
+  if(res)h=osdLap.offsetHeight;
+  else if(raceOfferEl&&!raceOfferEl.hidden)h=raceOfferEl.offsetHeight;
+  set('--port-hint',(h?h+6:0)+'px');
+}
+// Once a frame: the note's end at the first arm, and placePort when what it
+// follows has changed, or 250 ms on.
+function tickPort(){
+  if(!portArmed&&cs.armed&&touchCtl&&touchCtl.enabled){
+    portArmed=true;
+    try{localStorage.setItem(PORT_ARMED_KEY,'1');}catch(e){}
+    document.body.classList.add('port-armed');
+  }
+  // ARM's light, and Tune's Horizon row: an arm, a disarm or a core's end of
+  // loading comes after the tap that asked for it.
+  const t=coreArmed()+core.kind+(core.kind==='bf'&&core.hasMode('horizon'));
+  if(t!==touchSeen){touchSeen=t;syncTouchModeBtn();}
+  if(!portOn)return;
+  const k=document.body.className+'|'+trickScoreText()+'|'+(raceOfferEl&&!raceOfferEl.hidden?1:0);
+  if(k!==portSeen||performance.now()-portAt>250){portSeen=k;placePort();}
 }
 // The prompt on screen now (T flies the race while it is, armed or not).
 function raceOfferUp(){return !!raceOffer.until&&!!raceOfferEl&&!raceOfferEl.hidden;}
@@ -3175,9 +3391,9 @@ function finishRun(){
     (loop?'<button type="button" id="toastLoop">'+escapeHtml(fullLoopLabel(loop))+'</button>':'');
   // The medal line under the splits, as on the lap panel.
   const medal=lastSprintMedal?'<span class="toast-splits toast-medal">'+sprintMedalHtml(lastSprintMedal)+'</span>':'';
-  // Short landscape on touch: the time alone, for 2 s, over the result panel,
-  // which has the rest (landLapHtml): the toast line has room for one line.
-  if(landOn)toast(head,{ms:2000});
+  // A phone on touch: the time alone, for 2 s, over the result panel, which
+  // has the rest (landLapHtml, portLapHtml): the toast line has room for one line.
+  if(landOn||portOn)toast(head,{ms:2000});
   else toast(escapeHtml(head)+(splits?'<span class="toast-splits">'+escapeHtml(splits)+'</span>':'')+medal+(buttons?buttons:''),{html:true,ms:buttons?5200:1500});
   // What the card shows if a named pilot's post comes back refused for the
   // name (afterAutoPost): the board's answer arrives after this frame.
@@ -5277,7 +5493,9 @@ function fsPackTick(ms){
   if(packFlown&&down&&tricks.isActive()&&tricks.runState()==='idle'&&!(coach&&coach.isActive())&&!threeD&&!replayOn&&!builderOn&&(fsMode()!=='angle'||core.kind==='bf')){
     if(core.kind==='js'){battCharge=1;battV=BATT_FULL;packFlown=false;}
     else{
-      const armed=coreArmed(),easy=easyMode();
+      // A radio's arm switch on counts as armed: no swap under it, refused or
+      // about to arm. Off, the swap comes, and back on it arms.
+      const armed=coreArmed()||!!core.radioArmOn,easy=easyMode();
       const easyArmed=armed&&easy&&!easyArmState.raised&&core.turtlePhase==null&&throttleSafeToArm(stick.t,threeD);
       // Easy armed: FS_EASY_SWAP_REST_MS (an arm mid-bounce sits down armed and
       // lifts soon after); a crash still fresh keeps Easy's crash disarm first.
@@ -6091,9 +6309,41 @@ function updateMotorSound(live){
 // other letter still picks an option. With Ctrl, Cmd or Alt held there is
 // no type-ahead, so the browser's shortcuts (Ctrl+R, Ctrl+F, ...) go through.
 const SIM_KEYS=new Set(['w','a','s','d','1','2','3','h','r','p','m','n','f','g','v','c','l','k']);
+// The keys that fly (W A S D, the arrows, Space), with no modifier.
+function flightKey(e){
+  if(e.altKey||e.ctrlKey||e.metaKey)return false;
+  return e.code==='Space'||/^(KeyW|KeyA|KeyS|KeyD|ArrowUp|ArrowDown|ArrowLeft|ArrowRight)$/.test(e.code||'');
+}
+function menuLayerUp(){const l=document.getElementById('menuLayer');return !!l&&l.classList.contains('show');}
 addEventListener('keydown',e=>{
   if(e.target&&(e.target.tagName==='TEXTAREA'||(e.target.tagName==='INPUT'&&(e.target.type==='text'||e.target.type==='range'||e.target.type==='number'))))return; // typing in the CLI/ghost/pilot-name boxes (or a Tune number: 3 is acro) must not trigger R/M/F/G hotkeys
   if(e.target&&e.target.tagName==='SELECT'&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&SIM_KEYS.has(e.key.toLowerCase()))e.preventDefault();
+  // The first-run card up (sim-feel.js showFirstRun): Esc does nothing (it
+  // hid the launch menu behind the card, then opened the flight menu there,
+  // and Fly with keyboard left the pilot on it). On the No controller card,
+  // where Fly with keyboard is the first button, a flight key is that choice
+  // (counted as its click is: countKbd); held, it flies on from there.
+  if(feel&&feel.promptOpen){
+    if(e.key==='Escape'){e.preventDefault();return;}
+    const fk=document.querySelector('#feelKeys.primary');
+    if(fk&&flightKey(e)){e.preventDefault();if(!e.repeat)fk.click();return;}
+  }
+  // The launch screen, the keyboard flying (no pad, no touch sticks): a
+  // flight key flies, as Fly then the last map flown would (startFreestyle:
+  // the Rig on a first visit). Not while its buttons wait for the module,
+  // nor over a picker (the Fly chooser, Boards...), Tune, the calibration or
+  // the switch wizard, nor from a field (a select's arrows are its own), nor
+  // Space on a focused button (that is the button's).
+  // The launch card itself: also back from Tune opened on it (closeTune),
+  // where launchScreenUp is already false; not the in-flight menu.
+  if(document.body.classList.contains('menu-open')&&!document.getElementById('startMenu').classList.contains('in-flight')&&!BOOT_LINKED&&
+    !(feel&&feel.promptOpen)&&!gpConnected&&!(touchCtl&&touchCtl.enabled)&&flightKey(e)&&!e.repeat&&
+    !document.querySelector('#startMenu.wait')&&!menuLayerUp()&&!panel.classList.contains('open')&&!calib&&!switchWiz&&
+    !(e.target&&/^(SELECT|INPUT|TEXTAREA)$/.test(e.target.tagName))&&!(e.code==='Space'&&e.target&&e.target.tagName==='BUTTON')){
+    e.preventDefault();
+    startFreestyle();
+    return;
+  }
   // The result card up (openResultAsk): Esc is Not now (or Fly on, once
   // posted), Enter is Fly on once posted, and on a sprint's board T is its
   // full loop; nothing else flies or opens.
@@ -6228,6 +6478,22 @@ let kbFromRest=false;  // disarmed, the keys' throttle has risen only from exact
 let keysHover={phase:'idle'};
 const keysHoverSeen=new Map();
 function keysSpringOn(){return easyMode()&&!threeD&&flightMode!=='acro';}
+// Headroom for the spring (sim-3d.js keysCeilingCap): metres from the quad up
+// to the nearest box over it (the colliders the core flies in: the ceiling,
+// a deck's underside), across the quad's width; Infinity with none. Only a
+// surface wide enough to pin a quad (keysCeilingSurface): not a bar, a
+// gate's frame or a tube's strips.
+function keysHeadroom(){
+  const p=state.pos,hw=quadHalfWidth(classId(currentBuild&&currentBuild.frameMm));
+  let best=Infinity;
+  for(const bb of colliders){
+    if(p.x+hw<bb.min.x||p.x-hw>bb.max.x||p.z+hw<bb.min.z||p.z-hw>bb.max.z||bb.min.y<p.y-0.02*WS)continue;
+    if(!keysCeilingSurface((bb.max.x-bb.min.x)/WS,(bb.max.z-bb.min.z)/WS))continue;
+    const d=bb.min.y-p.y;
+    if(d<best)best=d;
+  }
+  return Math.max(0,best)/WS;
+}
 function keysHoverStep(dt){
   const key=core.kind+':'+droneType;
   if(keysHover.key!==key)keysHover={phase:keysHover.phase,key,hover:keysHoverSeen.get(key)};
@@ -6235,10 +6501,22 @@ function keysHoverStep(dt){
   const omega=Math.hypot(cs.omega.x,cs.omega.y,cs.omega.z);
   const out=stepKeysHover(keysHover,{dt,w:!!keys['w']&&!kbLoadWait,s:!!keys['s'],t:kbThrottle,
     clearance:cs.clearance,landed:isLanded({clearanceM:cs.clearance,speed,omega})||!!tdLatch.latched,upZ:bodyUpZ(cs.quaternion),vz:cs.velocity.z,
-    twr:cs.twr,contact:cs.contactFlags,crashed:simClockMs-easyCrashAt<EASY_CRASH_MEMORY_MS,seed:keysHoverSeed(core.kind,droneType)});
+    twr:cs.twr,contact:cs.contactFlags,crashed:simClockMs-easyCrashAt<EASY_CRASH_MEMORY_MS,headroom:keysHeadroom(),seed:keysHoverSeed(core.kind,droneType)});
   keysHover=Object.assign(out.state,{key});
   keysHoverSeen.set(key,out.state.hover);
+  keysHoldHint(dt);
   return out.t;
+}
+// W held a second in the air, once a page load: that a tap is enough and S
+// comes down (a first flight held W to the Rig's ceiling, 2026-12-14). Not
+// over the first flight's keys card (ffCardUp): said after it, if W is held.
+const KEYS_HOLD_HINT_S=1;
+const KEYS_HOLD_HINT='TAP W TO CLIMB · S TO COME DOWN';
+let keysHoldS=0,keysHoldSaid=false;
+function keysHoldHint(dt){
+  if(keysHoldSaid)return;
+  keysHoldS=keys['w']&&!kbLoadWait&&inTheAir()?keysHoldS+dt:0;
+  if(keysHoldS>=KEYS_HOLD_HINT_S&&!ffCardUp()){keysHoldSaid=true;toast(KEYS_HOLD_HINT,{ms:3500});}
 }
 // The touchdown latch (sim-3d.js stepTouchdownLatch): Easy mode, 2D, Angle
 // or Horizon, on touch or the keys, the bf core, armed, no turtle, no test
@@ -7085,6 +7363,14 @@ function syncEasyControls(){
   const angle=(qp.flightMode||flightMode)==='angle';
   const radioMode=core.kind==='bf'&&bfRadio()&&!pageOwnsAngle();
   document.querySelectorAll('.cb-angle-mode').forEach(el=>{el.checked=angle;el.disabled=!!threeD||radioMode;});
+  // Horizon: the page's own switch for it, where the quad has one (the 65 and
+  // 75's tune has none, unless a diff was imported with it).
+  const hz=document.getElementById('cbHorizon');
+  if(hz){
+    hz.checked=(qp.flightMode||flightMode)==='horizon';
+    hz.disabled=!!threeD||radioMode;
+    document.getElementById('rowHorizon').hidden=core.kind==='bf'&&!core.hasMode('horizon');
+  }
   document.querySelectorAll('.cb-radio-switches').forEach(el=>{el.checked=switchesOn();});
   document.querySelectorAll('.switches-info').forEach(el=>{
     el.textContent=!gpConnected?'plug a radio to use its switches':
@@ -7767,14 +8053,14 @@ function lapActionsHtml(){
   const run=lastRunLine;
   if(!run||run.map!==currentMap||String(run.track)!==String(shareTrackParam()))return '';
   const loop=fullLoopOffer(activeTrackId);
-  // Short landscape on touch: Full loop without its gate count, and on a low
+  // A phone on touch: Full loop without its gate count, and on a low
   // pack NEW PACK in its place (#packHint gives way while the panel has it).
-  const pack=landOn&&landPackLow();
+  const pack=(landOn||portOn)&&landPackLow();
   return '<span class="lap-actions">'+
     (lastRunReplayRec&&lastRunReplayRec.length>1?'<button type="button" id="lapReplay">Replay</button>':'')+
     '<button type="button" id="lapShare">SHARE</button>'+
     (pack?'<button type="button" id="lapPack">NEW PACK</button>':
-      loop?'<button type="button" id="lapLoop">'+escapeHtml(landOn?'Full loop':fullLoopLabel(loop))+'</button>':'')+'</span>';
+      loop?'<button type="button" id="lapLoop">'+escapeHtml(landOn||portOn?'Full loop':fullLoopLabel(loop))+'</button>':'')+'</span>';
 }
 let lapOsdHtml=null; // what the panel holds now
 function updateLapOSD(){
@@ -7793,7 +8079,11 @@ function updateLapOSD(){
     writeLapOSD(landLapHtml(id,now));
     return;
   }
-  landLapState('');
+  // An upright phone: the same states for every track; a line track's own lines.
+  if(portOn){
+    landLapState(runActive?'run':lastRunTotal[id]?'res':'');
+    if(isLineTrackId(activeTrackId)){writeLapOSD(portLapHtml(id,now));return;}
+  }else landLapState('');
   let html;
   if(isLineTrackId(activeTrackId)){
     html=lineHudHtml(id,now);
@@ -7889,6 +8179,24 @@ function landLapHtml(id,now){
   return line('land-a',daily+escapeHtml(trackLabel(activeTrackId))+' RESULT '+fmtLap(total)+' · '+pbText)+
     line('land-b',[medal,vs].filter(Boolean).join(' · '))+line('land-c',board)+lapActionsHtml();
 }
+// The same on an upright phone (portOn): the race line over the live line, and
+// a result over THR FLT TWR. There the board keeps its rows: the result, the
+// medal and the rival, why the run is not on its board or its place, then a
+// named pilot's rows (namedStripHtml) or a builder track's online times, and
+// every button, Board's too, in one row.
+function portLapHtml(id,now){
+  const tb=runActive?null:activeTrackBoard(); // a builder track's own board
+  if(runActive||!lastRunTotal[id])return landLapHtml(id,now)+
+    (tb&&tb.rows.length&&!coreArmed()?'<span class="port-online">'+tb.rows.length+' ONLINE<button type="button" id="lapBoard">Board</button></span>':'');
+  const h=landLapHtml(id,now),at=h.indexOf('<span class="lap-actions">');
+  let acts=at<0?'':h.slice(at);
+  let btn='';
+  const rows=!tb?'':tb.rows.length?namedStripHtml(activeTrackId,{entries:tb.rows,rank:trackBoardRank(tb.rows)+1,count:tb.rows.length}):'<button type="button" id="lapNamedBoard">Board</button>';
+  const board=(rows.replace('id="lapNamedBoard"','id="lapBoard"')||namedStripHtml(activeTrackId))
+    .replace(/(?:<br>)?(<button type="button" id="(?:lapNamedBoard|lapBoard)">Board<\/button>)/,(m,b)=>{btn=b;return '';});
+  if(btn)acts=acts?acts.replace(/<\/span>$/,btn+'</span>'):'<span class="lap-actions">'+btn+'</span>';
+  return (at<0?h:h.slice(0,at))+board+acts;
+}
 // The lap panel's state as body classes, for the short-landscape layout: a
 // run (land-run), a result up (land-res), free flight (land-free).
 function landLapState(st){
@@ -7896,6 +8204,7 @@ function landLapState(st){
   cl.toggle('land-run',landOn&&st==='run');
   cl.toggle('land-res',landOn&&st==='res');
   cl.toggle('land-free',landOn&&st==='free');
+  for(const k of ['run','res','free'])cl.toggle('port-'+k,portOn&&st===k);
 }
 // A low pack where NEW PACK is a tap (syncPackHint's rule: landed, or any
 // time where a new pack is a new attempt), held once seen until the pack is
@@ -8020,6 +8329,8 @@ function updateOSD(){
     if(!battLine)battLine='<br>BATT OFF';
     else if(battV<=BATT_CRIT)battLine+=' <span class="land-now">LAND NOW</span>';
   }
+  // An upright phone: BATT at the right end of SPD · ALT's line, at all times.
+  if(portOn)battLine='<span class="port-batt">'+(battLine?battLine.replace('<br>','')+(battV<=BATT_CRIT?' <span class="land-now">LAND NOW</span>':''):'BATT OFF')+'</span>';
   // Not while a timed freestyle run flies: it started on a full pack
   // (fsPackTick), and a punch sags a full Air65 under BATT_WARN in seconds.
   // LAND NOW and the BATT colour stay.
@@ -8051,8 +8362,8 @@ function updateOSD(){
   const thrLabel=threeD?(thrPct===0?'0':(thrPct>0?'+':'')+thrPct):String(thrPct);
   const thrBarSrc=threeD?(thrShow+1)/2:stick.t;
   // The bf core shows why Betaflight will not arm, as its OSD would.
-  osdBC.innerHTML=osdBcHtml(thrBarSrc,thrLabel,t,cs.twr||0,threeD,
-    bfLoadPending()?'LOADING BETAFLIGHT':cs.kind==='bf'&&!cs.armed&&cs.armingDisableFlags?armingFlagNames(cs.armingDisableFlags).join(' '):'');
+  const why=bfLoadPending()?'LOADING BETAFLIGHT':cs.kind==='bf'&&!cs.armed&&cs.armingDisableFlags?armingFlagNames(cs.armingDisableFlags).join(' '):'';
+  osdBC.innerHTML=portOn?portBcHtml(thrLabel,t,cs.twr||0,threeD,why):osdBcHtml(thrBarSrc,thrLabel,t,cs.twr||0,threeD,why);
   osdBR.innerHTML=`<span style="font-size:.85em;opacity:.85">`+
     `M4 ${bar(mo[3])}&nbsp;M2 ${bar(mo[1])}<br>`+
     `M3 ${bar(mo[2])}&nbsp;M1 ${bar(mo[0])}</span>`;
@@ -8074,6 +8385,15 @@ function osdBcHtml(barSrc,label,tSec,twr,threeD,why){
   return `THR ${'█'.repeat(Math.round(Math.max(0,Math.min(1,barSrc))*10)).padEnd(10,'░')} ${String(label).padStart(threeD?4:3,' ')}%`+
     `<br>FLT ${String(s/60|0).padStart(2,'0').padStart(3,' ')}:${String(s%60).padStart(2,'0')}  TWR ${tw.toFixed(1).padStart(threeD?5:4,' ')}`+(threeD?' · 3D':'')+
     `<br><span class="osdbc-why"> <span>${esc(why||'')}</span></span>`;
+}
+// The same on an upright phone, one line: THR FLT TWR, or THR and why it will
+// not arm (disarmed, so no flight time or thrust to read).
+function portBcHtml(label,tSec,twr,threeD,why){
+  const thr='THR '+String(label).padStart(threeD?4:3,' ')+'% · ';
+  if(why)return thr+'<span class="osdbc-why">'+escapeHtml(why)+'</span>';
+  const s=Math.max(0,Math.min(999*60+59,tSec|0)),lo=threeD?-99.9:-9.9;
+  return thr+'FLT '+String(s/60|0).padStart(2,'0')+':'+String(s%60).padStart(2,'0')+
+    ' · TWR '+Math.max(lo,Math.min(99.9,Number(twr)||0)).toFixed(1)+(threeD?' · 3D':'');
 }
 
 // ---------- Panel ----------
@@ -9122,16 +9442,71 @@ bind('fov','fov',x=>x+'°',()=>{
   camera.fov=CFG.fov;camera.updateProjectionMatrix();applyCanopyLayout();
 });
 document.getElementById('s_fov').addEventListener('input',()=>{fovSlider=true;saveFov(CFG.fov);});
+// Camera tilt. Until the pilot sets one it is automatic (sim-feel.js
+// autoCamDeg): lower in Angle, the class's own (DRONE_TYPES[...].cam: the 65
+// at 30°, the owner's Air65; the 75 at 30°, the owner's Fractal75; the 85 at
+// 15°) in the other modes. Once they move the Cam angle slider, pick a preset
+// or nudge it, their angle is saved (quadmathSimCamDeg) and flies in every
+// mode and class, until Tune's Auto. setSlider() dispatches synthetic 'input'
+// events, so a suppress flag separates the pilot's from the sim's own: an
+// automatic angle is never saved. The old flag, ryflyCamCustom, saved no
+// angle (a reload flew the markup's 15°), so it decides nothing now and goes
+// once an angle is saved.
+let camSaved=loadCamDeg();
+let camAutoSet=null;      // the automatic angle last put on the slider
+let applyingType=false;
+// The mode flying, as asked, so it is right at once and with the sim held:
+// the page's own, or what a radio's switches ask Betaflight for.
+function camMode(){
+  if(threeD)return 'acro';
+  return bfRadio()&&!pageOwnsAngle()?auxMode(stick.aux,core.auxRanges):qp.flightMode;
+}
+function camToFly(){
+  if(camSaved!=null)return camSaved;
+  camAutoSet=autoCamDeg({classDeg:DRONE_TYPES[droneType].cam,mode:camMode(),input:stickInputKind()});
+  return camAutoSet;
+}
+// Once a frame, before the sim steps (the trick detector reads the angle) and
+// with the sim held too: a change of mode or of what flies moves the camera.
+// Only on a change, so an angle set past the slider (demoLineGhostForShot)
+// stays.
+function followCam(){
+  if(camSaved!=null)return;
+  const was=camAutoSet,deg=camToFly();
+  if(deg!==was)setCamAuto(deg);
+}
+function setCamAuto(deg){
+  const a=applyingType;
+  applyingType=true;
+  try{setSlider('cam',deg);}finally{applyingType=a;}
+}
+document.getElementById('s_cam').addEventListener('input',()=>{
+  if(applyingType)return;
+  camSaved=CFG.camDeg;
+  saveCamDeg(camSaved);
+  try{localStorage.removeItem('ryflyCamCustom');}catch(e){}
+});
+// After the listener above: the preset says Auto until an angle is saved.
 function syncCamTiltPreset(){
   const sel=document.getElementById('camTiltPreset');
   if(!sel)return;
   const v=String(Math.round(CFG.camDeg));
-  if([...sel.options].some(o=>o.value===v))sel.value=v;
+  sel.value=camSaved==null?'auto':[...sel.options].some(o=>o.value===v)?v:'custom';
 }
 document.getElementById('s_cam').addEventListener('input',syncCamTiltPreset);
+for(const [id,dir] of [['btnCamDown',-1],['btnCamUp',1]]){
+  document.getElementById(id).onclick=()=>setSlider('cam',nudgeCamDeg(CFG.camDeg,dir,+document.getElementById('s_cam').max));
+}
 const camTiltSel=document.getElementById('camTiltPreset');
 if(camTiltSel){
   camTiltSel.onchange=()=>{
+    if(camTiltSel.value==='auto'){
+      camSaved=null;
+      clearCamDeg();
+      setCamAuto(camToFly());
+      toast('CAM AUTO '+CFG.camDeg+'°');
+      return;
+    }
     const deg=parseFloat(camTiltSel.value);
     if(!Number.isFinite(deg))return;
     setSlider('cam',deg);
@@ -9248,6 +9623,8 @@ document.getElementById('cbAutoArm').onchange=e=>{
 };
 (function(){const el=document.getElementById('cbAutoArm');if(el)el.checked=!!autoArmOn;})();
 wireEasyControls(document.getElementById('panel'));
+// Off: Angle, or Acro on an imported tune with no ANGLE range.
+document.getElementById('cbHorizon').onchange=function(){setFlightMode(this.checked?'horizon':core.kind!=='bf'||core.hasMode('angle')?'angle':'acro');};
 document.getElementById('armSwitch').onchange=e=>{
   const v=e.target.value;
   if(!v){setArmFromUI(null);toast('ARM SWITCH OFF — AUTO-ARM');return;}
@@ -9446,22 +9823,6 @@ function setSlider(id,val){
   const s=document.getElementById('s_'+id);
   s.value=val;s.dispatchEvent(new Event('input'));
 }
-// Camera tilt follows the class default (DRONE_TYPES[...].cam: the 65 at 30°,
-// the owner's Air65; the 75 at 30°, the owner's Fractal75; the 85 at 15°)
-// until the pilot
-// moves the Cam angle slider: then their angle is saved (quadmathSimCamDeg)
-// and beats every class default. setSlider() dispatches synthetic 'input'
-// events, so a suppress flag separates user drags from class switches. The
-// old flag, ryflyCamCustom, saved no angle (a reload flew the markup's 15°),
-// so it decides nothing now and goes once an angle is saved.
-let camSaved=loadCamDeg();
-let applyingType=false;
-document.getElementById('s_cam').addEventListener('input',()=>{
-  if(applyingType)return;
-  camSaved=CFG.camDeg;
-  saveCamDeg(camSaved);
-  try{localStorage.removeItem('ryflyCamCustom');}catch(e){}
-});
 // The class's own Drag, Mass and Motor Response, as the class last set them
 // (applyDroneType, applyBuild): the defaults the Physics check holds a run
 // to (physOffMask) and RESET PHYSICS puts back.
@@ -9479,7 +9840,7 @@ function applyDroneType(){
     CFG.maxThrustN=baseThrustPerMotor*4*WS;            // world-newton mirror, for audio + readouts
     setSlider('drag',d.drag);setSlider('mass',d.mass);
     setSlider('spool',d.spool);                        // per-drone motor spool time constant
-    if(d.cam!=null)setSlider('cam',camSaved!=null?camSaved:d.cam); // a saved angle beats the class default
+    setSlider('cam',camToFly());                       // a saved angle, or this class's automatic one
     applyCfgToQp();                                    // slider values win over the preset's mass/tau
     refreshTwr();                                      // update the derived thrust:weight readout
     physBase={drag:CFG.drag,massG:CFG.massG,spoolTau:CFG.spoolTau};
@@ -9621,7 +9982,7 @@ function applyBuild(raw,opts){
     if(droneType!==prevType){
       const t=DRONE_TYPES[droneType];
       qp.setTune(STOCK_TUNES[t.preset]||STOCK_TUNES.whoop65);
-      if(t.cam!=null)setSlider('cam',camSaved!=null?camSaved:t.cam);
+      setSlider('cam',camToFly());
     }
   }finally{applyingType=false;}
   syncBuildUI();
@@ -10155,6 +10516,9 @@ function bfRatesFromLink(st){
 // while no other toast is up (never over a finish card's SHARE).
 // The launch card or a menu is up (body.menu-open).
 function menuUp(){return document.body.classList.contains('menu-open');}
+// The first flight's card (sim-feel.js stepFirstFlight: the keys picture
+// until 2.5 s after the arm): the core's toasts wait it out, as the menu's.
+function ffCardUp(){const e=document.getElementById('firstFlight');return !!e&&e.classList.contains('show');}
 function bfRatesUnpicked(){
   const from=bfRatesFrom();
   return from==='default'?bfRatesDefaultId(bfInputKind()):from==='saved'&&bfRatesSaved.js?'js':null;
@@ -10171,7 +10535,7 @@ function bfRatesNote(){
     if(bfRatesUnpicked()!==what||core.kind!=='bf'){bfRatesToastFor=null;return;}
     // Said once ever: not under another toast, not over the launch card (it
     // would land on Fly and be spent) or a Coach drill's card: in free flight.
-    if(toastEl.style.opacity==='1'||menuUp()||(coach&&coach.isActive())){bfRatesToastTimer=setTimeout(say,700);return;}
+    if(toastEl.style.opacity==='1'||menuUp()||ffCardUp()||(coach&&coach.isActive())){bfRatesToastTimer=setTimeout(say,700);return;}
     toast(what==='js'?BF_RATES_SAVED_TOAST:bfRatesDefaultToast(bfInputKind()),{ms:4000});
     bfRatesToastFor=null;
     try{localStorage.setItem(BF_RATES_TOAST_KEY,what);}catch(e){}
@@ -11579,13 +11943,13 @@ function namedBoardKept(id){
 // the result card's board view (openNamedBoard). Only for the run the reply
 // came for (finishSeq), never for a run that changed physics. fitNamedStrip
 // hides rows where the panel would reach a stick or the key legend.
-function namedStripHtml(id){
+function namedStripHtml(id,tb){
   if(nbLand())return '';
-  const b=namedBoardKept(id);
+  const b=tb||namedBoardKept(id);
   if(!b)return '';
   const cls=classId(currentBuild&&currentBuild.frameMm);
-  const e=b.entries,r=b.rank,count=Math.max(b.count,e.length,r);
-  const mine=r<=e.length?+e[r-1].timeMs:b.timeMs;
+  const e=b.entries,r=b.rank||-9,count=Math.max(b.count,e.length,r);
+  const mine=r<1?0:r<=e.length?+e[r-1].timeMs:b.timeMs;
   const cs=(ms)=>Math.floor(Math.round(+ms)/10);
   // The pilots: k is the row's index (rank k+1). nb: what the row is, for
   // fitNamedStrip (top: a top-3 row not beside the pilot's).
@@ -11656,7 +12020,9 @@ function namedLineHtml(id){
 // above the panel takes every row that can go. Run when the panel is drawn,
 // after a resize has moved the footer and sticks, and
 // on a stick size change: it hides rows, the panel's markup is unchanged
-// (its cached html: a button drawn again every frame cannot be tapped).
+// (its cached html: a button drawn again every frame cannot be tapped). On an
+// upright phone (portOn) the panel stands on THR FLT TWR and grows up: the
+// same rows go, in the same order, until its top is under the toast line.
 function fitNamedStrip(){
   const s=osdLap.querySelector('.nb-strip');
   if(!s)return;
@@ -11664,6 +12030,15 @@ function fitNamedStrip(){
   for(const x of rows)x.hidden=false;
   const top=rows.filter((x)=>x.dataset.nb==='top');
   const order=[top,...['tgt','gap','below','above'].flatMap((k)=>rows.filter((x)=>x.dataset.nb===k).reverse().map((x)=>[x]))].filter((g)=>g.length);
+  if(portOn){
+    const m=document.querySelector('#feelHud .feel-meta').getBoundingClientRect();
+    const lim=(m.height?m.bottom:80)+36;
+    for(const g of order){
+      if(osdLap.getBoundingClientRect().top>=lim)break;
+      for(const x of g)x.hidden=true;
+    }
+    return;
+  }
   const p=osdLap.getBoundingClientRect();
   let lim=innerHeight;
   for(const el of document.querySelectorAll('#touchLayer .vstick,#touchBtns,#legend')){
@@ -12845,7 +13220,9 @@ function bfSpawn(pos,q,opts){
   const sig=bfWorldSig();
   const world=sig!==b.worldSigSent?bfWorld():null;
   b.worldSigSent=sig;
-  core.respawn(pos,q,{freshPack:!!(opts&&opts.freshPack),world});
+  // The fresh-pack rule's own swap keeps a radio's link up (its arm switch
+  // off), so a switch flipped straight back on arms.
+  core.respawn(pos,q,{freshPack:!!(opts&&opts.freshPack),world,keepLink:!!(opts&&opts.auto)});
   if(world)packFlown=false; // a world sent is a configure: a full pack
   core.setMode(flightMode);
   bfSyncMode();
@@ -12996,7 +13373,7 @@ function selectCore(){
   bfDrop3D();
   // Over the launch card (or any menu) the core's own toasts say nothing a
   // pilot needs, and land on its buttons (Fly on a phone): not there.
-  if(!menuUp())toast('LOADING BETAFLIGHT CORE…');
+  if(!menuUp()&&!ffCardUp())toast('LOADING BETAFLIGHT CORE…');
   const v='?v='+SIM_CORE_VERSION;
   const file=(path)=>path.replace(/^.*\//,'');
   b.loading=Promise.all([
@@ -13041,7 +13418,7 @@ function selectCore(){
       // The last toast of the takeover (one toast element): what the pilot
       // needs now. Armed on the js core, that it disarmed; a refused arm while
       // it loaded, that it is ready; otherwise the quad.
-      if(jsArmed||bfArmHeld===type||!menuUp())toast(jsArmed?BF_TOOK_OVER_TOAST:bfArmHeld===type?'BETAFLIGHT READY — ARM AGAIN':'BETAFLIGHT CORE — '+c.quad.toUpperCase());
+      if(jsArmed||bfArmHeld===type||(!menuUp()&&!ffCardUp()))toast(jsArmed?BF_TOOK_OVER_TOAST:bfArmHeld===type?'BETAFLIGHT READY — ARM AGAIN':'BETAFLIGHT CORE — '+c.quad.toUpperCase());
       if(jsArmed)bfSayTookOver();
       if(bfArmHeld===type)bfArmHeld='';
       // Another release's core: that outranks the takeover's toasts.
@@ -13320,6 +13697,7 @@ function loop(now){
   if(tuneFromLaunch){const a=coreArmed();if(a&&!tuneLaunchArmed)tuneFromLaunch=false;tuneLaunchArmed=a;} // armed under the launch card's Tune: closing it flies on
   watchTuneHold(); // before this frame steps: a timed run ends as Tune holds, the thumb wait starts as it closes
   watchHolds();tickResultAskWait();
+  followCam();
   if(looks)looks.tick(now);
   try{
     if(currentMap==='city')tickCityArt(cityWorld,now);
@@ -13385,6 +13763,7 @@ function loop(now){
   }
   syncStickOverlay();
   tickTrickCol();
+  tickPort();
   const live=!replayOn&&!simPaused();
   updateMotorSound(live);
   simAudio.update(live?cs:null);
@@ -13489,8 +13868,8 @@ function openCoachPicker(){
   const close=document.getElementById('layerClose');
   if(close)close.onclick=hideMenuLayer;
 }
-// The short-landscape layout's Coach card: its tips scroll.
-guardPageGestures(document,{allowSelector:'#panel, #startMenu, #menuLayer, #feelPrompt, #calib, textarea, input, select, body.land-touch #coachTips'});
+// A phone's Coach card: its tips scroll on its side, the card and the tutorial upright.
+guardPageGestures(document,{allowSelector:'#panel, #startMenu, #menuLayer, #feelPrompt, #calib, textarea, input, select, body.land-touch #coachTips, body.port-hud #coachHud, body.port-hud #feelTutorial'});
 // The arm hint (feel.updateHud), once a frame. A controller the page arms (a
 // radio or a gamepad, disarmed, 2D) gets why it cannot arm (the connect-time
 // check holding: the throttle, or which stick is off centre; or a throttle
@@ -13594,10 +13973,23 @@ function touchViewport(){
 // radio or pad never see it: every rule starts with body.land-touch, and
 // every script branch reads landOn.
 const LAND_MQ=(()=>{try{return matchMedia('(orientation:landscape) and (max-height:500px)');}catch(e){return null;}})();
+// The upright phone's (portOn, body.port-hud): its block of the stylesheet and
+// placePort. Its sticks are the saved size or the biggest two that fit side by
+// side (portStickPx); the saved size stays for the phone on its side.
+const PORT_MQ=(()=>{try{return matchMedia('(orientation:portrait) and (max-width:500px)');}catch(e){return null;}})();
+function portStickPx(size){return Math.min(Math.round(size),Math.floor((document.documentElement.clientWidth-2*18-24)/2));}
 function syncLandLayout(){
   const on=!!(touchCtl&&touchCtl.enabled&&LAND_MQ&&LAND_MQ.matches);
-  const b=document.body,cl=b.classList,was=landOn;
+  const b=document.body,cl=b.classList,was=landOn,wasPort=portOn;
   landOn=on;
+  portOn=!!(!on&&touchCtl&&touchCtl.enabled&&PORT_MQ&&PORT_MQ.matches);
+  cl.toggle('port-hud',portOn);
+  cl.toggle('port-armed',portArmed);
+  if(portOn)b.style.setProperty('--port-stick',portStickPx(touchCtl.settings.size)+'px');
+  else{
+    for(const v of ['--port-stick','--port-pop','--port-toast','--port-hint'])b.style.removeProperty(v);
+    cl.remove('port-run','port-res','port-free');
+  }
   cl.toggle('land-touch',on);
   if(!on)fsLeave();
   if(on){
@@ -13610,7 +14002,9 @@ function syncLandLayout(){
     cl.remove('land-m1','land-col','land-motors','land-run','land-res','land-free','land-toast-wide');
   }
   placeTrickCol();
-  if(on===was)return;
+  placePort();
+  labelTouchSize();
+  if(on===was&&portOn===wasPort)return;
   // The other layout's markup goes now, paused or not.
   lapOsdHtml=null;
   try{updateOSD();}catch(e){}
@@ -13648,6 +14042,14 @@ function enableTouchLayer(on){
   placeStickOverlay();
   syncInputPick();
 }
+// Tune's stick size as drawn: upright, a size too big for the phone reads the
+// size that fits.
+function labelTouchSize(){
+  const el=document.getElementById('v_touchSize');
+  if(!el||!touchCtl)return;
+  const saved=Math.round(touchCtl.settings.size),px=portOn?portStickPx(saved):saved;
+  el.textContent=px+'px'+(px<saved?' (largest that fits)':'');
+}
 function syncTouchSettingsUI(s){
   const st=s||(touchCtl?touchCtl.settings:loadTouch());
   const set=(id,v)=>{const el=document.getElementById(id);if(el)el.value=v;};
@@ -13659,7 +14061,7 @@ function syncTouchSettingsUI(s){
   const cb=document.getElementById('cbThrSpring');
   if(cb)cb.checked=!!st.thrSpring;
   const lab=(id,t)=>{const el=document.getElementById(id);if(el)el.textContent=t;};
-  lab('v_touchSize',Math.round(st.size)+'px');
+  labelTouchSize();
   lab('v_touchOp',Math.round(st.opacity*100)+'%');
   lab('v_touchDz',st.deadzone.toFixed(2));
   lab('v_touchEx',st.expo.toFixed(2));
@@ -13687,7 +14089,9 @@ touchCtl=createTouchControls({
   settings:loadTouch(),
   threeD,
   onArm(){toggleArm();},
-  onMode(){toggleFlightMode();},
+  // Angle and Acro only, on every quad: one tap either way, and from Horizon
+  // (Tune's) to Acro.
+  onMode(){setFlightMode(threeD?'acro':toggleAcro(qp.flightMode||flightMode));},
   onRespawn(){resetQuad();},
 });
 syncTouchSettingsUI();
@@ -13719,7 +14123,7 @@ addEventListener('resize',()=>{if(touchCtl)touchCtl.syncLandscape(touchViewport(
 addEventListener('orientationchange',()=>{if(touchCtl)touchCtl.syncLandscape(touchViewport());});
 addEventListener('resize',syncLandLayout);
 document.addEventListener('visibilitychange',onVisibility); // a hidden tab is a hold (holdBegins)
-if(LAND_MQ){try{LAND_MQ.addEventListener('change',syncLandLayout);}catch(e){}}
+for(const mq of [LAND_MQ,PORT_MQ]){if(mq){try{mq.addEventListener('change',syncLandLayout);}catch(e){}}}
 if(typeof ResizeObserver==='function'){
   const ro=new ResizeObserver(syncLandRoom);
   for(const id of ['osdBC','osdBR']){const el=document.getElementById(id);if(el)ro.observe(el);}
@@ -13768,8 +14172,8 @@ if(new URLSearchParams(location.search).get('vp')==='1'){
     const v=window.visualViewport;
     vp.textContent=innerWidth+'x'+innerHeight+' @'+(Math.round(devicePixelRatio*1000)/1000)+
       ' · screen '+screen.width+'x'+screen.height+(v?' · vv '+Math.round(v.width)+'x'+Math.round(v.height):'')+
-      '\n'+(landOn?'LAND':'land off')+' · touch '+(touchCtl&&touchCtl.enabled?'on':'off')+
-      (touchCtl?' · stick '+Math.round(touchCtl.settings.size)+' · mode '+touchCtl.settings.mode:'')+
+      '\n'+(landOn?'LAND':portOn?'PORT':'land off')+' · touch '+(touchCtl&&touchCtl.enabled?'on':'off')+
+      (touchCtl?' · stick '+(portOn?portStickPx(touchCtl.settings.size):Math.round(touchCtl.settings.size))+' · mode '+touchCtl.settings.mode:'')+
       ' · '+['land-col','land-motors'].filter(c=>document.body.classList.contains(c)).join(' ');
   };
   let until=0;
@@ -13820,7 +14224,7 @@ function afterFirstRunCard(kind){
   menuEarlyPending=null;
   const first=firstVisitCard;
   firstVisitCard=false;
-  if(first&&kind==='keyboard'&&launchScreenUp()&&(!early||early==='menuFly')){startFreestyle();return;}
+  if(first&&kind==='keyboard'&&!BOOT_LINKED&&(!early||early==='menuFly')){startFreestyle();return;}
   if(early)menuEarlyClick(early);
 }
 feel=createFeel({
@@ -14124,6 +14528,8 @@ function publishTracks(){
   // findTrack: any flyable track by id, the generated ones (daily, weekly) too.
   Object.assign(window._sim,{tracks:()=>builtinTracks.concat(customTracks),findTrack:(id)=>findTrack(id)});
 }
+// The keys spring's headroom to a box above, m (tools/test_sim_kbd_first_page.mjs).
+Object.assign(window._sim,{keysHeadroom:()=>keysHeadroom()});
 // The race offer's state, read only (tools/test_sim_race_offer_page.mjs).
 Object.assign(window._sim,{raceOffer:()=>({airMs:raceOffer.airMs,shows:raceOffer.shows,due:raceOffer.due,shown:!!(raceOfferEl&&!raceOfferEl.hidden),
   shownAt:raceOffer.shownAt,hiddenAt:raceOffer.hiddenAt,track:raceOffer.track,raceStarted:raceOffer.raceStarted,mapRace:(mapRace(currentMap)||{}).id||null,
