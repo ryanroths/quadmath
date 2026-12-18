@@ -2014,7 +2014,7 @@ import {
 import {
   TRICKS_KEY, createTricks, trickLineupText,
   MEDAL_NAMES, medalRank, nextMedal, geoHash, runBoardKey, medalKey, formatScoreFull,
-} from "./sim-tricks.js?v=48be600a9e12";
+} from "./sim-tricks.js?v=39492598e7ba";
 import {
   DAILY_KEY, DAILY_LINE_KEY, BOARD_KEY, SKIN_KEY, SHARE_PREFIX as QM2_PREFIX, DUEL_KIND,
   utcDateId, utcWeekId, dailyTrackFor, weeklyTrackFor, trackFromRetentionId,
@@ -5425,6 +5425,8 @@ function fsRunTick(ms){
   // the same (free flight), for no points.
   const coached=!!(coach&&coach.isActive());
   tricks.setAngleFlight(!coached&&!threeD&&core.kind==='bf'&&fsMode()==='angle');
+  // Acro's free calls (SLIDE RIDE, SLIDE DISARM) only when Acro is what is flown.
+  tricks.setAcroFlight(!coached&&!threeD&&fsMode()==='acro');
   if(!tricks.isActive()||coached)tricks.setNoRun('');
   if(!tricks.isActive())return;
   const st=tricks.runState();
@@ -14337,7 +14339,7 @@ window._tricks=tricks;
 // the file is never fetched.
 try{
   if(new URLSearchParams(location.search).get('tricks')==='debug'){
-    import('./sim-tricks-debug.js?v=cc6155c58ebb').then((m)=>{
+    import('./sim-tricks-debug.js?v=b04179d2d15d').then((m)=>{
       trickDebug=m.createTrickDebug({document,tricks,now:()=>performance.now()*0.001,info:()=>({core:cs.kind,map:currentMap,camDeg:CFG.camDeg})});
       window._trickDebug=trickDebug;
       trickDebug.paint();

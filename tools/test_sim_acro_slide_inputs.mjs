@@ -102,7 +102,12 @@ for (const slide of Object.keys(SLIDES)) {
   });
   test(`slid off the end of the ${slide === 'open' ? 'open slide' : 'tube'} disarmed, re-armed off it: nothing, on ${FULL ? 'every input' : offIns[0]}`, async () => {
     const got = {};
-    for (const input of offIns) { const r = await flyAcro('offEnd', slide, input); got[input] = r.paid.join(' ') || 'nothing'; }
+    for (const input of offIns) {
+      const r = await flyAcro('offEnd', slide, input);
+      assert.ok(r.runBegan && /\.acro\.p\d+\.a\d+$/.test(r.runBegan.key) && !r.runBegan.angle, input + ': an Acro run ' + JSON.stringify(r.runBegan));
+      // Refused for sliding off dead, not paid nothing for never reaching the bed.
+      got[input] = r.paid.join(' ') || (r.slides.some((a) => /off the end disarmed/.test(a.note || '')) ? 'nothing' : why(r));
+    }
     assert.deepEqual(got, Object.fromEntries(offIns.map((i) => [i, 'nothing'])));
   });
 }

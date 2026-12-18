@@ -904,7 +904,70 @@ test('the 65 on the Playground in Acro, on its switches: a slide disarm on the t
       // Off on the tube, slid off its end dead, on again in the air past it.
       const dead = await run(`const W = {}; ${place(-2.5, 4.45, -7.35, Math.PI)} ${disarm('Z()', 2.4, 3.2)} ${res('dis: W.dis,')}`);
       console.log('Acro tube, off the end dead: ' + JSON.stringify(dead));
+      assert.ok(dead.dis.off && dead.dis.dead && dead.run === 'running', 'off on the tube and down it dead, the run live: ' + JSON.stringify(dead));
       assert.deepEqual(dead.rows.filter((r) => r.pts > 0), [], 'nothing: ' + JSON.stringify(dead));
+      assert.ok(dead.rows.some((r) => /off the end disarmed/.test(r.note || '')), 'refused for sliding off the end dead: ' + JSON.stringify(dead.rows));
+    });
+  } finally {
+    await new Promise((res) => server.close(res));
+  }
+});
+
+// SLIDE DISARM in Acro in Easy mode, on the radio's saved arm switch ("use my
+// radio switches" off): Easy arms on the throttle; the switch off on the bed
+// disarms, and on again while the quad is still sliding dead arms at once
+// (tickEasyArmSwitch, ramp-contract rule 1). The tube forward, the open slide
+// backward.
+test('the 65 on the Playground in Acro, Easy mode on its saved arm switch: a slide disarm on the tube and backward on the open slide pay SLIDE DISARM +250', { timeout: 6 * 60 * 1000 }, async (t) => {
+  if (process.env.SKIP_CHROME_BOOT === '1') { t.skip('SKIP_CHROME_BOOT'); return; }
+  const { server, port } = await serveRoot();
+  try {
+    const seed = { ryflyDroneType: 'whoop65', quadmathSimFlightMode: 'acro', [SWITCHES_PREFIX + sanitizeId(TX_ID)]: JSON.stringify(Object.assign({}, OWNER_SWITCHES, { on: false })) };
+    await withChrome(port, { seed, plugged: ['tx'], query: '&map=playground&nocount=1' }, async ({ run }) => {
+      const up = await run(`
+        ${SAMPLED}
+        R.axis(4, 1);
+        R.thr(0);
+        await R.simWait(1200);
+        const held = await R.until(() => (+(s.easy().arm || {}).lowS || 0) >= 1, 12000);
+        R.thr(0.6);
+        const armed = await R.untilSim(() => s.coreState().armed, 2500, 12000);
+        const air = await R.untilSim(() => window._tricks.runState() === 'running' && s.coreState().clearance > 0.5, 3000, 12000);
+        R.thr(0.4);
+        return JSON.stringify({ easy: s.easy().mode, held, armed, air, run: window._tricks.runState(), angle: window._tricks.angleRun(), key: window._tricks.runKey() });`);
+      console.log('Acro in Easy on the arm switch, up: ' + JSON.stringify(up));
+      assert.ok(up.easy && up.armed && up.air && up.angle === false && /\.acro\.p\d+\.a\d+$/.test(up.key), 'an Acro run in Easy mode: ' + JSON.stringify(up));
+      const place = (x, y, z, yaw) => `
+        const X = () => -s.coreState().position.y, Z = () => -s.coreState().position.x;
+        const tr = window._tricks, n0 = tr.acroLog().length, pops = [];
+        let last = ''; (function f() { const p = tr.popBusy() ? tr.popText() : ''; if (p && p !== last) pops.push(p); last = p; if (pops.length < 9) requestAnimationFrame(f); })();
+        ${THR0}
+        s.bfCore().teleport({ x: ${-z}, y: ${-x}, z: ${y} }, { x: 0, y: 0, z: ${Math.sin(yaw / 2)}, w: ${Math.cos(yaw / 2)} });
+        await R.untilSim(() => s.coreState().contactFlags & 4, 1500, 6000);`;
+      const rows = `tr.acroLog().slice(n0).filter((r) => r.kind === 'slide')`;
+      const disarm = (along, at, end) => `
+        const armedBefore = s.coreState().armed, why0 = s.easy().disarmReason;
+        R.axis(4, -1);
+        const off = await R.untilSim(() => !s.coreState().armed, 1000, 6000);
+        const dead = await R.untilSim(() => ${along} > ${at}, 7000, 20000) && !s.coreState().armed;
+        R.axis(4, 1);
+        const on = await R.untilSim(() => s.coreState().armed, 1000, 6000), onBed = !!(s.coreState().contactFlags & 4);
+        await R.untilSim(() => ${along} > ${end}, 4000, 12000);
+        R.thr(0.7); await R.simWait(700); R.thr(0.45); await R.simWait(1200);
+        return JSON.stringify({ dis: { armedBefore, off, dead, on, onBed }, easyOwn: s.easy().disarmReason !== why0, rows: ${rows}, pops, score: tr.runScore(), run: tr.runState() });`;
+
+      const tube = await run(`${place(-2.5, 4.45, -7.35, Math.PI)} ${disarm('Z()', -0.8, 1.6)}`);
+      console.log('Acro Easy tube slide disarm: ' + JSON.stringify(tube));
+      // Armed on the bed until the switch, and Easy made no disarm of its own: the switch did it.
+      assert.ok(tube.dis.armedBefore && tube.dis.off && tube.dis.dead && tube.dis.on && tube.dis.onBed && !tube.easyOwn, 'armed onto the tube, the switch off, down it dead, on again on its bed: ' + JSON.stringify(tube));
+      assert.deepEqual(tube.rows.filter((r) => r.pts > 0).map((r) => [r.sub, r.pts]), [['disarm', 250]], JSON.stringify(tube.rows));
+      assert.ok(tube.pops.includes('SLIDE DISARM +250'), 'popped: ' + JSON.stringify(tube.pops));
+
+      const back = await run(`${place(-0.9, 2.95, -9.0, Math.PI / 2)} ${disarm('X()', 2.6, 3.9)}`);
+      console.log('Acro Easy open slide disarm, backward: ' + JSON.stringify(back));
+      assert.ok(back.dis.armedBefore && back.dis.off && back.dis.dead && back.dis.on && back.dis.onBed && !back.easyOwn, JSON.stringify(back));
+      assert.deepEqual(back.rows.filter((r) => r.pts > 0).map((r) => [r.sub, r.pts]), [['disarm', 250]], JSON.stringify(back));
+      assert.ok(back.pops.includes('SLIDE DISARM +250'), 'popped: ' + JSON.stringify(back.pops));
     });
   } finally {
     await new Promise((res) => server.close(res));

@@ -13,7 +13,7 @@
 import {
   createAngleLine, ANGLE_CORE, ANGLE_OLD_PAY, ANGLE_YAWSPIN_PER_RUN, ANGLE_DT_FALLBACK, ANGLE_SPIN_AGAIN_POP,
   angleRowPop, angleRowName, angleOldPop, angleOldName, angleAgainPop, underNeverBoxes,
-} from './sim-angle-line.js?v=a41b11ee08d1';
+} from './sim-angle-line.js?v=670e90421bc8';
 
 export const TRICKS_KEY = 'quadmathSimTricks';
 // 2 (2026-11-14): a gap no longer scores. Bests saved under an older version
@@ -4230,8 +4230,11 @@ export function createTricks(opts) {
     },
     onAgain: (row) => pushPop(angleAgainPop(row), nowFn(), 0),
   });
+  // Acro flown (setAcroFlight, from the page: not coached, not 3D, the mode actually flown); a caller that
+  // never says reads it as Angle not flown.
+  let acroFlight = null;
   let acroFreeWas = false;
-  const acroFree = () => !angleFlight && active && run.state !== 'running';
+  const acroFree = () => (acroFlight == null ? !angleFlight : acroFlight) && active && run.state !== 'running';
   const acroFreeLine = createAngleLine({
     acro: true,
     free: true,
@@ -4786,6 +4789,7 @@ export function createTricks(opts) {
     // Angle flown on the bf core, run or not; and what starts a run when none
     // is live ('': nothing to say). The page, each step of the core.
     setAngleFlight: (on) => { angleFlight = !!on; },
+    setAcroFlight: (on) => { acroFlight = !!on; },
     setNoRun: (why) => { noRun = why ? String(why) : ''; },
     freeLog: () => freeLine.log(),
     popText: () => popName,

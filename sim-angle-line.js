@@ -937,6 +937,16 @@ export function createAngleLine(opt) {
     pay('slide', key, val - had, t, r.pos, (typ === 'ride' ? 'ridden out ' : typ === 'sit' ? 'sat down ' : 'flown down ') + r.net.toFixed(1) + ' m along, drop ' + drop.toFixed(1) + (r.easyT > 0 ? ', disarmed ' + r.easyT.toFixed(2) + ' s' : '') + (r.exit ? ', exit ' + r.exit.spd.toFixed(1) + ' m/s clr ' + r.exit.clr.toFixed(2) : '') + (had ? ' (upgrade of ' + had + ')' : ''), { sub: typ });
   }
 
+  // o.acro: one disarm on the bed (switch off to on) is one stretch; r.dBedT / r.dBedM keep the best of them,
+  // a long-enough one first, so two short flicks never add up to a Slide Disarm.
+  function closeDisarm(r) {
+    if (!(r.curT > 0)) return;
+    const ok = (T, M) => T >= DISARM_BED_S - 1e-9 && M >= DISARM_BED_M - 1e-9;
+    const cur = ok(r.curT, r.curM), best = ok(r.dBedT, r.dBedM);
+    if ((cur && !best) || (cur === best && r.curT > r.dBedT)) { r.dBedT = r.curT; r.dBedM = r.curM; }
+    r.curT = 0; r.curM = 0;
+  }
+
   // o.acro: the ride's kind (SLIDE DISARM or SLIDE RIDE), held DISARM_HOLD_S for the stay-flying check.
   function finishAcroRide(r, t, running, g, key, drop) {
     if (r.bedT < SLIDE_BED_S) return refuse('slide', key, t, 'not on the bed ' + SLIDE_BED_S + ' s (' + r.bedT.toFixed(2) + ')');
@@ -1157,14 +1167,15 @@ export function createAngleLine(opt) {
     }
     if (onRamp) {
       const g = overG >= 0 ? overG : ((cf & 4) && rampG >= 0 ? rampG : -1);
-      if (!st.ride) st.ride = { g, x0: px, z0: pz, x: px, z: pz, net: 0, armedT: 0, allT: 0, bedT: 0, easyT: 0, offT: 0, offBedT: 0, dBedT: 0, dBedM: 0, lastBed: (cf & 4) ? t : -1e9, armAt: null, failed: '', pos, top0: rampTop, topMin: rampTop, t0: t };
+      if (!st.ride) st.ride = { g, x0: px, z0: pz, x: px, z: pz, net: 0, armedT: 0, allT: 0, bedT: 0, easyT: 0, offT: 0, offBedT: 0, dBedT: 0, dBedM: 0, curT: 0, curM: 0, lastBed: (cf & 4) ? t : -1e9, armAt: null, failed: '', pos, top0: rampTop, topMin: rampTop, t0: t };
       else {
         const r = st.ride;
         if (r.g < 0 && g >= 0) r.g = g;
         const stepM = Math.hypot(px - r.x, pz - r.z);
         if (cf & 4) r.lastBed = t;
         if (!armed && FAILED_OFF[st.disarmBy]) r.failed = st.disarmBy;
-        if (!armed && armedish && (cf & 4)) { r.dBedT += c.dt; r.dBedM += stepM; }   // disarmed on the bed, moving along it
+        if (!armed && armedish && (cf & 4)) { r.curT += c.dt; r.curM += stepM; }   // disarmed on the bed, moving along it
+        if (armed) closeDisarm(r);   // re-armed: that disarm is judged on its own, never added to another
         r.x = px; r.z = pz; r.net = Math.max(r.net, Math.hypot(px - r.x0, pz - r.z0));
         r.allT += c.dt; if (armedish) r.armedT += c.dt; if (!armed && armedish) r.easyT += c.dt;
         if ((cf & 4) && armedish) r.bedT += c.dt;
@@ -1173,6 +1184,7 @@ export function createAngleLine(opt) {
       }
     } else if (st.ride) {
       const r = st.ride; st.ride = null;
+      closeDisarm(r);
       r.exit = { armed, clr: s.clearance != null ? s.clearance : 1, spd };
       if (exitOk && !st.hitC) { r.outOk = true; finishRide(r, t, running); }
       else st.rideEnd = { r, lastOn: Math.max(st.lastRamp, st.lastOver || -1e9) };

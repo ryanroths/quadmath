@@ -244,6 +244,29 @@ test('a slide pays once a run: a second Slide Disarm on it pops SLIDE DISARM AGA
   assert.equal(R.A.total(), 25 + 225 + 250);
 });
 
+// Review 2026-12-18: each disarm on the bed is judged on its own. Two flicks of 0.35 s / 0.7 m each (0.7 s /
+// 1.4 m between them) are a SLIDE RIDE; a short flick then a long-enough disarm is still a SLIDE DISARM.
+function flicks(S, parts) {
+  const R = mk();
+  const top = S.pos(S.from, 0.02);
+  R.hold(top[0], top[1], top[2], 0.3, { cf: 4 });
+  for (const [u0, u1, off] of parts) R.bed(S, u0, u1, 2, off ? { armed: false, by: 'switch' } : {});
+  R.path(S.out, 2, { clearance: 0.5 });
+  R.hold(S.out[2][0], S.out[2][1], S.out[2][2], 1.0, { clearance: 1 });
+  return R;
+}
+test('two short disarms on one pass never add up to a SLIDE DISARM: SLIDE RIDE +25; a short one then a long one is SLIDE DISARM +250', () => {
+  for (const [name, S] of Object.entries(SLIDES)) {
+    const at = (f) => S.from + f;
+    const two = flicks(S, [[S.from, at(1.5)], [at(1.5), at(2.2), true], [at(2.2), at(2.7)], [at(2.7), at(3.4), true], [at(3.4), S.to]]);
+    const rows = slideRows(two.A).filter((r) => r.pts > 0);
+    assert.deepEqual(rows.map((r) => [r.sub, r.pts]), [['ride', 25]], name + ': ' + JSON.stringify(slideRows(two.A)));
+    assert.match(rows[0].note, /too short a disarm/, name);
+    const long = flicks(S, [[S.from, at(1.0)], [at(1.0), at(1.4), true], [at(1.4), at(1.9)], [at(1.9), at(3.4), true], [at(3.4), S.to]]);
+    assert.deepEqual(brief(long.A), [['disarm', 250]], name + ': ' + JSON.stringify(slideRows(long.A)));
+  }
+});
+
 test('free flight: the name pops, for no points; each pass is called', () => {
   const R = flight(SLIDES.open, { mk: { free: true } });
   assert.deepEqual(brief(R.A), [['disarm', 250]], 'the row (the free line logs what it would pay)');
@@ -316,6 +339,22 @@ test('Acro free flight (no run): SLIDE DISARM pops by name, for no points', () =
   E.watch(1.0);
   assert.ok(E.pops.includes('SLIDE DISARM'), JSON.stringify(E.pops));
   assert.equal(E.tr.runScore(), 0);
+});
+
+test('Acro free flight is called only when Acro is flown (setAcroFlight): coached or Angle, nothing pops; each pass is called again', () => {
+  const E = engine('acro', { free: true });
+  E.tr.setAcroFlight(false);
+  E.disarm();
+  E.watch(1.0);
+  assert.deepEqual(E.pops, [], 'Acro not flown: no Acro call');
+  E.tr.setAcroFlight(true);
+  E.disarm();
+  E.watch(1.0);
+  assert.deepEqual(E.pops, ['SLIDE DISARM'], 'called by name: ' + JSON.stringify(E.pops));
+  E.disarm();
+  E.watch(1.0);
+  assert.deepEqual(E.tr.acroFreeLog().filter((r) => r.kind === 'slide').map((r) => r.sub), ['disarm', 'disarm'], 'each free pass called, not AGAIN: ' + JSON.stringify(E.tr.acroFreeLog()));
+  assert.equal(E.tr.runState(), 'idle');
 });
 
 test('the board keys: Acro carries .a<ACRO_SCORE_VER> (Acro bests start empty), Angle .s<SCORE_VER> as before; medal keys have no version', () => {

@@ -567,7 +567,7 @@ bed counts as one on it), nothing else of that line. The rule:
   flight (no run) the name pops for no points.
 
 **Acro score version** (`ACRO_SCORE_VER`, `sim-tricks.js`). An Acro run's
-board key carries `.a<ACRO_SCORE_VER>` (`f.<map>.<track>.<class>.acro.p<PHYS>.a1`),
+board key carries `.a<ACRO_SCORE_VER>` (`f.<map>.<geo>.<class>.acro.p<PHYS>.a1`, `<geo>` the map's collider hash),
 as an Angle key carries `.s<SCORE_VER>`. Slide Disarm went in at `.a1`: Acro
 bests from before it start empty on the new key; the old ones stay in the
 store, unread, never deleted. Angle keys, the medals (`m.<map>.<mode>`, no
