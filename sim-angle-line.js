@@ -522,7 +522,7 @@ export function createAngleLine(opt) {
   const log = [];
   const shaper = createShaper(o.shape || SHAPE);
   const perch = createPerch({ perches: o.perches, start: o.start });
-  let memoCols = null, memoMap = null, memoN = -1, B = null, tags = null, grp = null, bgrp = null, orbC = null, roofed = null, memoGaps = null, chain = null, tubeOf = null, tubeBox = null;
+  let memoCols = null, memoMap = null, memoN = -1, B = null, tags = null, grp = null, bgrp = null, orbC = null, roofed = null, memoGaps = null, chain = null, tubeOf = null, tubeBox = null, tubeVol = null;
   let never = null, gapOver = null, overGapG = null, skimSurf = null, slab = null;
   const st = {};
   let rowId = 0, builds = 0;
@@ -545,7 +545,7 @@ export function createAngleLine(opt) {
     st.under = null; st.underPaid = Object.create(null); st.underN = 0;
     st.skimT = 0; st.skimOff = 0; st.skimCd = 0; st.skimFace = Object.create(null); st.skimN = 0; st.skimHold = null;
     st.ride = null; st.rideEnd = null; st.slidePaid = Object.create(null);
-    st.tubeHold = null; st.tubeBed = Object.create(null); st.tubeSlide = Object.create(null);
+    st.tubeHold = null; st.tubeBed = Object.create(null); st.tubeSlide = Object.create(null); st.tubeX = new Set(); st.tubeXt = -1e9;
     st.orb = new Map(); st.orbHold = null; st.orbPaid = []; st.orbN = 0; st.orbPaidN = 0; st.orbCd = 0; st.orbPaidAt = []; st.skimRamp = 0; st.skimT0 = 0;
     st.lastCrash = -1e9; st.vzH = []; st.wasArmed = false; st.disarmAt = null; st.boxT = []; st.called = Object.create(null); st.hitC = null; st.pv = null; st.lastBrush = -1e9; st.lastRamp = -1e9; st.wasFloor = false; st.lastFloor = -1e9;
     st.t = 0; st.recent = []; st.passes = [];
@@ -616,7 +616,7 @@ export function createAngleLine(opt) {
         if (s.size) gapOver[g.name] = s;
       }
       // The tube: each roofed slide's footprint, and the gap volumes inside it.
-      tubeOf = Object.create(null); tubeBox = new Map();
+      tubeOf = Object.create(null); tubeBox = new Map(); tubeVol = [];
       for (let i = 0; i < B.length; i++) {
         if (tags[i] !== 'rampProxy' || !roofed.has(grp[i])) continue;
         const b = B[i], q = tubeBox.get(grp[i]);
@@ -632,7 +632,13 @@ export function createAngleLine(opt) {
           // ...and under the roof: a slice of the same tube over it (a gate on the roof is not in the tube).
           let roofed1 = false;
           for (let k = 0; k < B.length && !roofed1; k++) { const c = B[k]; if (k !== i && grp[k] === grp[i] && c[1] >= v[4] - OVERLAP_TOL_M && Math.min(v[3], c[3]) - Math.max(v[0], c[0]) > OVERLAP_TOL_M && Math.min(v[5], c[5]) - Math.max(v[2], c[2]) > OVERLAP_TOL_M) roofed1 = true; }
-          if (roofed1) tubeOf[g.name] = grp[i];
+          if (roofed1) {
+            tubeOf[g.name] = grp[i];
+            // The tube inside over this volume: from its bed's top to the roof's underside (the lowest slice over it).
+            let roof = Infinity;
+            for (let k = 0; k < B.length; k++) { const c = B[k]; if (k !== i && grp[k] === grp[i] && c[1] >= v[4] - OVERLAP_TOL_M && Math.min(v[3], c[3]) - Math.max(v[0], c[0]) > OVERLAP_TOL_M && Math.min(v[5], c[5]) - Math.max(v[2], c[2]) > OVERLAP_TOL_M) roof = Math.min(roof, c[1]); }
+            tubeVol.push({ gap: g, x0: v[0], x1: v[3], z0: v[2], z1: v[5], bed: b[4], roof });
+          }
         }
       }
     }
@@ -929,12 +935,14 @@ export function createAngleLine(opt) {
     let inVol = 0;
     if (d.gapFace) for (let i = 0; i < d.gapFace.length; i++) if (d.gapFace[i] !== -1) { inVol = 1; break; }
     // Ramp slice under the quad (Slide).
-    let overG = -1, rampTop = null, rampG = -1;
+    let overG = -1, rampTop = null, rampG = -1, underRoof = false, lowTop = Infinity;
     for (let i = 0; i < B.length; i++) {
       if (tags[i] !== 'rampProxy') continue;
       const b = B[i];
       if (!(px >= b[0] && px <= b[3] && pz >= b[2] && pz <= b[5])) continue;
       if (b[4] <= py + SLIDE_TOP_TOL_M && (rampTop == null || b[4] > rampTop)) { rampTop = b[4]; rampG = grp[i]; }
+      if (b[1] >= py && roofed.has(grp[i])) underRoof = true;   // inside the tube: a slice of it over the quad
+      if (roofed.has(grp[i]) && b[4] < lowTop) lowTop = b[4];   // the tube's bed under the quad
       if (!inVol && !roofed.has(grp[i]) && py - b[4] >= -SLIDE_TOP_TOL_M && py - b[4] <= SLIDE_OVER_M) overG = grp[i];
     }
     const cf = s.contactFlags | 0;
@@ -989,7 +997,21 @@ export function createAngleLine(opt) {
     const armedish = armed || st.disarmBy === 'easy-landed' || (st.offBed && !FAILED_OFF[st.disarmBy]);
 
     // ---- Thread
-    const pv = d.angPassed;
+    let pv = d.angPassed;
+    // The tube (ruled 2026-12-17, never nothing): its gap volumes fill only part of its height (0.15-0.7 m over the
+    // bed), so a pass near the roof or on the bed crossed none. Inside the tube (over its bed, under its roof), each
+    // volume the quad is in on x/z is crossed once a transit, whatever the height.
+    if (!pv && tubeVol && tubeVol.length) {
+      let inTube = false;
+      for (const q of tubeVol) {
+        if (px < q.x0 || px > q.x1 || pz < q.z0 || pz > q.z1 || py < q.bed - 0.05 || py > q.roof) continue;
+        inTube = true;
+        if (!st.tubeX.has(q.gap.name)) { st.tubeX.add(q.gap.name); pv = q.gap; }
+        break;
+      }
+      if (inTube) st.tubeXt = t;
+      else if (st.tubeX.size && t - st.tubeXt > 1.0) st.tubeX.clear();
+    } else if (pv && tubeOf && tubeOf[pv.name] != null) { st.tubeX.add(pv.name); st.tubeXt = t; }
     if (pv && armed && spd >= THREAD_MIN_SPD) {
       const fam = family(pv.name);
       const ch = chain[pv.name] || pv.name;
@@ -1046,7 +1068,12 @@ export function createAngleLine(opt) {
     }
     const groundOk = s.clearance == null || s.clearance > SKIM_GROUND_M;
     const closeNow = armed && !inVol && !nearVol && nearM < SKIM_M && spd >= SKIM_SPD && groundOk && t - lastBox > UNDER_BOX_QUIET_S;
-    const overSlide = rampTop != null || overG >= 0 || t - st.lastRamp <= SLIDE_LATCH_S;
+    // Over a slide that pays the descent: not the tube, whose roof is a surface like any other (2026-12-17: a pass
+    // along it was refused 'over a slide' and paid nothing).
+    // Over the tube's roof (not inside it) no Slide pays, so a close pass there pays; inside the tube, and just
+    // after a ride, a close pass is the same pass as its Slide or gaps, as before.
+    const overRoof = rampTop != null && roofed.has(rampG) && !underRoof && rampTop - lowTop > ROOFED_GAP_M;
+    const overSlide = !overRoof && (rampTop != null || overG >= 0 || t - st.lastRamp <= SLIDE_LATCH_S);
     if (closeNow) { st.skimT += c.dt; st.skimOff = 0; if (!st.skimT0) st.skimT0 = t; if (overSlide) st.skimRamp = 1; }
     else if (st.skimT > 0 || st.skimT0) { st.skimOff += c.dt; if (st.skimOff > SKIM_GRACE_S) { st.skimT = 0; st.skimT0 = 0; st.skimRamp = 0; } }
     if (!st.skimHold && st.skimT >= SKIM_HOLD_S && st.skimCd <= 0) {

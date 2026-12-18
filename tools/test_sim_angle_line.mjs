@@ -1130,8 +1130,9 @@ function tube(R, h, cfAt, v = 3, after = null) {
   for (let i = 1; i <= n; i++) {
     const z = -7.6 + 10.5 * i / n;
     let pass = null;
-    for (const g of tubeVols) { const cz = (g.min.z + g.max.z) / 2 / ws; if ((pz - cz) * (z - cz) <= 0) pass = g; }
     const y = (z <= 2.0 ? tubeBed(z) : 0.24) + h + (z > 2.0 ? (z - 2.0) * 0.5 : 0);
+    // As the page's detector: a volume is passed only inside its height band.
+    for (const g of tubeVols) { const cz = (g.min.z + g.max.z) / 2 / ws; if ((pz - cz) * (z - cz) <= 0 && y >= g.min.y / ws && y <= g.max.y / ws) pass = g; }
     R.step(-2.5, y, z, { spd: v, pass, cf: z <= 2.0 ? cfAt(z) : 0, clearance: z > 2.0 ? 0.5 : h });
     pz = z;
   }
@@ -1183,4 +1184,26 @@ test('a brush then a floor slam within 1 s is a crash dated at the brush (as the
   assert.ok(kept.some((r) => r.kind === 'brush'), JSON.stringify(kept));
   assert.equal(kept.filter((r) => r.kind === 'reset').length, 0, JSON.stringify(kept));
   assert.ok(slam.some((r) => r.kind === 'reset' && /after a brush: a crash/.test(r.note)), JSON.stringify(slam));
+});
+
+test('the tube: a pass near its roof (over the gap volumes) or tapping it still pays (owner 2026-12-17: nothing popped)', () => {
+  // 0.72 m over the bed: above every tube volume's band (0.15-0.7 m), under the roof.
+  const clean = mk(); tube(clean, 0.72, () => 0);
+  const cg = paid(clean.A, 'thread');
+  assert.equal(cg.length, 1, JSON.stringify(clean.A.log()));
+  assert.ok(cg[0].vols >= 10 && cg[0].pts > L.SLIDE_FLY, JSON.stringify(cg));
+  // The same, tapping the roof or bed every 2 m: touch-and-go, the gaps up to SLIDE DOWN.
+  const tap = mk(); tube(tap, 0.72, (z) => ((z + 10) % 2 < 0.3 ? 4 : 0));
+  assert.equal(paid(tap.A).reduce((q, r) => q + r.pts, 0), L.SLIDE_FLY, JSON.stringify(tap.A.log()));
+});
+
+test('a close pass along the tube roof pays: the tube pays no Slide for flying over it', () => {
+  const R = mk();
+  // Along the roof's top, about 0.25 m over it, down the roofed part of the tube (past its open mouth), then up.
+  const n = Math.ceil(5 / (4 * dt));
+  for (let i = 0; i <= n; i++) { const z = -6 + 5 * i / n; R.step(-2.5, tubeBed(z) + 1.2, z, { spd: 4, clearance: 'scan' }); }
+  R.path([[-2.5, tubeBed(-1) + 1.2, -1], [-2.5, 5, -0.5]], 4);
+  R.hold(-2.5, 5, -0.5, 2, { clearance: 2 });
+  assert.equal(paid(R.A, 'skim').length, 1, JSON.stringify(R.A.log()));
+  assert.ok(!R.A.log().some((r) => r.kind === 'skim' && /over a slide/.test(r.note || '')), JSON.stringify(R.A.log()));
 });
