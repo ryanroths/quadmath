@@ -5,7 +5,15 @@
 // (tools/rig_daily.mjs). Every Daily of 14 days and Boards for their weeks
 // flown as the page runs them: one pass, gate 0 to the last gate (the
 // autopilot flies three laps to time each).
-// node --test tools/test_sim_rig_daily.mjs
+//
+// Two sizes. By default (every push, CI's Node job): a sample of the loops
+// (every 23rd, each segment in one at least), each flown and its lap the
+// data's to the millisecond; two Rig days of the 14; the first week's Boards.
+// The full sweep flies every loop (and checks the block sim-retention.js
+// holds against them), every Rig day and every week: about 190 s on CI, so on
+// demand, before a change to the generator, the segments or the autopilot:
+//   node --test tools/test_sim_rig_daily.mjs                 (fast)
+//   SIM_SWEEP=1 node --test tools/test_sim_rig_daily.mjs     (full sweep)
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
@@ -29,6 +37,7 @@ const root = dirname(dirname(fileURLToPath(import.meta.url)));
 const LINKS = loadLinks();
 const days = (from, n) => Array.from({ length: n }, (_, i) => addUtcDays(from, i));
 const m = (v) => v / WS;
+const FULL = process.env.SIM_SWEEP === '1';
 
 test('PHYS_VER and the generator version are unchanged; sim-retention.js still imports nothing, for the Worker', () => {
   assert.equal(PHYS_VER, 9);
@@ -79,7 +88,7 @@ test('the segments are the six Coach drills: every drill gate has a ring in its 
   assert.equal(RIG_SEGMENTS.straight.gates.length, 4);
 });
 
-test('every loop the generator can draw, flown again: two laps, clean, its lap the data\'s to the millisecond', { timeout: 20 * 60 * 1000 }, async () => {
+test((FULL ? 'every loop' : 'a sample of the loops (every 23rd; SIM_SWEEP=1: every loop)') + ' the generator can draw, flown again: two laps, clean, its lap the data\'s to the millisecond', { timeout: 20 * 60 * 1000 }, async () => {
   for (const id of SEGMENT_IDS) {
     assert.deepEqual(RIG_SEGMENTS[id].gates.map((g) => ({ ...g })), chainGates([id]).map(({ x, y, z, ry, size }) => ({ x, y, z, ry, size })), id + ' gates');
     const pad = segmentPad(id);
@@ -93,6 +102,22 @@ test('every loop the generator can draw, flown again: two laps, clean, its lap t
   // lap's extra are the data's to the millisecond (the bf core is
   // deterministic). A loop that is not clean is not in RIG_LOOP_MS, so it is
   // never drawn.
+  if (!FULL) {
+    // A sample, flown as measure flies each (its start segment turned by its index), on a fresh core each.
+    const all = allLoops(), pick = all.map((key, n) => ({ key, n })).filter(({ n }) => n % 23 === 0);
+    assert.deepEqual([...new Set(pick.flatMap(({ key }) => key.split('>')))].sort(), [...SEGMENT_IDS].sort(), 'every segment in the sample');
+    const runs = pick.map(({ key, n }) => { const ids = key.split('>'), turn = n % ids.length; return ids.slice(turn).concat(ids.slice(0, turn)); });
+    const got = {};
+    let extra = 0;
+    await flyCourses(runs.map((ids) => ({ ids, laps: 2 })), LINKS, (k, f) => {
+      const clean = !f.contacts.length && !f.stalled && !f.misses.length && f.laps.length >= 2;
+      got[pick[k].key] = clean ? Math.round(f.laps[1] * 1000) : 'not clean';
+      if (clean) extra = Math.max(extra, f.laps[0] - f.laps[1]);
+    });
+    for (const { key } of pick) assert.equal(got[key], key in RIG_LOOP_MS ? RIG_LOOP_MS[key] : 'not clean', key);
+    assert.ok(extra * 1000 <= RIG_START_MS, 'the first lap\'s extra within RIG_START_MS: ' + extra.toFixed(3));
+    return;
+  }
   const times = await measure(LINKS);
   assert.deepEqual(Object.keys(times.loops), Object.keys(RIG_LOOP_MS));
   assert.equal(times.startMs, RIG_START_MS);
@@ -189,8 +214,8 @@ function lineGhostOf(f, gateCount) {
   return { samples, timeMs: tEnd };
 }
 
-test('the autopilot flies every Daily of the 14 days, three laps each, every lap 20 to 40 s', { timeout: 10 * 60 * 1000 }, async () => {
-  const rig = days(RIG_GEN_DAILY_FROM, 14).filter((x) => dailyMapFor(x) === 'rig');
+test('the autopilot flies ' + (FULL ? 'every Daily of the 14 days' : 'two Rig Dailies of the 14 days (SIM_SWEEP=1: every one)') + ', three laps each, every lap 20 to 40 s', { timeout: 10 * 60 * 1000 }, async () => {
+  const rig = days(RIG_GEN_DAILY_FROM, 14).filter((x) => dailyMapFor(x) === 'rig').slice(0, FULL ? undefined : 2);
   const flights = await flown(rig.map((d) => dailyTrackFor(d).course.split('>')), 3);
   rig.forEach((d, k) => {
     const t = dailyTrackFor(d), f = flights[k];
@@ -203,9 +228,10 @@ test('the autopilot flies every Daily of the 14 days, three laps each, every lap
   });
 });
 
-test('the autopilot flies Boards for the weeks the 14 days reach, and the Worker\'s check takes the runs', { timeout: 10 * 60 * 1000 }, async () => {
+test('the autopilot flies Boards for ' + (FULL ? 'the weeks the 14 days reach' : 'the first week the 14 days reach (SIM_SWEEP=1: every one)') + ', and the Worker\'s check takes the runs', { timeout: 10 * 60 * 1000 }, async () => {
   const weeks = [...new Set(days(RIG_GEN_DAILY_FROM, 14).map((d) => utcWeekId(Date.parse(d))))].filter((w) => w >= RIG_GEN_WEEKLY_FROM);
   assert.ok(weeks.length >= 1);
+  if (!FULL) weeks.length = 1;
   const flights = await flown(weeks.map((w) => weeklyTrackFor(w).course.split('>')), 3);
   weeks.forEach((w, k) => {
     const t = weeklyTrackFor(w), f = flights[k];
