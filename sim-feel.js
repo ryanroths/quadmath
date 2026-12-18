@@ -216,6 +216,7 @@ export const HOTKEYS = Object.freeze([
   { keys: 'H', does: 'Stick HUD', group: 'Camera and sound', legend: true },
   { keys: 'G', does: 'Ghost Replay', group: 'Runs, races and ghosts', legend: true, id: 'legendGhost' },
   { keys: 'K', does: 'Share last run (link)', group: 'Runs, races and ghosts', legend: true },
+  { keys: 'J', does: 'Share last trick (GIF)', group: 'Runs, races and ghosts' },
   { keys: 'C', does: 'Coach / line', group: 'Runs, races and ghosts', legend: true },
   { keys: 'T', does: 'Race this map', group: 'Runs, races and ghosts', legend: true },
   { keys: 'R', does: 'Respawn last gate', group: 'Flying', legend: true },
