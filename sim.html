@@ -1375,6 +1375,7 @@ document.addEventListener('click',function(e){
     <button class="menu-flight" id="menuShare" disabled>Finish a run to share</button>
     <button class="menu-flight" id="menuGhostCodes">Ghost / Duel codes</button>
     <button class="menu-flight" id="menuClip">Clip</button>
+    <button class="menu-flight" id="menuGif" disabled>Fly a trick to share</button>
     <button class="menu-flight" id="menuFreestyleMap">Freestyle this map</button>
     <button class="menu-flight" id="menuGaps" style="display:none">Gaps</button>
     <button class="menu-flight" id="menuGhostRoom">Room</button>
@@ -1821,7 +1822,7 @@ document.addEventListener('click',function(e){
     🔊 <b>M</b> mute &nbsp;<b>N</b> next track &nbsp;<b>1/2/3</b> angle/horizon/acro &nbsp;<b>Space</b> arm<br></span>
     Throttle down 1 s, then up: armed. Down 0.5 s landed: disarmed. Upside down or on its side: full roll or pitch.<br>
     3D (Tune panel): center throttle = zero, below = reverse. Acro only. Not counted on boards.<br>
-    <span class="key-hint"><b>H</b> HUD &nbsp;<b id="kbdGhost">G</b> ghost &nbsp;<b>C</b> coach &nbsp;<b>T</b> race this map<br>
+    <span class="key-hint"><b>H</b> HUD &nbsp;<b id="kbdGhost">G</b> ghost &nbsp;<b>J</b> trick GIF &nbsp;<b>C</b> coach &nbsp;<b>T</b> race this map<br>
     <b>F</b> upside down on bf: sim flip (logged as an assist); else next mode</span>
   </div>
   <button type="button" id="btnFreestyle">FREESTYLE THIS MAP</button>
@@ -1988,7 +1989,7 @@ import {createFeel,applyRatePreset,RATE_PRESETS,loadFloatiness,saveFloatiness,FL
   loadFirstFlight,saveFirstFlight,stepFirstFlight,firstFlightInput,FIRST_FLIGHT_TEXT,FIRST_FLIGHT_KEYS_IMG,FIRST_FLIGHT_KEYS_ALT,FIRST_FLIGHT_PACK_TEXT,
   loadStickOverlay,saveStickOverlay,stickOverlayOn,createStickOverlay,STICK_OVERLAY_PHONE,
   SPEED_UNITS,SPEED_UNITS_KEY,loadSpeedUnits,saveSpeedUnits,speedUnitsOn,speedText,
-  legendHtml,keysCardHtml,SAFARI_RADIO_LINE} from "./sim-feel.js?v=37400bc7e7af";
+  legendHtml,keysCardHtml,SAFARI_RADIO_LINE} from "./sim-feel.js?v=6095b37aeb1b";
 import {LOOK,lookVfov,yawBlurPx,lookShadowProxy,lookEnableKtx2} from "./sim-look.js?v=80d078d46f9c";
 import {
   RATE_TYPES, RATE_TYPE_LABELS, RATE_FIELDS, RATE_SLIDER_RANGES,
@@ -2012,7 +2013,7 @@ import {
   COACH_KEY, createCoach, drillById, roomDoorway,
 } from "./sim-coach.js?v=95ae4e528061";
 import {
-  TRICKS_KEY, createTricks, trickLineupText,
+  TRICKS_KEY, createTricks, trickLineupText, trickName,
   MEDAL_NAMES, medalRank, nextMedal, geoHash, runBoardKey, medalKey, formatScoreFull,
 } from "./sim-tricks.js?v=c081973446bc";
 import {
@@ -2049,6 +2050,7 @@ import {
 import {hasHunt,huntTitle,makeHunt,huntStep,huntTick,huntReset,huntSave,huntCounts,huntComplete,huntList,
   fmtHuntTime,huntShareText,GAP_HUNT_KEY} from "./sim-gap-hunt.js?v=f800e513989a";
 import {finishSprintMedal,sprintMedalLines,sprintMedalRank,SPRINT_MEDAL_NAMES} from "./sim-sprint-medals.js?v=75858570ac15";
+import {gifShareOff,createGifCapture,renderMark,gifMarkText,gifFileName,gifShareEncode} from "./sim-gif.js?v=312005abef7c";
 window._simBooted=true; // tells the watchdog above the module actually executed
 // GLTFLoader is imported dynamically, and only after the first painted frame:
 // kicking the CDN + ~40 GLBs on boot contended with first paint on phones.
@@ -2520,6 +2522,12 @@ const sunDir=new THREE.Vector3();
 // ---------- Renderer ----------
 const canvas=document.getElementById('c');
 const renderer=new THREE.WebGLRenderer({canvas,antialias:!detectMobile(window)});
+// Share last trick (sim-gif.js): the GIF ring off this canvas, made here so
+// the loop, the keys and the menu all see it. ?nogif=1: none (no canvas, no
+// menu entry, J does nothing). gifBusy: an encode running; gifLast: the last
+// GIF made ({clipId, name, blob, info}), shared again without re-encoding.
+let gifCap=null,gifBusy=false,gifLast=null;
+try{if(!gifShareOff(location.search))gifCap=createGifCapture({document,source:renderer.domElement,onClip:()=>syncMenuGif()});}catch(e){gifCap=null;}
 renderer.setPixelRatio(Math.min(devicePixelRatio,detectMobile(window)?1:1.5));
 // Look textures: KTX2 where this GPU has a compressed format; ?ktx2=0 for the WebPs.
 if(new URLSearchParams(location.search).get('ktx2')!=='0')lookEnableKtx2(renderer);
@@ -6348,7 +6356,7 @@ function updateMotorSound(live){
 // muted. On a select these keys do only their own job; any
 // other letter still picks an option. With Ctrl, Cmd or Alt held there is
 // no type-ahead, so the browser's shortcuts (Ctrl+R, Ctrl+F, ...) go through.
-const SIM_KEYS=new Set(['w','a','s','d','1','2','3','h','r','p','m','n','f','g','v','c','l','k']);
+const SIM_KEYS=new Set(['w','a','s','d','1','2','3','h','r','p','m','n','f','g','v','c','l','k','j']);
 // The keys that fly (W A S D, the arrows, Space), with no modifier.
 function flightKey(e){
   if(e.altKey||e.ctrlKey||e.metaKey)return false;
@@ -6474,6 +6482,8 @@ addEventListener('keydown',e=>{
     if(replayOn){stopReplay();return;}
     startReplay();
   }
+  // J: the last trick as a GIF (shareTrickGif; G is the ghost).
+  if(e.key.toLowerCase()==='j'&&!e.repeat&&!e.ctrlKey&&!e.metaKey&&!e.altKey){if(gifCap)shareTrickGif();return;}
   // K: the last finished run's link, as SHARE does (H is the stick HUD).
   if(e.key.toLowerCase()==='k'&&!e.repeat&&!e.ctrlKey&&!e.metaKey&&!e.altKey)shareLine();
   if(e.key.toLowerCase()==='c'){
@@ -8288,6 +8298,8 @@ function toast(m,opts){
 }
 // Tests raise a toast as the sim does (its short-landscape class included).
 Object.assign(window._sim,{toast,feelToast});
+// Share last trick, for tests: the capture (null under ?nogif=1), the last GIF's numbers, and J's action.
+Object.assign(window._sim,{gifCap:()=>gifCap,gifLast:()=>gifLast&&gifLast.info,shareTrickGif});
 // The feel's toasts (sim-feel.js), the FLIPPED / STUCK hint (flipHintText)
 // marked flip-toast: a sentence of what to do, drawn smaller on a phone on
 // its side so it stays in the top rows (not over the stick overlay).
@@ -8578,7 +8590,7 @@ function toggleStartMenu(force){
   if(!next)leftLaunch=true;
   if(looks)looks.setMenuOpen(next);
   else{el.classList.toggle('open',next);document.body.classList.toggle('menu-open',next);}
-  if(next){panel.classList.remove('open');syncMenuSparks();syncMenuShare();syncMenuGaps();
+  if(next){panel.classList.remove('open');syncMenuSparks();syncMenuShare();if(gifCap)gifCap.flush();syncMenuGif();syncMenuGaps();
     // A finish toast's Replay/SHARE (z-index 30) sits over the menu (22) for
     // 5 s and takes its taps (the Pilot name field); the menu has its own SHARE.
     if(toastEl.classList.contains('has-action')){clearTimeout(toastTimer);toastEl.style.opacity=0;toastEl.classList.remove('has-action');}}
@@ -9336,6 +9348,7 @@ function wireLooksUI(){
   on('menuReplay',()=>{hideMenuLayer();startReplay();});
   on('menuShare',()=>{shareLine();});
   on('menuClip',()=>{hideMenuLayer();if(startReplay())recordReplayClip();});
+  on('menuGif',()=>{shareTrickGif();});
   on('menuGhostCodes',()=>{
     hideMenuLayer();toggleStartMenu(false);panel.classList.add('open');syncBuildUI();
     const h=document.getElementById('ghostHead');
@@ -11269,6 +11282,71 @@ async function recordReplayClip(){
   downloadBlob(new Blob(chunks,{type:rec.mimeType||'video/webm'}),'quadmath-replay.webm');
   toast('CLIP SAVED');
 }
+// Share last trick: the menu entry names the trick once a clip is kept
+// (sim-gif.js createGifCapture: 2.5 s before the call to 1 s after).
+function syncMenuGif(){
+  const b=document.getElementById('menuGif');
+  if(!b)return;
+  if(!gifCap){b.hidden=true;return;}
+  const clip=gifCap.clip();
+  b.disabled=!clip;
+  b.textContent=clip?'Share last trick · '+clip.name:'Fly a trick to share';
+}
+// The menu entry and J: encode the clip in the worker (sim-gif-worker.js),
+// the progress on the toast, then share it (a phone) or save it.
+async function shareTrickGif(){
+  if(!gifCap)return;
+  gifCap.flush();
+  const clip=gifCap.clip();
+  if(!clip){toast('FLY A TRICK FIRST');return;}
+  if(gifBusy)return;
+  if(gifLast&&gifLast.clipId===clip.id){gifDeliver(gifLast);return;}
+  if(clip.spent){toast('FLY A TRICK FIRST');return;} // its encode failed: the frames went with it
+  gifBusy=true;
+  toast('MAKING GIF…',{ms:60000});
+  try{
+    try{await document.fonts.load("500 12px 'JetBrains Mono'");}catch(e){}
+    const mark=renderMark(document,gifMarkText(clip.name),clip.w,clip.h);
+    // The clip's frames, handed to the worker (transferred, not copied): as
+    // ImageBitmaps it reads back itself, else as RGBA read here.
+    const bm=typeof createImageBitmap==='function'&&typeof OffscreenCanvas==='function';
+    const frames=await gifCap.takeFrames(bm?{bitmaps:(cv)=>createImageBitmap(cv)}:{});
+    if(!frames)throw new Error('no frames');
+    const r=await gifShareEncode({Worker,url:'./sim-gif-worker.js?v=9358b28cb7a9',frames,w:clip.w,h:clip.h,fps:clip.fps,mark,
+      onProgress:(p)=>toast('MAKING GIF '+Math.round(p*100)+'%',{ms:60000})});
+    gifLast={clipId:clip.id,name:gifFileName(clip.name),trick:clip.name,blob:new Blob([r.bytes],{type:'image/gif'}),
+      info:{bytes:r.bytes.length,w:r.w,h:r.h,fps:r.fps,frames:r.frames,step:r.step,ms:Math.round(r.ms)}};
+    gifDeliver(gifLast);
+  }catch(e){
+    console.warn('trick gif',e);
+    toast('GIF FAILED');
+  }finally{gifBusy=false;}
+}
+// navigator.share with the file on a touch screen that takes files (a
+// phone); anywhere else, a download.
+function gifCanShare(file){
+  try{return !!(navigator.share&&navigator.canShare&&matchMedia('(pointer:coarse)').matches&&navigator.canShare({files:[file]}));}catch(e){return false;}
+}
+function gifSave(g){downloadBlob(g.blob,g.name);toast('SAVED ✓');}
+function gifDeliver(g){
+  const file=new File([g.blob],g.name,{type:'image/gif'});
+  if(!gifCanShare(file)){gifSave(g);return;}
+  // The share sheet needs a fresh tap (the encode outlived the first one's
+  // activation): a card with the GIF and SHARE / SAVE.
+  const url=URL.createObjectURL(g.blob);
+  const share=()=>{
+    navigator.share({files:[file],title:'QuadMath sim · '+g.trick}).then(()=>{hideMenuLayer();toast('SHARED ✓');})
+      .catch((e)=>{if(!e||e.name!=='AbortError')gifSave(g);});
+  };
+  if(!(looks?looks.menuOpen:document.getElementById('startMenu').classList.contains('open')))toggleStartMenu(true);
+  showMenuLayer('<h2>'+escapeHtml(g.trick)+'</h2><img id="gifPreview" alt="" style="display:block;width:100%;max-width:480px;margin:0 auto 10px;border-radius:6px">'+
+    '<button type="button" class="primary" id="gifShareBtn">Share</button><button type="button" id="gifSaveBtn">Save</button><button type="button" id="layerClose">Close</button>');
+  const img=document.getElementById('gifPreview');
+  if(img){img.src=url;img.onload=()=>setTimeout(()=>{try{URL.revokeObjectURL(url);}catch(e){}},0);}
+  const sb=document.getElementById('gifShareBtn');if(sb)sb.onclick=share;
+  const vb=document.getElementById('gifSaveBtn');if(vb)vb.onclick=()=>{hideMenuLayer();gifSave(g);};
+  const cb=document.getElementById('layerClose');if(cb)cb.onclick=()=>hideMenuLayer();
+}
 function demoReplayForShot(mode){
   try{
     const t=findTrack(activeTrackId)||currentTrackObj;
@@ -12972,6 +13050,8 @@ function onTrickSample(){
     if(trickDebug)trickDebug.before(trickSample,dt);
     const trickEv=tricks.step(trickSample,dt);
     if(trickDebug)trickDebug.after(trickSample,dt,trickEv);
+    // Share last trick: a called trick marks the GIF clip (land and disarm bank a combo).
+    if(gifCap&&trickEv&&trickEv!=='land'&&trickEv!=='disarm')gifCap.noteTrick(trickName(trickEv,tricks.lastDir(),tricks.lastLoops()));
   }catch(e){}
 }
 // The run's ghost on the core's samples (stepCore; see ghostTicksRan): at the
@@ -13834,6 +13914,9 @@ function loop(now){
   if(yv)yv.visible=false;
   try{if(c)c.render();else renderer.render(scene,camera);}
   finally{if(yv)yv.visible=true;}
+  // Share last trick: the frame into the GIF ring, in the render's own task
+  // (the canvas still holds it). Not under the menu or the launch card.
+  if(gifCap&&!document.body.classList.contains('menu-open'))gifCap.afterRender();
 }
 requestAnimationFrame(loop);
 looksReady.then(function(l){
