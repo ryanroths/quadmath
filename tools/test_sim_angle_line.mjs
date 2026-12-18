@@ -1009,22 +1009,29 @@ test('a disarm down and still keeps the flow whoever did it; a crash, stuck or t
   }
 });
 
-test('Slide: disarmed on the bed it came down on, the ride pays; disarmed in the air over it, or by Easy\'s crash or stuck, it does not', () => {
+test('Slide: disarmed on the bed it came down on (or in the air over it, on the bed within OFF_PEND_S), the ride pays; disarmed in the air longer, or by Easy\'s crash or stuck, it does not', () => {
   const BED = [[-0.9, 2.86, -9], [0.9, 1.76, -9], [2.1, 1.2, -9], [3.3, 0.74, -9], [4.1, 0.53, -9]];
-  const ride = (by, touch) => {
+  // air: seconds disarmed over the bed before the first contact (0 = disarmed on the bed).
+  const ride = (by, touch, air = 0.6) => {
     const R = mk();
     R.hold(-0.9, touch ? 2.86 : 3.4, -9, 0.4, { cf: touch ? 4 : 0 });
-    if (!touch) R.hold(-0.9, 3.4, -9, 0.4, { armed: false, by });
+    if (!touch) R.hold(-0.9, 3.4, -9, air, { armed: false, by });
     R.path(BED, 2, { cf: 4, armed: false, by });
     R.path([[4.1, 0.53, -9], [5.6, 1.1, -9], [8.5, 1.5, -9]], 2);
     return R.A.log().filter((r) => r.kind === 'slide').map((r) => [r.sub || r.note, r.pts]);
   };
   for (const by of ['', 'button', 'switch', 'easy-landed']) assert.deepEqual(ride(by, true), [['ride', 60]], by || 'a radio');
   for (const by of ['easy-crash', 'easy-stuck', 'pond']) assert.deepEqual(ride(by, true), [['dead ride (disarmed off the slide)', 0]], by);
-  for (const by of ['', 'button', 'switch']) assert.deepEqual(ride(by, false), [['dead ride (disarmed off the slide)', 0]], (by || 'a radio') + ', in the air');
-  // In a bounce, 0.2 s off the bed: in the air too, and the flow goes with it.
+  for (const by of ['', 'button', 'switch']) assert.deepEqual(ride(by, false), [['dead ride (disarmed off the slide)', 0]], (by || 'a radio') + ', in the air 0.6 s');
+  // Owner's TX16S flights 2026-12-18: the switch landed 20 ms and 240 ms before the bed's first contact. Both pay,
+  // and the flow holds (no 'disarm' reset).
+  for (const air of [0.02, 0.24, 0.45]) {
+    for (const by of ['', 'switch']) assert.deepEqual(ride(by, false, air), [['ride', 60]], (by || 'a radio') + ', off ' + air + ' s before the bed');
+  }
+  for (const by of ['easy-crash', 'easy-stuck']) assert.deepEqual(ride(by, false, 0.1), [['dead ride (disarmed off the slide)', 0]], by + ', in the air');
+  // In a bounce off the bed with no landing back on it: the flow goes with it (once OFF_PEND_S has passed).
   const R = mk();
-  R.hold(-0.9, 2.86, -9, 0.4, { cf: 4 }); R.hold(-0.9, 3.1, -9, 0.2); R.hold(-0.9, 3.1, -9, 0.15, { armed: false });
+  R.hold(-0.9, 2.86, -9, 0.4, { cf: 4 }); R.hold(-0.9, 3.1, -9, 0.2); R.hold(-0.9, 3.1, -9, 0.7, { armed: false });
   assert.deepEqual(R.A.log().filter((r) => r.kind === 'reset').map((r) => r.key), ['disarm button']);
 });
 

@@ -159,6 +159,7 @@ export const FLOOR_VZ = -2.5;                      // a new floor contact at vz 
 export const DISARM_WAIT_S = 0.1, PERCH_DISARM_GRACE_S = 2;
 export const DOWN_SPD = 0.3;                       // m/s: a disarm in contact, slower than this, is a landing's: it keeps the flow, as Easy's own does
 export const DOWN_UP_Z = 0.5;                      // and no more than 60 degrees over (Easy's crash line, sim-feel.js EASY_TURTLE_UP_Z)
+export const OFF_PEND_S = 0.5;                     // a disarm in the air over a slide, then on its bed this soon, still disarmed: a disarm on the bed
 export const OFF_BED_S = 0.05;                     // a disarm on the bed is in contact with it (the contact holds all the way down): not one in a bounce
 export const FAILED_OFF = Object.freeze({ 'easy-stuck': 1, 'easy-crash': 1, 'easy-turtle': 1, pond: 1 });   // disarms that end the flow and a ride, wherever they come
 export const FREE_LOG_ROWS = 60;                   // free flight keeps its last rows only: it has no end
@@ -549,7 +550,7 @@ export function createAngleLine(opt) {
     st.orb = new Map(); st.orbHold = null; st.orbPaid = []; st.orbN = 0; st.orbPaidN = 0; st.orbCd = 0; st.orbPaidAt = []; st.skimRamp = 0; st.skimT0 = 0;
     st.lastCrash = -1e9; st.vzH = []; st.wasArmed = false; st.disarmAt = null; st.boxT = []; st.called = Object.create(null); st.hitC = null; st.pv = null; st.lastBrush = -1e9; st.lastRamp = -1e9; st.wasFloor = false; st.lastFloor = -1e9;
     st.t = 0; st.recent = []; st.passes = [];
-    st.disarmBy = ''; st.offBed = false; st.offDown = false; st.total = 0; st.on = true;
+    st.disarmBy = ''; st.offBed = false; st.offDown = false; st.offPend = null; st.total = 0; st.on = true;
     perch.reset(); shaper.reset();
     log.length = 0;
   }
@@ -983,14 +984,22 @@ export function createAngleLine(opt) {
       const up = 1 - 2 * ((s.qx || 0) ** 2 + (s.qy || 0) ** 2) >= DOWN_UP_Z;   // not tipped over: that is no landing
       st.offBed = up && t - st.lastRamp <= OFF_BED_S;                 // off on a slide's bed
       st.offDown = st.offBed || (up && cf !== 0 && spd < DOWN_SPD);   // or down and still
+      // Owner's TX16S flights 2026-12-18: a switch flipped as the quad drops onto the bed lands either side of the
+      // first contact (20-240 ms before it on 2 of 4). Off over a slide, then on its bed within OFF_PEND_S: the same.
+      st.offPend = !st.offBed && up && !FAILED_OFF[st.disarmBy] && rampTop != null && py - rampTop <= SLIDE_OVER_M ? t : null;
     }
-    if (st.disarmAt != null && t - st.disarmAt >= DISARM_WAIT_S) {
+    if (st.offPend != null && !s.armed) {
+      const up = 1 - 2 * ((s.qx || 0) ** 2 + (s.qy || 0) ** 2) >= DOWN_UP_Z;
+      if ((cf & 4) && rampG >= 0 && up) { st.offBed = true; st.offDown = true; st.offPend = null; }
+      else if (t - st.offPend > OFF_PEND_S) st.offPend = null;
+    }
+    if (st.disarmAt != null && t - st.disarmAt >= DISARM_WAIT_S && st.offPend == null) {
       const by = st.disarmBy || '';
       st.disarmAt = null;
       if (FAILED_OFF[by]) flowReset(t, by);
       else if (!perch.settling() && t - perch.lastPerch() > PERCH_DISARM_GRACE_S && by !== 'easy-landed' && !st.offDown) flowReset(t, 'disarm ' + (by || 'button'));
     }
-    if (s.armed) { st.disarmBy = ''; st.disarmAt = null; st.offBed = false; st.offDown = false; }
+    if (s.armed) { st.disarmBy = ''; st.disarmAt = null; st.offBed = false; st.offDown = false; st.offPend = null; }
     st.wasArmed = !!s.armed;
     const armed = !!s.armed;
     // Disarmed on the bed it came down on armed, whoever did it (Easy's landing, the ARM tap, a radio's switch): still its ride.

@@ -13,7 +13,7 @@
 import {
   createAngleLine, ANGLE_CORE, ANGLE_OLD_PAY, ANGLE_YAWSPIN_PER_RUN, ANGLE_DT_FALLBACK, ANGLE_SPIN_AGAIN_POP,
   angleRowPop, angleRowName, angleOldPop, angleOldName, angleAgainPop, underNeverBoxes,
-} from './sim-angle-line.js?v=a8547bd5ab11';
+} from './sim-angle-line.js?v=0cbcea848d2e';
 
 export const TRICKS_KEY = 'quadmathSimTricks';
 // 2 (2026-11-14): a gap no longer scores. Bests saved under an older version
