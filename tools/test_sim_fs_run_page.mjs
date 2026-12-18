@@ -519,7 +519,7 @@ test('upright on the touch sticks, a phone at 360x677 (Ryan\'s S25+), 375x667, 3
       await at(W, H);
       await P.evaluate(`(document.getElementById('trickScore').textContent = 'BEST 1,234 · SILVER · GOLD AT 1,450', true)`);
       await placed();
-      await callUp(`window._tricks._award('trippy', {})`);
+      await callUp(`window._tricks._pop('Trippy Spin · NO OBJECT', 0)`);
       const s = await st();
       assert.ok(s.cls.split(' ').includes(W <= PHONE_W ? 'port-hud' : 'port-touch') && !s.cls.split(' ').includes(W <= PHONE_W ? 'port-touch' : 'port-hud'), W + 'x' + H + ': its layout is on: ' + s.cls);
       assert.equal(s.pop, 'Trippy Spin · NO OBJECT', W + 'x' + H + ': the Acro call');

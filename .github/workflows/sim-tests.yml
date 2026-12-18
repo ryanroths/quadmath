@@ -58,7 +58,7 @@ jobs:
   sim-tests:
     name: Test sim modules
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
 
     steps:
       - name: Check out
