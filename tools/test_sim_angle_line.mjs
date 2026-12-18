@@ -1049,10 +1049,10 @@ test('it is registered as sim-tricks.js is: imported by it, stamped, published',
   assert.match(read('scripts/ci/stamp_asset_cache.py'), /"sim-angle-line\.js",/);
 });
 
-test('the Angle board key carries SCORE_VER; Acro keys do not', () => {
+test('the Angle board key carries SCORE_VER; Acro keys carry ACRO_SCORE_VER', () => {
   assert.equal(T.SCORE_VER, 1);
   assert.equal(T.runBoardKey('bando', '0a0b0c0d', 75, 'angle', 9), 'f.bando.0a0b0c0d.75.angle.p9.s1');
-  assert.equal(T.runBoardKey('bando', '0a0b0c0d', 75, 'acro', 9), 'f.bando.0a0b0c0d.75.acro.p9');
+  assert.equal(T.runBoardKey('bando', '0a0b0c0d', 75, 'acro', 9), 'f.bando.0a0b0c0d.75.acro.p9.a1');
   const s = T.emptyStore();
   assert.equal(T.recordRun(s, T.runBoardKey('playground', 'deadbeef', 65, 'angle', 9), 130), true, 'a key the store keeps');
   assert.deepEqual({ playground: [...T.medalLines('playground', 'angle')], rig: [...T.medalLines('rig', 'angle')], depot: [...T.medalLines('depot', 'angle')], house: [...T.medalLines('house', 'angle')], bando: [...T.medalLines('bando', 'angle')] },

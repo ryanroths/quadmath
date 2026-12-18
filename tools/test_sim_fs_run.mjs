@@ -33,7 +33,7 @@ import { auxMode } from '../sim-core-adapter.js';
 import * as T from '../sim-tricks.js';
 import {
   createTricks, MEDAL_LINES, MEDAL_NAMES, medalLines, medalRank, nextMedal, geoHash, runBoardKey, medalKey, runClock,
-  RUN_S, runBest, recordRun, medalFor, recordMedal, emptyStore, mapIsIndoor, SCORE_VER,
+  RUN_S, runBest, recordRun, medalFor, recordMedal, emptyStore, mapIsIndoor, SCORE_VER, ACRO_SCORE_VER,
 } from '../sim-tricks.js';
 import { throttleSafeToArm } from '../sim-3d.js';
 
@@ -116,8 +116,10 @@ test('board and medal keys: store keys; the board moves with map, geometry, clas
   assert.equal(SCORE_VER, 1);
   assert.equal(k, 'f.playground.deadbeef.85.angle.p8.s1');
   assert.equal(runBoardKey('playground', 'deadbeef', 65, 'angle', 9), 'f.playground.deadbeef.65.angle.p9.s1');
-  assert.equal(runBoardKey('playground', 'deadbeef', 65, 'acro', 9), 'f.playground.deadbeef.65.acro.p9', 'Acro keys unchanged');
-  assert.equal(runBoardKey('rig', '0a0b0c0d', 65, 'horizon', 9), 'f.rig.0a0b0c0d.65.acro.p9', 'anything but Angle is Acro');
+  // ACRO_SCORE_VER 1 (SLIDE DISARM / SLIDE RIDE, 2026-12-18) on the Acro key only: Acro bests start empty.
+  assert.equal(ACRO_SCORE_VER, 1);
+  assert.equal(runBoardKey('playground', 'deadbeef', 65, 'acro', 9), 'f.playground.deadbeef.65.acro.p9.a1');
+  assert.equal(runBoardKey('rig', '0a0b0c0d', 65, 'horizon', 9), 'f.rig.0a0b0c0d.65.acro.p9.a1', 'anything but Angle is Acro');
   assert.equal(medalKey('depot', 'angle'), 'm.depot.angle');
   assert.equal(medalKey('depot', 'acro'), 'm.depot.acro');
   const s = emptyStore();
@@ -514,7 +516,7 @@ test('sim.html: an Angle run begins on the bf core only, with the Angle line; no
   p.fsRunTick(16);
   assert.equal(p.tricks.runState(), 'running', 'js core, Acro: a run');
   assert.equal(p.tricks.angleRun(), false);
-  assert.match(p.tricks.runKey(), /\.acro\.p8$/);
+  assert.match(p.tricks.runKey(), /\.acro\.p8\.a\d+$/);
 });
 
 // Rulings 2026-12-13 (1): a flight-mode switch mid-run voids the run, both
@@ -550,7 +552,7 @@ for (const [from, to, core] of [['angle', 'acro', 'bf'], ['acro', 'angle', 'bf']
     p.page.air = false; step(600);
     p.page.air = true; step(16);
     assert.equal(p.tricks.runState(), fresh ? 'running' : 'idle', fresh ? 'a fresh run after a landing' : 'js core, Angle: no run');
-    if (fresh) assert.match(p.tricks.runKey(), to === 'angle' ? /\.angle\.p8\.s\d+$/ : /\.acro\.p8$/);
+    if (fresh) assert.match(p.tricks.runKey(), to === 'angle' ? /\.angle\.p8\.s\d+$/ : /\.acro\.p8\.a\d+$/);
     assert.equal(p.tricks.runBest(key0), 0, 'nothing on its own board');
     if (fresh) assert.equal(p.tricks.runBest(p.tricks.runKey()), 0, 'nothing on the new board');
     assert.equal(p.tricks.runScore(), 0);
