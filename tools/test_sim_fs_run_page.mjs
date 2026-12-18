@@ -740,11 +740,21 @@ test('a trick\'s name is at full strength in the first frame it shows, never aft
     const quiet = `(() => { const n = document.getElementById('trickPop'), m = document.getElementById('trickMul'); return document.getElementById('trickHud').classList.contains('on') && !n.classList.contains('show') && +getComputedStyle(n).opacity === 0 && !m.textContent; })()`;
     for (const [W, H] of [[360, 677], [812, 375], [768, 1024]]) {
       await P.resize(W, H);
-      for (const [kind, call, name, mul] of [
-        ['FLOW', `window._tricks._pop('DOUBLE GAP +120', 1.6)`, 'DOUBLE GAP +120', /^FLOW ×1\.6$/],
-        ['the Acro combo', `window._tricks._award('roll', {})`, 'Roll', /^×\d/],
+      for (const [kind, call, name, mul, mode] of [
+        ['FLOW', `window._tricks._pop('DOUBLE GAP +120', 1.6)`, 'DOUBLE GAP +120', /^FLOW ×1\.6$/, 'ANGLE'],
+        // In Acro: with no run live, Angle calls a trick by name alone (#443).
+        ['the Acro combo', `window._tricks._award('roll', {})`, 'Roll', /^×\d/, 'ACRO'],
       ]) {
-        await P.until(quiet, 30000, 'no call up');
+        await P.until(`(document.getElementById('touchMode').textContent === '${mode}' || document.getElementById('touchMode').click(), document.getElementById('touchMode').textContent === '${mode}')`, 5000, mode);
+        await P.frames(3);
+        try { await P.until(quiet, 30000, 'no call up'); } catch (e) {
+          // What is still up, and whether the sim clock moved (a live combo
+          // banks on sim time, not on the page's).
+          const was = await P.evaluate(`JSON.stringify((() => { const n = document.getElementById('trickPop'), m = document.getElementById('trickMul'); const a = window._tricks.simTime(); return { hud: document.getElementById('trickHud').className, pop: [n.className, getComputedStyle(n).opacity, n.textContent], mul: [m.className, m.textContent], simT: a, ff: document.getElementById('firstFlight').className }; })())`);
+          await P.frames(30);
+          const now = await P.evaluate(`window._tricks.simTime()`);
+          throw new Error(`${kind} ${W}x${H}: ${e.message}; trick HUD ${was}, sim time ${now} after 30 frames`);
+        }
         const r = JSON.parse(await P.evaluate(`window.__first(() => { ${call}; })`));
         t.diagnostic(`${kind} ${W}x${H} ${JSON.stringify(r)}`);
         assert.ok(r.before === 0 && r.name.startsWith(name) && mul.test(r.mul), `${kind} ${W}x${H}: the first call after a gap ${JSON.stringify(r)}`);
