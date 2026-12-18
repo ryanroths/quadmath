@@ -2046,7 +2046,7 @@ import {
 import {hasHunt,huntTitle,makeHunt,huntStep,huntTick,huntReset,huntSave,huntCounts,huntComplete,huntList,
   fmtHuntTime,huntShareText,GAP_HUNT_KEY} from "./sim-gap-hunt.js?v=f800e513989a";
 import {finishSprintMedal,sprintMedalLines,sprintMedalRank,SPRINT_MEDAL_NAMES} from "./sim-sprint-medals.js?v=75858570ac15";
-import {gifShareOff,createGifCapture,renderMark,gifMarkText,gifFileName,gifShareEncode} from "./sim-gif.js?v=f67214dacf76";
+import {gifShareOff,createGifCapture,renderMark,gifMarkText,gifFileName,gifShareEncode} from "./sim-gif.js?v=312005abef7c";
 window._simBooted=true; // tells the watchdog above the module actually executed
 // GLTFLoader is imported dynamically, and only after the first painted frame:
 // kicking the CDN + ~40 GLBs on boot contended with first paint on phones.
@@ -11260,12 +11260,18 @@ async function shareTrickGif(){
   if(!clip){toast('FLY A TRICK FIRST');return;}
   if(gifBusy)return;
   if(gifLast&&gifLast.clipId===clip.id){gifDeliver(gifLast);return;}
+  if(clip.spent){toast('FLY A TRICK FIRST');return;} // its encode failed: the frames went with it
   gifBusy=true;
   toast('MAKING GIF…',{ms:60000});
   try{
     try{await document.fonts.load("500 12px 'JetBrains Mono'");}catch(e){}
     const mark=renderMark(document,gifMarkText(clip.name),clip.w,clip.h);
-    const r=await gifShareEncode({Worker,url:'./sim-gif-worker.js?v=9231e686ed07',clip,mark,
+    // The clip's frames, handed to the worker (transferred, not copied): as
+    // ImageBitmaps it reads back itself, else as RGBA read here.
+    const bm=typeof createImageBitmap==='function'&&typeof OffscreenCanvas==='function';
+    const frames=await gifCap.takeFrames(bm?{bitmaps:(cv)=>createImageBitmap(cv)}:{});
+    if(!frames)throw new Error('no frames');
+    const r=await gifShareEncode({Worker,url:'./sim-gif-worker.js?v=9358b28cb7a9',frames,w:clip.w,h:clip.h,fps:clip.fps,mark,
       onProgress:(p)=>toast('MAKING GIF '+Math.round(p*100)+'%',{ms:60000})});
     gifLast={clipId:clip.id,name:gifFileName(clip.name),trick:clip.name,blob:new Blob([r.bytes],{type:'image/gif'}),
       info:{bytes:r.bytes.length,w:r.w,h:r.h,fps:r.fps,frames:r.frames,step:r.step,ms:Math.round(r.ms)}};

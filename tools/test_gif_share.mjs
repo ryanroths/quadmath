@@ -16,7 +16,7 @@ import {
   encodeClip, encodeGif, pickFrames, scaleRGBA, blendMark, GIF_MAX_BYTES, GIF_LADDER,
 } from '../sim-gif-encode.js';
 import {
-  clipFrames, gifFileName, gifSize, gifShareOff, gifMarkText, GIF_FPS, GIF_W, GIF_PRE_S, GIF_POST_S, GIF_RING_S,
+  clipFrames, gifFileName, gifSize, gifShareOff, gifMarkText, createGifCapture, GIF_FPS, GIF_W, GIF_PRE_S, GIF_POST_S, GIF_RING_S,
 } from '../sim-gif.js';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -171,6 +171,75 @@ test('the clip window, file name, capture size and the kill switch', () => {
   assert.deepEqual(gifSize(390, 844), { w: 222, h: 480 }, 'a portrait phone: 480 tall at most');
   assert.equal(gifShareOff('?nogif=1'), true);
   assert.equal(gifShareOff('?map=rig'), false);
+});
+
+// A canvas stand-in: drawImage stamps the canvas with the source's frame
+// number; getImageData returns it in the first byte (and the next three), so
+// a clip shows which capture each frame came from.
+function fakeDoc() {
+  const made = [];
+  return {
+    made,
+    createElement() {
+      const c = { width: 0, height: 0, stamp: -1 };
+      c.getContext = () => ({
+        drawImage(src) { c.stamp = src.frame; },
+        getImageData(x, y, w, h) { const d = new Uint8ClampedArray(w * h * 4); d[0] = c.stamp & 255; d[1] = (c.stamp >> 8) & 255; return { data: d }; },
+      });
+      made.push(c);
+      return c;
+    },
+  };
+}
+
+test('the capture: 15 fps ring of 4 s, a clip of 2.5 s + 1 s kept apart from it, its canvases never reused', async () => {
+  const doc = fakeDoc();
+  const src = { width: 1920, height: 1080, frame: 0 };
+  let t = 0;
+  let clips = 0;
+  const cap = createGifCapture({ document: doc, source: src, now: () => t, onClip: () => clips++ });
+  const frameAt = new Map(); // the source's frame number -> its time
+  const run = (ms) => { for (const end = t + ms; t < end; t += 1000 / 60) { src.frame++; frameAt.set(src.frame, t); cap.afterRender(); } };
+  const timesOf = (bufs) => bufs.map((b) => { const d = new Uint8ClampedArray(b); return frameAt.get(d[0] | (d[1] << 8)); });
+  run(6000);
+  assert.deepEqual(cap.size(), { w: 480, h: 270 });
+  assert.ok(cap.ringLength() >= 59 && cap.ringLength() <= 61, '4 s at 15 fps: ' + cap.ringLength());
+  cap.noteTrick('Barani');
+  run(500);
+  assert.equal(cap.clip(), null, 'not before the second after');
+  run(600);
+  const c = cap.clip();
+  assert.ok(c && c.name === 'Barani' && clips === 1);
+  assert.ok(c.n >= 52 && c.n <= 54, '3.5 s at 15 fps: ' + c.n);
+  // A second trick at once: its clip shares canvases with the first's.
+  const call2 = t;
+  cap.noteTrick('Trippy Spin');
+  run(1100);
+  const c2 = cap.clip();
+  assert.ok(c2 !== c && c2.name === 'Trippy Spin' && clips === 2);
+  // Long after: the ring has turned over twice; the clip's canvases were kept.
+  const made0 = doc.made.length;
+  run(9000);
+  assert.ok(doc.made.length - made0 <= c2.n + 2, 'the ring makes new canvases only for those the clip holds: ' + (doc.made.length - made0) + ' new');
+  const f = await cap.takeFrames();
+  assert.equal(f.rgba.length, c2.n);
+  assert.equal(await cap.takeFrames(), null, 'once');
+  assert.ok(c2.spent);
+  // Every frame is the capture of its own moment, in order, in the window.
+  const times = timesOf(f.rgba);
+  for (let i = 1; i < times.length; i++) assert.ok(times[i] > times[i - 1], 'in order: ' + times.slice(0, 5).map(Math.round));
+  assert.ok(times[0] >= call2 - GIF_PRE_S * 1000 - 1 && times[times.length - 1] <= call2 + GIF_POST_S * 1000 + 1, 'inside the window');
+  // Its canvases go back to the ring's pool once handed over.
+  const made1 = doc.made.length;
+  run(9000);
+  assert.equal(doc.made.length, made1, 'no new canvas once the clip is taken');
+  // bitmaps: the hook is called once a frame; nothing read back here.
+  cap.noteTrick('Dive');
+  run(1100);
+  let calls = 0;
+  const g = await cap.takeFrames({ bitmaps: async (cv) => { calls++; return { stamp: cv.stamp }; } });
+  assert.equal(g.bitmaps.length, cap.clip().n);
+  assert.equal(calls, cap.clip().n);
 });
 
 test('the page: menu entry, J, the render and trick hooks; the detector untouched', () => {

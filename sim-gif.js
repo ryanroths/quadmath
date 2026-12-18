@@ -76,13 +76,28 @@ export function renderMark(document, text, w, h) {
 
 // The ring. afterRender() right after the frame's render (same task, so the
 // WebGL canvas still holds the frame: no preserveDrawingBuffer); every
-// 1000/GIF_FPS ms it draws the canvas into a small 2D canvas and keeps its
-// ImageData, the last GIF_RING_S seconds of them. noteTrick(name) marks a
-// trick; GIF_POST_S later (or at flush()) the frames around it become the
-// clip, kept apart from the ring, so it outlives the ring's 4 s.
+// 1000/GIF_FPS ms it draws the canvas into a small 2D canvas of its own and
+// keeps the last GIF_RING_S seconds of them. A GPU copy, never read back on
+// the frame loop: about 0.2 ms, where drawImage + getImageData each capture
+// cost 2.5 ms, and a read back of a kept canvas 0.5 to 7 ms (it waits on the
+// GPU). noteTrick(name) marks a trick; GIF_POST_S later (or at flush()) the
+// canvases around it become the clip, kept apart from the ring so it outlives
+// the ring's 4 s. takeFrames() hands them over once: as ImageBitmaps (read
+// back in the worker, off the page's thread) or, without them, as RGBA.
 export function createGifCapture({ document, source, now = () => performance.now(), onClip = null }) {
-  const cv = document.createElement('canvas');
-  const ctx = cv.getContext('2d', { willReadFrequently: true, alpha: false });
+  const pool = [];
+  // A canvas: inRing while the ring holds it, held while a clip keeps it.
+  const slot = (w, h) => {
+    let c = pool.pop();
+    if (!c || c.width !== w || c.height !== h) {
+      c = document.createElement('canvas');
+      c.width = w; c.height = h;
+      c.g = c.getContext('2d', { alpha: false });
+    }
+    c.inRing = true; c.held = 0;
+    return c;
+  };
+  const release = (c) => { if (!c.inRing && !c.held) pool.push(c); };
   const interval = 1000 / GIF_FPS;
   let frames = [];
   let size = { w: 0, h: 0 };
@@ -92,12 +107,20 @@ export function createGifCapture({ document, source, now = () => performance.now
   let clipN = 0;
   const stats = { n: 0, ms: 0, max: 0 };
 
+  function drop(c) {
+    if (!c || !c.src) return;
+    for (const cv of c.src) { cv.held--; release(cv); }
+    c.src = null;
+  }
+
   function finalize() {
     const p = pending;
     pending = null;
     const got = clipFrames(frames, p.t);
     if (got.length < 2) return;
-    clip = { id: ++clipN, name: p.name, w: size.w, h: size.h, fps: GIF_FPS, frames: got.map((f) => f.img) };
+    for (const f of got) f.cv.held++;
+    drop(clip);
+    clip = { id: ++clipN, name: p.name, w: size.w, h: size.h, fps: GIF_FPS, n: got.length, src: got.map((f) => f.cv), spent: false };
     if (onClip) onClip(clip);
   }
 
@@ -112,14 +135,16 @@ export function createGifCapture({ document, source, now = () => performance.now
     const s = gifSize(sw, sh);
     if (s.w !== size.w || s.h !== size.h) {
       size = s;
-      cv.width = s.w; cv.height = s.h;
+      for (const f of frames) { f.cv.inRing = false; release(f.cv); }
       frames = [];
+      pool.length = 0;
     }
-    ctx.drawImage(source, 0, 0, s.w, s.h);
-    frames.push({ t, img: ctx.getImageData(0, 0, s.w, s.h) });
+    const c = slot(s.w, s.h);
+    c.g.drawImage(source, 0, 0, s.w, s.h);
+    frames.push({ t, cv: c });
     const old = t - GIF_RING_S * 1000;
     let k = 0;
-    while (k < frames.length && frames[k].t < old) k++;
+    while (k < frames.length && frames[k].t < old) { frames[k].cv.inRing = false; release(frames[k].cv); k++; }
     if (k) frames.splice(0, k);
     const ms = performance.now() - t0;
     stats.n++; stats.ms += ms; if (ms > stats.max) stats.max = ms;
@@ -132,25 +157,36 @@ export function createGifCapture({ document, source, now = () => performance.now
       pending = { name: String(name || 'Trick'), t: now() };
     },
     flush() { if (pending) finalize(); },
+    // The last clip ({id, name, w, h, fps, n, spent}), or null.
     clip: () => clip,
+    // The clip's frames, once (the clip is spent after it): {bitmaps} where
+    // the page has createImageBitmap and OffscreenCanvas (the worker reads
+    // them back), else {rgba}: ArrayBuffers read here. null for none.
+    async takeFrames(opts = {}) {
+      if (!clip || clip.spent) return null;
+      const c = clip;
+      c.spent = true;
+      try {
+        if (opts.bitmaps) return { bitmaps: await Promise.all(c.src.map((cv) => opts.bitmaps(cv))) };
+        return { rgba: c.src.map((cv) => cv.g.getImageData(0, 0, c.w, c.h).data.buffer) };
+      } finally { drop(c); }
+    },
     pending: () => !!pending,
     ringLength: () => frames.length,
     size: () => ({ w: size.w, h: size.h }),
-    // Capture cost: count, mean and worst ms of the draw + read (performance.now).
+    // Capture cost: count, mean and worst ms of a capture's draw (performance.now).
     stats: () => ({ n: stats.n, mean: stats.n ? stats.ms / stats.n : 0, max: stats.max }),
     resetStats() { stats.n = 0; stats.ms = 0; stats.max = 0; },
   };
 }
 
-// Encode a clip in the worker. onProgress(0..1). Resolves {blob, name, w, h,
-// fps, frames, step, ms, bytes}. The frames are copied, so the clip can be
-// encoded again.
-export function gifShareEncode({ Worker, url, clip, mark, onProgress }) {
+// Encode a clip's frames in the worker: {bitmaps} (ImageBitmaps) or {rgba}
+// (ArrayBuffers), transferred either way, so nothing is copied on the page's
+// thread. onProgress(0..1). Resolves {bytes, w, h, fps, frames, step, ms}.
+export function gifShareEncode({ Worker, url, frames, w: fw, h: fh, fps, mark, onProgress }) {
   return new Promise((resolve, reject) => {
     let w;
     try { w = new Worker(url, { type: 'module' }); } catch (e) { reject(e); return; }
-    const frames = clip.frames.map((img) => img.data.slice().buffer);
-    const markCopy = mark ? Object.assign({}, mark, { data: mark.data.slice() }) : null;
     w.onmessage = (e) => {
       const d = e.data || {};
       if (d.type === 'progress') { if (onProgress) onProgress(d.p); return; }
@@ -159,6 +195,7 @@ export function gifShareEncode({ Worker, url, clip, mark, onProgress }) {
       else reject(new Error(d.message || 'encode failed'));
     };
     w.onerror = (e) => { w.terminate(); reject(new Error((e && e.message) || 'worker failed')); };
-    w.postMessage({ frames, w: clip.w, h: clip.h, fps: clip.fps, mark: markCopy, palette: 'global' }, frames);
+    const list = frames.bitmaps || frames.rgba;
+    w.postMessage({ bitmaps: frames.bitmaps || null, frames: frames.rgba || null, w: fw, h: fh, fps, mark, palette: 'global' }, list);
   });
 }
