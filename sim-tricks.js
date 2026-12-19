@@ -3988,7 +3988,9 @@ const HUD_CSS = '#trickHud{position:fixed;left:50%;top:20%;transform:translateX(
   + '#trickPop{font-size:26px;font-weight:700;letter-spacing:.18em;color:#ff2bd6;text-transform:uppercase;'
   + 'text-shadow:0 0 16px rgba(255,43,214,.5),0 1px 8px rgba(0,0,0,.8);opacity:0;transform:scale(.94);'
   + 'transition:opacity 90ms linear,transform 140ms ease-out}'
-  + '#trickPop.show{opacity:1;transform:scale(1)}'
+  // In at full strength at once, with its multiplier (#trickMul has no fade):
+  // only the scale moves. The fade is for going out.
+  + '#trickPop.show{opacity:1;transform:scale(1);transition:transform 140ms ease-out}'
   + '#trickMul{font-family:\'JetBrains Mono\',ui-monospace,monospace;font-size:18px;font-weight:600;color:#00f0ff;'
   + 'text-shadow:0 0 12px rgba(0,240,255,.4),0 1px 6px rgba(0,0,0,.75);margin-top:4px;opacity:0}'
   + '#trickMul.show{opacity:1}'
