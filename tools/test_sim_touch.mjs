@@ -98,15 +98,30 @@ test('dragStickY: the held throttle moves by the thumb\'s travel from where it i
   assert.equal(dragStickY(-1, NaN, 10, 56), -1, 'no last point: no move');
 });
 
-// A #touchLayer stand-in: two pads in a landscape phone's layout, and the
-// pointer events the layer listens for.
-function fakeTouchRoot(vw = 812, vh = 375, size = 112) {
+// A #touchLayer stand-in: two pads in a landscape phone's layout (or where
+// `lefts` puts them), the touch bar (#touchBtns) everywhere else a touch can
+// land, and the pointer events the layer listens for. Each event's target is
+// what is under the point, as the browser's hit test gives it.
+function fakeTouchRoot(vw = 812, vh = 375, size = 112, lefts = {}) {
   const on = {};
-  const pad = (left) => {
+  const pad = (side, left) => {
     const knob = { style: {} };
-    return { knob, getBoundingClientRect: () => ({ left, top: vh - 41 - size, right: left + size, bottom: vh - 41, width: size, height: size }), querySelector: () => knob };
+    const el = {
+      knob, getAttribute: (k) => (k === 'data-stick' ? side : null),
+      getBoundingClientRect: () => ({ left, top: vh - 41 - size, right: left + size, bottom: vh - 41, width: size, height: size }),
+      querySelector: () => knob, closest: (sel) => (/data-stick/.test(sel) ? el : null), setPointerCapture() {},
+    };
+    return el;
   };
-  const pads = { L: pad(18), R: pad(vw - 18 - size) };
+  const pads = { L: pad('L', lefts.L != null ? lefts.L : 18), R: pad('R', lefts.R != null ? lefts.R : vw - 18 - size) };
+  const bar = { closest: () => null, setPointerCapture() {} };
+  const hit = (x, y) => {
+    for (const el of [pads.L, pads.R]) {
+      const b = el.getBoundingClientRect();
+      if (x >= b.left && x <= b.right && y >= b.top && y <= b.bottom) return el;
+    }
+    return bar;
+  };
   const root = {
     hidden: true, style: { setProperty() {} }, classList: { toggle() {} }, setAttribute() {},
     ownerDocument: { documentElement: { clientWidth: vw } },
@@ -117,10 +132,9 @@ function fakeTouchRoot(vw = 812, vh = 375, size = 112) {
       return / i$/.test(sel) ? pads[side].knob : pads[side];
     },
   };
-  const target = { closest: () => null, setPointerCapture() {} };
-  const ev = (type, id, x, y) => on[type]({ pointerId: id, clientX: x, clientY: y, target, cancelable: true, preventDefault() {} });
+  const ev = (type, id, x, y) => on[type]({ pointerId: id, clientX: x, clientY: y, target: hit(x, y), cancelable: true, preventDefault() {} });
   const mid = (side) => { const b = pads[side].getBoundingClientRect(); return { x: b.left + size / 2, y: b.top + size / 2, top: b.top, bottom: b.bottom }; };
-  return { root, ev, mid };
+  return { root, ev, mid, vw };
 }
 
 test('createTouchControls: a first touch on the throttle stick, wherever it lands, leaves the throttle where it is; the thumb\'s travel moves it', () => {
@@ -169,6 +183,48 @@ test('createTouchControls: a first touch on the throttle stick, wherever it land
   const L2 = h.mid('L');
   h.ev('pointerdown', 7, L2.x, L2.y - 56);
   assert.ok(Math.abs(sp.read().t - 1) < 1e-9, 'a sprung throttle goes where the thumb is');
+});
+
+// #425: the side was the screen half the touch landed in, so a tap on the
+// touch bar between its buttons (the 8 px gap between ARM and ANGLE, the bar
+// itself) took a stick: the left one's origin is far away, so yaw went to
+// full right until the finger lifted. Only a touch on a stick takes one, and
+// its side is the stick's own (data-stick), wherever the stick sits.
+test('createTouchControls: only a touch on a stick takes it; the side is the stick\'s own, not the screen half (#425)', () => {
+  for (const mode of [2, 1]) {
+    const f = fakeTouchRoot();
+    const ctl = createTouchControls({ root: f.root, settings: { mode, deadzone: 0, expo: 0 } });
+    ctl.setEnabled(true);
+    const rest = JSON.stringify(ctl.read());
+    // The bar left of the middle and right of it, then a slide down onto the screen.
+    for (const x of [f.vw / 2 - 40, f.vw / 2 + 40]) {
+      f.ev('pointerdown', 1, x, 20);
+      assert.deepEqual(ctl.state.active, { L: null, R: null }, `mode ${mode}: a touch on the bar at x ${x} takes no stick`);
+      f.ev('pointermove', 1, x + 30, 120);
+      assert.equal(JSON.stringify(ctl.read()), rest, `mode ${mode}: the sticks stay at rest under it`);
+      f.ev('pointerup', 1, x + 30, 120);
+    }
+    // The right stick left of the middle (a narrow screen, big sticks): a
+    // touch on it is the right stick's.
+    const g = fakeTouchRoot(812, 375, 112, { R: 812 / 2 - 112 });
+    const c = createTouchControls({ root: g.root, settings: { mode, deadzone: 0, expo: 0 } });
+    c.setEnabled(true);
+    const R = g.mid('R');
+    assert.ok(R.x < 812 / 2, 'the right stick left of the middle');
+    g.ev('pointerdown', 2, R.x, R.y - 56);
+    assert.equal(c.state.active.R, 2, `mode ${mode}: the right stick's`);
+    assert.equal(c.state.active.L, null, `mode ${mode}: not the left`);
+    const s = c.read();
+    if (mode === 2) {
+      assert.ok(Math.abs(s.p - 1) < 1e-9, 'mode 2: up on the right stick is pitch ' + JSON.stringify(s));
+      assert.equal(s.y, 0, 'mode 2: no yaw ' + JSON.stringify(s));
+    } else {
+      assert.equal(s.t, 0, 'mode 1: the held throttle does not jump on a first touch ' + JSON.stringify(s));
+      assert.equal(s.p, 0, 'mode 1: no pitch ' + JSON.stringify(s));
+    }
+    g.ev('pointerup', 2, R.x, R.y - 56);
+    assert.deepEqual(c.state.active, { L: null, R: null });
+  }
 });
 
 test('throttle hold keeps Y; spring centers both axes', () => {
@@ -363,7 +419,10 @@ test('landscape phone menu scrolls and ACRO sits above the sticks', () => {
   assert.match(simSrc, /#touchLayer \.vstick\.right\{right:max\(/);
   assert.match(simSrc, /#osdLap\{top:84px;left:16px/);
   assert.match(simSrc, /body\.touch-on #osdLap\{max-width:46vw/);
-  assert.ok(touchSrc.includes('#feelHud,#osdLap,#gear'));
+  // A tap on the HUD (#feelHud, #osdLap, #gear, the touch bar) is no stick
+  // touch: only a press on a [data-stick] takes one (the events test above,
+  // #425), not the screen half.
+  assert.ok(touchSrc.includes("closest('[data-stick]')"));
   assert.ok(!simSrc.includes('content/guides/'), 'do not edit guide HTML');
 });
 
