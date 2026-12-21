@@ -686,11 +686,12 @@ test('FULL: at 721 wide a touch on RESPAWN and on ACRO lands on its own button; 
     await P.until(`!document.body.classList.contains('menu-open')`, 15000, 'flying');
     await P.frames(3);
   };
-  // Where a touch lands: the button the click went to.
+  // Where a touch lands: the button the click went to. A finger-sized touch
+  // (radius 12 px), so Chrome's tap adjustment gets its say.
   const LOG = `(() => { window.__hit = []; document.addEventListener('click', (e) => { const b = e.target.closest && e.target.closest('button'); window.__hit.push(b ? b.id : e.target.tagName); }, true); return true; })()`;
   const touchAt = async (P, x, y) => {
     await P.evaluate(`(window.__hit = [], true)`);
-    await P.cdp('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y, id: 3 }] });
+    await P.cdp('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y, id: 3, radiusX: 12, radiusY: 12 }] });
     await sleep(60);
     await P.cdp('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
     await sleep(200);
