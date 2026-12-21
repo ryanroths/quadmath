@@ -51,7 +51,7 @@ import { readFileSync, existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { dirname, join, extname } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
-import { RUN_S, MEDAL_NAMES, medalRank, nextMedal, formatScoreFull, TRICKS_KEY, SCORE_VER, COMBO_WINDOW_S } from '../sim-tricks.js';
+import { RUN_S, MEDAL_NAMES, medalRank, nextMedal, formatScoreFull, TRICKS_KEY, SCORE_VER, ACRO_SCORE_VER, COMBO_WINDOW_S } from '../sim-tricks.js';
 import { PHYS_VER } from '../sim-retention.js';
 import { FIRST_FLIGHT_TEXT, FIRST_FLIGHT_PACK_TEXT } from '../sim-feel.js';
 import { BF_RATES_TOAST_KEY } from '../sim-rates.js';
@@ -261,7 +261,8 @@ test('the freestyle run on the page: the line before, in and after a run; the ra
     s = await takeOff(1.0);
     const angleKey = s.key;
     assert.match(angleKey, new RegExp('^f\\.rig\\.[0-9a-f]{8}\\.65\\.angle\\.p' + PHYS_VER + '\\.s' + SCORE_VER + '$'));
-    const acroKey = angleKey.replace('.angle.', '.acro.').replace(/\.s\d+$/, '');
+    // The same board on Acro: its own scoring version (ACRO_SCORE_VER), so this is the key an Acro run would write.
+    const acroKey = angleKey.replace('.angle.', '.acro.').replace(/\.s\d+$/, '.a' + ACRO_SCORE_VER);
     assert.match(s.line, /^[01]:\d\d · \d/, 'the clock and the score: ' + s.line);
     // Tricks in it (the test hook, as the detector calls them): the live
     // combo counts on the line. An Angle run on the bf core pays the Yaw

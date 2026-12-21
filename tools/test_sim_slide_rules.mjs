@@ -22,6 +22,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { coreRampOf, CORE_RAMP_ID0 } from '../sim-core-adapter.js';
 import { stepStuck, bodyUpZ, stepStuckHold, shouldToastFlip, flipHintText } from '../sim-feel.js';
+import { stepEasyArm, isLanded } from '../sim-3d.js';
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 const html = readFileSync(join(root, 'sim.html'), 'utf8').replace(/\r\n/g, '\n');
@@ -293,6 +294,38 @@ test('Easy mode: mid-slide the arm switch\'s rising edge arms at once, and only 
   assert.equal(s.did('tryArm'), 0);
   s.env.sw = 0; s.api.tickEasyArmSwitch({});
   assert.equal(s.did('coreDisarm'), 1);
+});
+
+test('Easy mode never disarms an armed quad that is moving on a slide, however slow; still for 0.5 s, on it or off it, it does', () => {
+  const rig = (v) => {
+    const p = page({ easyArmState: { lowS: 1, downS: 0, raised: true }, stick: { t: 0, r: 0, p: 0 }, autoArmOn: true, armGate: false, padLive: true, kbFromRest: false, kbThrottle: 0 });
+    Object.assign(p.env, { armed: true, stepEasyArm, isLanded, EASY_TURTLE_UP_Z: 0.5, EASY_CRASH_MEMORY_MS: 3000, stuckNow: () => false, stuckTipped: () => false, stickInputKind: () => 'radio' });
+    p.env.core.turtlePhase = null;
+    p.env.cs.velocity = { x: v, y: 0, z: 0 };
+    let state = {}, why = null;
+    p.env.stepEasyArm = (st, smp) => { const out = stepEasyArm(st, smp); if (out.disarm && !why) why = out.reason; state = out.state; return { ...out, arm: false, disarm: false }; };
+    // Past the arm's own decision nothing of the page runs here.
+    const src = extract(html, 'tickEasyArm'), cut = src.indexOf('  easyArmState=out.state;');
+    assert.ok(cut > 0, 'tickEasyArm keeps the state it stepped');
+    const tick = new Function('env', 'api', `with (env) { const slideOn = api.slideOn, SLIDE_STILL_MS = ${+/SLIDE_STILL_MS=([\d.]+)/.exec(html)[1]}; ${src.slice(0, cut)}  easyArmState=out.state;\n} return tickEasyArm; }`)(p.env, p.api);
+    const fly = (ms, flags) => { for (let t = 0; t < ms; t += 4) { p.env.simClockMs += 4; p.api.noteSlideFlags(flags); tick(0.004); } };
+    return { ...p, fly, why: () => why, state: () => state };
+  };
+  // 0.3 m/s is slow enough to read as landed: on the bed it is mid-slide.
+  let r = rig(0.3); r.fly(3000, 6);
+  assert.equal(r.why(), null, 'three seconds at 0.3 m/s on the bed');
+  assert.equal(r.state().downS, 0, 'nor counts toward it');
+  // The slide left behind: the 0.5 s starts there, past the slide's 300 ms.
+  r.fly(700, 2); assert.equal(r.why(), null);
+  r.fly(200, 2); assert.equal(r.why(), 'landed');
+  r = rig(0.3); r.fly(600, 2);
+  assert.equal(r.why(), 'landed', 'the same speed on the floor');
+  r = rig(0); r.fly(600, 6);
+  assert.equal(r.why(), 'landed', 'sitting still on the bed: at rest');
+  // Wedged against it, armed: its PIDs buzz at 1.3 rad/s (sim-feel.js), which
+  // keeps the slide's latch up. Going nowhere, it is still let go.
+  r = rig(0.02); r.env.cs.omega = { x: 1.3, y: 0, z: 0 }; r.fly(600, 6);
+  assert.equal(r.api.slideOn(), true); assert.equal(r.why(), 'landed', 'wedged and buzzing');
 });
 
 test('a Tune load or a collider resend waits until the quad is off the slide and still', () => {

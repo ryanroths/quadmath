@@ -2014,7 +2014,7 @@ import {
 import {
   TRICKS_KEY, createTricks, trickLineupText,
   MEDAL_NAMES, medalRank, nextMedal, geoHash, runBoardKey, medalKey, formatScoreFull,
-} from "./sim-tricks.js?v=1392788b587f";
+} from "./sim-tricks.js?v=20098a32b47a";
 import {
   DAILY_KEY, DAILY_LINE_KEY, BOARD_KEY, SKIN_KEY, SHARE_PREFIX as QM2_PREFIX, DUEL_KIND,
   utcDateId, utcWeekId, dailyTrackFor, weeklyTrackFor, trackFromRetentionId,
@@ -5224,6 +5224,7 @@ function placeQuadAt(x,y,z,yaw,opts){
   if(opts&&opts.freshPack){tdHoverSeen.delete(core);tdHover={};}
   slideSeenAt=-Infinity;slideHold=false;
   heldStart.flown=false; // not armed since it was placed (inSpawnDrop)
+  heldStart.slid=false;  // off the slide it was on
   prevGatePos.copy(state.pos);
   qp.reset(toModule(state.pos,{x:0,y:0,z:0}));
   const h=Number.isFinite(yaw)&&yaw?yaw*0.5:0;
@@ -5330,7 +5331,7 @@ function newPack(){
 // is ready again 0.5 s after the quad lands, or at a disarm, so a bounce
 // starts nothing (the HUD says LAND TO GO AGAIN). Its board: the map, the
 // map's geometry (geoHash), the class, the mode and PHYS_VER (runBoardKey;
-// an Angle key also carries .s<SCORE_VER>). An Angle run begins only on the
+// an Angle key also carries .s<SCORE_VER>, an Acro key .a<ACRO_SCORE_VER>). An Angle run begins only on the
 // bf core (it flies the Angle line); on the js core in Angle none begins and
 // the idle line is empty. A flight-mode switch mid-run (Angle to Acro or
 // back) voids it and says so (RUN ENDED · MODE CHANGED), and the next
@@ -5356,7 +5357,7 @@ const fsRun={landMs:0,acro:false,map:'',build:null,core:'',shown:null,geoMap:'',
 const HELD_START_TOAST='LAND TO START A RUN';
 const LANDED_UP_Z=0.5;
 const SPAWN_DROP_M=0.6; // the pads place the quad 0.04 to 0.53 m up
-const heldStart={on:false,landMs:0,said:false,flown:false};
+const heldStart={on:false,landMs:0,said:false,flown:false,slid:false};
 // The holds' state (holdBegins, watchHolds, watchGap, onVisibility; the late
 // result card, tickResultAskWait), here, above every caller: the menu and a
 // replay reach them from boot on.
@@ -5371,21 +5372,26 @@ let runEndedHidden='',resultAskWait=null;
 // landing).
 const LANDED_SPEED=0.5;
 function onGroundBelow(){return cs.clearance<=AIR_CLEARANCE_M;}
-function landedUpright(){
-  const v=cs.velocity;
-  return onGroundBelow()&&bodyUpZ(cs.quaternion)>=LANDED_UP_Z&&(!v||Math.hypot(v.x,v.y,v.z)<LANDED_SPEED);
-}
+function slowNow(){const v=cs.velocity;return !v||Math.hypot(v.x,v.y,v.z)<LANDED_SPEED;}
+// Down and still. A quad moving on a slide's bed is not (owner, 2026-12-21),
+// armed or dead, however slow: it is mid-trick.
+function downStill(){return onGroundBelow()&&slowNow()&&!slideOn();}
+function landedUpright(){return downStill()&&bodyUpZ(cs.quaternion)>=LANDED_UP_Z;}
 // landMs: how long it has been landed, counted every step (held or not);
-// disarmed on the ground is landed at once.
-function landedNow(){return heldStart.landMs>=FS_READY_LAND_MS||(!cs.armed&&onGroundBelow());}
+// disarmed on the ground and still is landed at once, but a quad that slid
+// dead (slid) has to come to rest for FS_READY_LAND_MS first: its re-arm on
+// the slide is no takeoff, and begins no run.
+function landedNow(){return heldStart.landMs>=FS_READY_LAND_MS||(!cs.armed&&!heldStart.slid&&downStill());}
 function inSpawnDrop(){return !cs.armed&&!heldStart.flown&&cs.clearance<=SPAWN_DROP_M;}
 function holdStartFlying(){if(!landedNow()&&!inSpawnDrop()){heldStart.on=true;heldStart.said=false;}}
 // Each step of the core (stepCore), before the gates and the runs read it.
 function tickHeldStart(ms){
-  if(cs.armed)heldStart.flown=true;
-  if(!cs.armed&&onGroundBelow())heldStart.landMs=FS_READY_LAND_MS;
-  else if(cs.armed&&landedUpright())heldStart.landMs=Math.min(FS_READY_LAND_MS,heldStart.landMs+ms);
-  else heldStart.landMs=0;
+  if(cs.armed){heldStart.flown=true;heldStart.slid=false;}
+  else if(slideOn())heldStart.slid=true;
+  if(!(cs.armed?landedUpright():downStill()))heldStart.landMs=0;
+  else if(cs.armed||heldStart.slid)heldStart.landMs=Math.min(FS_READY_LAND_MS,heldStart.landMs+ms);
+  else heldStart.landMs=FS_READY_LAND_MS;
+  if(heldStart.landMs>=FS_READY_LAND_MS)heldStart.slid=false;
   if(heldStart.on&&heldStart.landMs>=FS_READY_LAND_MS)heldStart.on=false;
 }
 // Once a hold for the freestyle run (it would begin every step); a gate run
@@ -5425,6 +5431,8 @@ function fsRunTick(ms){
   // the same (free flight), for no points.
   const coached=!!(coach&&coach.isActive());
   tricks.setAngleFlight(!coached&&!threeD&&core.kind==='bf'&&fsMode()==='angle');
+  // Acro's free calls (SLIDE RIDE, SLIDE DISARM) only when Acro is what is flown.
+  tricks.setAcroFlight(!coached&&!threeD&&fsMode()==='acro');
   if(!tricks.isActive()||coached)tricks.setNoRun('');
   if(!tricks.isActive())return;
   const st=tricks.runState();
@@ -5438,10 +5446,17 @@ function fsRunTick(ms){
     // flew on instead (false): no void, no toast, the result as any.
     else if(fsRun.acro!==(fsMode()!=='angle')){if(tricks.voidRun('mode')){sayRunEnded('MODE CHANGED');holdStartFlying();}}
   }else if(st==='done'){
-    if(!cs.armed)fsRun.landMs=FS_READY_LAND_MS;
-    else if(inTheAir())fsRun.landMs=0;
+    // Disarmed is down, but not on a slide's bed, nor off it until it has come
+    // to rest (heldStart.slid): re-armed there, it is still the last flight.
+    if(!cs.armed)fsRun.landMs=slideOn()||heldStart.slid?0:FS_READY_LAND_MS;
+    else if(inTheAir()||slideOn())fsRun.landMs=0;
     else fsRun.landMs+=ms;
     if(fsRun.landMs>=FS_READY_LAND_MS)tricks.runReady();
+  }else if(!cs.armed&&heldStart.slid){
+    // Down a slide dead with no run live: a landing from before it (a disarm
+    // at its top, a rest on the deck) is spent, and the next run waits for the
+    // one after it.
+    fsRun.landed=false;
   }else if(cs.armed&&inTheAir()&&!threeD&&!replayOn&&!builderOn&&(fsMode()!=='angle'||core.kind==='bf')){
     // An Angle run flies the Angle line, on the bf core only (rulings
     // 2026-12-10, R5): on the js core (the 85, or before Betaflight loads)
@@ -5515,7 +5530,7 @@ function fsPackTick(ms){
   if(down)fsRun.staleSaid=false;
   // Disarmed at some point since this landing: what held the swap was the rest.
   fsRun.downOff=down&&(fsRun.downOff||!coreArmed());
-  const rest=isLanded({clearanceM:cs.clearance,speed:Math.hypot(cs.velocity.x,cs.velocity.y,cs.velocity.z),omega:Math.hypot(cs.omega.x,cs.omega.y,cs.omega.z)});
+  const rest=!slideOn()&&isLanded({clearanceM:cs.clearance,speed:Math.hypot(cs.velocity.x,cs.velocity.y,cs.velocity.z),omega:Math.hypot(cs.omega.x,cs.omega.y,cs.omega.z)});
   fsRun.restMs=rest?fsRun.restMs+ms:0;
   if(packFlown&&down&&tricks.isActive()&&tricks.runState()==='idle'&&!(coach&&coach.isActive())&&!threeD&&!replayOn&&!builderOn&&(fsMode()!=='angle'||core.kind==='bf')){
     if(core.kind==='js'){battCharge=1;battV=BATT_FULL;packFlown=false;}
@@ -5539,12 +5554,12 @@ function fsPackTick(ms){
 }
 // Armed with no run live where a landing starts one: what to do, on the line
 // the run's clock takes (sim-tricks.js runLine, NO RUN · LAND TO START), until
-// it is done. '' where none is owed: no run begins there (3D, Angle on the js
+// it is done, a dead slide on the way included. '' where none is owed: no run begins there (3D, Angle on the js
 // core), or the next takeoff starts one.
 function noRunWhy(){
-  if(!cs.armed||threeD||replayOn||builderOn||tricks.runState()!=='idle'||(fsMode()==='angle'&&core.kind!=='bf'))return '';
+  if((!cs.armed&&!heldStart.slid)||threeD||replayOn||builderOn||tricks.runState()!=='idle'||(fsMode()==='angle'&&core.kind!=='bf'))return '';
   if(!heldStart.on&&!fsRun.stale)return '';
-  if(!inTheAir()&&!heldStart.on&&easyMode())return throttleSafeToArm(stick.t,threeD)?'SIT STILL':'THROTTLE DOWN';
+  if(!inTheAir()&&!heldStart.on&&easyMode()&&!slideOn()&&!heldStart.slid)return throttleSafeToArm(stick.t,threeD)?'SIT STILL':'THROTTLE DOWN';
   return 'LAND TO START';
 }
 // A run's end: its medal kept, its counts, and one toast (RUN 420 · BEST
@@ -7667,7 +7682,7 @@ function tickEasyArm(dt){
     // a raise from the bottom.
     seenLow:!threeD&&kbFromRest&&stickInputKind()==='keyboard'&&stick.t===kbThrottle,
     ready:!(armGate&&padLive),
-    landed:isLanded({clearanceM:cs.clearance,speed,omega}),
+    landed:isLanded({clearanceM:cs.clearance,speed,omega})&&!(slideOn()&&speed>=SLIDE_STILL_MS), // never off while it moves down a slide; wedged there, buzzing, it is
     crashed:flipped||simClockMs-easyCrashAt<EASY_CRASH_MEMORY_MS,
     blocked:flipped||stuckTipped(),
     stuck,
@@ -14337,7 +14352,7 @@ window._tricks=tricks;
 // the file is never fetched.
 try{
   if(new URLSearchParams(location.search).get('tricks')==='debug'){
-    import('./sim-tricks-debug.js?v=74fbc4d2cc23').then((m)=>{
+    import('./sim-tricks-debug.js?v=0b2effdae493').then((m)=>{
       trickDebug=m.createTrickDebug({document,tricks,now:()=>performance.now()*0.001,info:()=>({core:cs.kind,map:currentMap,camDeg:CFG.camDeg})});
       window._trickDebug=trickDebug;
       trickDebug.paint();
