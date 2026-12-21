@@ -2396,6 +2396,60 @@ test('Easy mode in Chrome', { timeout: 10 * 60 * 1000 }, async (t) => {
         assert.equal(r.toast, 'CLOSE THE MENU TO ARM');
       });
     });
+    // SLIDE DISARM in Acro on the keyboard (owner 2026-12-18): W up, on the
+    // tube's top, S down (the throttle at the bottom), Space off on the bed,
+    // down it dead, Space on again before its end (S still held), W out.
+    await t.test('the keyboard in Acro on the Playground: Space off on the tube, Space on before its end, W out: SLIDE DISARM +250', async () => {
+      await pass('map=playground', { storage: { quadmathSimFlightMode: 'acro' } }, async ({ js, key }) => {
+        const space = async () => { await key('rawKeyDown', ' ', 'Space', 32); await key('keyUp', ' ', 'Space', 32); };
+        // Every 4 ms sampled however long the frame (a slow runner's): the trick detector reads the whole slide.
+        let r = await js(`window._feel.hideFirstRun(); E.s.setSampledFrames(true); return JSON.stringify(await E.held(${HOLD_S}));`);
+        assert.equal(r, true, 'the page held the throttle down a second');
+        await key('rawKeyDown', 'w', 'KeyW', 87);
+        await key('keyDown', 'w', 'KeyW', 87);
+        r = await js(`const a = await E.untilSim(() => E.s.coreState().armed, 2000);
+          const air = await E.untilSim(() => window._tricks.runState() === 'running' && E.s.coreState().clearance > 0.3, 3000);
+          return JSON.stringify({ a, air, mode: E.state().mode, key: window._tricks.runKey() });`);
+        await key('keyUp', 'w', 'KeyW', 87);
+        console.log('kb Acro, up: ' + JSON.stringify(r));
+        assert.ok(r.a && r.air && /\.acro\.p\d+\.a\d+$/.test(r.key), 'an Acro run: ' + JSON.stringify(r));
+        // On the tube's top (scene x -2.5, z -7.35), nose down it; S held: the throttle at the bottom.
+        await key('keyDown', 's', 'KeyS', 83);
+        r = await js(`const Z = () => -E.s.coreState().position.x;
+          const tr = window._tricks, n0 = tr.acroLog().length, pops = []; window.__kbs = { n0, pops };
+          let last = ''; (function f() { const p = tr.popBusy() ? tr.popText() : ''; if (p && p !== last) pops.push(p); last = p; if (pops.length < 9) requestAnimationFrame(f); })();
+          // S down and read by Betaflight (its throttle channel) before the teleport: the page reads the keys once a frame.
+          const low = await E.untilSim(() => E.s.bfCore().sim.fc.rcData[3] < 1050, 3000);
+          E.s.bfCore().teleport({ x: 7.35, y: 2.5, z: 4.45 }, { x: 0, y: 0, z: 1, w: 0 });
+          const bed = await E.untilSim(() => E.s.coreState().contactFlags & 4, 1500);
+          return JSON.stringify({ low, bed, armed: E.s.coreState().armed });`);
+        assert.ok(r.low && r.bed && r.armed, 'on the tube\'s bed, armed: ' + JSON.stringify(r));
+        await space();
+        r = await js(`const Z = () => -E.s.coreState().position.x;
+          const off = await E.untilSim(() => !E.s.coreState().armed, 1000);
+          const dead = await E.untilSim(() => Z() > -0.8, 7000) && !E.s.coreState().armed;
+          return JSON.stringify({ off, dead, z: Z() });`);
+        assert.ok(r.off && r.dead, 'Space: off on the bed, down it dead: ' + JSON.stringify(r));
+        await space();
+        r = await js(`const Z = () => -E.s.coreState().position.x;
+          const on = await E.untilSim(() => E.s.coreState().armed, 1000), onBed = !!(E.s.coreState().contactFlags & 4);
+          await E.untilSim(() => Z() > 1.6, 4000);
+          return JSON.stringify({ on, onBed, z: Z(), toast: document.getElementById('toast').textContent });`);
+        assert.ok(r.on && r.onBed, 'Space with S held: armed again on the bed: ' + JSON.stringify(r));
+        await key('keyUp', 's', 'KeyS', 83);
+        await key('rawKeyDown', 'w', 'KeyW', 87);
+        await key('keyDown', 'w', 'KeyW', 87);
+        r = await js(`await E.simWait(600); return JSON.stringify(1);`);
+        await key('keyUp', 'w', 'KeyW', 87);
+        r = await js(`const tr = window._tricks, K = window.__kbs;
+          await E.untilSim(() => tr.acroLog().slice(K.n0).some((x) => x.kind === 'slide'), 2500);
+          await E.simWait(600);
+          return JSON.stringify({ rows: tr.acroLog().slice(K.n0).filter((x) => x.kind === 'slide'), pops: K.pops, score: tr.runScore() });`);
+        console.log('kb Acro slide disarm: ' + JSON.stringify(r));
+        assert.deepEqual(r.rows.filter((x) => x.pts > 0).map((x) => [x.sub, x.pts]), [['disarm', 250]], JSON.stringify(r));
+        assert.ok(r.pops.includes('SLIDE DISARM +250'), 'popped: ' + JSON.stringify(r.pops));
+      });
+    });
   } finally {
     await new Promise((res) => server.close(res));
   }

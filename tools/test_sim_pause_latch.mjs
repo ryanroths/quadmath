@@ -170,13 +170,39 @@ function latchRig() {
   const src = slice("const HELD_START_TOAST='LAND TO START A RUN';", 'function sayHeldStart(once){');
   const cs = { clearance: 0, armed: true, up: 1, quaternion: null, velocity: { x: 0, y: 0, z: 0 } };
   const shown = { text: '', opacity: '' }, toasts = [];
-  const page = { cs, AIR_CLEARANCE_M: 0.04, FS_READY_LAND_MS: 500, bodyUpZ: () => cs.up,
+  const page = { cs, AIR_CLEARANCE_M: 0.04, FS_READY_LAND_MS: 500, bodyUpZ: () => cs.up, slideOn: () => !!cs.slide,
     toastEl: { get textContent() { return shown.text; }, style: { get opacity() { return shown.opacity; } } },
     toast: (m) => { toasts.push(m); shown.text = m; shown.opacity = '1'; } };
   // eslint-disable-next-line no-new-func
   const fns = new Function('page', `with (page) { ${src} return { heldStart, holdStartFlying, tickHeldStart, sayHeldStart, landedNow, LANDED_UP_Z }; }`)(page);
   return { cs, shown, toasts, toast: page.toast, ...fns };
 }
+
+test('sliding is not landed (owner, 2026-12-21): dead or armed, on a slide it never lands, however slow; slid to a stop it lands 0.5 s on; a disarm on the ground still moving waits until it is still', () => {
+  const down = (o) => { const r = latchRig(); r.cs.clearance = 1.5; r.holdStartFlying(); r.cs.clearance = 0; Object.assign(r.cs, o); return r; };
+  for (const armed of [false, true]) {
+    const r = down({ armed, slide: true, velocity: { x: 0.2, y: 0, z: 0 } });
+    for (let i = 0; i < 50; i++) r.tickHeldStart(100);
+    assert.deepEqual([r.heldStart.on, r.landedNow()], [true, false], 'five seconds on the bed, armed ' + armed);
+  }
+  // Dead down the bed, off its end, then armed in the air: still not landed.
+  let r = down({ armed: false, slide: true, velocity: { x: 4, y: 0, z: 0 } });
+  r.tickHeldStart(100); r.cs.slide = false; r.cs.clearance = 0.5; r.tickHeldStart(100); r.cs.armed = true; r.tickHeldStart(100);
+  assert.deepEqual([r.heldStart.on, r.landedNow()], [true, false]);
+  // Slid dead to the ground and to a stop: 0.5 s at rest, not at once.
+  r = down({ armed: false, slide: true, velocity: { x: 4, y: 0, z: 0 } });
+  r.tickHeldStart(100); r.cs.slide = false; r.tickHeldStart(100);
+  assert.equal(r.landedNow(), false, 'off the bed, still moving');
+  r.cs.velocity = { x: 0, y: 0, z: 0 }; r.tickHeldStart(499);
+  assert.deepEqual([r.heldStart.on, r.landedNow()], [true, false], '499 ms at rest');
+  r.tickHeldStart(1);
+  assert.deepEqual([r.heldStart.on, r.landedNow()], [false, true], '500 ms: landed');
+  // No slide in it: disarmed on the ground, landed once it is still.
+  r = down({ armed: false, velocity: { x: 3, y: 0, z: 0 } }); r.tickHeldStart(100);
+  assert.equal(r.landedNow(), false, 'skidding');
+  r.cs.velocity = { x: 0, y: 0, z: 0 }; r.tickHeldStart(4);
+  assert.deepEqual([r.heldStart.on, r.landedNow()], [false, true]);
+});
 
 test('landed: supported from below and upright for 0.5 s, or disarmed on the ground; a ceiling or a wall never counts and never clears the latch', () => {
   // Held on the ground, upright and still for 0.5 s: no latch. One step down

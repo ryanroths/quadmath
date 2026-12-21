@@ -11,10 +11,14 @@
 // frames the clock stops TEST_FRAME_MS after the first, and goes on from there
 // at the next, so it never jumps and never goes back. A hidden tab draws no
 // frames: there it is the real clock, less what was taken off before.
+//
+// testClock(ms) is the same clock with its own longest frame: a test that
+// steers by what the page draws (a switch thrown at a point down a slide)
+// needs frames far shorter than a hold, or a slow runner flies past the point.
 export const TEST_FRAME_MS = 900;
-export const TEST_CLOCK = `(() => {
+export const testClock = (maxMs) => `(() => {
   const raf = window.requestAnimationFrame.bind(window), real = performance.now.bind(performance);
-  const MAX = ${TEST_FRAME_MS};
+  const MAX = ${maxMs};
   let off = 0, seen = null, frame = null, out = 0;
   window.__realNow = real; // a test's own timing
   const now = () => { let t = real() - off; if (frame !== null && !document.hidden) t = Math.min(t, frame + MAX); out = Math.max(out, t); return out; };
@@ -29,3 +33,4 @@ export const TEST_CLOCK = `(() => {
     cb(frame);
   });
 })();`;
+export const TEST_CLOCK = testClock(TEST_FRAME_MS);

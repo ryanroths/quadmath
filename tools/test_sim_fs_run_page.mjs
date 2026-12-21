@@ -51,7 +51,7 @@ import { readFileSync, existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { dirname, join, extname } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
-import { RUN_S, MEDAL_NAMES, medalRank, nextMedal, formatScoreFull, TRICKS_KEY, SCORE_VER } from '../sim-tricks.js';
+import { RUN_S, MEDAL_NAMES, medalRank, nextMedal, formatScoreFull, TRICKS_KEY, SCORE_VER, ACRO_SCORE_VER, COMBO_WINDOW_S } from '../sim-tricks.js';
 import { PHYS_VER } from '../sim-retention.js';
 import { FIRST_FLIGHT_TEXT, FIRST_FLIGHT_PACK_TEXT } from '../sim-feel.js';
 import { BF_RATES_TOAST_KEY } from '../sim-rates.js';
@@ -261,7 +261,8 @@ test('the freestyle run on the page: the line before, in and after a run; the ra
     s = await takeOff(1.0);
     const angleKey = s.key;
     assert.match(angleKey, new RegExp('^f\\.rig\\.[0-9a-f]{8}\\.65\\.angle\\.p' + PHYS_VER + '\\.s' + SCORE_VER + '$'));
-    const acroKey = angleKey.replace('.angle.', '.acro.').replace(/\.s\d+$/, '');
+    // The same board on Acro: its own scoring version (ACRO_SCORE_VER), so this is the key an Acro run would write.
+    const acroKey = angleKey.replace('.angle.', '.acro.').replace(/\.s\d+$/, '.a' + ACRO_SCORE_VER);
     assert.match(s.line, /^[01]:\d\d · \d/, 'the clock and the score: ' + s.line);
     // Tricks in it (the test hook, as the detector calls them): the live
     // combo counts on the line. An Angle run on the bf core pays the Yaw
@@ -479,9 +480,6 @@ test('upright on the touch sticks, a phone at 360x677 (Ryan\'s S25+), 375x667, 3
     await P.until(`!document.body.classList.contains('menu-open') && window._sim.map() === 'rig'`, 15000, 'flying the Rig');
     await P.evaluate(PORT);
     await P.evaluate(`${RUN}.then(() => true)`);
-    // The call's name fades in over 90 ms from opacity 0 (sim-tricks.js
-    // HUD_CSS): a slow runner read it before the fade had painted. No fade here.
-    await P.evaluate(`(() => { const s = document.createElement('style'); s.textContent = '#trickPop{transition:none!important}'; document.head.append(s); return true; })()`);
     const fails = [];
     const st = async () => JSON.parse(await P.evaluate(`JSON.stringify(window.__pt.state())`));
     const ev = async (expr) => JSON.parse(await P.evaluate(`JSON.stringify(${expr})`));
@@ -710,6 +708,71 @@ test('upright on a phone: the footer and the ACRO and 3D buttons gone in flight,
     P = await open(phoneStorage({ [BF_RATES_TOAST_KEY]: 'cruise', quadmathSimPortArmed: '1' }));
     try { assert.equal((await get(P)).note, false, 'the next visit: no note'); } finally { await P.close(); }
   } finally {
+    await new Promise((r) => server.close(r));
+  }
+});
+
+// The call as its first frame paints it: read when the page writes it (a
+// mutation's callback runs before the frame is painted), so a slow runner
+// reads the same frame a fast one does.
+const FIRST = `(() => { window.__first = (call) => new Promise((done, no) => {
+  const n = document.getElementById('trickPop'), m = document.getElementById('trickMul'), hud = document.getElementById('trickHud');
+  const anims = () => n.getAnimations().map((a) => a.transitionProperty).sort().join();
+  const before = +getComputedStyle(n).opacity;
+  let up = null;
+  const ob = new MutationObserver(() => {
+    if (!up && m.textContent) up = { before, name: n.textContent, mul: m.textContent, nameOpacity: +getComputedStyle(n).opacity, mulOpacity: +getComputedStyle(m).opacity, moves: anims() };
+    else if (up && !n.classList.contains('show')) { ob.disconnect(); clearTimeout(late); getComputedStyle(n).opacity; done(JSON.stringify({ ...up, out: anims() })); }
+  });
+  ob.observe(hud, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['class'] });
+  const late = setTimeout(() => { ob.disconnect(); no(new Error('the call: ' + JSON.stringify(up))); }, 20000);
+  call();
+}); return true; })()`;
+
+test('a trick\'s name is at full strength in the first frame it shows, never after its FLOW or its combo multiplier; it still scales in and fades out; upright, on its side, on a tablet', { timeout: 10 * 60 * 1000 }, async (t) => {
+  if (process.env.SKIP_CHROME_BOOT === '1') { t.skip('SKIP_CHROME_BOOT'); return; }
+  const { server, port } = await serveRoot();
+  const P = await openPage(port, { view: [360, 677], mobile: true, storage: phoneStorage({ [BF_RATES_TOAST_KEY]: 'cruise' }) });
+  try {
+    await P.tap('#menuFly'); await sleep(800); await P.tap('#menuLayer .fly-map.on');
+    await P.until(`!document.body.classList.contains('menu-open')`, 15000, 'flying');
+    await P.evaluate(FIRST);
+    const fails = [];
+    const quiet = `(() => { const n = document.getElementById('trickPop'), m = document.getElementById('trickMul'); return document.getElementById('trickHud').classList.contains('on') && !n.classList.contains('show') && +getComputedStyle(n).opacity === 0 && !m.textContent; })()`;
+    for (const [W, H] of [[360, 677], [812, 375], [768, 1024]]) {
+      await P.resize(W, H);
+      for (const [kind, call, name, mul, mode] of [
+        ['FLOW', `window._tricks._pop('DOUBLE GAP +120', 1.6)`, 'DOUBLE GAP +120', /^FLOW ×1\.6$/, 'ANGLE'],
+        // In Acro: with no run live, Angle calls a trick by name alone (#443).
+        ['the Acro combo', `window._tricks._award('roll', {})`, 'Roll', /^×\d/, 'ACRO'],
+      ]) {
+        await P.until(`(document.getElementById('touchMode').textContent === '${mode}' || document.getElementById('touchMode').click(), document.getElementById('touchMode').textContent === '${mode}')`, 5000, mode);
+        // The last view's Acro combo banks when the trick clock passes its
+        // window. That clock moves only on sampled frames: a frame of 249 ms
+        // or more is a pause (sim-core-adapter.js SAMPLE_MAX_FRAME_MS), so on a
+        // slow runner's tablet view it barely moves and the combo stays up. Move
+        // it past the window here, whatever the frame rate.
+        await P.evaluate(`window._tricks.step(null, ${COMBO_WINDOW_S + 0.1})`);
+        await P.frames(3);
+        try { await P.until(quiet, 30000, 'no call up'); } catch (e) {
+          // What is still up, and whether the sim clock moved (a live combo
+          // banks on sim time, not on the page's).
+          const was = await P.evaluate(`JSON.stringify((() => { const n = document.getElementById('trickPop'), m = document.getElementById('trickMul'); const a = window._tricks.simTime(); return { hud: document.getElementById('trickHud').className, pop: [n.className, getComputedStyle(n).opacity, n.textContent], mul: [m.className, m.textContent], simT: a, ff: document.getElementById('firstFlight').className }; })())`);
+          await P.frames(30);
+          const now = await P.evaluate(`window._tricks.simTime()`);
+          throw new Error(`${kind} ${W}x${H}: ${e.message}; trick HUD ${was}, sim time ${now} after 30 frames`);
+        }
+        const r = JSON.parse(await P.evaluate(`window.__first(() => { ${call}; })`));
+        t.diagnostic(`${kind} ${W}x${H} ${JSON.stringify(r)}`);
+        assert.ok(r.before === 0 && r.name.startsWith(name) && mul.test(r.mul), `${kind} ${W}x${H}: the first call after a gap ${JSON.stringify(r)}`);
+        if (r.nameOpacity !== 1 || r.mulOpacity !== 1) fails.push(`${kind} ${W}x${H}: the first frame has the name at ${r.nameOpacity}, ${r.mul} at ${r.mulOpacity}`);
+        if (r.moves !== 'transform') fails.push(`${kind} ${W}x${H}: coming in, it animates ${r.moves || 'nothing'}`);
+        if (!r.out.split(',').includes('opacity')) fails.push(`${kind} ${W}x${H}: going out, it animates ${r.out || 'nothing'}`);
+      }
+    }
+    assert.deepEqual(fails, []);
+  } finally {
+    await P.close();
     await new Promise((r) => server.close(r));
   }
 });
