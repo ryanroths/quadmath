@@ -33,6 +33,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { spawnBrowser } from './browser_guard.mjs';
+import { testClock } from './sim_test_clock.mjs';
 import { createServer } from 'node:http';
 import { readFileSync, existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { dirname, join, extname } from 'node:path';
@@ -91,7 +92,8 @@ function cdp(ws, method, params) {
   const id = ++cdpSeq;
   ws.send(JSON.stringify({ id, method, params: params || {} }));
   return new Promise((resolve, reject) => {
-    const t = setTimeout(() => reject(new Error('cdp timeout ' + method)), 30000);
+    // A flight's leg is one call, and on a slow runner its page clock runs behind the wall (FLIGHT_FRAME_MS).
+    const t = setTimeout(() => reject(new Error('cdp timeout ' + method)), 120000);
     function on(msg) {
       try {
         const o = JSON.parse(typeof msg.data === 'string' ? msg.data : msg.data.toString());
@@ -318,6 +320,7 @@ async function withChrome(port, opts, flow) {
     await cdp(ws, 'Runtime.enable');
     await cdp(ws, 'Log.enable');
     await cdp(ws, 'Page.enable');
+    if (opts.frameMs) await cdp(ws, 'Page.addScriptToEvaluateOnNewDocument', { source: testClock(opts.frameMs) });
     await cdp(ws, 'Page.addScriptToEvaluateOnNewDocument', { source: fakePads(opts.seed, opts.plugged) });
     const boot = async () => {
       let ready = false;
@@ -760,13 +763,17 @@ const THR0 = 'R.thr(0); if (!(await R.until(() => s.bfCore().sim.fc.rcData[3] < 
 // detector, missing it, starts over: a slide ridden is read as flown down, a perch never settles. The page's
 // test hook feeds such a frame in sampled 200 ms pieces; the radio flies as ever.
 const SAMPLED = 's.setSampledFrames(true);';
+// The Playground flights' longest frame on the page's clock (sim_test_clock.mjs). On the real clock a slow CI runner's
+// frame of 1 s or more ended the run (RUN ENDED · PAUSED, its rows gone), and frames of 250 ms or more put the
+// switch and the punch metres late, at the bed's end or past it.
+const FLIGHT_FRAME_MS = 100;
 
 test('the 65 on the Playground, its switches saved, loaded with the angle switch down: up in Angle, a slide ride, a slide disarm and an armed perch pay', { timeout: 6 * 60 * 1000 }, async (t) => {
   if (process.env.SKIP_CHROME_BOOT === '1') { t.skip('SKIP_CHROME_BOOT'); return; }
   const { server, port } = await serveRoot();
   try {
     const seed = { ryflyDroneType: 'whoop65', quadmathSimFlightMode: 'angle', [SWITCHES_PREFIX + sanitizeId(TX_ID)]: JSON.stringify(OWNER_SWITCHES) };
-    await withChrome(port, { seed, plugged: ['tx'], query: '&map=playground&nocount=1' }, async ({ run }) => {
+    await withChrome(port, { seed, plugged: ['tx'], query: '&map=playground&nocount=1', frameMs: FLIGHT_FRAME_MS }, async ({ run }) => {
       const up = await run(`
         ${SAMPLED}
         await R.simWait(1200);
@@ -845,7 +852,7 @@ test('the 65 on the Playground in Acro, on its switches: a slide disarm on the t
   const { server, port } = await serveRoot();
   try {
     const seed = { ryflyDroneType: 'whoop65', quadmathSimFlightMode: 'acro', [SWITCHES_PREFIX + sanitizeId(TX_ID)]: JSON.stringify(OWNER_SWITCHES) };
-    await withChrome(port, { seed, plugged: ['tx'], query: '&map=playground&nocount=1' }, async ({ run }) => {
+    await withChrome(port, { seed, plugged: ['tx'], query: '&map=playground&nocount=1', frameMs: FLIGHT_FRAME_MS }, async ({ run }) => {
       const up = await run(`
         ${SAMPLED}
         await R.simWait(1200);
@@ -923,7 +930,7 @@ test('the 65 on the Playground in Acro, Easy mode on its saved arm switch: a sli
   const { server, port } = await serveRoot();
   try {
     const seed = { ryflyDroneType: 'whoop65', quadmathSimFlightMode: 'acro', [SWITCHES_PREFIX + sanitizeId(TX_ID)]: JSON.stringify(Object.assign({}, OWNER_SWITCHES, { on: false })) };
-    await withChrome(port, { seed, plugged: ['tx'], query: '&map=playground&nocount=1' }, async ({ run }) => {
+    await withChrome(port, { seed, plugged: ['tx'], query: '&map=playground&nocount=1', frameMs: FLIGHT_FRAME_MS }, async ({ run }) => {
       const up = await run(`
         ${SAMPLED}
         R.axis(4, 1);
@@ -982,7 +989,7 @@ test('the 65 on the Playground, an arm switch alone: Acro to Angle in the air en
   if (process.env.SKIP_CHROME_BOOT === '1') { t.skip('SKIP_CHROME_BOOT'); return; }
   const { server, port } = await serveRoot();
   try {
-    await withChrome(port, { seed: { ryflyDroneType: 'whoop65' }, plugged: ['tx'], query: '&map=playground&nocount=1' }, async ({ run }) => {
+    await withChrome(port, { seed: { ryflyDroneType: 'whoop65' }, plugged: ['tx'], query: '&map=playground&nocount=1', frameMs: FLIGHT_FRAME_MS }, async ({ run }) => {
       const LINE = 'NO RUN · LAND TO START';
       const place = (x, y, z) => `${THR0} s.bfCore().teleport({ x: ${-z}, y: ${-x}, z: ${y} }, { x: 0, y: 0, z: 0, w: 1 }); await R.simWait(150);`;
       // The line as the pilot has it: its text, shown, its size on screen; and
