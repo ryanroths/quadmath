@@ -983,6 +983,73 @@ test('the stick overlay in Chrome: keyboard, radio, gamepad, touch', { timeout: 
         });
       });
     }
+
+    // #425: a press on the touch bar between its buttons (the gap between ARM
+    // and ANGLE is #touchBtns itself) took the stick of the screen half it
+    // landed in, from that stick's origin: yaw (or roll) to full until it
+    // lifted. Only a press on a stick takes one, and its side is the stick's
+    // own. A finger never lands in the gap in Chrome (its touch adjustment
+    // moves the tap onto the nearest button: ARM or ANGLE), so the press is
+    // a mouse's and a pen's (a touch laptop, a tablet's pen), as the bug did.
+    // Mode 2 and Mode 1, each layout: a phone on its side (body.land-touch),
+    // upright (body.port-hud), a tablet upright and on its side. Each stick
+    // still takes a real thumb, and only its own side.
+    await t.test('touch: a mouse or pen press on the touch bar between ARM and ANGLE takes no stick; a stick takes its own side; Mode 2 and 1, every layout (#425)', async () => {
+      await pass(sim('map=rig'), { phone: [751, 260], storage: { quadmathSimInputChoice: 'touch', quadmathSimFirstFlight: 'keys,keyboard,touch,controller' } }, async ({ js, cdp: send }) => {
+        const on = await js(`return JSON.stringify(await S.until(() => document.body.classList.contains('touch-on') && !document.body.classList.contains('menu-open'), 8000));`);
+        assert.equal(on, true, 'flying on touch sticks');
+        const touch = (type, x, y) => send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y, id: 4 }] });
+        const sticks = `({ active: Object.assign({}, window._touch.state.active), read: window._touch.read() })`;
+        for (const [w, h, layout] of [[751, 260, 'land-touch'], [390, 844, 'port-hud'], [768, 1024, null], [1024, 768, null]]) {
+          await send('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 2, mobile: true, screenOrientation: { type: w > h ? 'landscapePrimary' : 'portraitPrimary', angle: w > h ? 90 : 0 } });
+          for (const mode of [2, 1]) {
+            const label = `${w}x${h} mode ${mode}`;
+            const g = await js(`const sized = await S.until(() => innerWidth === ${w} && innerHeight === ${h}, 5000);
+              const m = document.getElementById('touchStickMode'); m.value = '${mode}'; m.dispatchEvent(new Event('change', { bubbles: true }));
+              const T = window._touch; T.setStick('L', { x: 0, y: 0 }); T.setStick('R', { x: 0, y: 0 }); T.setThreeD(T.threeD);
+              await S.wait(300); await S.frame(); await S.frame();
+              const a = document.getElementById('touchArm').getBoundingClientRect(), md = document.getElementById('touchMode').getBoundingClientRect();
+              const x = (a.right + md.left) / 2, y = (a.top + a.bottom) / 2, at = document.elementFromPoint(x, y);
+              const c = (sel) => { const b = document.querySelector(sel).getBoundingClientRect(); return { x: (b.left + b.right) / 2, y: (b.top + b.bottom) / 2 }; };
+              return JSON.stringify({ sized, view: [innerWidth, innerHeight], gap: { x, y, w: md.left - a.right }, at: at ? (at.id || at.tagName) : null, L: c('#touchLayer .vstick.left'), R: c('#touchLayer .vstick.right'),
+                cls: document.body.className, mode: T.settings.mode, menu: document.body.classList.contains('menu-open'), rest: ${sticks} });`);
+            assert.equal(g.sized, true, label + ': resized, not ' + JSON.stringify(g.view));
+            assert.equal(g.mode, mode, label + ': the mode set');
+            assert.equal(g.menu, false, label + ': flying');
+            const cls = ' ' + g.cls + ' ';
+            if (layout) assert.ok(cls.includes(' ' + layout + ' '), label + ': the ' + layout + ' layout: ' + g.cls);
+            else assert.ok(!cls.includes(' land-touch ') && !cls.includes(' port-hud '), label + ': the tablet layout: ' + g.cls);
+            assert.equal(g.at, 'touchBtns', label + ': the point between ARM and ANGLE is the bar itself ' + JSON.stringify(g.gap));
+            assert.deepEqual(g.rest.active, { L: null, R: null }, label + ': no stick held before');
+            // A press on the bar, then a drag down and in.
+            for (const pointerType of ['mouse', 'pen']) {
+              const mouse = (type, x, y) => send('Input.dispatchMouseEvent', { type, x, y, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1, pointerType });
+              await mouse('mousePressed', g.gap.x, g.gap.y);
+              await sleep(60);
+              for (let i = 1; i <= 4; i++) { await mouse('mouseMoved', g.gap.x + i * 10, g.gap.y + i * 15); await sleep(30); }
+              const held = await js(`await S.frame(); return JSON.stringify(${sticks});`);
+              await mouse('mouseReleased', g.gap.x + 40, g.gap.y + 60);
+              await sleep(60);
+              assert.deepEqual(held.active, { L: null, R: null }, `${label}: a ${pointerType} press on the bar takes no stick ` + JSON.stringify(held));
+              assert.deepEqual(held.read, g.rest.read, `${label}: the sticks stay at rest under a ${pointerType}`);
+            }
+            // Each stick takes a thumb, its own side only.
+            for (const side of ['L', 'R']) {
+              const c = g[side];
+              await touch('touchStart', c.x, c.y);
+              await sleep(60);
+              const s = await js(`await S.frame(); return JSON.stringify(${sticks});`);
+              await touch('touchEnd');
+              await sleep(60);
+              assert.notEqual(s.active[side], null, `${label}: the ${side} stick takes a thumb ` + JSON.stringify(s));
+              assert.equal(s.active[side === 'L' ? 'R' : 'L'], null, `${label}: and only the ${side} stick ` + JSON.stringify(s));
+            }
+            const after = await js(`await S.frame(); return JSON.stringify(${sticks});`);
+            assert.deepEqual(after.active, { L: null, R: null }, label + ': both let go');
+          }
+        }
+      });
+    });
   } finally {
     server.close();
   }

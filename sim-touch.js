@@ -425,10 +425,6 @@ export function createTouchControls(ctx) {
     }
   }
 
-  function assignSide(x, width) {
-    return x < width * 0.5 ? 'L' : 'R';
-  }
-
   // The held throttle (holdYFor) follows the thumb's travel from where the
   // stick is (dragStickY): a first touch, wherever it lands, leaves the
   // throttle where it was, so a thumb on the knob and up arms from the
@@ -444,10 +440,15 @@ export function createTouchControls(ctx) {
     return { x, y };
   }
 
+  // Only a press on a stick takes one, and the side is that stick's own
+  // (data-stick), not the screen half it lands in: a press on the touch bar
+  // between its buttons (#touchBtns itself) once took the left stick from its
+  // far origin, full yaw until it lifted (#425).
   function onPointerDown(e) {
     if (!state.enabled || !root) return;
-    if (e.target && e.target.closest && e.target.closest('button,a,input,select,textarea,#feelHud,#osdLap,#gear')) return;
-    const side = assignSide(e.clientX, (root.ownerDocument || document).documentElement.clientWidth);
+    const pad = e.target && e.target.closest ? e.target.closest('[data-stick]') : null;
+    const side = pad ? pad.getAttribute('data-stick') : null;
+    if (side !== 'L' && side !== 'R') return;
     if (state.active[side] != null) return;
     state.active[side] = e.pointerId;
     try { e.target.setPointerCapture && e.target.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
