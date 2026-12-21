@@ -16,7 +16,7 @@ import {
   encodeClip, encodeGif, pickFrames, scaleRGBA, blendMark, GIF_MAX_BYTES, GIF_LADDER,
 } from '../sim-gif-encode.js';
 import {
-  clipFrames, gifFileName, gifSize, gifShareOff, gifMarkText, createGifCapture, createGifGuard, GUARD_WAIT_MS, GIF_FPS, GIF_W, GIF_PRE_S, GIF_POST_S, GIF_RING_S,
+  clipFrames, gifFileName, gifSize, gifShareOff, gifMarkText, createGifCapture, createGifGuard, createCallWatch, GUARD_WAIT_MS, GIF_FPS, GIF_W, GIF_PRE_S, GIF_POST_S, GIF_RING_S,
 } from '../sim-gif.js';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -377,6 +377,21 @@ test('off: the ring lets its canvases go, the clip it made stays', async () => {
   assert.equal(doc.made.filter((x) => x.width > 0).length, 0);
 });
 
+// Ryan's phone, 2026-12-21: flown in Angle, no GIF was ever offered. Its slides,
+// gaps and orbits are called by the HUD's pops, not by an event of tricks.step.
+test('the calls: every one the HUD puts up is seen once, by its name without the points', () => {
+  const w = createCallWatch(), at = (busy, ...q) => w.see(busy, q);
+  assert.equal(at(false, ''), '');
+  assert.equal(at(true, 'SLIDE RIDE +60'), 'Slide Ride');
+  assert.equal(at(true, 'SLIDE RIDE +60'), '', 'once');
+  assert.equal(at(true, 'SLIDE RIDE +60', 'GAP'), 'Gap', 'one waiting behind it');
+  assert.equal(at(true, 'GAP'), '', 'its turn to show is no new call');
+  assert.equal(at(false, 'GAP'), '');
+  assert.equal(at(true, 'GAP'), 'Gap', 'the same again');
+  assert.equal(at(true, 'ORBIT AGAIN +0'), 'Orbit');
+  assert.equal(at(true, 'Building Dive'), 'Building Dive', 'a trick name as it is');
+});
+
 test('the page: menu entry, J, the render and trick hooks; the detector untouched', () => {
   const html = readFileSync(join(root, 'sim.html'), 'utf8');
   // ok + test, not match: a miss would print the whole 800 KB page.
@@ -387,6 +402,7 @@ test('the page: menu entry, J, the render and trick hooks; the detector untouche
   has(/renderer\.render\(scene,camera\);\}\r?\n  finally\{if\(yv\)yv\.visible=true;\}\r?\n[^\n]*\r?\n[^\n]*\r?\n  if\(gifCap\)\{if\(document\.body\.classList\.contains\('menu-open'\)\)gifCap\.skip\(\);else gifCap\.afterRender\(\);\}/, 'capture right after the render');
   has(/const trickEv=tricks\.step\(trickSample,dt\);[\s\S]{0,400}gifCap\.noteTrick\(trickName\(trickEv,tricks\.lastDir\(\),tricks\.lastLoops\(\)\)\)/);
   has(/if\(!gifShareOff\(location\.search\)&&[^)]*\)\)gifCap=createGifCapture\(/, '?nogif=1 makes no capture');
+  has(/tricks\.frame\(\);\r?\n\s*if\(gifCap&&tricks&&!\(coach&&coach\.isActive\(\)\)\)noteGifCall\(\);/, 'the HUD calls, once a frame');
   assert.ok(!/preserveDrawingBuffer/.test(html), 'no preserveDrawingBuffer');
   const worker = readFileSync(join(root, 'sim-gif-worker.js'), 'utf8');
   assert.match(worker, /from '\.\/sim-gif-encode\.js\?v=[0-9a-f]{12}'/, 'the worker imports the stamped encoder');

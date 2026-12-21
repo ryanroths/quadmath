@@ -342,3 +342,23 @@ export function gifShareEncode({ Worker, url, frames, w: fw, h: fh, fps, mark, o
     w.postMessage({ bitmaps: frames.bitmaps || null, frames: frames.rgba || null, w: fw, h: fh, fps, mark, palette: 'global' }, list);
   });
 }
+
+// The calls the HUD shows, read once a frame off sim-tricks.js popBusy() and
+// popQueue(). Angle's own (a slide, a gap, an orbit) and a slide in Acro come
+// from no event tricks.step returns. see() is the name of a call new since the
+// last look ('' for none), without its points: 'SLIDE RIDE +60' is Slide Ride.
+export function createCallWatch() {
+  let n = 0, last = '';
+  return {
+    see(busy, queue) {
+      const m = busy ? queue.length : 0, name = m ? queue[m - 1] : '';
+      const fresh = m > 0 && (n === 0 || m > n || name !== last);
+      n = m; last = name;
+      return fresh ? callName(name) : '';
+    },
+  };
+}
+export function callName(pop) {
+  const s = String(pop || '').replace(/ AGAIN \+0$| \+\d+$/, '');
+  return s === s.toUpperCase() ? s.toLowerCase().replace(/(^|\s)\S/g, (c) => c.toUpperCase()) : s;
+}

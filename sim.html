@@ -2057,7 +2057,7 @@ import {
 import {hasHunt,huntTitle,makeHunt,huntStep,huntTick,huntReset,huntSave,huntCounts,huntComplete,huntList,
   fmtHuntTime,huntShareText,GAP_HUNT_KEY} from "./sim-gap-hunt.js?v=f800e513989a";
 import {finishSprintMedal,sprintMedalLines,sprintMedalRank,SPRINT_MEDAL_NAMES} from "./sim-sprint-medals.js?v=75858570ac15";
-import {gifShareOff,createGifCapture,renderMark,gifMarkText,gifFileName,gifShareEncode} from "./sim-gif.js?v=d5ad07873546";
+import {gifShareOff,createGifCapture,createCallWatch,renderMark,gifMarkText,gifFileName,gifShareEncode} from "./sim-gif.js?v=2a024758525f";
 window._simBooted=true; // tells the watchdog above the module actually executed
 // GLTFLoader is imported dynamically, and only after the first painted frame:
 // kicking the CDN + ~40 GLBs on boot contended with first paint on phones.
@@ -2533,7 +2533,15 @@ const renderer=new THREE.WebGLRenderer({canvas,antialias:!detectMobile(window)})
 // the loop, the keys and the menu all see it. ?nogif=1: none (no canvas, no
 // menu entry, J does nothing). gifBusy: an encode running; gifLast: the last
 // GIF made ({clipId, name, blob, info}), shared again without re-encoding.
-let gifCap=null,gifBusy=false,gifLast=null;
+let gifCap=null,gifBusy=false,gifLast=null,gifEvNoted=false;
+const gifCalls=createCallWatch();
+// Once a frame: a call the HUD has just put up marks the clip. An Acro trick's
+// is marked by its event (onTrickSample), so two Rolls in a row are two.
+function noteGifCall(){
+  const name=gifCalls.see(tricks.popBusy(),tricks.popQueue());
+  if(name&&!gifEvNoted)gifCap.noteTrick(name);
+  gifEvNoted=false;
+}
 // Not on a device of 2 GB or less: the ring and a clip hold up to 60 MB.
 try{if(!gifShareOff(location.search)&&!(navigator.deviceMemory<=2))gifCap=createGifCapture({document,source:renderer.domElement,onClip:()=>{syncMenuGif();gifOffer();},onOff:()=>syncMenuGif()});}catch(e){gifCap=null;}
 if(gifCap)document.addEventListener('visibilitychange',()=>gifCap.skip());
@@ -13161,7 +13169,8 @@ function onTrickSample(){
     const trickEv=tricks.step(trickSample,dt);
     if(trickDebug)trickDebug.after(trickSample,dt,trickEv);
     // Share last trick: a called trick marks the GIF clip (land and disarm bank a combo).
-    if(gifCap&&trickEv&&trickEv!=='land'&&trickEv!=='disarm')gifCap.noteTrick(trickName(trickEv,tricks.lastDir(),tricks.lastLoops()));
+    // In Angle only what the HUD calls does (noteGifCall): a roll there is not called.
+    if(gifCap&&trickEv&&trickEv!=='land'&&trickEv!=='disarm'&&fsMode()!=='angle'){gifEvNoted=true;gifCap.noteTrick(trickName(trickEv,tricks.lastDir(),tricks.lastLoops()));}
   }catch(e){}
 }
 // The run's ghost on the core's samples (stepCore; see ghostTicksRan): at the
@@ -13995,6 +14004,7 @@ function loop(now){
     try{
       // The detector stepped in stepCore (onTrickSample); the HUD draws here.
       if(tricks&&!(coach&&coach.isActive()))tricks.frame();
+      if(gifCap&&tricks&&!(coach&&coach.isActive()))noteGifCall();
     }catch(e){}
   }
   syncStickOverlay();
