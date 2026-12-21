@@ -203,7 +203,7 @@ test('Tune on touch sticks holds the flight; the launch card\'s Tune is a round 
   // Tune on a phone: thumb targets, a full-width CLOSE, the footer's room.
   const coarse = html.match(/@media \(pointer:coarse\)\{\n    #panel button,#panel select\{min-height:44px\}[\s\S]*?\n  \}\n/);
   assert.ok(coarse, 'the phone Tune block');
-  for (const k of ['#panel input[type=checkbox]{width:24px;height:24px}', '#panelClose{width:100%;', 'padding-bottom:calc(var(--hud-floor) + 16px)', "#gear::after,#menuBtn::after{content:'';position:absolute;inset:-19px -2px 0}"])
+  for (const k of ['#panel input[type=checkbox]{width:24px;height:24px}', '#panelClose{width:100%;', 'padding-bottom:calc(var(--hud-floor) + 16px)', "#gear::after,#menuBtn::after,#fsBtn::after{content:'';position:absolute;inset:-19px -2px 0}"])
     assert.ok(coarse[0].includes(k), 'phone Tune: ' + k);
 });
 

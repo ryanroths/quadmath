@@ -328,10 +328,13 @@
      every device, touch or radio, keyboard or not) and TUNE. Icons only on
      narrow screens, where the touch bar shares the top. */
   #hudBtns{position:fixed;top:12px;right:12px;z-index:21;display:flex;gap:6px;pointer-events:none}
-  #gear,#menuBtn{pointer-events:auto;width:auto;padding:8px 12px;
+  #gear,#menuBtn,#fsBtn{pointer-events:auto;width:auto;padding:8px 12px;
     background:var(--glass);border:1px solid var(--line);color:var(--txt);font-size:12px;
     backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px)}
-  #gear:hover,#menuBtn:hover{border-color:var(--orange);color:var(--orange);background:var(--glass)}
+  #gear:hover,#menuBtn:hover,#fsBtn:hover{border-color:var(--orange);color:var(--orange);background:var(--glass)}
+  /* FULL (fsBtn): shown in the short-landscape block (body.fs-can). */
+  #fsBtn{display:none}
+  #fsBtn svg{width:14px;height:14px;display:block}
   @media (max-width:720px){#hudBtns .hud-lbl,#fpsHud{display:none}#touchBtns{left:calc(50% - 44px)}}
   /* Touch sticks, or a phone or tablet (a coarse pointer) on a radio: no
      keyboard to name. The HUD is icons only at any width (a landscape phone
@@ -431,7 +434,7 @@
   #rcBoard .board-row.me{background:rgba(255,77,26,.16);color:var(--orange);font-weight:700}
   #rcBoard .board-row.me span{color:var(--orange)}
   #rcBoard .board-gap{margin:2px 6px;font-size:11px;color:var(--dim)}
-  body.result-ask #touchLayer,body.result-ask #raceOffer,body.result-ask #menuBtn,body.result-ask #gear{visibility:hidden}
+  body.result-ask #touchLayer,body.result-ask #raceOffer,body.result-ask #menuBtn,body.result-ask #gear,body.result-ask #fsBtn{visibility:hidden}
   /* A sprint's medal line (sprintMedalHtml): the medal word in its colour,
      the coach's (.coach-medal). One line at 375 px: the wording is short,
      the text keeps the panel's size (tools/test_sim_race_offer_page.mjs).
@@ -653,7 +656,7 @@
   .class-pick button:not([aria-pressed="true"]):hover{background:transparent;color:var(--orange);border-color:var(--orange)}
   .class-pick button.refused{opacity:.4}
   body.menu-open #firstFlight,body.builder-on #firstFlight,body.calibrating #firstFlight{display:none}
-  body.menu-open #legend,body.menu-open #audioHint,body.menu-open #gear,body.menu-open #menuBtn,body.menu-open #fpsHud,
+  body.menu-open #legend,body.menu-open #audioHint,body.menu-open #gear,body.menu-open #menuBtn,body.menu-open #fsBtn,body.menu-open #fpsHud,
     body.menu-open .osd,body.menu-open #feelHud,body.menu-open #feelTutorial,body.menu-open #coachHud,
     body.menu-open #trickHud,body.menu-open #trickScore,body.menu-open #touchLayer,body.menu-open #replayHud{opacity:0;pointer-events:none}
   /* #touchBtns and the sticks set their own pointer-events: behind the menu and
@@ -728,8 +731,8 @@
     #panel{padding-top:max(20px, env(safe-area-inset-top, 0px));padding-right:max(18px, env(safe-area-inset-right, 0px));
       padding-bottom:calc(var(--hud-floor) + 16px)}
     #panel h2{scroll-margin-top:calc(58px + env(safe-area-inset-top, 0px))}
-    #gear,#menuBtn{position:relative}
-    #gear::after,#menuBtn::after{content:'';position:absolute;inset:-19px -2px 0}
+    #gear,#menuBtn,#fsBtn{position:relative}
+    #gear::after,#menuBtn::after,#fsBtn::after{content:'';position:absolute;inset:-19px -2px 0}
   }
   @media (max-width:559px),(max-height:500px){
     #startMenu:has(#menuLayer.show) .menu-card{display:none}
@@ -776,11 +779,11 @@
     background:var(--glass);border:1px solid var(--line);border-radius:12px;font-size:11px;color:var(--dim)}
   #builderList li{cursor:pointer;padding:2px 0}
   #builderList li.on{color:var(--orange)}
-  body.builder-on #legend,body.builder-on #audioHint,body.builder-on #gear,body.builder-on #menuBtn,body.builder-on #fpsHud,
+  body.builder-on #legend,body.builder-on #audioHint,body.builder-on #gear,body.builder-on #menuBtn,body.builder-on #fsBtn,body.builder-on #fpsHud,
   body.builder-on .osd,body.builder-on #startMenu,body.builder-on #feelHud,body.builder-on #feelTutorial,body.builder-on #coachHud,
   body.builder-on #trickHud,body.builder-on #trickScore,body.builder-on #touchLayer{opacity:0;pointer-events:none}
   #calib{z-index:60}
-  body.calibrating #touchLayer,body.calibrating #feelPrompt,body.calibrating #startMenu,body.calibrating #menuBtn{opacity:0;pointer-events:none}
+  body.calibrating #touchLayer,body.calibrating #feelPrompt,body.calibrating #startMenu,body.calibrating #menuBtn,body.calibrating #fsBtn{opacity:0;pointer-events:none}
   #feelPrompt{position:fixed;inset:0;z-index:26;display:none;align-items:center;justify-content:center;
     padding:32px;background:rgba(8,10,14,.45)}
   #feelPrompt.show{display:flex}
@@ -1036,6 +1039,10 @@
     box-sizing:border-box;width:220px;min-width:0;max-width:none;height:52px;padding:0;gap:0;border:0;border-radius:0;
     background:none;backdrop-filter:none;-webkit-backdrop-filter:none;line-height:18px;white-space:nowrap;text-shadow:var(--land-out)}
   body.land-touch #feelHud .feel-meta::before{content:'';order:-2;width:88px;height:32px}
+  /* FULL (an Android phone, not fullscreen) left of MENU: ACRO and 3D move 44 px left. */
+  body.land-touch.fs-can #fsBtn{display:inline-flex;align-items:center;justify-content:center}
+  body.land-touch.fs-can #feelHud .feel-meta{width:264px}
+  body.land-touch.fs-can #feelHud .feel-meta::before{width:132px}
   body.land-touch #feelHud .feel-meta::after{content:'';order:-1;flex-basis:100%;height:2px}
   body.land-touch #hudAcro{order:-4;margin:0 6px 0 0;min-height:32px;padding:0 10px}
   body.land-touch #hud3d{order:-3;margin:0;min-height:32px;padding:0 10px}
@@ -1541,6 +1548,7 @@ document.addEventListener('click',function(e){
 
 <div id="hudBtns">
   <div id="fpsHud"></div>
+  <button type="button" id="fsBtn" title="Fullscreen" aria-label="Fullscreen"><svg viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M1 5V1h4M9 1h4v4M13 9v4H9M5 13H1V9"/></svg></button>
   <button type="button" id="menuBtn" title="Menu (Esc)">☰<span class="hud-lbl"> MENU [Esc]</span></button>
   <button id="gear">⚙<span class="hud-lbl"> TUNE [Tab]</span></button>
 </div>
@@ -14241,6 +14249,7 @@ function syncLandLayout(){
   }
   cl.toggle('land-touch',on);
   if(!on)fsLeave();
+  fsSync();
   if(on){
     b.style.setProperty('--land-stick',Math.round(touchCtl.settings.size)+'px');
     cl.toggle('land-m1',touchThrottleSide()==='right');
@@ -14384,11 +14393,20 @@ if(typeof ResizeObserver==='function'){
 // (the back gesture) is not asked again this visit; the sim leaves it
 // itself when the layout goes (the phone upright, a radio or pad). iPhone
 // Safari has no element fullscreen; desktop and portrait never ask.
+// FULL (#fsBtn) shows whenever the sim could ask and the page isn't
+// fullscreen; a tap on it asks even after the back gesture (fsDeclined
+// stays: the go-fly taps still don't). It goes once fullscreen; out is
+// the back gesture or the phone upright, as before.
 const FS_TAPS='#menuFly,#menuResume,#menuPack,#menuFreestyle,#menuFreestyleMap,#menuLayer [data-fly-map]';
 var fsOurs=false,fsSelfExit=false,fsDeclined=false;
-function fsRequest(){
+function fsCan(){
   const d=document,el=d.documentElement;
-  if(!landOn||fsDeclined||!/Android/i.test(navigator.userAgent||''))return;
+  return !!(landOn&&/Android/i.test(navigator.userAgent||'')&&d.fullscreenEnabled&&!d.fullscreenElement&&typeof el.requestFullscreen==='function');
+}
+function fsSync(){document.body.classList.toggle('fs-can',fsCan());}
+function fsRequest(byButton){
+  const d=document,el=d.documentElement;
+  if(!landOn||(fsDeclined&&!byButton)||!/Android/i.test(navigator.userAgent||''))return;
   if(!d.fullscreenEnabled||d.fullscreenElement||typeof el.requestFullscreen!=='function')return;
   fsOurs=true;
   try{const p=el.requestFullscreen({navigationUI:'hide'});if(p&&p.catch)p.catch(()=>{fsOurs=false;});}catch(e){fsOurs=false;}
@@ -14402,7 +14420,9 @@ function fsLeave(){
 document.addEventListener('click',(e)=>{
   if(e.target&&e.target.closest&&e.target.closest(FS_TAPS))fsRequest();
 },true);
+document.getElementById('fsBtn').addEventListener('click',(e)=>{e.currentTarget.blur();fsRequest(true);});
 document.addEventListener('fullscreenchange',()=>{
+  fsSync();
   if(document.fullscreenElement)return;
   if(fsOurs&&!fsSelfExit)fsDeclined=true;
   fsOurs=false;fsSelfExit=false;

@@ -160,7 +160,7 @@ test('Android fullscreen: only the go-fly taps ask, only on a phone on its side 
   // One request, in fsRequest, read only: gated on the layout, the visit, Android, the API.
   assert.equal((html.match(/requestFullscreen\(/g) || []).length, 1, 'requestFullscreen called once');
   const req = fn('fsRequest');
-  assert.ok(req.includes("if(!landOn||fsDeclined||!/Android/i.test(navigator.userAgent||''))return;"));
+  assert.ok(req.includes("if(!landOn||(fsDeclined&&!byButton)||!/Android/i.test(navigator.userAgent||''))return;"), 'declined stops the go-fly taps, not FULL');
   assert.ok(req.includes("if(!d.fullscreenEnabled||d.fullscreenElement||typeof el.requestFullscreen!=='function')return;"));
   assert.ok(req.includes("el.requestFullscreen({navigationUI:'hide'})"), 'the whole page: the HUD and sticks stay in it');
   assert.ok(html.includes("if(e.target&&e.target.closest&&e.target.closest(FS_TAPS))fsRequest();\n},true);"), 'one capture click listener');
@@ -174,6 +174,26 @@ test('Android fullscreen: only the go-fly taps ask, only on a phone on its side 
   // A resize under a held thumb leaves the held throttle where it was.
   const touch = readFileSync(join(root, 'sim-touch.js'), 'utf8').replace(/\r\n/g, '\n');
   assert.ok(touch.includes("view.addEventListener('resize', function () { lastPy.L = null; lastPy.R = null; });"));
+});
+
+test('FULL (#fsBtn): in the top row on an Android phone on its side while not fullscreen; asks even after the back gesture; gone once fullscreen; hidden where MENU is', () => {
+  // Hidden unless body.fs-can, which only a phone on its side gets.
+  assert.ok(html.includes('#fsBtn{display:none}'));
+  assert.ok(html.includes('body.land-touch.fs-can #fsBtn{display:inline-flex;'));
+  assert.ok(/<div id="hudBtns">\n  <div id="fpsHud"><\/div>\n  <button type="button" id="fsBtn"/.test(html), 'first in the row, left of MENU');
+  const can = fn('fsCan');
+  for (const k of ['landOn', '/Android/i.test(navigator.userAgent', 'd.fullscreenEnabled', '!d.fullscreenElement', "typeof el.requestFullscreen==='function'"]) assert.ok(can.includes(k), 'fsCan: ' + k);
+  assert.ok(html.includes("function fsSync(){document.body.classList.toggle('fs-can',fsCan());}"));
+  assert.match(fn('syncLandLayout'), /if\(!on\)fsLeave\(\);\n  fsSync\(\);/, 'with the layout');
+  assert.ok(html.includes("document.addEventListener('fullscreenchange',()=>{\n  fsSync();"), 'in and out of fullscreen');
+  // Its tap asks past fsDeclined and leaves it set.
+  assert.ok(html.includes("document.getElementById('fsBtn').addEventListener('click',(e)=>{e.currentTarget.blur();fsRequest(true);});"));
+  assert.doesNotMatch(fn('fsRequest'), /fsDeclined=/, 'the button never clears declined');
+  // ACRO and 3D make room: 44 px more spacer.
+  assert.ok(html.includes('body.land-touch.fs-can #feelHud .feel-meta{width:264px}'));
+  assert.ok(html.includes('body.land-touch.fs-can #feelHud .feel-meta::before{width:132px}'));
+  // Hidden wherever MENU is.
+  for (const c of ['result-ask', 'menu-open', 'builder-on', 'calibrating']) assert.ok(html.includes(`body.${c} #fsBtn`), c);
 });
 
 // ---- The upright phone (body.port-hud, portOn) ----
