@@ -73,7 +73,7 @@ const SLIDE_BLOCK = html.slice(html.indexOf('// ---------- Slides: a dead slide'
 const PAGE_FNS = ['hitEffects', 'onCoreEvent', 'tickEasyArmSwitch', 'noteTrickDisarm', 'onTrickSample', 'switchesOn', 'easyMode', 'pageOwnsAngle',
   'bfRadio', 'bfRadioAux', 'coreArmed', 'camMode', 'fsMode', 'fsKey', 'fsGeo', 'fsRunTick',
   // When a run begins: the landing it waits for, the pack it starts on.
-  'onGroundBelow', 'landedUpright', 'landedNow', 'inSpawnDrop', 'tickHeldStart', 'holdStartFlying', 'sayHeldStart', 'heldByBox', 'inTheAir',
+  'onGroundBelow', 'slowNow', 'downStill', 'landedUpright', 'landedNow', 'inSpawnDrop', 'tickHeldStart', 'holdStartFlying', 'sayHeldStart', 'heldByBox', 'inTheAir',
   'fsPackTick', 'freshPackAtArm', 'easyCrashFresh', ...(html.includes('function noRunWhy(') ? ['noRunWhy'] : [])];
 // The page's own numbers for them.
 const PAGE_CONSTS = ['LANDED_SPEED', 'LANDED_UP_Z', 'SPAWN_DROP_M', 'AIR_CLEARANCE_M', 'HELD_START_TOAST', 'FS_READY_LAND_MS', 'FS_EASY_SWAP_REST_MS', 'AUTO_FRESH', 'STALE_PACK_TOASTS', 'EASY_CRASH_MEMORY_MS']
@@ -273,7 +273,7 @@ export async function fly(W, script, opts = {}) {
     mapRamps: W.ramps, coreRampOf: A.coreRampOf, tdContact: false, easyCrashAt: -Infinity, camShake: 0, bounce: nop, bfPortal: nop, simAudio: { contact: nop },
     tricks: Object.assign(Object.create(tricks), { noteCrash: () => { note('crash', { slide: page.slideOn(), armed: !!cs.armed }); return tricks.noteCrash(); } }),
     // the trick sample
-    trickCs, trickSample: smp, trickLastUs: null, trickWasArmed: false, trickDisarmBy: '', trickDisarmSeen: '', trickDebug: null,
+    trickCs, trickSample: smp, trickLastUs: null, trickWasArmed: false, trickDisarmBy: '', trickDisarmSeen: '', trickDebug: null, gifCap: null,
     colliders: W.colliders, trickGaps: W.gaps, trickFrameW: () => frameW, CFG: { camDeg: 30 }, fpvFov: () => 90, camera: { aspect: 2.1 },
     // the radio and Easy mode's arm switch
     gpConnected: radio, gpName: gp.id, radioSwitches: radio ? Object.assign({ on: o.input === 'switches' }, RADIO_SWITCHES, o.angleSwitch ? {} : { turtle: null, angle: null }) : null, padIsRadio: () => radio, bfWantsEasyTurtle: () => false,
@@ -348,6 +348,16 @@ export async function fly(W, script, opts = {}) {
       if (o.input === 'radio-easy') setArm(true);   // Easy arms on the throttle, its switch back at arm
       if (segMs < 1100 || (sw && !cs.armed && segMs < 4000)) target = { rx: 0, ry: 0, lx: 0, ly: -1 };
       else { target = { rx: 0, ry: 0, lx: 0, ly: thumbForThrottle(0.55) }; if (cs.armed && cs.clearance > 0.05) startSeg(); else if (segMs > 4000) { note('arm-failed'); startSeg(); } }
+      return;
+    }
+    // Set down at a point (metres, scene axes), nose at yaw (radians about the vertical), moving at vel
+    // (scene m/s): the core's teleport, as test_sim_radio_arm.mjs places the quad. An Acro flight can't
+    // fly the paths (they steer by tilt), so it is put where its element starts.
+    if (seg.kind === 'place') {
+      const [x, y, z] = seg.at, h = (seg.yaw || 0) / 2, v = seg.vel || [0, 0, 0];
+      core.teleport({ x: -z, y: -x, z: y }, { x: 0, y: 0, z: Math.sin(h), w: Math.cos(h) }, { x: -v[2], y: -v[0], z: v[1] });
+      note('place', { at: seg.at, yaw: seg.yaw || 0 });
+      startSeg();
       return;
     }
     if (seg.kind === 'sticks') {
@@ -444,7 +454,7 @@ export async function fly(W, script, opts = {}) {
     if (idle && tricks.runState() === 'running') { runBegan = { t: simMs / 1000, ok: true, key: page.fsKey(page.fsMode()), angle: tricks.angleRun() }; runs.push(runBegan); note('run-begin', runBegan); }
     if (!seg && !segs.length) break;
   }
-  return { samples, events, pops, runs, runState: tricks.runState(), angle: tricks.angleLog(), runScore: tricks.runScore(), session: tricks.session(), runBegan, hullBelow, hover: pilot.hover };
+  return { samples, events, pops, runs, runState: tricks.runState(), angle: tricks.angleLog(), acro: tricks.acroLog(), runScore: tricks.runScore(), session: tricks.session(), runBegan, hullBelow, hover: pilot.hover };
 }
 
 // The round-4 perch flight (understand/matrix.mjs): from the start pad up and over to the perch, down
