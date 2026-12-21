@@ -264,6 +264,12 @@
   body.port-touch #trickMul{font-size:15px;line-height:18px;margin-top:2px}
   body.port-touch #trickBar{margin-top:5px}
   @media (max-width:350px){body.port-touch #trickPop{font-size:15px;line-height:19px}}
+  /* The trick's GIF, in flight on touch (gifOffer): placed by placeGifChip. */
+  #gifChip{position:fixed;z-index:20;width:auto;min-width:64px;min-height:44px;margin:0;padding:4px 12px;
+    font-size:13px;font-weight:600;white-space:nowrap;background:var(--glass);border-color:var(--orange);color:var(--orange);touch-action:manipulation}
+  #gifChip.ready{background:var(--orange);color:#0D0E12}
+  #gifChip[hidden],body.menu-open #gifChip,body.builder-on #gifChip,body.calibrating #gifChip,body.result-ask #gifChip,
+    body:has(#panel.open) #gifChip,body:has(#replayHud.show) #gifChip{display:none}
   /* The race offer there, under the line: RACE beside the name and the gate
      count (they wrap), so it ends above the arm hint's slot; no wider than
      the column. */
@@ -1407,6 +1413,7 @@ document.addEventListener('click',function(e){
 <!-- Under a low battery (warning on), and under LAND NOW: a new pack. On
      touch it is the tap target (newPack); elsewhere it reads P. -->
 <button type="button" id="packHint" hidden>P = new pack</button>
+<button type="button" id="gifChip" aria-label="Share last trick as a GIF" hidden>GIF</button>
 <div id="raceOffer" hidden><span id="raceOfferMap"></span><span class="ro-sep">·</span><span id="raceOfferGates"></span><span class="ro-key">· T</span><button type="button" id="raceOfferGo">RACE</button></div>
 <div id="radioHelp" hidden role="dialog" aria-labelledby="radioHelpTitle">
   <h2 id="radioHelpTitle">No radio yet</h2>
@@ -2050,7 +2057,7 @@ import {
 import {hasHunt,huntTitle,makeHunt,huntStep,huntTick,huntReset,huntSave,huntCounts,huntComplete,huntList,
   fmtHuntTime,huntShareText,GAP_HUNT_KEY} from "./sim-gap-hunt.js?v=f800e513989a";
 import {finishSprintMedal,sprintMedalLines,sprintMedalRank,SPRINT_MEDAL_NAMES} from "./sim-sprint-medals.js?v=75858570ac15";
-import {gifShareOff,createGifCapture,renderMark,gifMarkText,gifFileName,gifShareEncode} from "./sim-gif.js?v=499be09aa3ef";
+import {gifShareOff,createGifCapture,renderMark,gifMarkText,gifFileName,gifShareEncode} from "./sim-gif.js?v=d5ad07873546";
 window._simBooted=true; // tells the watchdog above the module actually executed
 // GLTFLoader is imported dynamically, and only after the first painted frame:
 // kicking the CDN + ~40 GLBs on boot contended with first paint on phones.
@@ -2528,7 +2535,7 @@ const renderer=new THREE.WebGLRenderer({canvas,antialias:!detectMobile(window)})
 // GIF made ({clipId, name, blob, info}), shared again without re-encoding.
 let gifCap=null,gifBusy=false,gifLast=null;
 // Not on a device of 2 GB or less: the ring and a clip hold up to 60 MB.
-try{if(!gifShareOff(location.search)&&!(navigator.deviceMemory<=2))gifCap=createGifCapture({document,source:renderer.domElement,onClip:()=>syncMenuGif(),onOff:()=>syncMenuGif()});}catch(e){gifCap=null;}
+try{if(!gifShareOff(location.search)&&!(navigator.deviceMemory<=2))gifCap=createGifCapture({document,source:renderer.domElement,onClip:()=>{syncMenuGif();gifOffer();},onOff:()=>syncMenuGif()});}catch(e){gifCap=null;}
 if(gifCap)document.addEventListener('visibilitychange',()=>gifCap.skip());
 renderer.setPixelRatio(Math.min(devicePixelRatio,detectMobile(window)?1:1.5));
 // Look textures: KTX2 where this GPU has a compressed format; ?ktx2=0 for the WebPs.
@@ -8316,7 +8323,7 @@ function toast(m,opts){
 // Tests raise a toast as the sim does (its short-landscape class included).
 Object.assign(window._sim,{toast,feelToast});
 // Share last trick, for tests: the capture (null under ?nogif=1), the last GIF's numbers, and J's action.
-Object.assign(window._sim,{gifCap:()=>gifCap,gifLast:()=>gifLast&&gifLast.info,shareTrickGif});
+Object.assign(window._sim,{gifCap:()=>gifCap,gifLast:()=>gifLast&&gifLast.info,shareTrickGif,gifOffer,gifChip:()=>gifChip.state});
 // The feel's toasts (sim-feel.js), the FLIPPED / STUCK hint (flipHintText)
 // marked flip-toast: a sentence of what to do, drawn smaller on a phone on
 // its side so it stays in the top rows (not over the stick overlay).
@@ -11307,20 +11314,29 @@ function syncMenuGif(){
   if(!gifCap){b.hidden=true;return;}
   const clip=gifCap.clip();
   b.disabled=!clip;
+  // Under Resume once there is a trick to share, else down by Clip.
+  const by=document.getElementById(clip?'menuResume':'menuClip');
+  if(by&&by.nextElementSibling!==b)by.after(b);
   b.textContent=clip?'Share last trick · '+clip.name:gifCap.off()?'Trick GIF off: slow device':'Fly a trick to share';
 }
 // The menu entry and J: encode the clip in the worker (sim-gif-worker.js),
 // the progress on the toast, then share it (a phone) or save it.
 async function shareTrickGif(){
-  if(!gifCap)return;
+  const g=await makeTrickGif((p)=>toast(p==null?'MAKING GIF…':'MAKING GIF '+Math.round(p*100)+'%',{ms:60000}));
+  if(g)gifDeliver(g);
+}
+// The last trick's GIF (gifLast), or null with a toast saying why not.
+// say(null) as it starts, then say(0..1).
+async function makeTrickGif(say){
+  if(!gifCap)return null;
   gifCap.flush();
   const clip=gifCap.clip();
-  if(!clip){toast(gifCap.off()?'TRICK GIF OFF · SLOW DEVICE':'FLY A TRICK FIRST');return;}
-  if(gifBusy)return;
-  if(gifLast&&gifLast.clipId===clip.id){gifDeliver(gifLast);return;}
-  if(clip.spent){toast('FLY A TRICK FIRST');return;} // its encode failed: the frames went with it
+  if(!clip){toast(gifCap.off()?'TRICK GIF OFF · SLOW DEVICE':'FLY A TRICK FIRST');return null;}
+  if(gifBusy)return null;
+  if(gifLast&&gifLast.clipId===clip.id)return gifLast;
+  if(clip.spent){toast('FLY A TRICK FIRST');return null;} // its encode failed: the frames went with it
   gifBusy=true;
-  toast('MAKING GIF…',{ms:60000});
+  say(null);
   try{
     try{await document.fonts.load("500 12px 'JetBrains Mono'");}catch(e){}
     const mark=renderMark(document,gifMarkText(clip.name),clip.w,clip.h);
@@ -11330,15 +11346,91 @@ async function shareTrickGif(){
     const frames=await gifCap.takeFrames({pause:()=>new Promise((r)=>setTimeout(r,0)),...(bm?{bitmaps:(cv)=>createImageBitmap(cv)}:{})});
     if(!frames)throw new Error('no frames');
     const r=await gifShareEncode({Worker,url:'./sim-gif-worker.js?v=9358b28cb7a9',frames,w:clip.w,h:clip.h,fps:clip.fps,mark,
-      onProgress:(p)=>toast('MAKING GIF '+Math.round(p*100)+'%',{ms:60000})});
+      onProgress:say});
     gifLast={clipId:clip.id,name:gifFileName(clip.name),trick:clip.name,blob:new Blob([r.bytes],{type:'image/gif'}),
       info:{bytes:r.bytes.length,w:r.w,h:r.h,fps:r.fps,frames:r.frames,step:r.step,ms:Math.round(r.ms)}};
-    gifDeliver(gifLast);
+    return gifLast;
   }catch(e){
     console.warn('trick gif',e);
     toast('GIF FAILED');
+    return null;
   }finally{gifBusy=false;}
 }
+// In flight on the touch sticks: a GIF button for 5 s once a trick's clip is
+// kept. A tap makes the GIF, its progress on the button; SHARE GIF (SAVE GIF
+// where the browser shares no files) then waits 10 s for a second tap: the
+// share sheet needs one of its own. No menu, which would end a run. Not in a
+// race. One trick at a time: a new one waits for this one's button to go.
+const GIF_CHIP_MS=5000,GIF_CHIP_READY_MS=10000;
+const gifChip={until:0,state:'',g:null,timer:0};
+function gifChipEnd(){
+  clearInterval(gifChip.timer);
+  gifChip.timer=gifChip.until=0;gifChip.state='';gifChip.g=null;
+  const b=document.getElementById('gifChip');
+  b.hidden=true;b.classList.remove('ready');
+}
+function gifOffer(){
+  const b=document.getElementById('gifChip');
+  if(!b||(gifChip.state&&gifChip.state!=='offer')||!touchCtl||!touchCtl.enabled||runActive||replayOn||document.body.classList.contains('menu-open'))return;
+  clearInterval(gifChip.timer);
+  gifChip.state='offer';gifChip.until=performance.now()+GIF_CHIP_MS;
+  b.textContent='GIF';b.hidden=false;
+  gifChip.timer=setInterval(tickGifChip,250);
+  tickGifChip();
+}
+function tickGifChip(){
+  if(!touchCtl||!touchCtl.enabled||(gifChip.state==='offer'&&runActive)||(gifChip.state!=='busy'&&performance.now()>=gifChip.until)){gifChipEnd();return;}
+  // The menu's own entry takes over while it is open.
+  if(!document.body.classList.contains('menu-open'))placeGifChip();
+}
+// The first place clear of the sticks (12 px round them) and of every other
+// piece: the right edge, beside the right stick, then the left edge, each
+// from the bottom up. It moves only when something comes over it; with no
+// place left it is not shown.
+function placeGifChip(){
+  const b=document.getElementById('gifChip');
+  const w=b.offsetWidth||84,h=b.offsetHeight||44,W=innerWidth,H=innerHeight,taken=[];
+  const add=(r,m)=>{if(r&&r.width>1&&r.height>1)taken.push([r.left-m,r.top-m,r.right+m,r.bottom+m]);};
+  const sticks=[...document.querySelectorAll('#touchLayer .vstick')].map((e)=>e.getBoundingClientRect()).filter((r)=>r.width);
+  for(const r of sticks)add(r,12);
+  for(const s of ['#touchBtns','#hudBtns','#osdTL','#osdTR','#osdBC','#osdBR','#osdLap','#osdGate','#osdLand','#lineBanner','#trickScore','#hudArmSlot','#hudArmHint','#packHint','#raceOffer','#toast','#stickOverlay','#firstFlight','#feelTutorial','#coachHud','#touchLandscape','#feelHud .feel-meta','footer']){
+    const e=document.querySelector(s);
+    if(e&&!e.hidden&&getComputedStyle(e).visibility!=='hidden')add(e.getBoundingClientRect(),4);
+  }
+  // The next trick's call: its block, there or not (as placeTrickCol's).
+  const th=document.getElementById('trickHud');
+  if(th){const r=th.getBoundingClientRect(),c=(r.left+r.right)/2,half=Math.min(116,W/2-4);add({left:c-half,right:c+half,top:r.top,bottom:r.top+72,width:half*2,height:72},2);}
+  const free=(x,y)=>x>=6&&y>=6&&x+w<=W-6&&y+h<=H-6&&!taken.some((t)=>x<t[2]&&x+w>t[0]&&y<t[3]&&y+h>t[1]);
+  const at=gifChip.at;
+  if(at&&at.W===W&&at.H===H&&at.w===w&&free(at.x,at.y)){b.style.visibility='';return;}
+  const right=sticks.length?Math.max(...sticks.map((r)=>r.left)):W;
+  for(const x of [W-12-w,right-18-w,12])for(let y=H-12-h;y>=44;y-=4)if(free(x,y)){
+    gifChip.at={x,y,w,W,H};
+    b.style.left=x+'px';b.style.top=y+'px';b.style.visibility='';
+    return;
+  }
+  gifChip.at=null;
+  b.style.visibility='hidden';
+}
+async function tapGifChip(){
+  const b=document.getElementById('gifChip');
+  if(gifChip.state==='ready'){
+    const g=gifChip.g,file=new File([g.blob],g.name,{type:'image/gif'});
+    gifChipEnd();
+    if(!gifCanShare(file)){gifSave(g);return;}
+    navigator.share({files:[file],title:'QuadMath sim · '+g.trick}).then(()=>toast('SHARED ✓')).catch((e)=>{if(!e||e.name!=='AbortError')gifSave(g);});
+    return;
+  }
+  if(gifChip.state!=='offer')return;
+  gifChip.state='busy';
+  const g=await makeTrickGif((p)=>{b.textContent='GIF '+Math.round((p||0)*100)+'%';});
+  if(!g||!gifChip.timer){gifChipEnd();return;}
+  gifChip.state='ready';gifChip.g=g;gifChip.until=performance.now()+GIF_CHIP_READY_MS;
+  b.textContent=gifCanShare(new File([g.blob],g.name,{type:'image/gif'}))?'SHARE GIF':'SAVE GIF';
+  b.classList.add('ready');
+  tickGifChip();
+}
+document.getElementById('gifChip').addEventListener('click',(e)=>{e.preventDefault();e.currentTarget.blur();tapGifChip();});
 // navigator.share with the file on a touch screen that takes files (a
 // phone); anywhere else, a download.
 function gifCanShare(file){

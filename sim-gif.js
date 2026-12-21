@@ -81,7 +81,9 @@ export function renderMark(document, text, w, h) {
 //   wait   no copies until GUARD_WAIT_MS at GUARD_READY_MS a frame or better
 //          (45 fps, sim-looks.js's phone target); a slower page never copies
 //   trial  a second off, a second on, three times: two pairs of three slower
-//          with copies on is a strike
+//          with copies on is a strike. If its off seconds differ by a tenth
+//          (a phone's screen going from 120 to 60 Hz by itself), that proves
+//          nothing: the trial again, GUARD_RETRIES times at most
 //   on     back to wait when 2 s run 15% slower than the trial's off seconds
 //          or under 40 fps, whatever the cause: before the sim's auto quality
 //          (sim-touch.js autoQualityStep, 3 s) would drop for it
@@ -104,8 +106,9 @@ export const GUARD_LONGS = 5;
 export const GUARD_STOP_MS = 600;
 export const GUARD_STALL_MS = 50;
 export const GUARD_STRIKES = 3;
+export const GUARD_RETRIES = 3;
 export function createGifGuard() {
-  let state = 'wait', strikes = 0, why = '', slow = false, base = 0;
+  let state = 'wait', strikes = 0, why = '', slow = false, base = 0, retries = 0;
   let last = null, copied = false;
   let n = 0, sum = 0;
   let blocks = [], trial = null;
@@ -147,8 +150,10 @@ export function createGifGuard() {
           for (let i = 0; i < blocks.length; i += 2) if (blocks[i + 1] - blocks[i] > Math.max(0.5, blocks[i] * 0.05)) slower++;
           trial = blocks; blocks = [];
           base = (trial[0] + trial[2] + trial[4]) / 3;
-          if (slower * 2 > GUARD_PAIRS) strike('frame rate');
-          else state = 'on';
+          const off = trial.filter((v, i) => i % 2 === 0), spread = Math.max(...off) - Math.min(...off);
+          if (slower * 2 <= GUARD_PAIRS) { state = 'on'; retries = 0; }
+          else if (spread > Math.max(0.5, base * 0.1) && retries < GUARD_RETRIES) retries++; // state stays trial
+          else { retries = 0; strike('frame rate'); }
         }
       } else if (state === 'on' && sum >= GUARD_WAIT_MS) {
         if (mean > GUARD_SLOW_MS || mean > base * 1.15 + 0.5) { state = 'wait'; why = 'slower page'; }

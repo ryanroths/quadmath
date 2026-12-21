@@ -291,6 +291,15 @@ test('the guard: copies that cost frames, time or a long frame turn it off for g
   drive(g, 60000, (copied) => (copied ? 20 : 1000 / 60));
   assert.equal(g.info().state, 'off'); assert.equal(g.info().why, 'frame rate');
   assert.equal(drive(g, 60000, 1000 / 60, { t: 1e6, copied: false }), 0, 'and it stays off');
+  // Ryan's phone, 2026-12-21: its screen went from 120 to 60 Hz in the trial.
+  // Not the copies' doing: tried again, no strike, and on.
+  const v = createGifGuard();
+  const sv = { t: 0, copied: false };
+  drive(v, 2100, 1000 / 120, sv);
+  for (const ms of [16.7, 15.5, 9.6, 13.2, 15.7, 17]) drive(v, 1010, ms, sv);
+  assert.equal(v.info().strikes, 0, JSON.stringify(v.info()));
+  drive(v, 7000, 1000 / 60, sv);
+  assert.ok(v.on(), JSON.stringify(v.info()));
   // One copy of 60 ms: off at once.
   const h = createGifGuard();
   assert.equal(drive(h, 60000, 1000 / 60, { t: 0, copied: false, copyMs: 60 }), 1);
