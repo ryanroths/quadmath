@@ -51,7 +51,7 @@ import { readFileSync, existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { dirname, join, extname } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
-import { RUN_S, MEDAL_NAMES, medalRank, nextMedal, formatScoreFull, TRICKS_KEY, SCORE_VER } from '../sim-tricks.js';
+import { RUN_S, MEDAL_NAMES, medalRank, nextMedal, formatScoreFull, TRICKS_KEY, SCORE_VER, COMBO_WINDOW_S } from '../sim-tricks.js';
 import { PHYS_VER } from '../sim-retention.js';
 import { FIRST_FLIGHT_TEXT, FIRST_FLIGHT_PACK_TEXT } from '../sim-feel.js';
 import { BF_RATES_TOAST_KEY } from '../sim-rates.js';
@@ -746,6 +746,12 @@ test('a trick\'s name is at full strength in the first frame it shows, never aft
         ['the Acro combo', `window._tricks._award('roll', {})`, 'Roll', /^×\d/, 'ACRO'],
       ]) {
         await P.until(`(document.getElementById('touchMode').textContent === '${mode}' || document.getElementById('touchMode').click(), document.getElementById('touchMode').textContent === '${mode}')`, 5000, mode);
+        // The last view's Acro combo banks when the trick clock passes its
+        // window. That clock moves only on sampled frames: a frame of 249 ms
+        // or more is a pause (sim-core-adapter.js SAMPLE_MAX_FRAME_MS), so on a
+        // slow runner's tablet view it barely moves and the combo stays up. Move
+        // it past the window here, whatever the frame rate.
+        await P.evaluate(`window._tricks.step(null, ${COMBO_WINDOW_S + 0.1})`);
         await P.frames(3);
         try { await P.until(quiet, 30000, 'no call up'); } catch (e) {
           // What is still up, and whether the sim clock moved (a live combo
