@@ -36,6 +36,7 @@ REPO_ROOT = os.path.dirname(os.path.dirname(HERE))
 # leading ./ or /). Longer paths first so vendor/foo.js is not eaten by foo.js.
 FIRST_PARTY_ASSETS = (
     "vendor/three.module.min.js",
+    "vendor/gifenc.esm.js",
     "tune-database.js",
     "quadphysics.js",
     "sim-core-adapter.js",
@@ -79,6 +80,9 @@ FIRST_PARTY_ASSETS = (
     "sim-audio.js",
     "sim-ghost-rooms.js",
     "sim-share.js",
+    "sim-gif-worker.js",
+    "sim-gif-encode.js",
+    "sim-gif.js",
     "sim-pilot-names.js",
     "sim-csp.js",
     "style.css",

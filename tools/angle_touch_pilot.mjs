@@ -273,7 +273,7 @@ export async function fly(W, script, opts = {}) {
     mapRamps: W.ramps, coreRampOf: A.coreRampOf, tdContact: false, easyCrashAt: -Infinity, camShake: 0, bounce: nop, bfPortal: nop, simAudio: { contact: nop },
     tricks: Object.assign(Object.create(tricks), { noteCrash: () => { note('crash', { slide: page.slideOn(), armed: !!cs.armed }); return tricks.noteCrash(); } }),
     // the trick sample
-    trickCs, trickSample: smp, trickLastUs: null, trickWasArmed: false, trickDisarmBy: '', trickDisarmSeen: '', trickDebug: null,
+    trickCs, trickSample: smp, trickLastUs: null, trickWasArmed: false, trickDisarmBy: '', trickDisarmSeen: '', trickDebug: null, gifCap: null,
     colliders: W.colliders, trickGaps: W.gaps, trickFrameW: () => frameW, CFG: { camDeg: 30 }, fpvFov: () => 90, camera: { aspect: 2.1 },
     // the radio and Easy mode's arm switch
     gpConnected: radio, gpName: gp.id, radioSwitches: radio ? Object.assign({ on: o.input === 'switches' }, RADIO_SWITCHES, o.angleSwitch ? {} : { turtle: null, angle: null }) : null, padIsRadio: () => radio, bfWantsEasyTurtle: () => false,

@@ -776,3 +776,55 @@ test('a trick\'s name is at full strength in the first frame it shows, never aft
     await new Promise((r) => server.close(r));
   }
 });
+
+// The trick's GIF button in flight on touch (sim.html gifOffer, placeGifChip).
+// A runner's page is too slow for a clip to be kept (sim-gif.js
+// createGifGuard), so it is put up by its hook; the clip and the encode are
+// tools/test_gif_share.mjs's.
+test('the GIF button on touch: at every size and stick size clear of the sticks and the other pieces, 44 px tall, takes a tap; not under the menu, gone by itself', { timeout: 12 * 60 * 1000 }, async (t) => {
+  if (process.env.SKIP_CHROME_BOOT === '1') { t.skip('SKIP_CHROME_BOOT'); return; }
+  const { server, port } = await serveRoot();
+  const P = await openPage(port, { view: [360, 677], mobile: true, storage: phoneStorage(), query: 'map=playground&mode=acro' });
+  try {
+    await P.until(`!document.body.classList.contains('menu-open')`, 15000, 'flying');
+    const fails = [];
+    for (const [W, H] of [[360, 677], [320, 568], [412, 915], [751, 260], [667, 319], [780, 360], [768, 1024]]) {
+      await P.resize(W, H);
+      for (const px of [72, 112, 168]) {
+        await P.sticks(px, 2);
+        const r = await P.evaluate(`(() => {
+          window._sim.gifOffer();
+          const L = window.__lh, el = document.getElementById('gifChip');
+          if (!L.shown(el)) return ['no place for it'];
+          const b = el.getBoundingClientRect(), hit = (o) => Math.min(b.right, o.r) - Math.max(b.left, o.l) > 1 && Math.min(b.bottom, o.b) - Math.max(b.top, o.t) > 1;
+          const bad = [];
+          if (b.height < 44 || b.left < 0 || b.top < 0 || b.right > innerWidth || b.bottom > innerHeight) bad.push('box ' + JSON.stringify(b));
+          for (const z of L.zones()) if (hit(z)) bad.push('in a stick zone ' + JSON.stringify([b, z]));
+          for (const [k, o] of Object.entries(L.pieces())) if (hit(o)) bad.push('over ' + k + ' ' + JSON.stringify([b, o]));
+          const e = L.taps('#gifChip');
+          return e ? bad.concat(e) : bad;
+        })()`);
+        for (const e of r) fails.push(`${W}x${H} stick ${px}: ${e}`);
+      }
+    }
+    assert.deepEqual(fails, []);
+    // Its 5 s run out by themselves.
+    await P.evaluate(`window._sim.gifOffer()`);
+    await P.until(`document.getElementById('gifChip').hidden && window._sim.gifChip() === ''`, 15000, 'gone after its time');
+    // A tap with nothing kept says so and takes the button away.
+    await P.resize(360, 677);
+    await P.evaluate(`(() => { window.__said = []; new MutationObserver(() => window.__said.push(document.getElementById('toast').textContent)).observe(document.getElementById('toast'), { childList: true, characterData: true, subtree: true }); window._sim.gifOffer(); })()`);
+    await P.tap('#gifChip');
+    await P.until(`window._sim.gifChip() === '' && window.__said.some((x) => /FLY A TRICK FIRST|TRICK GIF OFF/.test(x))`, 8000, 'the tap reached it');
+    // Not under the menu, and not put up while it is open.
+    await P.evaluate(`window._sim.gifOffer()`);
+    await P.tap('#menuBtn');
+    await P.until(`document.body.classList.contains('menu-open')`, 8000, 'the menu');
+    assert.equal(await P.evaluate(`window.__lh.shown(document.getElementById('gifChip'))`), false, 'hidden under the menu');
+    // Nothing to share yet: its menu entry waits by Clip.
+    assert.equal(await P.evaluate(`document.getElementById('menuClip').nextElementSibling.id`), 'menuGif');
+  } finally {
+    await P.close();
+    await new Promise((r) => server.close(r));
+  }
+});
