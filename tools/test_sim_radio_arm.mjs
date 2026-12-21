@@ -981,6 +981,132 @@ test('the 65 on the Playground in Acro, Easy mode on its saved arm switch: a sli
   }
 });
 
+// Sliding is not landed (owner, 2026-12-21): a quad that comes down a slide dead has not landed, so its punch-out
+// begins no run, no fresh pack is swapped in under it, and Easy never disarms it there. A run live goes on through
+// it; with none live the trick pops its name alone and NO RUN · LAND TO START stays; slid to a stop and at rest,
+// it has landed, and the next takeoff starts a run.
+const SLIDE_LEGS = {
+  tube: { at: [-2.5, 4.45, -7.35], yaw: Math.PI, along: 'Z()', on: -0.8, end: 1.6 },
+  open: { at: [-0.9, 2.95, -9.0], yaw: Math.PI / 2, along: 'X()', on: 2.6, end: 3.9 },
+};
+// In the page: every frame's run state and line, the calls, and each respawn of the core (a pack swap is one).
+const SLIDE_WATCH = `const X = () => -s.coreState().position.y, Z = () => -s.coreState().position.x, tr = window._tricks;
+  const W = window.__sl = window.__sl || { on: 0 };
+  if (!W.on) { W.on = 1; const c = s.bfCore(), re = c.respawn.bind(c); W.swaps = 0; c.respawn = (...a) => { W.swaps++; return re(...a); };
+    (function f() { const p = tr.popBusy() ? tr.popText() : ''; if (W.pops) { if (p && p !== W.last) W.pops.push(p); W.last = p; W.runs.add(tr.runState()); W.frames++; const el = document.getElementById('trickScore'); if (!el || el.textContent !== 'NO RUN · LAND TO START') W.lineOff++; } requestAnimationFrame(f); })(); }
+  const begin = () => { W.pops = []; W.last = tr.popBusy() ? tr.popText() : ''; W.runs = new Set(); W.frames = 0; W.lineOff = 0; W.swaps = 0; W.t0 = tr.runTime(); };
+  const done = (x) => JSON.stringify({ ...x, pops: W.pops, runs: [...W.runs], frames: W.frames, lineOff: W.lineOff, swaps: W.swaps, run: tr.runState(), t0: W.t0, t: tr.runTime(), score: tr.runScore(), armed: s.coreState().armed, easy: s.easy().disarmReason });`;
+const slidePlace = (L) => `${THR0}
+  s.bfCore().teleport({ x: ${-L.at[2]}, y: ${-L.at[0]}, z: ${L.at[1]} }, { x: 0, y: 0, z: ${Math.sin(L.yaw / 2)}, w: ${Math.cos(L.yaw / 2)} });
+  await R.untilSim(() => s.coreState().contactFlags & 4, 1500, 6000);`;
+const slideDisarm = (L) => `${SLIDE_WATCH} ${slidePlace(L)} begin();
+  R.axis(4, -1);
+  const off = await R.untilSim(() => !s.coreState().armed, 1000, 6000);
+  const dead = await R.untilSim(() => ${L.along} > ${L.on}, 7000, 20000) && !s.coreState().armed;
+  R.axis(4, 1);
+  const on = await R.untilSim(() => s.coreState().armed, 1000, 6000);
+  await R.untilSim(() => ${L.along} > ${L.end}, 4000, 12000);
+  R.thr(0.7); await R.simWait(700); R.thr(0.45); await R.simWait(1200);
+  return done({ off, dead, on });`;
+// Off at its top and down to a stop on the ground, then armed and up again.
+const slideRest = (L) => `${SLIDE_WATCH} ${slidePlace(L)} begin();
+  R.axis(4, -1);
+  const v = () => { const u = s.coreState().velocity; return Math.hypot(u.x, u.y, u.z); };
+  const foot = await R.untilSim(() => ${L.along} > ${L.end}, 9000, 25000);
+  const still = await R.untilSim(() => v() < 0.05 && s.coreState().clearance < 0.04, 6000, 20000), swapsDown = W.swaps, runsDown = [...W.runs];
+  await R.simWait(1500);
+  const swapsRest = W.swaps;
+  R.axis(4, 1);
+  await R.untilSim(() => s.coreState().armed, 2500, 12000);
+  R.thr(0.65);
+  const up = await R.untilSim(() => tr.runState() === 'running', 3000, 12000);
+  R.thr(0.42); await R.simWait(500);
+  return done({ foot, still, swapsDown, runsDown, swapsRest, up });`;
+// The mode over and back in the air: the run voided, down first before the next.
+const noRun = (flip, back) => `${SLIDE_WATCH} R.thr(0.6); await R.simWait(500); R.thr(0.42); ${flip} await R.simWait(500); ${back} await R.simWait(500);
+  return JSON.stringify({ run: tr.runState(), line: document.getElementById('trickScore').textContent });`;
+for (const mode of ['acro', 'angle']) {
+  test(`the 65 on the Playground in ${mode === 'acro' ? 'Acro' : 'Angle'}, on its switches: a slide disarm is no landing, with a run live and with none, on the tube and the open slide; at rest below it is one`, { timeout: 8 * 60 * 1000 }, async (t) => {
+    if (process.env.SKIP_CHROME_BOOT === '1') { t.skip('SKIP_CHROME_BOOT'); return; }
+    const { server, port } = await serveRoot();
+    const fails = [], ok = (c, what, r) => { if (!c) fails.push(what + ': ' + JSON.stringify(r)); };
+    try {
+      const seed = { ryflyDroneType: 'whoop65', quadmathSimFlightMode: 'acro', [SWITCHES_PREFIX + sanitizeId(TX_ID)]: JSON.stringify(OWNER_SWITCHES) };
+      const at = mode === 'angle' ? 1 : -1;
+      await withChrome(port, { seed, plugged: ['tx'], query: '&map=playground&nocount=1', frameMs: FLIGHT_FRAME_MS }, async ({ run }) => {
+        const up = await run(`${SAMPLED} await R.simWait(1200); R.axis(5, ${at}); await R.simWait(400); R.axis(4, 1);
+          await R.untilSim(() => s.coreState().armed, 2500, 12000); R.thr(0.6);
+          await R.untilSim(() => window._tricks.runState() === 'running' && s.coreState().clearance > 0.5, 3000, 12000); R.thr(0.42);
+          return JSON.stringify({ run: window._tricks.runState(), key: window._tricks.runKey() });`);
+        assert.ok(up.run === 'running' && up.key.includes(`.${mode}.`), JSON.stringify(up));
+        for (const [slide, L] of Object.entries(SLIDE_LEGS)) {
+          const say = (what, r) => console.log(`not landed, ${mode}, ${slide}, ${what}: ` + JSON.stringify(r));
+          const live = await run(slideDisarm(L)); say('run live', live);
+          ok(live.off && live.dead && live.on, `${slide}, run live: flown`, live);
+          ok(live.run === 'running' && live.runs.join() === 'running' && live.t > live.t0 && live.swaps === 0, `${slide}: the run goes on through it, no pack swapped`, live);
+          if (mode === 'acro') ok(live.pops.includes('SLIDE DISARM +250'), `${slide}: it pays`, live);
+          const none = await run(noRun(`R.axis(5, ${-at});`, `R.axis(5, ${at});`)); say('the mode over and back', none);
+          ok(none.run === 'idle' && none.line === 'NO RUN · LAND TO START', `${slide}: no run live`, none);
+          const free = await run(slideDisarm(L)); say('no run', free);
+          ok(free.off && free.dead && free.on, `${slide}, no run: flown`, free);
+          ok(free.run === 'idle' && free.runs.join() === 'idle' && free.swaps === 0, `${slide}: the punch-out begins no run, no pack swapped`, free);
+          ok(free.frames >= 10 && free.lineOff === 0, `${slide}: NO RUN · LAND TO START up in every frame`, free);
+          if (mode === 'acro') ok(free.pops.join() === 'SLIDE DISARM', `${slide}: called by its name alone`, free);
+          const rest = await run(slideRest(L)); say('to a stop', rest);
+          ok(rest.foot && rest.still && rest.swapsDown === 0 && rest.runsDown.join() === 'idle', `${slide}: nothing on the way down`, rest);
+          ok(rest.up && rest.run === 'running' && rest.t < 5, `${slide}: at rest it has landed, the takeoff starts a run`, rest);
+        }
+      });
+      assert.deepEqual(fails, []);
+    } finally {
+      await new Promise((res) => server.close(res));
+    }
+  });
+}
+
+test('the 65 on the Playground in Easy mode on its saved arm switch: armed or dead, a quad moving down a slide is never disarmed by Easy, its pack never swapped, and its punch-out begins no run', { timeout: 8 * 60 * 1000 }, async (t) => {
+  if (process.env.SKIP_CHROME_BOOT === '1') { t.skip('SKIP_CHROME_BOOT'); return; }
+  const { server, port } = await serveRoot();
+  const fails = [], ok = (c, what, r) => { if (!c) fails.push(what + ': ' + JSON.stringify(r)); };
+  try {
+    const seed = { ryflyDroneType: 'whoop65', quadmathSimFlightMode: 'acro', [SWITCHES_PREFIX + sanitizeId(TX_ID)]: JSON.stringify(Object.assign({}, OWNER_SWITCHES, { on: false })) };
+    await withChrome(port, { seed, plugged: ['tx'], query: '&map=playground&nocount=1', frameMs: FLIGHT_FRAME_MS }, async ({ run }) => {
+      const up = await run(`${SAMPLED} R.axis(4, 1); R.thr(0); await R.simWait(1200);
+        await R.until(() => (+(s.easy().arm || {}).lowS || 0) >= 1, 12000); R.thr(0.6);
+        await R.untilSim(() => window._tricks.runState() === 'running' && s.coreState().clearance > 0.5, 4000, 14000); R.thr(0.42);
+        return JSON.stringify({ easy: s.easy().mode, run: window._tricks.runState() });`);
+      assert.ok(up.easy && up.run === 'running', JSON.stringify(up));
+      const page = (on) => `{ const b = document.querySelector('.cb-angle-mode'); b.checked = ${on}; b.dispatchEvent(new Event('change')); }`;
+      for (const [slide, L] of Object.entries(SLIDE_LEGS)) {
+        const say = (what, r) => console.log(`not landed, Easy, ${slide}, ${what}: ` + JSON.stringify(r));
+        // Set down still at the top, armed, the throttle at the bottom: slow at first, so it reads as landed but for the slide.
+        const ride = await run(`${SLIDE_WATCH} ${slidePlace(L)} begin(); const why = s.easy().disarmReason; let slow = 0, offAt = null;
+          const v = () => { const u = s.coreState().velocity; return Math.hypot(u.x, u.y, u.z); };
+          await R.untilSim(() => { if (v() < 0.5) slow++; if (offAt === null && !s.coreState().armed) offAt = ${L.along}; return ${L.along} > ${L.on}; }, 9000, 25000);
+          const foot = ${L.along} > ${L.on}, armedAt = s.coreState().armed;
+          R.thr(0.7); await R.simWait(700); R.thr(0.45); await R.simWait(900);
+          return done({ foot, armedAt, offAt, slow, own: s.easy().disarmReason !== why });`); say('ridden armed, throttle down', ride);
+        ok(ride.foot && ride.armedAt && ride.offAt === null && !ride.own && ride.swaps === 0, `${slide}: Easy never disarms it on the bed`, ride);
+        const none = await run(noRun(page(true), page(false))); say('the mode over and back', none);
+        ok(none.run === 'idle' && none.line === 'NO RUN · LAND TO START', `${slide}: no run live`, none);
+        const free = await run(slideDisarm(L)); say('no run', free);
+        ok(free.off && free.dead && free.on && free.run === 'idle' && free.runs.join() === 'idle' && free.swaps === 0, `${slide}: no run begun, no pack swapped`, free);
+        ok(free.frames >= 10 && free.lineOff === 0, `${slide}: NO RUN · LAND TO START up in every frame`, free);
+        ok(free.pops.join() === 'SLIDE DISARM', `${slide}: called by its name alone`, free);
+        // Down off it, landed and at rest: Easy disarms, the pack swaps, a new run on the way up.
+        const again = await run(`${SLIDE_WATCH} ${THR0} s.bfCore().teleport({ x: 9, y: -5.5, z: 0.1 }, { x: 0, y: 0, z: 0, w: 1 }); begin(); await R.simWait(2500);
+          const downArmed = s.coreState().armed; R.thr(0); await R.until(() => (+(s.easy().arm || {}).lowS || 0) >= 1, 12000); R.thr(0.6);
+          const up = await R.untilSim(() => tr.runState() === 'running' && s.coreState().clearance > 0.5, 4000, 14000); R.thr(0.42);
+          return done({ downArmed, up });`); say('landed for real', again);
+        ok(!again.downArmed && again.swaps > 0 && again.up, `${slide}: a real landing still disarms, swaps and starts a run`, again);
+      }
+    });
+    assert.deepEqual(fails, []);
+  } finally {
+    await new Promise((res) => server.close(res));
+  }
+});
+
 // The owner's own steps (2026-12-17, live): the arm switch picked in Tune with
 // no angle switch, auto-arm off, up in Acro, Angle by the page's own control in
 // the air, landed armed, off again. No run was live for the rest of the flight,

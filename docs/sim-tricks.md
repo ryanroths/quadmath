@@ -560,6 +560,12 @@ bed counts as one on it), nothing else of that line. The rule:
   disarm (a shorter disarm on it is a ride).
 - **Nothing**: a disarm Easy mode makes on a crash, a stuck quad or a turtle,
   or the pond; a crash on the slide; slid off its end still disarmed.
+- **Sliding is not landed** (owner, 2026-12-21): a quad moving on a slide's bed,
+  armed or dead, has not landed, however slow. Its punch-out begins no run, no
+  fresh pack is swapped in under it and Easy mode does not disarm it. With a
+  run live the run goes on; with none live the call is the name alone and
+  `NO RUN · LAND TO START` stays. Slid to a stop, it has landed after 0.5 s at
+  rest.
 - One pass pays one of the two. A slide pays once a run: a ride then a
   Slide Disarm pays the difference (+225), a repeat pops `AGAIN +0`.
 - Flat points, straight into the run score: no combo multiplier, no streak.

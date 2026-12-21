@@ -73,7 +73,7 @@ const SLIDE_BLOCK = html.slice(html.indexOf('// ---------- Slides: a dead slide'
 const PAGE_FNS = ['hitEffects', 'onCoreEvent', 'tickEasyArmSwitch', 'noteTrickDisarm', 'onTrickSample', 'switchesOn', 'easyMode', 'pageOwnsAngle',
   'bfRadio', 'bfRadioAux', 'coreArmed', 'camMode', 'fsMode', 'fsKey', 'fsGeo', 'fsRunTick',
   // When a run begins: the landing it waits for, the pack it starts on.
-  'onGroundBelow', 'landedUpright', 'landedNow', 'inSpawnDrop', 'tickHeldStart', 'holdStartFlying', 'sayHeldStart', 'heldByBox', 'inTheAir',
+  'onGroundBelow', 'slowNow', 'downStill', 'landedUpright', 'landedNow', 'inSpawnDrop', 'tickHeldStart', 'holdStartFlying', 'sayHeldStart', 'heldByBox', 'inTheAir',
   'fsPackTick', 'freshPackAtArm', 'easyCrashFresh', ...(html.includes('function noRunWhy(') ? ['noRunWhy'] : [])];
 // The page's own numbers for them.
 const PAGE_CONSTS = ['LANDED_SPEED', 'LANDED_UP_Z', 'SPAWN_DROP_M', 'AIR_CLEARANCE_M', 'HELD_START_TOAST', 'FS_READY_LAND_MS', 'FS_EASY_SWAP_REST_MS', 'AUTO_FRESH', 'STALE_PACK_TOASTS', 'EASY_CRASH_MEMORY_MS']
