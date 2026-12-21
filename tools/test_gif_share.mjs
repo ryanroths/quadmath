@@ -16,7 +16,7 @@ import {
   encodeClip, encodeGif, pickFrames, scaleRGBA, blendMark, GIF_MAX_BYTES, GIF_LADDER,
 } from '../sim-gif-encode.js';
 import {
-  clipFrames, gifFileName, gifSize, gifShareOff, gifMarkText, createGifCapture, GIF_FPS, GIF_W, GIF_PRE_S, GIF_POST_S, GIF_RING_S,
+  clipFrames, gifFileName, gifSize, gifShareOff, gifMarkText, createGifCapture, createGifGuard, GUARD_WAIT_MS, GIF_FPS, GIF_W, GIF_PRE_S, GIF_POST_S, GIF_RING_S,
 } from '../sim-gif.js';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -201,7 +201,13 @@ test('the capture: 15 fps ring of 4 s, a clip of 2.5 s + 1 s kept apart from it,
   const frameAt = new Map(); // the source's frame number -> its time
   const run = (ms) => { for (const end = t + ms; t < end; t += 1000 / 60) { src.frame++; frameAt.set(src.frame, t); cap.afterRender(); } };
   const timesOf = (bufs) => bufs.map((b) => { const d = new Uint8ClampedArray(b); return frameAt.get(d[0] | (d[1] << 8)); });
-  run(6000);
+  // Nothing for the guard's first 3 s, then its trial; on from about 8 s.
+  run(1900);
+  assert.equal(doc.made.length, 0, 'no copy before the page has shown its speed');
+  cap.noteTrick('Too early');
+  run(12200);
+  assert.equal(cap.guard().state, 'on');
+  assert.equal(clips, 0, 'a trick with nothing kept makes no clip');
   assert.deepEqual(cap.size(), { w: 480, h: 270 });
   assert.ok(cap.ringLength() >= 59 && cap.ringLength() <= 61, '4 s at 15 fps: ' + cap.ringLength());
   cap.noteTrick('Barani');
@@ -242,6 +248,126 @@ test('the capture: 15 fps ring of 4 s, a clip of 2.5 s + 1 s kept apart from it,
   assert.equal(calls, cap.clip().n);
 });
 
+// The guard: frames of the given length (ms, or a function of whether the last
+// one was copied), as the page would step them.
+function drive(g, ms, frame, st = { t: 0, copied: false }) {
+  let copies = 0;
+  for (const end = st.t + ms; st.t < end;) {
+    st.t += typeof frame === 'function' ? frame(st.copied, st.t) : frame;
+    st.copied = g.step(st.t);
+    if (st.copied) { copies++; g.copied(st.copyMs || 0.1); }
+  }
+  return copies;
+}
+
+test('the guard: a fast page goes on after its trial; a slow one never copies a frame', () => {
+  for (const ms of [1000 / 144, 1000 / 120, 1000 / 60, 21]) {
+    const g = createGifGuard();
+    assert.equal(drive(g, GUARD_WAIT_MS - 100, ms), 0, 'none before the wait is over');
+    const st = { t: 0, copied: false };
+    const h = createGifGuard();
+    drive(h, 9000, ms, st);
+    assert.equal(h.info().state, 'on', ms.toFixed(1) + ' ms');
+    assert.equal(h.info().strikes, 0);
+  }
+  // 35 fps, and CI's 3 to 10 fps with frames of 1 s and more.
+  for (const f of [1000 / 35, 100, 330, (c, t) => (Math.floor(t / 100) % 40 === 7 ? 1400 : 120)]) {
+    const g = createGifGuard();
+    assert.equal(drive(g, 120000, f), 0, 'never a copy');
+    assert.equal(g.on(), false);
+  }
+  const g = createGifGuard();
+  drive(g, 5000, 1000 / 30);
+  assert.equal(g.slow(), true, 'and says why there is no clip');
+  assert.equal(g.off(), false);
+  const vs = createGifGuard();
+  drive(vs, 5000, 310); // software GL, desktop size
+  assert.equal(vs.slow(), true);
+});
+
+test('the guard: copies that cost frames, time or a long frame turn it off for good', () => {
+  // A copy that takes the page from 60 to 50 fps: three trials, then off.
+  const g = createGifGuard();
+  drive(g, 60000, (copied) => (copied ? 20 : 1000 / 60));
+  assert.equal(g.info().state, 'off'); assert.equal(g.info().why, 'frame rate');
+  assert.equal(drive(g, 60000, 1000 / 60, { t: 1e6, copied: false }), 0, 'and it stays off');
+  // One copy of 60 ms: off at once.
+  const h = createGifGuard();
+  assert.equal(drive(h, 60000, 1000 / 60, { t: 0, copied: false, copyMs: 60 }), 1);
+  assert.equal(h.info().why, 'long copy');
+  // 3 ms a copy with the frame rate held (a phone with time to spare): off too.
+  const k = createGifGuard();
+  drive(k, 60000, 1000 / 60, { t: 0, copied: false, copyMs: 3 });
+  assert.equal(k.info().state, 'off'); assert.equal(k.info().why, 'slow copy');
+  // Every copy followed by a 150 ms frame (the GPU's, not the copy's own time): off.
+  const w = createGifGuard();
+  assert.ok(drive(w, 60000, (copied) => (copied ? 150 : 1000 / 60)) <= 6);
+  assert.equal(w.info().state, 'off'); assert.equal(w.info().why, 'long frames');
+  // A frame of 700 ms straight after a copy is a strike.
+  const m = createGifGuard();
+  const st = { t: 0, copied: false };
+  drive(m, 9000, 1000 / 60, st);
+  assert.ok(m.on() && st.copied);
+  st.t += 700; m.step(st.t);
+  assert.equal(m.info().strikes, 1); assert.equal(m.info().why, 'long frame'); assert.equal(m.on(), false);
+  // A respawn's own long frame, 40 times, one in three after a copy: copying on.
+  const r = createGifGuard();
+  const sr = { t: 0, copied: false };
+  drive(r, 9000, 1000 / 60, sr);
+  for (let i = 0; i < 40; i++) {
+    drive(r, 3000, 1000 / 60, sr);
+    sr.t += 260; r.copied(0.1); if (i % 3 !== 1) { r.step(sr.t - 260 + 0.01); } r.step(sr.t);
+  }
+  assert.equal(r.on(), true, JSON.stringify(r.info())); assert.equal(r.info().strikes, 0);
+  // The menu's gap is no frame.
+  const q = createGifGuard();
+  const sq = { t: 0, copied: false };
+  drive(q, 9000, 1000 / 60, sq);
+  q.skip(); sq.t += 30000; q.step(sq.t);
+  assert.equal(q.on(), true); assert.equal(q.info().strikes, 0);
+});
+
+test('the guard: a page that slows for its own reasons stops copying, without a strike, and starts again', () => {
+  const g = createGifGuard();
+  const st = { t: 0, copied: false };
+  drive(g, 9000, 1000 / 60, st);
+  assert.ok(g.on());
+  drive(g, 4000, 1000 / 48, st); // 60 to 48 fps, seen within two 2 s stretches
+  assert.equal(g.on(), false); assert.equal(g.info().strikes, 0);
+  drive(g, 5000, 1000 / 30, st);
+  assert.ok(g.slow());
+  drive(g, 14000, 1000 / 60, st);
+  assert.ok(g.on(), 'back once the page is');
+});
+
+test('off: the ring lets its canvases go, the clip it made stays', async () => {
+  const doc = fakeDoc();
+  let t = 0, off = null;
+  const guard = createGifGuard();
+  const cap = createGifCapture({ document: doc, source: { width: 1502, height: 520, frame: 1 }, now: () => t, guard, onOff: (i) => { off = i; } });
+  const run = (ms) => { for (const end = t + ms; t < end; t += 1000 / 60) cap.afterRender(); };
+  run(14000);
+  cap.noteTrick('Dive');
+  run(1100);
+  const c = cap.clip();
+  assert.ok(c.n >= 52);
+  const m = cap.memory();
+  assert.equal(m.bytes, m.canvases * c.w * c.h * 4);
+  run(9000);
+  assert.ok(cap.memory().canvases <= 116, 'a ring and a clip at most: ' + cap.memory().canvases);
+  guard.copied(80);
+  run(100);
+  assert.equal(off.state, 'off');
+  assert.equal(cap.memory().canvases, c.n, 'only the clip is left');
+  assert.equal(doc.made.filter((x) => x.width > 0).length, c.n);
+  let pauses = 0;
+  const f = await cap.takeFrames({ pause: async () => { pauses++; } });
+  assert.equal(f.rgba.length, c.n);
+  assert.ok(pauses >= c.n / 4 - 1, 'the page draws between them');
+  assert.equal(cap.memory().canvases, 0);
+  assert.equal(doc.made.filter((x) => x.width > 0).length, 0);
+});
+
 test('the page: menu entry, J, the render and trick hooks; the detector untouched', () => {
   const html = readFileSync(join(root, 'sim.html'), 'utf8');
   // ok + test, not match: a miss would print the whole 800 KB page.
@@ -249,14 +375,15 @@ test('the page: menu entry, J, the render and trick hooks; the detector untouche
   has( /<button class="menu-flight" id="menuGif" disabled>Fly a trick to share<\/button>/);
   has(/if\(e\.key\.toLowerCase\(\)==='j'&&!e\.repeat&&!e\.ctrlKey&&!e\.metaKey&&!e\.altKey\)\{if\(gifCap\)shareTrickGif\(\);return;\}/);
   has(/const SIM_KEYS=new Set\(\[[^\]]*'j'[^\]]*\]\)/);
-  has(/renderer\.render\(scene,camera\);\}\r?\n  finally\{if\(yv\)yv\.visible=true;\}\r?\n[^\n]*\r?\n[^\n]*\r?\n  if\(gifCap&&!document\.body\.classList\.contains\('menu-open'\)\)gifCap\.afterRender\(\);/, 'capture right after the render');
+  has(/renderer\.render\(scene,camera\);\}\r?\n  finally\{if\(yv\)yv\.visible=true;\}\r?\n[^\n]*\r?\n[^\n]*\r?\n  if\(gifCap\)\{if\(document\.body\.classList\.contains\('menu-open'\)\)gifCap\.skip\(\);else gifCap\.afterRender\(\);\}/, 'capture right after the render');
   has(/const trickEv=tricks\.step\(trickSample,dt\);[\s\S]{0,400}gifCap\.noteTrick\(trickName\(trickEv,tricks\.lastDir\(\),tricks\.lastLoops\(\)\)\)/);
-  has(/if\(!gifShareOff\(location\.search\)\)gifCap=createGifCapture\(/, '?nogif=1 makes no capture');
+  has(/if\(!gifShareOff\(location\.search\)&&[^)]*\)\)gifCap=createGifCapture\(/, '?nogif=1 makes no capture');
   assert.ok(!/preserveDrawingBuffer/.test(html), 'no preserveDrawingBuffer');
   const worker = readFileSync(join(root, 'sim-gif-worker.js'), 'utf8');
   assert.match(worker, /from '\.\/sim-gif-encode\.js\?v=[0-9a-f]{12}'/, 'the worker imports the stamped encoder');
   const vend = readFileSync(join(root, 'vendor/gifenc.esm.js'), 'utf8');
   assert.match(vend.slice(0, 600), /gifenc 1\.0\.3[\s\S]*MIT License[\s\S]*Matt DesLauriers/, 'licence header on top');
+  assert.match(readFileSync(join(root, 'SIM-NOTICE.txt'), 'utf8'), /gifenc 1\.0\.3 by Matt DesLauriers \(MIT\)[\s\S]*vendor\/gifenc\.esm\.js/, 'the third-party list');
   const tricks = readFileSync(join(root, 'sim-tricks.js'), 'utf8');
   assert.ok(!/sim-gif|gifCap|GIF/.test(tricks), 'sim-tricks.js knows nothing of the GIF');
 });

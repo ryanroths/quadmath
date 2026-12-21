@@ -25,6 +25,10 @@ vendor/sim-core/VERSION. It compiles Betaflight
 (https://github.com/betaflight/betaflight, GPL-3.0-or-later) to WebAssembly.
 Its own notice is vendor/sim-core/NOTICE.
 
+gifenc 1.0.3 by Matt DesLauriers (MIT), vendored in vendor/gifenc.esm.js with
+its licence at the top of the file: https://github.com/mattdesl/gifenc. It
+encodes the "Share last trick" GIFs.
+
 three.js (MIT), vendored in vendor/. Asset licences (Kenney CC0 kits, fonts,
 music) are listed in ASSETS-LICENSES.md.
 

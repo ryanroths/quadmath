@@ -12,6 +12,7 @@ export const GIF_MAX_H = 480;
 export const GIF_RING_S = 4;
 export const GIF_PRE_S = 2.5;
 export const GIF_POST_S = 1;
+const TAKE_AT_ONCE = 4;
 
 // ?nogif=1 turns the feature off (no capture canvas, no menu entry, no key).
 export function gifShareOff(search) {
@@ -74,6 +75,105 @@ export function renderMark(document, text, w, h) {
   return { x: m, y: h - mh - m, w: mw, h: mh, data: img.data };
 }
 
+// When the ring may copy frames. A copy must never cost a pilot frames, nor
+// make the 1 s frame that ends a timed run (sim.html watchGap), so nothing is
+// copied until the page has shown it has time to spare, and it stops by itself:
+//   wait   no copies until GUARD_WAIT_MS at GUARD_READY_MS a frame or better
+//          (45 fps, sim-looks.js's phone target); a slower page never copies
+//   trial  a second off, a second on, three times: two pairs of three slower
+//          with copies on is a strike
+//   on     back to wait when 2 s run 15% slower than the trial's off seconds
+//          or under 40 fps, whatever the cause: before the sim's auto quality
+//          (sim-touch.js autoQualityStep, 3 s) would drop for it
+//   off    after 3 strikes, one copy of GUARD_STALL_MS, or GUARD_LONGS frames
+//          of GUARD_LONG_MS or more that each came right after a copy, with
+//          none elsewhere: until the reload
+// Also a strike: copies over GUARD_COPY_MS on average, or a frame of
+// GUARD_STOP_MS or more right after a copy (1 s ends a timed run). A strike
+// goes back to wait. The page has long frames of its own (a respawn takes
+// about 200 ms on a fast desktop, copies or not), so one alone proves nothing
+// and is left out of the means. Times in ms; step(t) once a frame.
+export const GUARD_WAIT_MS = 2000;
+export const GUARD_READY_MS = 1000 / 45;
+export const GUARD_SLOW_MS = 1000 / 40;
+export const GUARD_BLOCK_MS = 1000;
+export const GUARD_PAIRS = 3;
+export const GUARD_COPY_MS = 2;
+export const GUARD_LONG_MS = 100;
+export const GUARD_LONGS = 5;
+export const GUARD_STOP_MS = 600;
+export const GUARD_STALL_MS = 50;
+export const GUARD_STRIKES = 3;
+export function createGifGuard() {
+  let state = 'wait', strikes = 0, why = '', slow = false, base = 0;
+  let last = null, copied = false;
+  let n = 0, sum = 0;
+  let blocks = [], trial = null;
+  let copyN = 0, copyMs = 0;
+  let longCopy = 0, longElse = 0;
+  const clear = () => { n = 0; sum = 0; };
+  const allow = () => state === 'on' || (state === 'trial' && blocks.length % 2 === 1);
+  function strike(reason) {
+    why = reason; strikes++;
+    state = strikes >= GUARD_STRIKES ? 'off' : 'wait';
+    blocks = []; copyN = 0; copyMs = 0;
+    clear();
+  }
+  return {
+    // A frame at t: may this one be copied?
+    step(t) {
+      if (state === 'off') return false;
+      const dt = last === null ? null : t - last, after = copied;
+      last = t; copied = false;
+      if (dt === null) return allow();
+      if (dt >= GUARD_LONG_MS) {
+        if (state === 'wait') { slow = true; clear(); return false; }
+        if (after) longCopy++; else longElse++;
+        if (longCopy >= GUARD_LONGS && !longElse) { strikes = GUARD_STRIKES; strike('long frames'); }
+        else if (after && dt >= GUARD_STOP_MS) strike('long frame');
+        return allow();
+      }
+      n++; sum += dt;
+      const mean = sum / n;
+      if (state === 'wait' && sum >= GUARD_WAIT_MS) {
+        slow = mean > GUARD_READY_MS;
+        if (!slow) { state = 'trial'; blocks = []; }
+        clear();
+      } else if (state === 'trial' && sum >= GUARD_BLOCK_MS) {
+        blocks.push(mean);
+        clear();
+        if (blocks.length === GUARD_PAIRS * 2) {
+          let slower = 0;
+          for (let i = 0; i < blocks.length; i += 2) if (blocks[i + 1] - blocks[i] > Math.max(0.5, blocks[i] * 0.05)) slower++;
+          trial = blocks; blocks = [];
+          base = (trial[0] + trial[2] + trial[4]) / 3;
+          if (slower * 2 > GUARD_PAIRS) strike('frame rate');
+          else state = 'on';
+        }
+      } else if (state === 'on' && sum >= GUARD_WAIT_MS) {
+        if (mean > GUARD_SLOW_MS || mean > base * 1.15 + 0.5) { state = 'wait'; why = 'slower page'; }
+        clear();
+      }
+      return allow();
+    },
+    // A copy took ms on the page's thread.
+    copied(ms) {
+      copied = true;
+      if (ms >= GUARD_STALL_MS) { strikes = GUARD_STRIKES; strike('long copy'); return; }
+      copyN++; copyMs += ms;
+      if (copyN >= 30) { if (copyMs / copyN > GUARD_COPY_MS) strike('slow copy'); copyN = 0; copyMs = 0; }
+    },
+    // The loop is not drawing the flight (menu, hidden tab): the gap is no frame.
+    skip() { last = null; copied = false; },
+    on: () => state === 'on',
+    off: () => state === 'off',
+    // Not copying for the page's own speed (the last 2 s asked were too slow).
+    slow: () => state === 'wait' && slow,
+    // trial: the last one's mean frame times, off and on in turn.
+    info: () => ({ state, strikes, why, trial }),
+  };
+}
+
 // The ring. afterRender() right after the frame's render (same task, so the
 // WebGL canvas still holds the frame: no preserveDrawingBuffer); every
 // 1000/GIF_FPS ms it draws the canvas into a small 2D canvas of its own and
@@ -82,9 +182,10 @@ export function renderMark(document, text, w, h) {
 // cost 2.5 ms, and a read back of a kept canvas 0.5 to 7 ms (it waits on the
 // GPU). noteTrick(name) marks a trick; GIF_POST_S later (or at flush()) the
 // canvases around it become the clip, kept apart from the ring so it outlives
-// the ring's 4 s. takeFrames() hands them over once: as ImageBitmaps (read
+// the ring's 4 s. createGifGuard says when it may copy at all; at off every
+// canvas but the clip's is let go. takeFrames() hands them over once: as ImageBitmaps (read
 // back in the worker, off the page's thread) or, without them, as RGBA.
-export function createGifCapture({ document, source, now = () => performance.now(), onClip = null }) {
+export function createGifCapture({ document, source, now = () => performance.now(), onClip = null, onOff = null, guard = createGifGuard() }) {
   const pool = [];
   // A canvas: inRing while the ring holds it, held while a clip keeps it.
   const slot = (w, h) => {
@@ -97,7 +198,10 @@ export function createGifCapture({ document, source, now = () => performance.now
     c.inRing = true; c.held = 0;
     return c;
   };
-  const release = (c) => { if (!c.inRing && !c.held) pool.push(c); };
+  // A canvas's memory goes at once at 0 x 0 (iOS counts it until collected).
+  const free = (c) => { c.width = 0; c.height = 0; };
+  const release = (c) => { if (!c.inRing && !c.held) { if (guard.off()) free(c); else pool.push(c); } };
+  const empty = () => { for (const f of frames) { f.cv.inRing = false; release(f.cv); } frames = []; };
   const interval = 1000 / GIF_FPS;
   let frames = [];
   let size = { w: 0, h: 0 };
@@ -105,6 +209,7 @@ export function createGifCapture({ document, source, now = () => performance.now
   let pending = null;
   let clip = null;
   let clipN = 0;
+  let wasOff = false;
   const stats = { n: 0, ms: 0, max: 0 };
 
   function drop(c) {
@@ -117,7 +222,7 @@ export function createGifCapture({ document, source, now = () => performance.now
     const p = pending;
     pending = null;
     const got = clipFrames(frames, p.t);
-    if (got.length < 2) return;
+    if (got.length < GIF_FPS) return; // under a second (copies had just begun): no clip of it
     for (const f of got) f.cv.held++;
     drop(clip);
     clip = { id: ++clipN, name: p.name, w: size.w, h: size.h, fps: GIF_FPS, n: got.length, src: got.map((f) => f.cv), spent: false };
@@ -127,6 +232,18 @@ export function createGifCapture({ document, source, now = () => performance.now
   function afterRender() {
     const t = now();
     if (pending && t >= pending.t + GIF_POST_S * 1000) finalize();
+    if (!guard.step(t)) {
+      // Not copying: what the ring held would leave a gap in a later clip.
+      if (frames.length) { if (pending) finalize(); empty(); }
+      pending = null;
+      if (guard.off() && !wasOff) {
+        wasOff = true;
+        for (const c of pool) free(c);
+        pool.length = 0;
+        if (onOff) onOff(guard.info());
+      }
+      return;
+    }
     if (t < due) return;
     due = Math.max(due + interval, t - interval * 0.5);
     const t0 = performance.now();
@@ -135,8 +252,8 @@ export function createGifCapture({ document, source, now = () => performance.now
     const s = gifSize(sw, sh);
     if (s.w !== size.w || s.h !== size.h) {
       size = s;
-      for (const f of frames) { f.cv.inRing = false; release(f.cv); }
-      frames = [];
+      empty();
+      for (const c of pool) free(c);
       pool.length = 0;
     }
     const c = slot(s.w, s.h);
@@ -148,11 +265,13 @@ export function createGifCapture({ document, source, now = () => performance.now
     if (k) frames.splice(0, k);
     const ms = performance.now() - t0;
     stats.n++; stats.ms += ms; if (ms > stats.max) stats.max = ms;
+    guard.copied(ms);
   }
 
   return {
     afterRender,
     noteTrick(name) {
+      if (!frames.length) return; // nothing kept: no clip of this one
       if (pending) finalize();
       pending = { name: String(name || 'Trick'), t: now() };
     },
@@ -167,11 +286,30 @@ export function createGifCapture({ document, source, now = () => performance.now
       const c = clip;
       c.spent = true;
       try {
-        if (opts.bitmaps) return { bitmaps: await Promise.all(c.src.map((cv) => opts.bitmaps(cv))) };
-        return { rgba: c.src.map((cv) => cv.g.getImageData(0, 0, c.w, c.h).data.buffer) };
+        // A few at a time, the page's frames between them: 53 read backs in
+        // one task could be the 1 s frame that ends a run.
+        const out = [];
+        for (let i = 0; i < c.src.length; i += TAKE_AT_ONCE) {
+          const part = c.src.slice(i, i + TAKE_AT_ONCE);
+          if (opts.bitmaps) out.push(...await Promise.all(part.map((cv) => opts.bitmaps(cv))));
+          else out.push(...part.map((cv) => cv.g.getImageData(0, 0, c.w, c.h).data.buffer));
+          if (opts.pause) await opts.pause();
+        }
+        return opts.bitmaps ? { bitmaps: out } : { rgba: out };
       } finally { drop(c); }
     },
     pending: () => !!pending,
+    // The loop draws no flight (menu open, tab hidden): that gap is no frame.
+    skip: () => guard.skip(),
+    off: () => guard.off() || guard.slow(),
+    guard: () => guard.info(),
+    // What it holds: every canvas alive, 4 bytes a pixel.
+    memory() {
+      const all = new Set(pool);
+      for (const f of frames) all.add(f.cv);
+      if (clip && clip.src) for (const cv of clip.src) all.add(cv);
+      return { canvases: all.size, bytes: all.size * size.w * size.h * 4 };
+    },
     ringLength: () => frames.length,
     size: () => ({ w: size.w, h: size.h }),
     // Capture cost: count, mean and worst ms of a capture's draw (performance.now).

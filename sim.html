@@ -2050,7 +2050,7 @@ import {
 import {hasHunt,huntTitle,makeHunt,huntStep,huntTick,huntReset,huntSave,huntCounts,huntComplete,huntList,
   fmtHuntTime,huntShareText,GAP_HUNT_KEY} from "./sim-gap-hunt.js?v=f800e513989a";
 import {finishSprintMedal,sprintMedalLines,sprintMedalRank,SPRINT_MEDAL_NAMES} from "./sim-sprint-medals.js?v=75858570ac15";
-import {gifShareOff,createGifCapture,renderMark,gifMarkText,gifFileName,gifShareEncode} from "./sim-gif.js?v=312005abef7c";
+import {gifShareOff,createGifCapture,renderMark,gifMarkText,gifFileName,gifShareEncode} from "./sim-gif.js?v=499be09aa3ef";
 window._simBooted=true; // tells the watchdog above the module actually executed
 // GLTFLoader is imported dynamically, and only after the first painted frame:
 // kicking the CDN + ~40 GLBs on boot contended with first paint on phones.
@@ -2527,7 +2527,9 @@ const renderer=new THREE.WebGLRenderer({canvas,antialias:!detectMobile(window)})
 // menu entry, J does nothing). gifBusy: an encode running; gifLast: the last
 // GIF made ({clipId, name, blob, info}), shared again without re-encoding.
 let gifCap=null,gifBusy=false,gifLast=null;
-try{if(!gifShareOff(location.search))gifCap=createGifCapture({document,source:renderer.domElement,onClip:()=>syncMenuGif()});}catch(e){gifCap=null;}
+// Not on a device of 2 GB or less: the ring and a clip hold up to 60 MB.
+try{if(!gifShareOff(location.search)&&!(navigator.deviceMemory<=2))gifCap=createGifCapture({document,source:renderer.domElement,onClip:()=>syncMenuGif(),onOff:()=>syncMenuGif()});}catch(e){gifCap=null;}
+if(gifCap)document.addEventListener('visibilitychange',()=>gifCap.skip());
 renderer.setPixelRatio(Math.min(devicePixelRatio,detectMobile(window)?1:1.5));
 // Look textures: KTX2 where this GPU has a compressed format; ?ktx2=0 for the WebPs.
 if(new URLSearchParams(location.search).get('ktx2')!=='0')lookEnableKtx2(renderer);
@@ -11305,7 +11307,7 @@ function syncMenuGif(){
   if(!gifCap){b.hidden=true;return;}
   const clip=gifCap.clip();
   b.disabled=!clip;
-  b.textContent=clip?'Share last trick · '+clip.name:'Fly a trick to share';
+  b.textContent=clip?'Share last trick · '+clip.name:gifCap.off()?'Trick GIF off: slow device':'Fly a trick to share';
 }
 // The menu entry and J: encode the clip in the worker (sim-gif-worker.js),
 // the progress on the toast, then share it (a phone) or save it.
@@ -11313,7 +11315,7 @@ async function shareTrickGif(){
   if(!gifCap)return;
   gifCap.flush();
   const clip=gifCap.clip();
-  if(!clip){toast('FLY A TRICK FIRST');return;}
+  if(!clip){toast(gifCap.off()?'TRICK GIF OFF · SLOW DEVICE':'FLY A TRICK FIRST');return;}
   if(gifBusy)return;
   if(gifLast&&gifLast.clipId===clip.id){gifDeliver(gifLast);return;}
   if(clip.spent){toast('FLY A TRICK FIRST');return;} // its encode failed: the frames went with it
@@ -11325,7 +11327,7 @@ async function shareTrickGif(){
     // The clip's frames, handed to the worker (transferred, not copied): as
     // ImageBitmaps it reads back itself, else as RGBA read here.
     const bm=typeof createImageBitmap==='function'&&typeof OffscreenCanvas==='function';
-    const frames=await gifCap.takeFrames(bm?{bitmaps:(cv)=>createImageBitmap(cv)}:{});
+    const frames=await gifCap.takeFrames({pause:()=>new Promise((r)=>setTimeout(r,0)),...(bm?{bitmaps:(cv)=>createImageBitmap(cv)}:{})});
     if(!frames)throw new Error('no frames');
     const r=await gifShareEncode({Worker,url:'./sim-gif-worker.js?v=9358b28cb7a9',frames,w:clip.w,h:clip.h,fps:clip.fps,mark,
       onProgress:(p)=>toast('MAKING GIF '+Math.round(p*100)+'%',{ms:60000})});
@@ -11354,8 +11356,9 @@ function gifDeliver(g){
       .catch((e)=>{if(!e||e.name!=='AbortError')gifSave(g);});
   };
   if(!(looks?looks.menuOpen:document.getElementById('startMenu').classList.contains('open')))toggleStartMenu(true);
-  showMenuLayer('<h2>'+escapeHtml(g.trick)+'</h2><img id="gifPreview" alt="" style="display:block;width:100%;max-width:480px;margin:0 auto 10px;border-radius:6px">'+
+  showMenuLayer('<h2>'+escapeHtml(g.trick)+'</h2><img id="gifPreview" alt="" style="display:block;max-width:100%;max-height:clamp(84px,calc(100dvh - 230px),480px);margin:0 auto 10px;border-radius:6px">'+
     '<button type="button" class="primary" id="gifShareBtn">Share</button><button type="button" id="gifSaveBtn">Save</button><button type="button" id="layerClose">Close</button>');
+  toast('GIF READY',{ms:700}); // over the progress line, which would sit on the card
   const img=document.getElementById('gifPreview');
   if(img){img.src=url;img.onload=()=>setTimeout(()=>{try{URL.revokeObjectURL(url);}catch(e){}},0);}
   const sb=document.getElementById('gifShareBtn');if(sb)sb.onclick=share;
@@ -13931,7 +13934,7 @@ function loop(now){
   finally{if(yv)yv.visible=true;}
   // Share last trick: the frame into the GIF ring, in the render's own task
   // (the canvas still holds it). Not under the menu or the launch card.
-  if(gifCap&&!document.body.classList.contains('menu-open'))gifCap.afterRender();
+  if(gifCap){if(document.body.classList.contains('menu-open'))gifCap.skip();else gifCap.afterRender();}
 }
 requestAnimationFrame(loop);
 looksReady.then(function(l){
