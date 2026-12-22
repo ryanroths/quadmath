@@ -668,3 +668,100 @@ test('Android fullscreen: a go-fly tap asks (Fly, Resume), ARM and a stick never
     } finally { await P.close(); }
   } finally { await new Promise((r) => server.close(r)); }
 });
+
+// FULL (#fsBtn): the 721-wide row first, where RESPAWN and ACRO are 9 px
+// apart: a touch at each one's centre and 3 px in from its edge facing the
+// other lands on that button. Then FULL itself: it asks, goes once
+// fullscreen, comes back after the back gesture and asks again though the
+// go-fly taps no longer do. Never shown on an iPhone, upright or a desktop.
+test('FULL: at 721 wide a touch on RESPAWN and on ACRO lands on its own button; FULL asks, hides once fullscreen, still asks after the back gesture (Resume does not); none on an iPhone, upright or a desktop', { timeout: 15 * 60 * 1000 }, async (t) => {
+  if (process.env.SKIP_CHROME_BOOT === '1') { t.skip('SKIP_CHROME_BOOT'); return; }
+  const { server, port } = await serveRoot();
+  const st = async (P) => JSON.parse(await P.evaluate(`JSON.stringify({ calls: window.__fs.calls.length, on: !!document.fullscreenElement, sim: window._sim.fullscreen(),
+    can: document.body.classList.contains('fs-can'), shown: !!window.__lh.shown(document.getElementById('fsBtn')) })`));
+  const flyIn = async (P) => {
+    await P.tap('#menuFly');
+    await P.until(`!!document.querySelector('#menuLayer .fly-map.on')`, 10000, 'the map chooser');
+    await P.tap('#menuLayer .fly-map.on');
+    await P.until(`!document.body.classList.contains('menu-open')`, 15000, 'flying');
+    await P.frames(3);
+  };
+  // Where a touch lands: the button the click went to. A finger-sized touch
+  // (radius 12 px), so Chrome's tap adjustment gets its say.
+  const LOG = `(() => { window.__hit = []; document.addEventListener('click', (e) => { const b = e.target.closest && e.target.closest('button'); window.__hit.push(b ? b.id : e.target.tagName); }, true); return true; })()`;
+  const touchAt = async (P, x, y) => {
+    await P.evaluate(`(window.__hit = [], true)`);
+    await P.cdp('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y, id: 3, radiusX: 12, radiusY: 12 }] });
+    await sleep(60);
+    await P.cdp('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await sleep(200);
+    return JSON.parse(await P.evaluate(`JSON.stringify(window.__hit)`));
+  };
+  const box = async (P, sel) => JSON.parse(await P.evaluate(`JSON.stringify((() => { const b = document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect(); return { l: b.left, r: b.right, t: b.top, b: b.bottom }; })())`));
+  try {
+    let P = await openPage(port, { view: [721, 300], mobile: true, storage: phoneStorage(), init: FS_STUB });
+    try {
+      await P.evaluate(`(window.__fs.deny = 2, true)`);
+      await flyIn(P);
+      let f = await st(P);
+      assert.ok(f.can && f.shown && !f.on, 'FULL in the row: ' + JSON.stringify(f));
+      for (const px of [72, 112, 168]) {
+        await P.sticks(px, 2);
+        assert.deepEqual(await P.check({ armed: false }), [], `721x300 stick ${px}`);
+      }
+      await P.sticks(112, 2);
+      await P.evaluate(LOG);
+      const rs = await box(P, '#touchRespawn'), ac = await box(P, '#hudAcro');
+      const gap = Math.round(ac.l - rs.r);
+      assert.ok(gap >= 0 && gap <= 20, 'RESPAWN to ACRO, the tight case: ' + gap + ' px');
+      const ry = (rs.t + rs.b) / 2, ay = (ac.t + ac.b) / 2;
+      for (const [what, x, y, id] of [
+        ['RESPAWN centre', (rs.l + rs.r) / 2, ry, 'touchRespawn'],
+        ['RESPAWN 3 px from its right edge', rs.r - 3, ry, 'touchRespawn'],
+        ['ACRO 3 px from its left edge', ac.l + 3, ay, 'hudAcro'],
+        ['ACRO centre', (ac.l + ac.r) / 2, ay, 'hudAcro'],
+      ]) assert.deepEqual(await touchAt(P, x, y), [id], what);
+      assert.equal((await st(P)).calls, 2, 'RESPAWN and ACRO never ask');
+      // FULL: one ask, then gone.
+      await P.tap('#fsBtn');
+      await P.until(`!!document.fullscreenElement`, 5000, 'FULL asks');
+      await P.until(`!document.body.classList.contains('fs-can')`, 5000, 'FULL goes once fullscreen');
+      f = await st(P);
+      assert.ok(f.calls === 3 && f.on && f.sim.ours && !f.shown, 'fullscreen, FULL gone: ' + JSON.stringify(f));
+      assert.equal((await P.evaluate(`window.__fs.calls[2].act`)), true, 'inside the tap\'s user activation');
+      assert.deepEqual(await P.check({ armed: false }), [], '721x300 in fullscreen');
+      // The back gesture: declined; FULL is back; Resume no longer asks, FULL does.
+      await P.evaluate(`(window.__fs.userExit(), true)`);
+      await P.until(`!document.fullscreenElement && window._sim.fullscreen().declined && document.body.classList.contains('fs-can')`, 5000, 'FULL back after the back gesture');
+      await P.tap('#menuBtn');
+      await P.until(`document.body.classList.contains('menu-open') && !!window.__lh.shown(document.getElementById('menuResume'))`, 10000, 'the menu');
+      assert.equal((await st(P)).shown, false, 'FULL hides under the menu, as MENU does');
+      await P.tap('#menuResume');
+      await P.until(`!document.body.classList.contains('menu-open')`, 10000, 'flying again');
+      await P.frames(3);
+      f = await st(P);
+      assert.ok(f.calls === 3 && f.shown, 'Resume does not ask after the back gesture: ' + JSON.stringify(f));
+      if (!(await P.armUp())) assert.fail('no arm: ' + JSON.stringify(await P.state()));
+      assert.deepEqual(await P.check({ armed: true }), [], '721x300 armed, FULL shown');
+      await P.tap('#fsBtn');
+      await P.until(`!!document.fullscreenElement`, 5000, 'FULL still asks');
+      f = await st(P);
+      assert.ok(f.calls === 4 && f.sim.declined && !f.shown, 'declined stays for the go-fly taps: ' + JSON.stringify(f));
+    } finally { await P.close(); }
+
+    // Never shown: an iPhone on its side, a phone upright, a desktop.
+    for (const [what, opts] of [
+      ['an iPhone on its side', { view: RYAN, mobile: true, ua: IPHONE_UA, storage: phoneStorage(), init: FS_STUB }],
+      ['a phone upright', { view: [360, 677], mobile: true, storage: phoneStorage(), init: FS_STUB }],
+      ['a desktop', { view: [1280, 720], mobile: false, storage: { quadmathSimFirstFlight: SEEN, quadmathSimInputChoice: 'keyboard' }, init: FS_STUB }],
+    ]) {
+      P = await openPage(port, opts);
+      try {
+        await sleep(1500);
+        if (opts.mobile) await flyIn(P);
+        const f = await st(P);
+        assert.ok(!f.can && !f.shown, what + ': no FULL ' + JSON.stringify(f));
+      } finally { await P.close(); }
+    }
+  } finally { await new Promise((r) => server.close(r)); }
+});

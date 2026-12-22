@@ -69,13 +69,13 @@ const PAGE = String.raw`(() => {
   const inter = (a, b) => Math.min(a.r, b.r) - Math.max(a.l, b.l) > 1 && Math.min(a.b, b.b) - Math.max(a.t, b.t) > 1;
   // #trickHud's box is laid out (empty) whenever tricks score; it shows a
   // trick only with a child .show.
-  const PIECES = { osdTL: '#osdTL', osdBC: '#osdBC', osdBR: '#osdBR', osdTR: '#osdTR', osdGate: '#osdGate', osdLand: '#osdLand', trickPop: '#trickPop', touchBtns: '#touchBtns', menuBtn: '#menuBtn', gear: '#gear',
+  const PIECES = { osdTL: '#osdTL', osdBC: '#osdBC', osdBR: '#osdBR', osdTR: '#osdTR', osdGate: '#osdGate', osdLand: '#osdLand', trickPop: '#trickPop', touchBtns: '#touchBtns', fsBtn: '#fsBtn', menuBtn: '#menuBtn', gear: '#gear',
     hudAcro: '#hudAcro', hud3d: '#hud3d', hudQuad: '#hudQuad', hudMode: '#hudMode', hudArm: '#hudArm', armHint: '#hudArmHint.show', armCal: '#hudArmCal',
     packHint: '#packHint', raceOffer: '#raceOfferGo', toast: '#toast', lapA: '#osdLap .land-a', lapB: '#osdLap .land-b', lapC: '#osdLap .land-c',
     lapActions: '#osdLap .lap-actions', trickScore: '#trickScore', trickHud: '#trickHud:has(.show)', lineBanner: '#lineBanner', stickOverlay: '#stickOverlay',
     firstFlight: '#firstFlight', feelTutorial: '#feelTutorial', coachHud: '#coachHud' };
   // Pieces that are one thing, or meant to sit together.
-  const GROUPS = [['touchBtns', 'menuBtn', 'gear', 'hudAcro', 'hud3d'], ['hudQuad', 'hudMode', 'hudArm'], ['lapA', 'lapB', 'lapC', 'lapActions'], ['armHint', 'armCal'], ['trickHud', 'trickPop']];
+  const GROUPS = [['touchBtns', 'fsBtn', 'menuBtn', 'gear', 'hudAcro', 'hud3d'], ['hudQuad', 'hudMode', 'hudArm'], ['lapA', 'lapB', 'lapC', 'lapActions'], ['armHint', 'armCal'], ['trickHud', 'trickPop']];
   // Pairs a check allows (o.allow): none unless it says.
   const same = (a, b, allow = []) => GROUPS.some((g) => g.includes(a) && g.includes(b)) || allow.some(([x, y]) => (x === a && y === b) || (x === b && y === a));
   function pieces() {
@@ -143,6 +143,8 @@ const PAGE = String.raw`(() => {
     if (said !== (armed ? 'ARMED' : 'DISARMED')) bad.push('#hudArm says ' + said + ', the core is ' + (armed ? 'armed' : 'disarmed'));
     if (o.armed !== undefined && o.armed !== armed) bad.push('expected ' + (o.armed ? 'armed' : 'disarmed'));
     for (const sel of ['#touchArm', '#menuBtn', ...(o.taps || [])]) { const e = taps(sel); if (e) bad.push(e); }
+    // FULL (an Android phone, not fullscreen): wherever it shows, it takes a tap.
+    if (shown(document.getElementById('fsBtn'))) { const e = taps('#fsBtn'); if (e) bad.push(e); }
     for (const sel of o.big || []) { const el = document.querySelector(sel); if (el && el.getBoundingClientRect().height < 44) bad.push(sel + ' under 44 px: ' + el.getBoundingClientRect().height); }
     return bad;
   }
