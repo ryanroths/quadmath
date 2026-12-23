@@ -1656,10 +1656,11 @@ export function halfMattyOut(H, n, pre) {
   return phaseTerm(ph, m) > 0 ? m : null;
 }
 
-// How far the pitch ranged over the history.
-function pitchRange(H, n) {
-  let lo = 0, hi = 0;
-  for (let r = 0; r < n; r++) { const p = H[r * HIST_W + 1]; if (p < lo) lo = p; else if (p > hi) hi = p; }
+// How far the pitch ranged from row a on, before the quad had rolled 45 degrees.
+function pitchRange(H, a, n) {
+  const R0 = H[a * HIST_W + 2];
+  let lo = H[a * HIST_W + 1], hi = lo;
+  for (let r = a; r < n && Math.abs(H[r * HIST_W + 2] - R0) < PI / 4; r++) { const p = H[r * HIST_W + 1]; if (p < lo) lo = p; else if (p > hi) hi = p; }
   return hi - lo;
 }
 
@@ -1676,8 +1677,8 @@ export function phaseFeat(d) {
       const m = halfMattyOut(d.hist, d.histN, f.alt1s);
       if (m) { r.score = 1; r.reached = 1; r.ms = { ph: [m], lead: 0, trail: 0, tail: 0 }; }
     }
-    // Acro: a whole flip is no Immelmann's half, whatever came after it.
-    if (d.acro && id === 'immelmann' && r.score > 0 && pitchRange(d.hist, d.histN) > PHASE_SPECS.immelmann.ph[0].hi + PH_SLOP) r.score = 0;
+    // Acro: a whole flip before the half roll is no Immelmann's half.
+    if (d.acro && id === 'immelmann' && r.score > 0 && pitchRange(d.hist, r.ms.ph[0].a, d.histN) > PHASE_SPECS.immelmann.ph[0].hi + PH_SLOP) r.score = 0;
     f[PHASE_FIELD[id]] = d.acro && id === 'matty' ? 0 : r.score;
     rep[id] = r;
   }
@@ -1903,7 +1904,7 @@ function joined(d, until) {
     if (at > until || from < d.paidTo - 1e-6) continue;
     const def = BY_ID[p.id];
     out.push({
-      id: p.id, dir: p.dir, from, at, loops: 0, pole: 0, obj: 0, gapBack: 0, sloppy: 0, bump: 0, merge: null, cont: 0, exact: 1,
+      id: p.id, dir: p.dir, from, at, loops: 0, pole: 0, obj: 0, gapBack: 0, sloppy: 0, bump: 0, merge: null, cont: 0, end: at,
       row: whole ? p.b : -1,
       why: trickName(p.id, p.dir, 1) + '  ' + def.tier + '  ' + def.points + '\n  ' + Math.round(p.turn * 180 / PI) + ' degrees, its fastest 300 in ' + p.t.toFixed(2) + ' s',
     });
@@ -3335,6 +3336,8 @@ function mattyStep(g, s) {
   if (along < M.fwd) for (const o of m.over) if (mattyFlip(m, o)) { m.wait = 1; break; }
 }
 
+// What a Roll already paid may share with a Side Loop's roll, s.
+const SIDE_LEND_S = 0.1;
 // The Side Loop (Acro; the owner's ruling of 2026-12-23): a full roll that
 // takes the quad round an object. Level under it (up-Z LOOP.level, at
 // LOOP.minSpd), over it, back under it, upside down on the way, with
@@ -3342,25 +3345,33 @@ function mattyStep(g, s) {
 // or less of pitch, inside LOOP.maxS, SIDE_LOOP.reach or less below it at the
 // second pass (these loops fall 2-5 m). Called at the pass back under, or as
 // the roll comes round up to SIDE_LOOP.lateS after it. The path goes round the
-// object: SIDE_LOOP.round about its middle (sideTurn), so back in from the
-// other side: a roll between two shelves, or out over an edge and back, goes
+// object: up past one side of it and down past another (sideTurn): a roll between two shelves, or out over an edge and back, goes
 // round nothing. A roll that goes round nothing is a Roll. No yaw is asked for.
-export const SIDE_LOOP = Object.freeze({ roll: 5.236, pitch: 1.7, back: 0.52, lateS: 0.5, reach: 6, round: Math.PI, half: Math.PI / 2 });
-// How far round the box e.b the quad has gone (e.w), from the angles about its
-// middle (e.q), seen along each of its two level sides: drifting along a bar
-// does not show in the one across it.
+export const SIDE_LOOP = Object.freeze({ roll: 5.236, pitch: 1.7, back: 0.52, lateS: 0.5, reach: 6, away: 3 });
+// Which side of the box e.b the quad is on as it passes the box's middle
+// height, up (e.ux, e.uy) and down again (e.dx, e.dy): 1 or -1 past a face, 0
+// between the two. Round the box is up past one face and down past another,
+// not the same one; how far it drifts along the box is no matter.
 function sideTurn(g, e, s) {
-  const B = g.B, k = e.b * 6, z = s.z - (B[k + 2] + B[k + 5]) / 2;
-  const a = Math.atan2(z, s.x - (B[k] + B[k + 3]) / 2), b = Math.atan2(z, s.y - (B[k + 1] + B[k + 4]) / 2);
-  if (e.q) { e.wx += unwrapDelta(e.q[0], a); e.wy += unwrapDelta(e.q[1], b); }
-  e.q = [a, b];
-  e.w = Math.max(Math.abs(e.wx), Math.abs(e.wy));
+  const B = g.B, k = e.b * 6, z = s.z > (B[k + 2] + B[k + 5]) / 2 ? 1 : 0;
+  if (z !== e.hi1) {
+    const x = s.x > B[k + 3] ? 1 : s.x < B[k] ? -1 : 0, y = s.y > B[k + 4] ? 1 : s.y < B[k + 1] ? -1 : 0;
+    if (z) { e.ux = x; e.uy = y; e.dx = e.dy = 0; } else { e.dx = x; e.dy = y; }
+    e.hi1 = z;
+  }
+  const x = e.ux * e.dx, y = e.uy * e.dy;
+  return !z && (x < 0 || y < 0 || (!x && !y && !!(e.ux || e.uy) && !!(e.dx || e.dy)));
 }
 
-// A finished Roll may still be a Side Loop's: over the object and
-// above it, turned enough, and half way to being round it or more.
+// A finished Roll may still be a Side Loop's: over the object and turned
+// enough, not down past the wrong side, and not flown away from it.
 function sideMay(g) {
-  return g.mt.side.some((e) => e.over >= 0 && e.back < 0 && Math.max(e.hi, -e.lo) >= SIDE_LOOP.roll && e.w >= SIDE_LOOP.half && e.zTop > g.B[e.b * 6 + 5]);
+  const B = g.B, s = g.inp;
+  return g.mt.side.some((e) => {
+    const k = e.b * 6;
+    return e.over >= 0 && e.back < 0 && Math.max(e.hi, -e.lo) >= SIDE_LOOP.roll && (e.hi1 ? e.ux || e.uy : e.round)
+      && Math.hypot(Math.max(B[k] - s.x, 0, s.x - B[k + 3]), Math.max(B[k + 1] - s.y, 0, s.y - B[k + 4])) <= SIDE_LOOP.away;
+  });
 }
 
 function sideStep(g, s) {
@@ -3372,12 +3383,12 @@ function sideStep(g, s) {
     if (r > e.hi) e.hi = r; if (r < e.lo) e.lo = r;
     if (p > e.pHi) e.pHi = p; if (p < e.pLo) e.pLo = p;
     if (s.z > e.zTop) e.zTop = s.z;
-    sideTurn(g, e, s);
+    e.round = sideTurn(g, e, s);
     if (s.t - e.t > L.maxS || (e.back >= 0 && s.t - e.back > S.lateS) || e.pHi - e.pLo > S.pitch || Math.min(e.hi, -e.lo) > S.back) u.splice(j, 1);
   }
   for (const e of u) {
     if (e.over < 0) { for (let k = 0; k < g.dnN; k++) if (sameObj(g, e.b, g.dn[k])) { e.over = s.t; break; } }
-    else if (e.back < 0 && e.up <= L.inv && e.w >= S.round) {
+    else if (e.back < 0 && e.up <= L.inv && e.round) {
       for (let i = 0; i < g.nA; i++) {
         const k = i * 6, B = g.B;
         if (s.x >= B[k] && s.x <= B[k + 3] && s.y >= B[k + 1] && s.y <= B[k + 4] && B[k + 2] > s.z && B[k + 2] - s.z <= S.reach && sameObj(g, e.b, i)) { e.back = s.t; e.i = i; break; }
@@ -3401,8 +3412,7 @@ function sideStep(g, s) {
     const b = g.up[k];
     let e = u.find((x) => x.b === b);
     if (!e) { if (u.length >= L.maxBoxes) continue; u.push(e = { b }); }
-    Object.assign(e, { t: s.t, R: m.R, P: m.P, z: s.z, zTop: s.z, hi: 0, lo: 0, pHi: 0, pLo: 0, up: s.uz, over: -1, back: -1, i: b, wx: 0, wy: 0, w: 0, q: null });
-    sideTurn(g, e, s);
+    Object.assign(e, { t: s.t, R: m.R, P: m.P, z: s.z, zTop: s.z, hi: 0, lo: 0, pHi: 0, pLo: 0, up: s.uz, over: -1, back: -1, i: b, hi1: 0, ux: 0, uy: 0, dx: 0, dy: 0, round: false });
   }
 }
 
@@ -3541,7 +3551,7 @@ export function makeDetector() {
     // (joined: the held trick's fields); the one the call this step is, and
     // whether the last call was one of several (lastSplit: the names of those
     // the last segment held); and up to when (clock) the turning is paid for.
-    more: [], before: [], lastBefore: [], piece: null, lastJoined: 0, lastSplit: null, paidTo: -Infinity,
+    more: [], before: [], lastBefore: [], piece: null, lastJoined: 0, lastSplit: null, lastEnd: 0, hitEnd: -1, paidTo: -Infinity,
     // The loop gate (Barani, Powerloop, Maverick round an object: makeLoop),
     // the call that closed the last segment (its seq; 0 when none did), the
     // trick its call replaced, and the authored gaps passed lately (index,
@@ -4113,8 +4123,11 @@ function finishManeuver(d) {
   // trick, flown with no pause between them, or one what came after it hid.
   let first = null, paidRow = -1, left = 0;
   d.lastSplit = null;
+  d.lastEnd = d.clock;
   if (d.acro && (!id || id === 'flip' || id === 'roll') && !(mg && !mg.dir)) {
     const J = joined(d, Infinity);
+    // One trick, as named: called once it had settled, but its turning ended here.
+    if (J.length === 1 && J[0].id === id) d.lastEnd = J[0].at;
     if (J.length > 1 || (J.length && !id)) {
       paidRow = J[J.length - 1].row;
       d.lastSplit = J.map((x) => trickName(x.id, x.dir, 1));
@@ -4163,6 +4176,7 @@ function finishManeuver(d) {
   d.lastDir = first ? first.dir : d.lastMerge && d.lastMerge.dir ? d.lastMerge.dir : featView(d.feat).flipDir;
   d.piece = first;
   if (first) d.hitAt = first.at;
+  d.hitEnd = first ? first.at : d.lastEnd;
   d.lastLoops = 0;
   d.lastPole = (id === 'trippy' && d.feat.orbitPole) || (id === 'orbit' && d.feat.orbit2Pole) ? 1 : 0;
   // Round an object (roundObject): an Orbit or Trippy with none scores nothing.
@@ -4243,12 +4257,25 @@ function finishCradle(d) {
 }
 
 // Was a waiting trick done before a Matty's or a Side Loop's own turning began
-// (v, its verdict)? A trick called once it had settled ended SETTLE_S before
-// that; a joined one is timed to its last row, and a Roll may lend a Side
-// Loop none of its roll.
+// (v, its verdict)? By the end of its turning; a Roll may lend a Side Loop
+// hardly any of its roll.
 function doneBefore(x, v) {
   if (v.result !== 'matty' && v.result !== 'sideloop') return false;
-  return x.at <= v.t1 + (v.result === 'sideloop' && x.id === 'roll' && x.exact ? 0 : SETTLE_S);
+  return x.end <= v.t1 + (v.result === 'sideloop' && x.id === 'roll' ? SIDE_LEND_S : SETTLE_S);
+}
+
+// The first flown of the waiting tricks done before the loop's (v): it is
+// called before it. 'held', 'more' or ''.
+function waitsBefore(d, v) {
+  const h = d.held && doneBefore(d.held, v) ? d.held : null, x = d.more.length && doneBefore(d.more[0], v) ? d.more[0] : null;
+  return h && (!x || h.end <= x.end) ? 'held' : x ? 'more' : '';
+}
+
+// Called now, before that loop.
+function callBefore(d, which) {
+  const id = which === 'held' ? releaseHeld(d) : takeJoined(d);
+  d.before.push(trickName(id, d.lastDir, 1));
+  return id;
 }
 
 // The loop gate's call (loopStep: a Barani, a Powerloop, a Maverick; on Acro a Matty). An
@@ -4364,7 +4391,7 @@ function sustained(d) {
 function releaseHeld(d) {
   const h = d.held;
   d.held = null;
-  d.hitAt = h.at;
+  d.hitAt = h.at; d.hitEnd = h.end;
   d.lastId = h.id; d.lastWhy = h.why + '\n  held ' + (d.clock - h.at).toFixed(2) + (d.acro ? ' s for a Cradle, a loop or a Matty' : ' s for a Cradle or a loop') + ' that came to nothing';
   d.lastDir = h.dir; d.lastLoops = h.loops; d.lastPole = h.pole; d.lastObj = h.obj; d.lastGapBack = h.gapBack;
   d.lastSloppy = h.sloppy; d.lastBump = h.bump; d.lastMerge = h.merge; d.lastCont = h.cont;
@@ -4378,7 +4405,7 @@ function nextJoined(d) {
   if (h && !front) {
     if (cradleHolds(d.cg) || loopHolds(d.lg) || (h.id === 'roll' && sideMay(d.lg))) return null;
     // The one held was flown first, and nothing holds it now: it goes first.
-    if (h.at <= x.at && !(h.id === 'flip' && h.dir > 0 && d.lg.mt.wait > 0)) return null;
+    if (h.end <= x.end && !(h.id === 'flip' && h.dir > 0 && d.lg.mt.wait > 0)) return null;
   }
   return takeJoined(d);
 }
@@ -4386,7 +4413,7 @@ function nextJoined(d) {
 // The next of the joined tricks (d.more), called now.
 function takeJoined(d) {
   const h = d.more.shift();
-  d.hitAt = h.at; d.piece = h; d.lastJoined = 1;
+  d.hitAt = h.at; d.hitEnd = h.end; d.piece = h; d.lastJoined = 1;
   d.lastId = h.id; d.lastWhy = h.why; d.lastDir = h.dir; d.lastLoops = 0; d.lastPole = 0; d.lastObj = 0; d.lastGapBack = 0;
   d.lastSloppy = 0; d.lastBump = h.bump; d.lastMerge = null; d.lastCont = 0;
   return h.id;
@@ -4400,15 +4427,17 @@ export function takeWaiting(d) {
   if (!pendingCalls(d)) return null;
   flushCalls(d);
   let id;
-  if (d.lg.queue.length) { d.lg.last = d.lg.queue.shift().v; id = finishLoop(d); }
-  else if (d.held) id = releaseHeld(d);
+  const first = d.lg.queue.length && d.acro ? waitsBefore(d, d.lg.queue[0].v) : '';
+  if (first) id = callBefore(d, first);
+  else if (d.lg.queue.length) { d.lg.last = d.lg.queue.shift().v; id = finishLoop(d); }
+  else if (d.held && !(d.more.length && d.more[0].end < d.held.end)) id = releaseHeld(d);
   else id = takeJoined(d);
   d.callAt = d.hitAt >= 0 ? d.hitAt : d.clock;
   return id;
 }
 
 export function stepDetector(d, sample, dt) {
-  d.hitAt = -1;
+  d.hitAt = -1; d.hitEnd = -1;
   if (!d || !sample) return null;
   const step = dt > 0 && dt < 0.12 ? dt : 0.016;
   if (d.lockout > 0) d.lockout -= step;
@@ -4526,7 +4555,7 @@ export function stepDetector(d, sample, dt) {
 
   let hit = null;
   d.piece = null;
-  let before = false;
+  let before = '';
   // The altitude ring: this step's, at the clock before it advances.
   d.altT[d.altI] = d.clock; d.altA[d.altI] = alt;
   d.altI = (d.altI + 1) % ALT_RING;
@@ -4560,20 +4589,31 @@ export function stepDetector(d, sample, dt) {
     const settled = d.quiet >= quietNeed && d.feat.dur >= 0.22;
     // A flip or a roll flown straight into a Matty or a Side Loop is a trick of its own,
     // called on the step before it (the loop's call put back for the next).
-    if (loopCall && !cradle && d.acro && (d.lg.last.result === 'matty' || d.lg.last.result === 'sideloop') && d.clock - d.feat.dur < d.lg.last.t2 + 1e-6 && !d.more.length) {
-      d.more = joined(d, d.lg.last.t1 + SETTLE_S).filter((x) => doneBefore(x, d.lg.last));
-      if (d.more.length) d.paidTo = d.more[d.more.length - 1].at;
+    if (loopCall && !cradle && d.acro && (d.lg.last.result === 'matty' || d.lg.last.result === 'sideloop') && d.clock - d.feat.dur < d.lg.last.t2 + 1e-6) {
+      const n = d.more.length, after = n ? d.more[n - 1].end - 0.02 : -Infinity;
+      const J = joined(d, d.lg.last.t1 + SETTLE_S).filter((x) => doneBefore(x, d.lg.last) && x.from >= after);
+      if (J.length) { d.more = d.more.concat(J); d.paidTo = J[J.length - 1].at; }
     }
-    before = !!loopCall && !cradle && d.more.some((x) => doneBefore(x, d.lg.last));
+    if (loopCall && !cradle && d.acro) before = waitsBefore(d, d.lg.last);
     if (cradle) hit = finishCradle(d);
-    else if (before) { hit = takeJoined(d); d.before.push(trickName(hit, d.lastDir, 1)); }
+    else if (before) hit = callBefore(d, before);
     else if (loopCall) { hit = finishLoop(d); loopUsed = 1; }
     else if (settled || timedOut || (touch && d.feat.dur > 0.2)) {
       const wait = d.more.length;
       hit = finishManeuver(d);
       // Joined tricks flown earlier still wait: this segment's queue behind them.
-      if (wait && d.piece) { d.more.splice(wait, 0, d.piece); d.piece = null; d.hitAt = -1; hit = null; }
+      if (wait && (d.piece || hit === 'flip' || hit === 'roll')) {
+        d.more.splice(wait, 0, d.piece || {
+          id: hit, dir: d.lastDir, from: d.clock - Math.max(d.lastFeat.dur, d.lastMerge ? d.lastMerge.t : 0), at: d.clock, end: d.lastEnd,
+          bump: d.lastBump, why: d.lastWhy,
+        });
+        d.piece = null; d.hitAt = -1; hit = null;
+      }
     }
+  }
+  else if (loopCall && !cradle && d.acro) {
+    before = waitsBefore(d, d.lg.last);
+    if (before) hit = callBefore(d, before);
   }
   if (cradle && !hit) hit = finishCradle(d);
   else if (loopCall && !hit && !before) { hit = finishLoop(d); loopUsed = 1; }
@@ -4599,6 +4639,9 @@ export function stepDetector(d, sample, dt) {
   // Nor is a joined trick done before the loop's pass under.
   const free = before || (d.piece && d.lg.on && !d.lg.pend && !d.lg.queue.length && d.piece.at <= d.lg.t1 && !(flip && d.lg.mt.wait > 0) && !cradleHolds(d.cg))
     || d.acro && (hit === 'roll' || hit === 'yawspin') && !side && d.lg.pend && from >= d.lg.pend.tU2 - 1e-6 && !cradleHolds(d.cg);
+  // One held for a Side Loop that came to nothing goes the same way.
+  const past = d.acro && !hit && d.held && (d.held.id === 'roll' || d.held.id === 'yawspin') && !side && d.lg.pend
+    && d.held.from >= d.lg.pend.tU2 - 1e-6 && !cradleHolds(d.cg);
   // Acro: what is held from before a Powerloop's pass back under is that loop's
   // turning, and goes with its call. A trick after it takes its place (it may
   // be the next loop's turning).
@@ -4611,12 +4654,12 @@ export function stepDetector(d, sample, dt) {
     const held = {
       id: hit, why: d.lastWhy, dir: d.lastDir, loops: d.lastLoops, pole: d.lastPole, obj: d.lastObj, gapBack: d.lastGapBack,
       sloppy: d.lastSloppy, bump: d.lastBump, merge: d.lastMerge, cont: d.lastCont, at: d.piece ? d.piece.at : d.clock,
-      from, exact: d.piece ? 1 : 0,
+      from, end: d.piece ? d.piece.at : d.lastEnd,
     };
     d.held = prior;
     hit = prior ? releaseHeld(d) : null;
     d.held = held;
-  } else if (!hit && d.held && !holding) hit = releaseHeld(d);
+  } else if (!hit && d.held && (!holding || past)) hit = releaseHeld(d);
 
   d.px = wx; d.py = wy; d.pz = wz;
 
@@ -4728,9 +4771,9 @@ export function stepDetector(d, sample, dt) {
     // What a call paid for is no part of a Matty after it.
     if (hit !== 'dive' && hit !== 'prox') {
       d.lg.mt.base = Math.max(d.lg.mt.base, d.callAt);
-      // Nor of a Side Loop: its roll is paid (a call may come SETTLE_S after it).
-      const u = d.lg.mt.side;
-      for (let j = u.length - 1; j >= 0; j--) if (u[j].t < d.callAt - SETTLE_S - 0.02) u.splice(j, 1);
+      // Nor of a Side Loop: the roll it paid. A Flip or a Yaw Spin pays none.
+      const u = d.lg.mt.side, till = hit === 'roll' ? (d.hitEnd >= 0 ? d.hitEnd : d.callAt) - SIDE_LEND_S : d.callAt - SETTLE_S - 0.02;
+      if (hit !== 'flip' && hit !== 'yawspin') for (let j = u.length - 1; j >= 0; j--) if (u[j].t < till) u.splice(j, 1);
     }
     return hit;
   }

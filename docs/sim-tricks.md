@@ -469,7 +469,7 @@ again after a rule changes.
   pitch, inside 4 s. No yaw is asked for. It is called at the pass back under,
   or as the roll comes round up to 0.5 s after it. The pass back under may be
   up to 6 m below the object: these loops fall 2-5 m. The path must go round
-  the object, back in from its other side, and the roll must not have been
+  the object, up past one side and down past another, and the roll must not have been
   paid already (as a Roll). Anything else is a
   Roll, if it is one: a yaw and a roll in open air used to be a Side Loop.
 - Trippy: **≥360° of yaw** while orbiting a centre (a nearby pole/tree a

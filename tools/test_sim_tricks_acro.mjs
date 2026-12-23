@@ -809,11 +809,34 @@ test('a roll between two shelves, or out over an edge and back, goes round nothi
 });
 
 test('a flip flown straight into a Side Loop is paid too, before it', () => {
-  const into = (flip) => [[0.3, 0, 0, 0, 2.5, 0], [0.6, 0, flip, 0, 2.5, 0], [0.04, 0, 0, 0, 2.5, 0], [0.06, 0, -500, 0, 2.5, 0], [0.06, 0, 500, 0, 2.5, 0], [0.3, 300, 0, 0, 1.5, 1.5], [0.3, 300, 0, 0, -0.6, 3], [0.3, 300, 0, 0, -3, 0], [0.3, 300, 0, 0, 0.5, -6], [0.3, 0, 0, 0, 2.5, 0]];
+  const into = (flip) => [[0.3, 0, 0, 0, 2.5, 0], [0.6, 0, flip, 0, 2.5, 0], [0.04, 0, 0, 0, 2.5, 0], [0.06, 0, -500, 0, 2.5, 0], [0.06, 0, 500, 0, 2.5, 0], [0.3, 300, 0, 0, 2.5, 1.5], [0.3, 300, 0, 0, -0.6, 3], [0.3, 300, 0, 0, -3, 0], [0.3, 300, 0, 0, 0.5, -6], [0.3, 0, 0, 0, 2.5, 0]];
   const o = { x: -1.55, cols: [slab(1, -3, 3.6, 1.6, 3, 3.8)] };
   assert.deepEqual(scripted(into(-600), o), ['back', 'sideloop']);
   assert.deepEqual(scripted(into(600), o), ['front', 'sideloop']);
   assert.deepEqual(scripted(into(0), o), ['sideloop']);
+});
+
+test('a rest in a Side Loop\'s roll loses neither it nor the flip before it; off the middle of a deck its edge is no loop either', () => {
+  const o = { x: -1.55, cols: [slab(1, -3, 3.6, 1.6, 3, 3.8)] };
+  for (const [flip, name] of [[-600, 'back'], [600, 'front']]) {
+    for (const rest of [0.05, 0.2, 0.3]) {
+      const way = [[0.3, 0, 0, 0, 2.5, 0], [0.6, 0, flip, 0, 2.5, 0], [0.04, 0, 0, 0, 2.5, 0], [0.3, 300, 0, 0, 3, 1.5], [rest, 0, 0, 0, 0, 0], [0.3, 300, 0, 0, -0.6, 3], [0.3, 300, 0, 0, -3.6, 0], [0.3, 300, 0, 0, 0.5, -6], [0.3, 0, 0, 0, 2.5, 0]];
+      assert.deepEqual(scripted(way, o), [name, 'sideloop'], name + ', a rest of ' + rest + ' s');
+    }
+  }
+  for (const y of [0, 0.02, 0.2]) {
+    const edge = [[0.4, 0, 0, 0, 2.5, 0, 0], [0.3, 300, 0, 0, 2, 2.4, y / 0.3], [0.2, 300, 0, 0, 0, 3.5], [0.2, 300, 0, 0, -4, 0], [0.2, 300, 0, 0, 4, 0], [0.3, 300, 0, 0, 0, -5, -2 * y / 0.3], [0.4, 0, 0, 0, -3, 0]];
+    assert.ok(!scripted(edge, { x: -1, z: 4.5, cols: [slab(-6, -3, 5, 0, 3, 5.3)] }).includes('sideloop'), y + ' m off');
+  }
+});
+
+test('an Immelmann pulled past level and brought level again after its roll is one still', () => {
+  for (const past of [0, 25, 45]) assert.deepEqual(scripted([[0.5, 0, 0, 0, 6, 0], [(180 + past) / 400, 0, -400, 0, 2, 4], [0.4, 450, 0, 0, -4, 0], ...(past ? [[past / 400, 0, -400, 0, -5, 0]] : [])], { z: 5 }), ['immelmann'], past + ' degrees past');
+});
+
+test('a Roll and a Back Flip flown straight into a Matty are called before it, as flown', () => {
+  const list = [[0.9, 0, 0, 0, 3, 0], [0.6, 0, 0, 0, 0.2, 1.8], [0.4, 0, 0, 0, -2.5, 0], [0.6, 600, 0, 0, 0, 0.1], [0.6, 0, -600, 0, 0, 0.1], [0.6, 0, 600, 0, 1.9, 0], [0.45, 0, 0, 0, 0, -2.8], [0.6, 0, 0, 0, -3, 0]];
+  assert.deepEqual(scripted(list, { x: -0.2, cols: [slab(1, -3, 3.6, 2.2, 3, 3.8)] }), ['roll', 'back', 'matty']);
 });
 
 test('joined tricks waiting for a loop are all paid, in the order flown', () => {
