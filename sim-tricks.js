@@ -43,10 +43,12 @@ export const LOCKOUT_S = 0.45;
 // push, a spin that touched the floor) LOCKOUT_S holds, so what is left of
 // one trick does not open the next.
 export const LOCKOUT_ACRO_S = 0.15;
-// Acro: a finished trick waits for a loop half flown (loopHolds) at most this
-// long; then it is called and the loop is given up. In the owner's own loops
-// the turning ended 0.5 s or less before the way back under.
+// Acro: a finished trick waits for a loop half flown (loopHolds). While the
+// loop has not got over its object it waits HOLD_ACRO_S at the most, once the
+// quad is over HOLD_AWAY_M (level) from where it went under; then the trick is
+// called and the loop is given up. Once over the object the loop has its time.
 export const HOLD_ACRO_S = 1.5;
+export const HOLD_AWAY_M = 4;
 export const RATE_START = 0.95;
 export const RATE_END = 0.55;
 export const SETTLE_S = 0.16;
@@ -2799,7 +2801,7 @@ function loopObjInView(g, s) {
 
 // The loop's sums from this step (the step it is still under the object).
 function loopZero(g, s) {
-  g.t1 = s.t; g.z1 = s.z; g.zTop = s.z;
+  g.t1 = s.t; g.z1 = s.z; g.x1 = s.x; g.y1 = s.y; g.zTop = s.z;
   g.P = 0; g.R = 0; g.Y = 0; g.yawV = 0; g.upMin = s.uz; g.pMin = 0;
   for (let w = 0; w < 2; w++) { g.twT[w] = -1; g.twLow[w] = 0; g.twLock[w] = 0; g.twPMin[w] = 0; g.twBack[w] = 0; g.twE[w] = 0; g.twFrom[w] = 0; }
   g.rest = 0;
@@ -3697,6 +3699,9 @@ function finishManeuver(d) {
   if (id) d.chainOn = 0; else d.chainGap = 0;
   if (id) {
     lockOut(d);
+    // Acro: none after a slow or stalled Flip whose turning has stopped, so
+    // naming it costs the trick after it nothing.
+    if (id === 'flip' && !d.lastBump && (d.lastMerge ? d.lastMerge.dir : d.lastFeat.slowFlip && Math.max(d.lastFeat.flipUp, d.lastFeat.flipDn) < 5.236)) d.lockout = 0;
     d.hangGot = 1;
     d.hangT = 0;
     d.diveOn = 0;
@@ -3757,7 +3762,7 @@ function finishCradle(d) {
 // segment it closed (closed: its seq, 0 none). A trick held for
 // the loop is replaced by it, but one begun after U2 (Acro) and a Half Mavvy, which holds a Maverick's
 // loop and more: that stands, and the Maverick is not called.
-function finishLoop(d, last) {
+function finishLoop(d) {
   const v = d.lg.last;
   d.lastCradleSeg = 0;
   d.lastLoopSeg = 0;
@@ -3788,11 +3793,9 @@ function finishLoop(d, last) {
     d.lastLoops = id === 'powerloop' ? Math.max(1, (v && v.loops) || 1) : 0;
     d.lastPole = 0; d.lastObj = 0; d.lastSloppy = 0; d.lastBump = 0;
     d.lastGapBack = id === 'maverick' && v ? loopGapBack(d, v) : 0;
-    // Acro: a trick begun after the pass back under is not the loop's: it is
-    // called next. Unless another loop or a Cradle is half flown by now (it may
-    // be that one's turning), but for a crash and the like (last), when that
-    // one will not be called.
-    const own = d.acro && h && v && h.from >= v.t2 - 1e-6 && (last || !(cradleHolds(d.cg) || loopHolds(d.lg)));
+    // Acro: a trick begun after the pass back under is not the loop's: it stays
+    // held, called next unless another loop half flown by now takes it.
+    const own = d.acro && h && v && h.from >= v.t2 - 1e-6;
     d.lastLoopRepl = h && !own ? h.id : '';
     if (!own) d.held = null;
   }
@@ -3870,7 +3873,7 @@ export function takeWaiting(d) {
   if (!pendingCalls(d)) return null;
   flushCalls(d);
   let id;
-  if (d.lg.queue.length) { d.lg.last = d.lg.queue.shift().v; id = finishLoop(d, 1); }
+  if (d.lg.queue.length) { d.lg.last = d.lg.queue.shift().v; id = finishLoop(d); }
   else { id = releaseHeld(d); }
   d.callAt = d.hitAt >= 0 ? d.hitAt : d.clock;
   return id;
@@ -4038,15 +4041,20 @@ export function stepDetector(d, sample, dt) {
   // (cradleHolds, loopHolds): the call replaces it (finishCradle,
   // finishLoop), or it is called once neither is half flown. One at a
   // time; a disarm drops it.
-  // Acro: a loop only half flown holds it HOLD_ACRO_S at the most, and is then
-  // given up (what it turned is being paid as the held trick).
-  if (d.acro && d.held && d.clock - d.held.at >= HOLD_ACRO_S && loopHalf(d.lg)) loopDrop(d.lg, 'waited ' + HOLD_ACRO_S + ' s');
+  // Acro: a loop not over its object yet, and flown away from, holds it
+  // HOLD_ACRO_S at the most, and is then given up (what it turned is being paid as the held trick).
+  if (d.acro && d.held && d.clock - d.held.at >= HOLD_ACRO_S && loopHalf(d.lg) && !d.lg.over
+    && Math.hypot(d.lg.inp.x - d.lg.x1, d.lg.inp.y - d.lg.y1) > HOLD_AWAY_M) loopDrop(d.lg, 'waited ' + HOLD_ACRO_S + ' s');
   const holding = cradleHolds(d.cg) || loopHolds(d.lg);
   const from = d.clock - Math.max(d.lastFeat.dur, d.lastMerge ? d.lastMerge.t : 0);
   // Acro: a Roll or a Yaw Spin begun after a Powerloop's pass back under is no
   // loop's turning, not the next one's either: called at once.
   const free = d.acro && (hit === 'roll' || hit === 'yawspin') && d.lg.pend && from >= d.lg.pend.tU2 - 1e-6 && !cradleHolds(d.cg);
-  if (hit && hit !== 'cradle' && !loopUsed && !d.held && holding && !free) {
+  // Acro: what is held from before a Powerloop's pass back under is that loop's
+  // turning, and goes with its call. A trick after it takes its place (it may
+  // be the next loop's turning).
+  const next = d.acro && d.held && d.lg.pend && d.held.from < d.lg.pend.tU2 - 1e-6;
+  if (hit && hit !== 'cradle' && !loopUsed && (!d.held || next) && holding && !free) {
     d.held = {
       id: hit, why: d.lastWhy, dir: d.lastDir, loops: d.lastLoops, pole: d.lastPole, obj: d.lastObj, gapBack: d.lastGapBack,
       sloppy: d.lastSloppy, bump: d.lastBump, merge: d.lastMerge, cont: d.lastCont, at: d.clock,

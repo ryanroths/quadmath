@@ -2227,7 +2227,7 @@ function partsRun(parts, mode = 'acro', crash = false) {
   const tr = createTricks({ document: null, storage: memStore(), muted: () => true, now: () => 1 });
   tr.setActive(true, 'city');
   assert.equal(tr.beginRun('f.city.0a0b0c0d.65.' + mode + '.p9' + (mode === 'acro' ? '.a2' : '.s1'), { core: 'bf' }), true);
-  const colliders = barAt(-0.15, 0.45, 6.5, 6.8), dt = 0.004, calls = [];
+  const colliders = barAt(-0.15, 0.45, 6.5, 6.8), dt = 0.004, calls = [], at = [];
   let q = { x: 0, y: 0, z: 0, w: 1 }, px = -1.5, pz = 5;
   for (const g of [{ s: 0.5, v: 3 }, ...parts, { s: crash ? 0.25 : 3, v: 2 }]) {
     const n = Math.round(g.s / dt), x0 = px, z0 = pz, w = (g.deg || [0, 0, 0]).map((a) => a * Math.PI / 180 / g.s);
@@ -2237,19 +2237,19 @@ function partsRun(parts, mode = 'acro', crash = false) {
         x: q.w * e.x + q.x * e.w + q.y * e.z - q.z * e.y, y: q.w * e.y - q.x * e.z + q.y * e.w + q.z * e.x,
         z: q.w * e.z + q.x * e.y - q.y * e.x + q.z * e.w, w: q.w * e.w - q.x * e.x - q.y * e.y - q.z * e.z,
       };
-      const u = TAU * (g.part || 1) * i / n, x = g.loop ? x0 + 1.8 * Math.sin(u) : x0 + g.v * i * dt, z = g.loop ? z0 + 1.8 - 1.8 * Math.cos(u) : z0;
+      const u0 = TAU * (g.from || 0), u = u0 + TAU * (g.part || 1) * i / n, x = g.loop ? x0 + 1.8 * (Math.sin(u) - Math.sin(u0)) : x0 + g.v * i * dt, z = g.loop ? z0 + 1.8 * (Math.cos(u0) - Math.cos(u)) : z0;
       const vx = (x - px) / dt, vz = (z - pz) / dt;
       px = x; pz = z;
       const ev = tr.step({
         qx: q.x, qy: q.y, qz: q.z, qw: q.w, ox: w[0], oy: w[1], oz: w[2], wx: x * WS, wy: z * WS, wz: 0, alt: z,
         speed: Math.hypot(vx, vz), vx, vy: 0, vz, clearance: 2, throttle: 0.6, armed: true, ws: WS, colliders,
       }, dt);
-      if (TRICK_BY_ID[ev]) calls.push(ev);
+      if (TRICK_BY_ID[ev]) { calls.push(ev); at.push(tr.detector().clock); }
     }
   }
   if (crash) tr.noteCrash();
   tr.endRun('end');
-  return { calls, score: tr.runResult().score };
+  return { calls, at, score: tr.runResult().score };
 }
 const loopPart = (s, deg = 360) => ({ s, deg: [0, -deg, 0], loop: 1 }), level = (s, deg, v = 1) => ({ s, deg, v });
 
@@ -2266,6 +2266,8 @@ test('a Flip flown after a Powerloop that waits is paid after it, in flight or a
   const air = partsRun(one);
   assert.deepEqual(air.calls, ['powerloop', 'flip']);
   assert.deepEqual(partsRun(one, 'angle').calls, ['powerloop'], 'Angle, as it was');
+  const half = level(0.33, null, 0.2), quickFlip = level(0.32, [0, 360, 0], 0.2);
+  assert.deepEqual(partsRun([loopPart(2.8), half, quickFlip, half, quickFlip]).calls.sort(), ['flip', 'flip', 'powerloop'], 'two of them');
   assert.equal(partsRun(one, 'acro', true).score, air.score, 'a crash pays the same two');
   const quick = [loopPart(2.8), level(0.2, null, 0.2), level(0.5, [0, 360, 0], 0.2), level(0.2, null, 0.2)];
   const into = { s: 0.35, deg: [0, -126, 0], loop: 1, part: 0.35 };
@@ -2273,6 +2275,35 @@ test('a Flip flown after a Powerloop that waits is paid after it, in flight or a
   assert.equal(partsRun([loopPart(2.8)], 'acro', true).score, partsRun([loopPart(2.8)]).score);
   assert.deepEqual(partsRun([...one, level(0.6, null, 0.2), loopPart(1)]).calls, ['powerloop', 'flip', 'powerloop'], 'called before the next loop is');
   for (const gap of [0.3, 0.5]) assert.deepEqual(partsRun([...one, level(gap, null, 0.2), loopPart(1)]).calls, ['powerloop', 'powerloop'], gap + ' s');
+});
+
+test('a Powerloop is not given up for a trick that waits: its turning done early, a flip before it, a hover before the way back under', () => {
+  for (const [turn, rate, s] of [[330, 400, 2.8], [360, 600, 2.4], [310, 300, 3.2], [350, 400, 3.6]]) {
+    // The turn at the start of the circle, the rest of it with none.
+    const t = turn / rate;
+    const run = partsRun([{ s: t, deg: [0, -turn, 0], loop: 1, part: t / s }, { s: s - t, loop: 1, from: t / s, part: 1 - t / s }]);
+    assert.deepEqual(run.calls, ['powerloop'], turn + ' degrees in ' + t.toFixed(2) + ' s of a ' + s + ' s loop');
+  }
+  for (const [hover, s] of [[0.3, 1.6], [0.5, 2.6], [0.7, 2], [0.9, 1.6], [1.1, 1.2], [1.1, 3], [1.3, 2]]) {
+    assert.equal(partsRun([level(0.4, [0, -360, 0], 1.5), level(hover, null, 0), loopPart(s)]).calls.filter((c) => c === 'powerloop').length, 1, 'a flip, ' + hover + ' s, a loop of ' + s + ' s');
+  }
+});
+
+test('a loop over its object keeps its whole time, however far it goes', () => {
+  // Turned and over the bar, then away from it at 3 m/s.
+  const parts = [{ s: 0.6, deg: [0, -360, 0], loop: 1, part: 0.6 }, level(4, null, 3)];
+  const now = partsRun(parts), was = partsRun(parts, 'angle');
+  assert.deepEqual([now.calls, now.at], [was.calls, was.at]);
+  assert.deepEqual(now.calls, ['flip']);
+});
+
+test('two quick Powerloops: neither one\'s turning is paid as a Flip besides', () => {
+  for (const s of [0.8, 1, 1.2, 1.4]) for (const gap of [0.2, 0.3, 0.5, 0.8]) {
+    const run = partsRun([loopPart(s), level(gap, null, 0.2), loopPart(s)]);
+    assert.ok(run.calls.every((c) => c === 'powerloop'), s + ' s, ' + gap + ' s apart: ' + run.calls);
+    assert.equal(run.score, partsRun([loopPart(1), level(0.3, null, 0.2), loopPart(1)]).score);
+  }
+  assert.deepEqual(partsRun([loopPart(1), level(0.5, null, 0.2), loopPart(1)], 'angle').calls, ['flip', 'powerloop'], 'Angle, as it was');
 });
 
 test('a Roll or a Yaw Spin between two Powerloops is paid, and each loop once', () => {

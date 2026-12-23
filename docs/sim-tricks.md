@@ -666,13 +666,16 @@ older rule named in each):
   centred to stick moved, are two tricks (Angle: 0.65 s). While the turning
   goes on the 0.45 s holds: a Cradle's closing push is not the start of the
   next Roll, and a spin that touched the floor and turned on is one spin.
+  After a slow or stalled Flip there is no wait.
 - **Touch.** Only a touch the core reports (the floor, a box or a ramp, with
   the quad within 0.08 m of what is under it) ends or bumps a maneuver.
   Passing within 0.08 m of something does not (Angle: it does). The js core
   reports no touches, so there the 0.08 m still counts.
 - **Waiting.** A finished trick waits for a loop that looks half flown, as the
-  loop may replace it, for **1.5 s** at the most; then it is called and the
-  loop is given up (Angle: until the loop comes to nothing, up to 4 s from its
+  loop may replace it, for **1.5 s** at the most while that loop has not got
+  over its object and the quad is over 4 m from where it went
+  under it; then it is called and the loop
+  is given up. Over the object, the loop has its whole time (Angle: until the loop comes to nothing, up to 4 s from its
   start). In the owner's own loops the turning ended 0.5 s or less before the
   way back under.
 - **A crash, a respawn, a disarm or the run's early end** pays a trick that

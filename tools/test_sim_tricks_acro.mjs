@@ -275,6 +275,13 @@ test('two tricks 0.35 s apart are two tricks (0.65 s on Angle)', () => {
   assert.deepEqual([LOCKOUT_S, LOCKOUT_ACRO_S], [0.45, 0.15]);
 });
 
+test('a Roll or a Yaw Spin straight after a slow or stalled flip is called as well', () => {
+  const slow = [[1.8, 0, 200, 0]], stop = [[0.225, 0, 400, 0], [0.2, 0, 0, 0], [0.675, 0, 400, 0]];
+  for (const flip of [slow, stop]) for (const gap of [0.18, 0.22, 0.26, 0.32]) for (const [id, w] of [['roll', [0.72, 500, 0, 0]], ['yawspin', [0.72, 0, 0, 500]]]) {
+    assert.deepEqual(fly(turns([...flip, [gap, 0, 0, 0], w])).ids, ['front flip', id], gap + ' s');
+  }
+});
+
 // The samples with the floor (or a box's top) `clear` m below from `from` to
 // `to` s, the core's contact flags `flags` there (null: a core without them).
 const near = (S, from, to, clear, flags) => S.map((x) => ({ ...x, s: { ...x.s, contactFlags: flags === null ? null : x.t >= from && x.t < to ? flags : 0, clearance: x.t >= from && x.t < to ? clear : 10 } }));
@@ -297,7 +304,7 @@ test('a spin that touches the floor and turns on is one Yaw Spin', () => {
   assert.deepEqual(fly(S).ids, ['yawspin']);
 });
 
-test('a trick waits for a half-flown loop 1.5 s at the most: the Bando back flip pops at 11.2 s, not 12.9', () => {
+test('a trick waits for a loop that never got over its object 1.5 s at the most: the Bando back flip pops at 11.2 s, not 12.9', () => {
   const at = (acro) => fly(samples('back-then-front-stalled'), { acro }).calls[0];
   assert.equal(HOLD_ACRO_S, 1.5);
   assert.equal(at(0).id, 'back flip');
