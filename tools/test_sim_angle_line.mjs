@@ -711,9 +711,10 @@ test('a mode switch mid-run (voidRun mode): an Angle run is voided, its waiting 
   assert.equal(tr.angleRun(), false);
 });
 
-// A run begun in Acro scores as on origin/main (acrolens/pure.mjs: 34038 on
-// main and on this branch), also after an Angle run voided by a mode switch.
-test('an Acro run scores as on origin/main, also after an Angle run voided by a switch to Acro', () => {
+// A run begun in Acro scores the same after an Angle run voided by a mode
+// switch: 34902. It was 34038 (acrolens/pure.mjs) until Acro's Immelmann went
+// from 100 to 275 indoors (2026-12-23); nothing else in it moved.
+test('an Acro run scores the same also after an Angle run voided by a switch to Acro', () => {
   const ids = ['flip', 'roll', 'yawspin', 'yawspin', 'maverick', 'splits', 'immelmann', 'dive', 'cradle', 'orbit', 'prox', 'powerloop', 'sideloop', 'matty', 'juicyflick', 'snapback', 'halfmatty', 'halfmavvy', 'ham', 'trippy', 'barani', 'flip', 'flip'];
   for (const pre of [false, true]) {
     let clock = 1;
@@ -728,8 +729,8 @@ test('an Acro run scores as on origin/main, also after an Angle run voided by a 
     assert.equal(tr.beginRun(acro, { core: 'bf' }), true);
     for (const [i, id] of ids.entries()) { clock += 0.7; tr._award(id, { dt: 0.7 + (i % 3) * 0.6, pole: i % 4 === 0, obj: 1, face: 'z+0', loops: i % 5 === 0 ? 2 : 0 }); }
     tr.step(null, 60);
-    assert.equal(tr.runResult().score, 34038, pre ? 'after a voided Angle run' : 'pure');
-    assert.equal(tr.runBest(acro), 34038);
+    assert.equal(tr.runResult().score, 34902, pre ? 'after a voided Angle run' : 'pure');
+    assert.equal(tr.runBest(acro), 34902);
   }
 });
 
@@ -758,7 +759,7 @@ test('R1 / R4: on an Angle run (bf) every old trick but the Yaw Spin, Cradle and
     }
     for (const [mode, core] of [['acro', 'bf'], ['angle', 'js']]) {
       const b = award(mode, core, id);
-      assert.equal(Math.round(b.got), want[id], id + ' on ' + mode + ' ' + core);
+      assert.equal(Math.round(b.got), mode === 'acro' && id === 'immelmann' ? 250 : want[id], id + ' on ' + mode + ' ' + core);
       assert.equal(b.tr.popText(), T.trickName(id, 1, 1), id + ': the old pop');
     }
   }

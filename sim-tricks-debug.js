@@ -25,10 +25,10 @@
 import {
   classifyFeat, featView, makeFeat, copyFeat, upZParts, trickName,
   RATE_START, TRICK_BY_ID, mapIsIndoor,
-  GAP_SIDE_K, GAP_MIN_DEPTH_M, GAP_NEAR_M, FRAME_W_M, TRIPPY_POLE_MUL, MAV_GAP_MUL, PHASE_SPECS,
+  GAP_SIDE_K, GAP_MIN_DEPTH_M, GAP_NEAR_M, FRAME_W_M, TRIPPY_POLE_MUL, MAV_GAP_MUL, phaseSpec,
   HIST_W, BH_W, PH_ROWS,
   CRADLE, groupBoxes, simBoxes, cradlePostList, LOOP, SLOW_FLIP, MATTY, SIDE_LOOP,
-} from './sim-tricks.js?v=dc7f0fe97b1c';
+} from './sim-tricks.js?v=9954911fb8e2';
 
 // classifyFeat's candidate order and specificity bonus (sim-tricks.js
 // CLASS_IDS, SPEC), and the score a pick needs. Barani, Powerloop and
@@ -200,7 +200,7 @@ export const OVERRIDES = Object.freeze([
   { from: 'roll', to: 'sideloop', text: 'roll→sideloop: sideloop > 0.4', when: (c) => c.sc.sideloop > 0.4 },
   { from: 'yawspin', to: 'sideloop', text: 'yawspin→sideloop: sideloop > 0.4', when: (c) => c.sc.sideloop > 0.4 },
   { from: 'matty', to: 'juicyflick', text: 'matty→juicyflick: absR > 2.1, pitchFirst > 0.02, juicyflick > 0.3', when: (c) => c.absR > 2.1 && c.pitchFirst > 0.02 && c.sc.juicyflick > 0.3 },
-  { from: 'juicyflick', to: 'halfmatty', text: 'juicyflick→halfmatty: rollFirst > 0.04, halfmatty > 0.35', when: (c) => c.rollFirst > 0.04 && c.sc.halfmatty > 0.35 },
+  { from: 'juicyflick', to: 'halfmatty', text: 'juicyflick→halfmatty: rollFirst > 0.04 (Angle), halfmatty > 0.35', when: (c) => (c.f.cube || c.rollFirst > 0.04) && c.sc.halfmatty > 0.35 },
   { from: 'snapback', to: 'splits', text: 'snapback→splits: rollFirst > 0.04, splits > 0.35', when: (c) => c.rollFirst > 0.04 && c.sc.splits > 0.35 },
   { from: 'juicyflick', to: 'rubik', text: 'juicyflick→rubik: rubik > juicyflick + 0.04', when: (c) => c.sc.rubik > c.sc.juicyflick + 0.04 },
   { from: 'snapback', to: 'cubik', text: 'snapback→cubik: cubik > snapback + 0.04', when: (c) => c.sc.cubik > c.sc.snapback + 0.04 },
@@ -435,8 +435,8 @@ const SEG_SRC = {
   drop: 'v.drop', inv: 'v.inv', rollFirst: 'rollFirst', follow: 'v.follow', pathR: 'v.pathR', head: 'v.head', upEnd: 'f.upEnd',
   pitch: 'f.pitch', dur: 'f.dur', againstNose: 'Math.max(v.against, v.invAg)', under: 'v.under',
 };
-function phaseMiss(id, val, lp) {
-  const spec = PHASE_SPECS[id];
+function phaseMiss(id, val, lp, acro) {
+  const spec = phaseSpec(id, acro);
   if (!spec) return null;
   const segs = (spec.seg || []).map((g) => evalGate((g[1] === '>=' ? ge : le)(SEG_SRC[g[0]], g[2], g[3]), val));
   const w = weakest(segs, 2).map(gateText);
@@ -571,7 +571,7 @@ export function explainFeat(f, lp) {
       reason = 'top score ' + total.toFixed(2) + ', re-labelled ' + pick.overrides.map((o) => o.from + '→' + o.to).join(', ');
     } else if (total < PICK_MIN) {
       verdict = 'missed';
-      const w = phaseMiss(id, ctx.val, lp) || (f.cube && (id === 'rubik' || id === 'cubik')
+      const w = phaseMiss(id, ctx.val, lp, f.cube) || (f.cube && (id === 'rubik' || id === 'cubik')
         ? ['no full ' + (id === 'rubik' ? 'roll between two half flips' : 'flip between two half rolls') + ' the same way']
         : f.cube && id === 'sideloop' ? ['no roll round an object (the loop gate)'] : weakest(gates, 2).map(gateText));
       reason = 'score ' + total.toFixed(2) + ' < ' + PICK_MIN + (w.length ? ': ' + w.join(' · ') : '');

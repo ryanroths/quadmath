@@ -1109,6 +1109,37 @@ const ROUND = [
   [-6.28, 4.5, 5, 0.85, 0.4, 7.08], [-6.28, 5.5, 7, 0.85, 1.5, 6.84], [-6.28, 7.5, 3, 0.85, 0.5, 6.57], [-6.28, 9, 5, 0.85, 1.6, 6.53],
 ];
 
+test('Half Matty (Acro): rolled out of or pitched back out of, however short the stop; pitched on, a flip', () => {
+  const angle = (d) => { d.acro = 0; };
+  const half = [{ t: 0.15, thr: 1 }, { t: 0.52, pitch: 6, thr: 0.15 }], o = { z0: 4, vx: 5, maxT: 3, colliders: MATTY_BAR };
+  const out = { right: { t: 0.35, roll: 9, thr: 0.3 }, left: { t: 0.35, roll: -9, thr: 0.3 }, back: { t: 0.5, pitch: -6, thr: 0.3 }, on: { t: 0.52, pitch: 6, thr: 0.3 } };
+  for (const hold of [0, 0.1, 0.2, 0.3, 0.4, 0.6]) {
+    const run = (way, x) => labels(fly([...half, ...(hold ? [{ t: hold, thr: 0.1 }] : []), out[way], { t: 1, thr: 0.6 }], { ...o, ...x }));
+    for (const way of ['right', 'left', 'back']) {
+      assert.deepEqual(run(way), ['halfmatty'], way + ' after ' + hold + ' s');
+      // Over nothing it is what it was.
+      assert.ok(!run(way, { colliders: null }).includes('halfmatty'), way + ' over nothing');
+    }
+    if (hold < 0.5) {
+      assert.deepEqual(run('on'), ['flip'], 'pitched on after ' + hold + ' s, never back under');
+      assert.deepEqual(run('right', { pre: angle }), ['juicyflick'], 'Angle as before');
+    }
+  }
+});
+
+test('Immelmann (Acro): a weak one, 0.5 m of climb, is an Immelmann at 250 (275 indoors); out lower than in, a Snapback', () => {
+  const angle = (d) => { d.acro = 0; };
+  const imm = (thr, low) => [[{ t: 0.1, thr: 0.8 }, { t: 0.21, pitch: -7.5, thr }, { t: 0.21, pitch: -7.5, thr: low }, { t: 0.26, roll: 12, thr: low }, { t: 0.7, thr: 0.8 }], { z0: 5, vx: 8, maxT: 2 }];
+  const run = (thr, low, x) => { const [ph, o] = imm(thr, low); return labels(fly(ph, { ...o, ...x })); };
+  assert.deepEqual(run(0.5, 0.15), ['immelmann']);
+  assert.deepEqual(run(0.5, 0.15, { pre: angle }), ['snapback'], 'Angle asks 1 m');
+  assert.deepEqual(run(0.3, 0.1), ['snapback'], 'hardly climbs, comes out lower');
+  assert.deepEqual([trickPoints('immelmann', false, true), trickPoints('immelmann', true, true)], [250, 275]);
+  assert.deepEqual([trickPoints('immelmann', false), trickPoints('immelmann', true)], [100, 100], 'Angle');
+  for (const indoor of [false, true]) assert.ok(trickPoints('immelmann', indoor, true) > trickPoints('snapback', indoor, true));
+  assert.equal(scoreTrick('immelmann', 0, 1, 1, { acro: true }), 250);
+});
+
 test('Side Loop (Acro): a full roll under an object, over it and back under it; beside it or without it, a Roll', () => {
   const bar = (x, z) => [{ min: { x: (x - 0.12) * WS, y: (z - 0.15) * WS, z: -2 * WS }, max: { x: (x + 0.12) * WS, y: (z + 0.15) * WS, z: 2 * WS } }];
   // Yaw left or right 90 degrees, or none, then roll against the travel.

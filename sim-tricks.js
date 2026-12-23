@@ -397,8 +397,14 @@ export function mapIsIndoor(id) {
   return !!INDOOR_IDS[id];
 }
 
-export function trickPoints(id, indoor) {
-  const def = BY_ID[id];
+// Acro's own points, over TRICK_LIST's: an Immelmann, the weak ones too, pays
+// more than the Snapback it used to be called (owner, 2026-12-17).
+export const ACRO_POINTS = Object.freeze({
+  immelmann: Object.freeze({ points: 250, pointsIn: 275 }),
+});
+
+export function trickPoints(id, indoor, acro) {
+  const def = (acro && ACRO_POINTS[id]) || BY_ID[id];
   if (!def) return 0;
   return indoor ? (def.pointsIn || def.points) : def.points;
 }
@@ -477,7 +483,7 @@ export function scoreTrick(id, priorSame, chainCount, uniqueN, opts) {
   const def = BY_ID[id];
   if (!def) return 0;
   const o = opts || {};
-  const base = trickPoints(id, !!o.indoor);
+  const base = trickPoints(id, !!o.indoor, !!o.acro);
   const raw = base
     * varietyMul(priorSame)
     * b2bMul(o.b2b || 0)
@@ -1308,6 +1314,14 @@ export const PHASE_SPECS = Object.freeze({
     merge: 1,
   }),
 });
+// A trick's phases: Acro's Immelmann may climb only 0.5 m in the pull (a weak
+// one), and still comes out no lower than it went in.
+const IMMEL_ACRO = Object.freeze({
+  ...PHASE_SPECS.immelmann,
+  ph: Object.freeze([Object.freeze({ ...PHASE_SPECS.immelmann.ph[0], climb: 0.5 }), PHASE_SPECS.immelmann.ph[1]]),
+});
+export function phaseSpec(id, acro) { return acro && id === 'immelmann' ? IMMEL_ACRO : PHASE_SPECS[id]; }
+
 // The feature each trick's score goes to.
 export const PHASE_FIELD = Object.freeze({
   flip: 'phFlip', splits: 'phSplits', immelmann: 'phImmel',
@@ -1600,6 +1614,41 @@ export function measureSpec(spec, H, n, f, v, dq, ctx) {
   return out;
 }
 
+// The Half Matty with its way out in the same segment (Acro; the owner's
+// ruling): the forward half flip of PHASE_SPECS.halfmatty, over the object
+// and upside down at its end, then a roll out (HM_OUT.roll or less) or a
+// pitch back. Pitched on past the half flip's most, it is none: a flip, or a
+// Matty. The measurement of the half flip, or null.
+const HM_OUT = Object.freeze({ roll: 4.363, yaw: 1.571, slack: 0.262 });
+export function halfMattyOut(H, n, pre) {
+  const W = HIST_W, ph = PHASE_SPECS.halfmatty.ph[0];
+  if (n < 3) return null;
+  let top = 0, a = 0;
+  for (let r = 1; r < n; r++) if (H[r * W + 1] > H[top * W + 1]) top = r;
+  for (let r = 1; r <= top; r++) if (H[r * W + 1] <= H[a * W + 1]) a = r;
+  const P0 = H[a * W + 1], R0 = H[a * W + 2];
+  if (H[top * W + 1] - P0 > ph.hi || turnPR(H, 0, a) > PH_SLOP) return null;
+  // The end of the half flip: the last row turned far enough, upside down,
+  // and neither rolled nor pitched back yet.
+  let b = -1;
+  for (let r = a; r < n; r++) {
+    const i = r * W;
+    if (Math.abs(H[i + 2] - R0) > PH_CROSS || (r > top && H[top * W + 1] - H[i + 1] > HM_OUT.slack)) break;
+    if (H[i + 1] - P0 >= ph.lo && H[i + 7] <= -0.5) b = r;
+  }
+  if (b < 0) return null;
+  let lo = H[b * W + 2], hi = lo, y0 = H[b * W + 14], y1 = y0, back = 0;
+  for (let r = b; r < n; r++) {
+    const i = r * W;
+    if (H[i + 2] < lo) lo = H[i + 2]; else if (H[i + 2] > hi) hi = H[i + 2];
+    if (H[i + 14] < y0) y0 = H[i + 14]; else if (H[i + 14] > y1) y1 = H[i + 14];
+    back = Math.max(back, H[top * W + 1] - H[i + 1]);
+  }
+  if (hi - lo > HM_OUT.roll || y1 - y0 > HM_OUT.yaw || back > ph.hi) return null;
+  const m = measurePhase(H, ph, a, b, pre, {});
+  return phaseTerm(ph, m) > 0 ? m : null;
+}
+
 // Every PHASE_SPECS trick's score into the segment's features (f.phFlip
 // ...); the measurements, by trick.
 export function phaseFeat(d) {
@@ -1608,7 +1657,11 @@ export function phaseFeat(d) {
   const ctx = { ux: f.u0x, uy: f.u0y, pre: f.alt1s };
   const rep = {};
   for (const id in PHASE_SPECS) {
-    const r = measureSpec(PHASE_SPECS[id], d.hist, d.histN, f, v, d.dq, ctx);
+    const r = measureSpec(phaseSpec(id, d.acro), d.hist, d.histN, f, v, d.dq, ctx);
+    if (d.acro && id === 'halfmatty' && !(r.score > 0)) {
+      const m = halfMattyOut(d.hist, d.histN, f.alt1s);
+      if (m) { r.score = 1; r.reached = 1; r.ms = { ph: [m], lead: 0, trail: 0, tail: 0 }; }
+    }
     f[PHASE_FIELD[id]] = d.acro && id === 'matty' ? 0 : r.score;
     rep[id] = r;
   }
@@ -1891,7 +1944,7 @@ export function mergeFeat(d) {
     if (rv.f.dur > MANEUVER_MAX_S + 1e-6) continue;
     const ctx = { ux: S[k].ux, uy: S[k].uy, pre: S[k].pre };
     for (const id in PHASE_SPECS) {
-      const spec = PHASE_SPECS[id];
+      const spec = phaseSpec(id, d.acro);
       if (!spec.merge || S[k].cut || (d.acro && id === 'matty')) continue;
       const r = measureSpec(spec, sub, len, rv.f, rv.v, null, ctx);
       const sc = r.score + (SPEC[id] || 0) * (r.score > 0.15 ? 1 : 0);
@@ -2058,7 +2111,7 @@ function whyLine(id, f, v, secondId, second) {
   const def = BY_ID[id];
   const deg = (r) => Math.round(r * 180 / PI);
   return trickName(id, v.flipDir, v.loops)
-    + (def ? ('  ' + def.tier + '  ' + def.points) : '')
+    + (def ? ('  ' + def.tier + '  ' + trickPoints(id, false, !!f.cube)) : '')
     + '\n  P' + deg(f.pitch) + ' R' + deg(f.roll) + ' Y' + deg(f.yaw)
     + '  flip=' + deg(v.flipSpan) + ' roll=' + deg(v.rollSpan) + '@' + deg(v.rollRate) + '/s'
     + ' loop=' + deg(v.loopSpan) + ' rise=' + v.loopRise.toFixed(1) + ' sweep=' + deg(v.loopSweep)
@@ -2280,7 +2333,7 @@ export function classifyFeat(f, out) {
   if (bestId === 'roll' && _sc.sideloop > 0.4) { bestId = 'sideloop'; best = _sc.sideloop; }
   if (bestId === 'yawspin' && _sc.sideloop > 0.4) { bestId = 'sideloop'; best = _sc.sideloop; }
   if (bestId === 'matty' && absR > 2.1 && pitchFirst > 0.02 && _sc.juicyflick > 0.3) { bestId = 'juicyflick'; best = _sc.juicyflick; }
-  if (bestId === 'juicyflick' && rollFirst > 0.04 && _sc.halfmatty > 0.35) { bestId = 'halfmatty'; best = _sc.halfmatty; }
+  if (bestId === 'juicyflick' && (f.cube || rollFirst > 0.04) && _sc.halfmatty > 0.35) { bestId = 'halfmatty'; best = _sc.halfmatty; }
   if (bestId === 'snapback' && rollFirst > 0.04 && _sc.splits > 0.35) { bestId = 'splits'; best = _sc.splits; }
   if (bestId === 'juicyflick' && _sc.rubik > _sc.juicyflick + 0.04) { bestId = 'rubik'; best = _sc.rubik; }
   if (bestId === 'snapback' && _sc.cubik > _sc.snapback + 0.04) { bestId = 'cubik'; best = _sc.cubik; }
@@ -4015,7 +4068,7 @@ function finishManeuver(d) {
   if (mg && (!id || !PHASE_SPECS[id] || (SPEC[mg.id] || 0) >= (SPEC[id] || 0))) {
     id = mg.id;
     const def = BY_ID[id];
-    why = (def ? def.name + '  ' + def.tier + '  ' + def.points : id)
+    why = (def ? def.name + '  ' + def.tier + '  ' + trickPoints(id, false, !!d.acro) : id)
       + '\n  merged ' + mg.segs + ' segments, ' + mg.t.toFixed(2) + ' s (this one alone: ' + (cls.id || 'none') + ')';
     d.lastMerge = mg;
   }
@@ -5140,14 +5193,14 @@ export function createTricks(opts) {
       loopMul = first > 0 ? sum / first : 0;
     }
     const got = pushCombo(combo, id, simT, {
-      prior, b2b, sloppy, bump, indoor, streak, bonus: pole ? TRIPPY_POLE_MUL : gapBack ? MAV_GAP_MUL : loopMul,
+      prior, b2b, sloppy, bump, indoor, acro: !angleRules(), streak, bonus: pole ? TRIPPY_POLE_MUL : gapBack ? MAV_GAP_MUL : loopMul,
     });
     if (face) proxFaces[face] = 1;
     sessionCount[id] = prior + loops;
     if (b2b > 0) sessionB2b += 1;
     else sessionB2b = 0;
     sessionLast = id;
-    if (got > 0) streak = nextStreak(streak, trickPoints(id, indoor));
+    if (got > 0) streak = nextStreak(streak, trickPoints(id, indoor, !angleRules()));
     if (bump) streak = Math.max(1, streak * 0.5);
     if (angleRun()) pushPop(angleOldPop(id, got), t, 0);
     else {

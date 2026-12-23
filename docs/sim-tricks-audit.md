@@ -1021,6 +1021,10 @@ Side Loops: the owner has flown none round an object yet. The one the
 eight flights logged (Bando 9.3 s, third run) was a half loop with a twisted
 roll out of it, then a hit that tumbled the quad; it is nothing now.
 
+The Half Matty rolled or pitched out of at once, and an Immelmann that climbs
+0.5-1 m, come from scripted flights: the eight logs hold neither, and no call in
+them moved.
+
 Joined tricks, from the same eight flights (`acro-20261223d.clips.json.gz`):
 
 | Moment | What it was | Before | Now (Acro) |
