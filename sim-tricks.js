@@ -2828,7 +2828,8 @@ const LG_OUT = 32;
 function makeLoop() {
   return {
     cols: null, colsN: -1, col0: null, colL: null, ws: 0,
-    B: new Float64Array(0), n: 0,
+    // The boxes; nA: with the trees' crowns, tree: which tree each is of (Acro).
+    B: new Float64Array(0), n: 0, nA: 0, tree: null,
     up: new Int32Array(LOOP.maxBoxes), upN: 0, dn: new Int32Array(LOOP.maxBoxes), dnN: 0,
     have: 0, px: 0, py: 0, pz: 0, tPrev: -1,
     inp: {
@@ -2857,18 +2858,75 @@ export function makeLoopGate(boxes) {
   const m = boxes ? boxes.length : 0;
   g.B = new Float64Array(m * 6);
   for (let i = 0; i < m; i++) for (let a = 0; a < 6; a++) g.B[i * 6 + a] = boxes[i][a];
-  g.n = m;
+  g.n = m; g.nA = m;
   return g;
 }
 
-// The boxes, from the colliders (a change: the loop starts over).
+// The trees among the boxes B (n of them): a trunk (across as a post is,
+// CRADLE.postW and postRatio, standing on the floor, CRADLE.postH tall or
+// more) and the thin boxes (TREE.limbW across or less) that touch it or one
+// another, off the floor, standing TREE.out or more out of it, in TREE.limbs
+// or more separate limbs. Anything wider or on the floor that touches them,
+// and it is none: a frame, a rack, a building. Each: { mem, its boxes, the
+// trunk first; box, the bounds of its limbs, the crown }.
+export const TREE = Object.freeze({ limbW: 0.5, limbs: 3, out: 0.2 });
+export function treesOf(B, n) {
+  const C = CRADLE, T = TREE, out = [];
+  const wide = (i) => Math.max(B[i * 6 + 3] - B[i * 6], B[i * 6 + 4] - B[i * 6 + 1]);
+  const touch = (a, b) => {
+    for (let x = 0; x < 3; x++) if (B[a * 6 + x] > B[b * 6 + 3 + x] + C.cellM || B[b * 6 + x] > B[a * 6 + 3 + x] + C.cellM) return false;
+    return true;
+  };
+  for (let i = 0; i < n; i++) {
+    const k = i * 6, w = wide(i);
+    if (B[k] !== B[k] || !(w <= C.postW) || Math.min(B[k + 3] - B[k], B[k + 4] - B[k + 1]) < C.postRatio * w) continue;
+    if (B[k + 2] > C.floorM || B[k + 5] - B[k + 2] < C.postH) continue;
+    const mem = [i], has = new Set(mem);
+    let ok = true, limbs = 0;
+    for (let u = 0; u < mem.length && ok; u++) {
+      for (let j = 0; j < n && ok; j++) {
+        if (has.has(j) || B[j * 6] !== B[j * 6] || B[j * 6 + 5] <= C.floorM || !touch(mem[u], j)) continue;
+        if (wide(j) > T.limbW || B[j * 6 + 2] <= C.floorM) ok = false;
+        else { has.add(j); mem.push(j); }
+      }
+    }
+    if (!ok) continue;
+    const box = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity], seen = new Set([i]);
+    for (const m of mem) {
+      if (seen.has(m)) continue;
+      // One limb: the boxes that touch without the trunk between.
+      const limb = [m], b = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
+      seen.add(m);
+      for (let u = 0; u < limb.length; u++) {
+        for (let x = 0; x < 3; x++) { b[x] = Math.min(b[x], B[limb[u] * 6 + x]); b[3 + x] = Math.max(b[3 + x], B[limb[u] * 6 + 3 + x]); }
+        for (const j of mem) if (!seen.has(j) && touch(limb[u], j)) { seen.add(j); limb.push(j); }
+      }
+      if (b[0] < B[k] - T.out || b[1] < B[k + 1] - T.out || b[3] > B[k + 3] + T.out || b[4] > B[k + 4] + T.out) limbs++;
+      for (let x = 0; x < 3; x++) { box[x] = Math.min(box[x], b[x]); box[3 + x] = Math.max(box[3 + x], b[3 + x]); }
+    }
+    if (limbs >= T.limbs) out.push({ mem, box });
+  }
+  return out;
+}
+
+// The boxes, from the colliders (a change: the loop starts over). On Acro a
+// tree is one object: its crown is a box of its own after the others (g.nA
+// boxes with them), and g.tree tells which tree a box is of (0: none).
 export function loopBoxes(g, cols, ws) {
   const n = cols && cols.length ? cols.length : 0;
   if (cols === g.cols && n === g.colsN && ws === g.ws && (!n || (cols[0] === g.col0 && cols[n - 1] === g.colL))) return false;
   g.cols = cols || null; g.colsN = n; g.ws = ws;
   g.col0 = n ? cols[0] : null; g.colL = n ? cols[n - 1] : null;
   g.B = simBoxes(cols, ws, null);
-  g.n = n;
+  g.n = n; g.nA = n; g.tree = null;
+  const trees = treesOf(g.B, n);
+  if (trees.length) {
+    const B = new Float64Array((n + trees.length) * 6);
+    B.set(g.B.subarray(0, n * 6));
+    g.tree = new Uint8Array(n + trees.length);
+    trees.forEach((t, k) => { B.set(t.box, (n + k) * 6); g.tree[n + k] = k + 1; for (const i of t.mem) g.tree[i] = k + 1; });
+    g.B = B; g.nA = n + trees.length;
+  }
   loopReset(g, '');
   return true;
 }
@@ -2890,8 +2948,13 @@ export function sameObject(a, b) {
   return sameBoxAt(B, 0, 1);
 }
 
+// Are the gate's boxes a and b one object (Acro: or of one tree)?
+function sameObj(g, a, b) {
+  return a === b || sameBoxAt(g.B, a, b) || !!(g.acro && g.tree && g.tree[a] && g.tree[a] === g.tree[b]);
+}
+
 function loopAnchored(g, i) {
-  for (let j = 0; j < g.ancN; j++) if (g.anc[j] === i || sameBoxAt(g.B, g.anc[j], i)) return true;
+  for (let j = 0; j < g.ancN; j++) if (sameObj(g, g.anc[j], i)) return true;
   return false;
 }
 
@@ -2913,7 +2976,7 @@ function loopSee(g, i) {
 function loopScan(g, s) {
   const B = g.B, L = LOOP;
   g.upN = 0; g.dnN = 0;
-  for (let i = 0; i < g.n; i++) {
+  for (let i = 0, n = g.acro ? g.nA : g.n; i < n; i++) {
     const k = i * 6, x0 = B[k];
     if (x0 !== x0) continue;
     if (s.x < x0 || s.x > B[k + 3] || s.y < B[k + 1] || s.y > B[k + 4]) continue;
@@ -3175,11 +3238,11 @@ function mattyStep(g, s) {
   const n = Math.hypot(s.fx, s.fy);
   const along = n > 1e-6 ? (s.vx * s.fx + s.vy * s.fy) / n : 0;
   let hit = null, forward = 0;
-  for (let i = 0; i < g.n; i++) {
+  for (let i = 0; i < g.nA; i++) {
     const k = i * 6;
     if (!(s.x >= B[k] && s.x <= B[k + 3] && s.y >= B[k + 1] && s.y <= B[k + 4] && B[k + 2] > s.z && B[k + 2] - s.z <= M.reach)) continue;
     for (const o of m.over) {
-      if (o.to >= s.t || (o.b !== i && !sameBoxAt(B, o.b, i))) continue;
+      if (o.to >= s.t || !sameObj(g, o.b, i)) continue;
       if (!(along < 0)) { forward = 1; o.gone = 1; continue; }
       const f = o.gone ? null : mattyFlip(m, o);
       if (f && (!hit || o.to > hit.o.to)) hit = { o, i, f };

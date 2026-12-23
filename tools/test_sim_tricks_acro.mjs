@@ -8,7 +8,7 @@ import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import {
   makeDetector, resetDetector, stepDetector, createTricks, TRICK_BY_ID, SLOW_FLIP, MATTY, makeLoopGate, loopStep, loopReset, runBoardKey, slowFlip, HIST_W,
-  LOCKOUT_S, LOCKOUT_ACRO_S, HOLD_ACRO_S, takeWaiting, mergeFeat,
+  LOCKOUT_S, LOCKOUT_ACRO_S, HOLD_ACRO_S, takeWaiting, mergeFeat, treesOf, simBoxes,
 } from '../sim-tricks.js';
 import { COLS, sampleAt, unpackF32 } from '../sim-trick-log.js';
 
@@ -572,6 +572,36 @@ test('a Roll\'s rate is its fastest 300 degrees: a soft finish does not lose it,
   assert.deepEqual(fly(moves([['r', 290, 500], ['r', 70, 70]])).ids, ['roll']);
   assert.deepEqual(fly(moves([['r', 360, 200]])).ids, []);
   assert.deepEqual(fly(moves([['r', 360, 265]])).ids, ['roll']);
+});
+
+test('a tree is one object: two Mattys under Bando\'s dead tree, in under one branch and out under another', () => {
+  const { calls } = fly(samples('matty-tree'));
+  assert.deepEqual(calls.filter((c) => c.id === 'matty').map((c) => c.t.toFixed(1)), ['15.2', '17.9'], 'Bando 15.3 and 18.8 s');
+  assert.ok(!calls.some((c) => c.id === 'front flip'));
+});
+
+test('only trees merge: on every map, Bando\'s dead tree and nothing else', async () => {
+  const ctx = new Proxy({}, { get: (t, k) => (k in t ? t[k] : () => ({ addColorStop() {} })), set: (t, k, v) => { t[k] = v; return true; } });
+  const had = globalThis.document;
+  if (!had) globalThis.document = { createElement: () => ({ width: 0, height: 0, getContext: () => ctx }) };
+  try {
+    const THREE = await import('../vendor/three.module.min.js');
+    const { MAP_IDS, buildMap } = await import('../sim-maps.js');
+    const found = [];
+    for (const id of MAP_IDS) {
+      const cols = buildMap(THREE, id).colliders;
+      for (const t of treesOf(simBoxes(cols, 3.5, null), cols.length)) found.push([id, t.mem.length, ...t.box.map((v) => +v.toFixed(2))]);
+    }
+    assert.deepEqual(found, [['bando', 13, -12.56, 4.98, 1.5, -11.22, 6.06, 5.8]]);
+  } finally { if (!had) delete globalThis.document; }
+  // A trunk with three limbs is one; with two (a cactus), beside a wall it
+  // touches, or with a limb that reaches the floor (a frame), none.
+  const trunk = [-0.2, -0.2, 0, 0.2, 0.2, 3], limbs = [[0.2, -0.1, 1.5, 0.6, 0.1, 1.7], [-0.6, -0.1, 1.5, -0.2, 0.1, 1.7], [-0.1, 0.2, 2, 0.1, 0.6, 2.2]];
+  const trees = (...b) => treesOf(Float64Array.from(b.flat()), b.length).length;
+  assert.equal(trees(trunk, ...limbs), 1);
+  assert.equal(trees(trunk, limbs[0], limbs[1]), 0);
+  assert.equal(trees(trunk, ...limbs, [0.6, -2, 0, 0.8, 2, 3]), 0);
+  assert.equal(trees(trunk, ...limbs, [0.6, -0.1, 0, 0.8, 0.1, 1.6]), 0);
 });
 
 test('a slow back flip flown straight into a Matty is paid, and the Matty too', () => {

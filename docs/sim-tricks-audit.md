@@ -1012,6 +1012,11 @@ Three more runs on that build (two Playground, one Bando;
 Front Flip that stopped 0.86 m short of the rim, one that hit a rail 4 cm short
 and one that hit a wall are none, as before.
 
+Bando 15.2 and 17.9 s of the third run are Mattys round the dead tree, whose
+trunk and branches are 13 boxes: under one branch and over another were
+not one object. The tree is now one. Over the eight flights no other call
+moved.
+
 Joined tricks, from the same eight flights (`acro-20261223d.clips.json.gz`):
 
 | Moment | What it was | Before | Now (Acro) |

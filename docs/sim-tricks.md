@@ -703,6 +703,11 @@ older rule named in each):
   the quad within 0.08 m of what is under it) ends or bumps a maneuver.
   Passing within 0.08 m of something does not (Angle: it does). The js core
   reports no touches, so there the 0.08 m still counts.
+- **A tree is one object** (`treesOf`): a trunk with three or more thin limbs
+  that touch nothing else. Its crown has one underside, so in under one branch
+  and out under another is under the tree. Bando's dead tree is the only
+  one on the maps; buildings, frames, slides and the cacti (two arms) stay
+  as they were.
 - **Waiting for a Matty.** A Front Flip over an object waits for its name
   while it can still go back under: 3 s from the object at the most, and not
   once it flies forward faster than 0.5 m/s. A crash, or the run's end, pays
