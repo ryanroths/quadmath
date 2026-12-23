@@ -64,6 +64,20 @@ export const DEAD = 1.15;
 export const SAMPLE_S = 0.004;
 export const FLIP_WIN_S = 1.2;
 export const ROLL_WIN_S = 1.5;
+// A slow or stalled Flip (Acro only, d.acro; the owner's rulings of
+// 2026-12-23): too slow for FLIP_WIN_S, it is a Flip when no trick stands
+// ahead of it. >= 300 degrees of pitch one way (never back by more than
+// `back`) inside winS, upside down for invMaxS of it at the most (the stall's
+// cap: a half flip, a long inverted flight and a second half are not a Flip),
+// the roll and the yaw each within `side` throughout (a roll or a yaw spin in
+// the stall is not a stalled flip). The owner's own flips: upside down
+// 0.65-1.08 s, 300 degrees in 0.82-1.97 s, roll within 31 degrees; the ones
+// with a roll or a yaw spin inside turned 188-330.
+export const SLOW_FLIP = Object.freeze({ winS: 2.5, invMaxS: 1.2, side: 1.047, back: 0.524 });
+// The Matty's end (Acro only): the mean level speed against the nose over the
+// last BACK_END_S of the trick, m/s (backEnd). The segment closes SETTLE_S
+// after the rotation stops, so this is the flight straight after the flip.
+export const BACK_END_S = 0.16;
 // Each segment's history, one row of HIST_W per step, for the windows and
 // the phase matcher: t, pitch, roll, the yaw about the vertical (vyaw,
 // below), the horizontal position in metres (x, z), the altitude (m), up-Z,
@@ -277,8 +291,10 @@ export const SCORE_VER = 1;
 // Acro key only; ruling G, 2026-12-17). 1 (2026-12-18): SLIDE DISARM and SLIDE
 // RIDE pay on an Acro run (sim-angle-line.js o.acro). An Acro best scored
 // before it is on the old key (kept in the store, never shown), so Acro bests
-// start empty; Angle bests and every medal are untouched.
-export const ACRO_SCORE_VER = 1;
+// start empty; Angle bests and every medal are untouched. 2 (2026-12-23): the
+// Acro trick rules (det.acro: a Matty ends flying backwards, slow and stalled
+// Flips pay); bests start empty again, Angle and medals untouched again.
+export const ACRO_SCORE_VER = 2;
 // A run board's key (the run's best): map, geometry, class, mode, physics
 // (and on Angle the scoring version). A medal's key: map and mode only, so
 // neither a map edit nor a physics release takes one away.
@@ -858,10 +874,14 @@ export function makeFeat() {
     // The altitude 1.0 s before the segment began (m), for a climb flown
     // before the rotation (the Matty's).
     alt1s: 0,
+    // Acro only (null, 0 on Angle): the Matty's end (backEnd, m/s), and a
+    // slow or stalled Flip (slowFlip: the turn, rad, + front; 0: none).
+    backEnd: null, slowFlip: 0,
   };
 }
 
 export function resetFeat(f) {
+  f.backEnd = null; f.slowFlip = 0;
   f.dur = 0; f.n = 0;
   f.pitch = 0; f.roll = 0; f.yaw = 0;
   f.pathP = 0; f.pathR = 0; f.pathY = 0;
@@ -898,6 +918,7 @@ export function resetFeat(f) {
 export function copyFeat(src, dst) {
   const d = dst || makeFeat();
   d.dur = src.dur; d.n = src.n;
+  d.backEnd = src.backEnd; d.slowFlip = src.slowFlip;
   d.pitch = src.pitch; d.roll = src.roll; d.yaw = src.yaw;
   d.pathP = src.pathP; d.pathR = src.pathR; d.pathY = src.pathY;
   d.peakP = src.peakP; d.peakR = src.peakR; d.peakY = src.peakY; d.peakRate = src.peakRate;
@@ -1237,10 +1258,12 @@ export const PHASE_SPECS = Object.freeze({
   }),
   // Matty, as the owner flies it: 250-400 degrees of forward pitch over an
   // object, climbed into (1 m from 1.0 s before the maneuver began to the
-  // top), flown against the nose half the time or more, upright at the end.
+  // top), flown against the nose half the time or more, upright at the end,
+  // and flying backwards there, level speed 1 m/s or more against the nose
+  // (backEnd; Acro only): a flip stalled over an object is a Flip.
   matty: Object.freeze({
     ph: [{ ax: 'p', sg: 1, lo: 4.363, hi: 6.981, climb: 1, climbFrom: 'pre', over: 1 }],
-    seg: [['upEnd', '>=', 0.5, 0], ['againstNose', '>=', 0.5, 0]],
+    seg: [['upEnd', '>=', 0.5, 0], ['againstNose', '>=', 0.5, 0], ['backEnd', '>=', 1, 0]],
     merge: 1,
   }),
   // Half Matty: a Matty's first 180 +- 45: over the object, inverted behind it.
@@ -1286,6 +1309,8 @@ function segValue(name, f, v) {
     case 'pitch': return f.pitch;
     case 'dur': return f.dur;
     case 'againstNose': return Math.max(v.against || 0, v.invAg || 0);
+    // Not measured (Angle, a log that predates it): not asked.
+    case 'backEnd': return v.backEnd == null ? Infinity : v.backEnd;
     default: return v[name];
   }
 }
@@ -1570,6 +1595,48 @@ export function phaseFeat(d) {
   return rep;
 }
 
+// The mean level speed against the nose over a history's last BACK_END_S
+// (m/s; negative: flying forward). Level, so a fall with the nose up is no
+// flight backwards.
+export function backEnd(H, n) {
+  const W = HIST_W;
+  if (!(n > 0)) return 0;
+  const tEnd = H[(n - 1) * W];
+  let sum = 0, k = 0;
+  for (let r = n - 1; r >= 0; r--) {
+    const o = r * W;
+    if (tEnd - H[o] > BACK_END_S + 1e-9) break;
+    sum -= Math.cos(H[o + 13]) * H[o + 9] + Math.sin(H[o + 13]) * H[o + 12];
+    k++;
+  }
+  return sum / k;
+}
+
+// A slow or stalled Flip in a history (SLOW_FLIP): the largest turn of pitch
+// inside winS, if it is one. { turn, dir (+1 front), t, inv, roll, yaw } with
+// ok 1 when every limit holds.
+export function slowFlip(H, n, dq) {
+  const W = HIST_W, S = SLOW_FLIP;
+  const sp = spanWithin(H, n, 1, S.winS, {}, dq || null);
+  const up = sp.up >= sp.dn, sg = up ? 1 : -1;
+  const a = up ? sp.upA : sp.dnA, b = up ? sp.upB : sp.dnB;
+  const o = { turn: up ? sp.up : sp.dn, dir: sg, t: up ? sp.upT : sp.dnT, inv: 0, roll: 0, yaw: 0, back: 0, ok: 0 };
+  if (!(o.turn >= 5.236)) return o;
+  let top = -Infinity, r0 = Infinity, r1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+  for (let r = a; r <= b; r++) {
+    const i = r * W, p = sg * H[i + 1], ro = H[i + 2], ya = H[i + 14];
+    if (p > top) top = p; else if (top - p > o.back) o.back = top - p;
+    if (ro < r0) r0 = ro;
+    if (ro > r1) r1 = ro;
+    if (ya < y0) y0 = ya;
+    if (ya > y1) y1 = ya;
+    if (r > a && H[i + 7] < 0) o.inv += H[i] - H[i - W];
+  }
+  o.roll = r1 - r0; o.yaw = y1 - y0;
+  o.ok = o.inv <= S.invMaxS && o.roll <= S.side && o.yaw <= S.side && o.back <= S.back ? 1 : 0;
+  return o;
+}
+
 // ---- Compound tricks across segments ----
 //
 // A trick the segmentation split at a pause (the Maverick's pull and its
@@ -1581,8 +1648,8 @@ export function phaseFeat(d) {
 
 // What the phase matcher's segment terms read, from history rows 0..n-1:
 // f: { dur, pitch, upEnd }; v: { pathP, pathR, loopRise, drop, head,
-// against, invAg }, as the features count them.
-export function rowView(H, n) {
+// against, invAg, backEnd (acro only) }, as the features count them.
+export function rowView(H, n, acro) {
   const W = HIST_W, e = (n - 1) * W;
   let pathP = 0, pathR = 0, altMax = H[6], aN = 0, agN = 0, iN = 0, iAg = 0;
   for (let r = 0; r < n; r++) {
@@ -1601,6 +1668,7 @@ export function rowView(H, n) {
       pathP, pathR, loopRise: altMax - H[6], drop: H[6] - H[e + 6],
       head: Math.abs(unwrapDelta(H[13], H[e + 13])),
       against: aN ? agN / aN : 0, invAg: iN ? iAg / iN : 0,
+      backEnd: acro ? backEnd(H, n) : null,
     },
   };
 }
@@ -1615,7 +1683,7 @@ export function mergeFeat(d) {
   for (let k = 0; k < S.length - 1; k++) {
     const a = S[k].row;
     const sub = d.chain.subarray(a * W, n * W), len = n - a;
-    const rv = rowView(sub, len);
+    const rv = rowView(sub, len, d.acro);
     if (rv.f.dur > MANEUVER_MAX_S + 1e-6) continue;
     const ctx = { ux: S[k].ux, uy: S[k].uy, pre: S[k].pre };
     for (const id in PHASE_SPECS) {
@@ -1713,7 +1781,8 @@ export function featView(f) {
   // down; -1 back), the roll's size and mean rate between its two ends.
   const flipUp = f.flipUp || 0, flipDn = f.flipDn || 0;
   const flipSpan = flipUp >= flipDn ? flipUp : flipDn;
-  const flipDir = flipUp >= flipDn ? 1 : -1;
+  // A slow Flip (slowFlip) goes the way its own window turned.
+  const flipDir = flipSpan < 5.236 && f.slowFlip ? (f.slowFlip > 0 ? 1 : -1) : flipUp >= flipDn ? 1 : -1;
   const rollUp = f.rollUp || 0, rollDn = f.rollDn || 0;
   const rollSpan = rollUp >= rollDn ? rollUp : rollDn;
   const rollT = rollUp >= rollDn ? (f.rollUpT || 0) : (f.rollDnT || 0);
@@ -1744,7 +1813,7 @@ export function featView(f) {
   return {
     absP, absR, absY, head, span, drop, follow, against, inv, close, hEnd, meanDot,
     invFol, invAg, pathP, pathR, pathY, under, over, obj, objOrbit, opp, front, rad,
-    flipSpan, flipDir, rollSpan, rollRate, loopSpan, loopDir, loops, loopRise, loopRet, loopSweep,
+    backEnd: f.backEnd, flipSpan, flipDir, rollSpan, rollRate, loopSpan, loopDir, loops, loopRise, loopRet, loopSweep,
     yawSpan, yawRate, slowSpan, slowRate, invYaw,
   };
 }
@@ -1969,6 +2038,13 @@ export function classifyFeat(f, out) {
     if (v.flipSpan >= 5.236) {
       o.id = 'flip';
       o.why = whyLine('flip', f, v, secondId, second);
+      return o;
+    }
+    // Nor is a slow or stalled one (Acro only: SLOW_FLIP). Behind every
+    // trick: it pays only what nothing else took.
+    if (f.slowFlip) {
+      o.id = 'flip';
+      o.why = whyLine('flip', f, v, secondId, second) + '  slow=' + Math.round(Math.abs(f.slowFlip) * 180 / PI);
       return o;
     }
     if (v.drop >= 3.2 && f.spdPeak > 8 && f.vzMin < -6.2 && absP < 3.2 && absR < 2.2 && v.pathY < 2.0) {
@@ -2912,6 +2988,10 @@ export function loopStep(g) {
 
 export function makeDetector() {
   return {
+    // Acro's rules (1) or Angle's (0). Angle scores by the rules its board
+    // was opened on: what the Acro board changed from its version 2 on
+    // (ACRO_SCORE_VER) is behind this. createTricks sets it every step.
+    acro: 1,
     dlt: makeDlt(),
     clr: makeClr(),
     fwd: { x: 0, y: 0, z: 0 },
@@ -3424,6 +3504,11 @@ export function windowFeat(d) {
   const f = d.feat;
   const s = spanWithin(d.hist, d.histN, 1, FLIP_WIN_S, d.span, d.dq);
   f.flipUp = s.up; f.flipDn = s.dn;
+  if (d.acro) {
+    const sf = slowFlip(d.hist, d.histN, d.dq);
+    f.slowFlip = sf.ok ? sf.dir * sf.turn : 0;
+    f.backEnd = backEnd(d.hist, d.histN);
+  } else { f.slowFlip = 0; f.backEnd = null; }
   // Powerloop: the loop window, then the segment's whole turn the loop's way.
   spanWithin(d.hist, d.histN, 1, LOOP_WIN_S, d.span, d.dq);
   f.loopUp = s.up; f.loopDn = s.dn;
@@ -3523,7 +3608,7 @@ function finishManeuver(d) {
   }
   d.lastWhy = why;
   d.lastId = id;
-  d.lastDir = (d.feat.flipUp || 0) >= (d.feat.flipDn || 0) ? 1 : -1;
+  d.lastDir = featView(d.feat).flipDir;
   d.lastLoops = 0;
   d.lastPole = (id === 'trippy' && d.feat.orbitPole) || (id === 'orbit' && d.feat.orbit2Pole) ? 1 : 0;
   // Round an object (roundObject): an Orbit or Trippy with none scores nothing.
@@ -4220,6 +4305,9 @@ export function createTricks(opts) {
   // The Acro line (sim-angle-line.js o.acro): on a run begun on an Acro board,
   // the slide alone (SLIDE DISARM, SLIDE RIDE), flat into the run score; in
   // free flight (Angle not flown) the same calls, by name, for no points.
+  // Angle's trick rules (det.acro 0): a run on an Angle board, on either
+  // core, and an Angle flight outside one.
+  const angleRules = () => (run.state === 'running' ? boardMode(run.key) === 'angle' : angleFlight);
   const acroRun = () => run.state === 'running' && boardMode(run.key) !== 'angle';
   const acroBoard = () => acroRun() && !(run.cut >= 0);
   const acroLine = createAngleLine({
@@ -4644,6 +4732,7 @@ export function createTricks(opts) {
       }
       if (combo.live && comboRemain(combo, simT) <= 0) bank('timeout');
       if (active && sample) {
+        det.acro = angleRules() ? 0 : 1;
         const ev = stepDetector(det, sample, dt);
         lastEv = ev;
         if (angleRun()) aline.step({ t: simT, dt: dt > 0 && dt < 0.12 ? dt : ANGLE_DT_FALLBACK, sample, det, ev, indoor, running: angleBoard(), mapId });

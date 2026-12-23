@@ -959,3 +959,23 @@ replay as logged, times the twist and object terms.
     0.44 and 0.28 of the time).
 - The Air65 and Fractal75 replays (`tools/test_sim_tricks_logs.mjs`) give
   the same labels as before.
+
+## 12. The Acro flights of 2026-12-23: false Matties, unpaid flips
+
+Two Acro runs by the owner (Depot, Bando), saved with SAVE TRICK LOG and
+replayed. The moments are in `tools/fixtures/acro-20261223.clips.json.gz`
+(cut by `tools/cut_trick_clips.mjs`) and flown again by
+`tools/test_sim_tricks_acro.mjs`.
+
+| Moment | What it was | Before | Now (Acro) |
+|---|---|---|---|
+| Depot 28.9 s | Matty round the catwalk | Matty | Matty (left backwards at 2.4 m/s) |
+| Depot 48.0 s | front flip stalled over the stairs | Matty | Front Flip (left forwards at 2.1 m/s) |
+| Bando 13.4 s | front flip stalled over nothing | Front Flip | Front Flip |
+| Depot 22.1 s | slow back flip, 300° in 1.50 s | nothing | Back Flip |
+| Bando 58.1 s | slow back flip, 300° in 1.97 s | nothing | Back Flip |
+| Bando 3.9 s | half flip, a full roll, half flip | nothing | nothing, and never a Flip |
+
+Time upside down: clean flips 0.25-0.50 s, stalled 0.65 and 0.70 s, slow 0.67
+and 1.08 s. The cap is 1.2 s. The three maneuvers with a roll or a yaw spin
+inside turned 188-330° on that axis; the slow flips wobbled 31° at the most.

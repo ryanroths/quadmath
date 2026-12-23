@@ -116,10 +116,11 @@ test('board and medal keys: store keys; the board moves with map, geometry, clas
   assert.equal(SCORE_VER, 1);
   assert.equal(k, 'f.playground.deadbeef.85.angle.p8.s1');
   assert.equal(runBoardKey('playground', 'deadbeef', 65, 'angle', 9), 'f.playground.deadbeef.65.angle.p9.s1');
-  // ACRO_SCORE_VER 1 (SLIDE DISARM / SLIDE RIDE, 2026-12-18) on the Acro key only: Acro bests start empty.
-  assert.equal(ACRO_SCORE_VER, 1);
-  assert.equal(runBoardKey('playground', 'deadbeef', 65, 'acro', 9), 'f.playground.deadbeef.65.acro.p9.a1');
-  assert.equal(runBoardKey('rig', '0a0b0c0d', 65, 'horizon', 9), 'f.rig.0a0b0c0d.65.acro.p9.a1', 'anything but Angle is Acro');
+  // ACRO_SCORE_VER on the Acro key only: 1 (SLIDE DISARM / SLIDE RIDE, 2026-12-18), 2 (the Acro
+  // trick rules, 2026-12-23). Acro bests start empty at each.
+  assert.equal(ACRO_SCORE_VER, 2);
+  assert.equal(runBoardKey('playground', 'deadbeef', 65, 'acro', 9), 'f.playground.deadbeef.65.acro.p9.a2');
+  assert.equal(runBoardKey('rig', '0a0b0c0d', 65, 'horizon', 9), 'f.rig.0a0b0c0d.65.acro.p9.a2', 'anything but Angle is Acro');
   assert.equal(medalKey('depot', 'angle'), 'm.depot.angle');
   assert.equal(medalKey('depot', 'acro'), 'm.depot.acro');
   const s = emptyStore();

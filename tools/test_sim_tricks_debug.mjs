@@ -87,6 +87,7 @@ test('candidate order, specificity bonus, pick floor and dive fallback match cla
   assert.ok(body.includes("(SPEC[id] || 0) * ((_sc[id] || 0) > 0.15 ? 1 : 0)"));
   assert.ok(body.includes('if (best < 0.42 || !bestId) {'));
   assert.ok(body.includes('if (v.flipSpan >= 5.236) {'), 'the flip fallback');
+  assert.ok(body.includes('if (f.slowFlip) {'), 'the slow flip fallback');
   const fb = DIVE_FALLBACK;
   assert.ok(body.includes(`v.drop >= ${fb.drop} && f.spdPeak > ${fb.spdPeak} && f.vzMin < ${fb.vzMin} && absP < ${fb.absP} && absR < ${fb.absR} && v.pathY < ${fb.pathY.toFixed(1)}`));
   assert.ok(body.includes('if (!f || f.n < 4 || f.dur < 0.12) return o;'));
@@ -208,6 +209,8 @@ function randFeat(r) {
   f.orbit2R = r() < 0.5 ? u(0.1, 3) : u(0.3, 2.5); f.orbit2Sweep = near(6.2832); f.orbit2Turn = u(0.6, 1); f.orbit2Spd = u(0.5, 3);
   f.orbit2Tail = r() < 0.5 ? u(0, 0.5) : u(0, 1);
   f.upEnd = r() < 0.6 ? u(0.5, 1) : u(-1, 1);
+  f.slowFlip = r() < 0.7 ? 0 : (r() < 0.5 ? -1 : 1) * u(5.236, 7);
+  f.backEnd = r() < 0.2 ? null : u(-8, 8);
   if (r() < 0.12) {
     // A yaw spin, upright or inverted: little pitch and roll, a full turn of
     // yaw in place (Yaw Spin, Trippy and Ham live here).

@@ -27,8 +27,8 @@ import {
   RATE_START, TRICK_BY_ID, mapIsIndoor,
   GAP_SIDE_K, GAP_MIN_DEPTH_M, GAP_NEAR_M, FRAME_W_M, TRIPPY_POLE_MUL, MAV_GAP_MUL, PHASE_SPECS,
   HIST_W, BH_W, PH_ROWS,
-  CRADLE, groupBoxes, simBoxes, cradlePostList, LOOP,
-} from './sim-tricks.js?v=20098a32b47a';
+  CRADLE, groupBoxes, simBoxes, cradlePostList, LOOP, SLOW_FLIP,
+} from './sim-tricks.js?v=604ea2a668c6';
 
 // classifyFeat's candidate order and specificity bonus (sim-tricks.js
 // CLASS_IDS, SPEC), and the score a pick needs. Barani, Powerloop and
@@ -270,6 +270,8 @@ function context(f) {
     'f.orbit2R': f.orbit2R, 'f.orbit2Sweep': f.orbit2Sweep, 'f.orbit2Turn': f.orbit2Turn, 'f.orbit2Spd': f.orbit2Spd,
     'f.orbit2Tail': f.orbit2Tail,
     'f.upEnd': f.upEnd,
+    // The Matty's end (m/s); not measured on Angle, where it is not asked.
+    'v.backEnd': v.backEnd == null ? Infinity : v.backEnd,
     'f.phFlip': f.phFlip, 'f.phSplits': f.phSplits, 'f.phImmel': f.phImmel,
     'f.phMatty': f.phMatty, 'f.phHMatty': f.phHMatty, 'f.phHMavvy': f.phHMavvy,
   };
@@ -361,6 +363,9 @@ function sawOf(f, v, ctx) {
     orbit2R: r3(f.orbit2R), orbit2SweepDeg: degOf(f.orbit2Sweep), orbit2Turn: r3(f.orbit2Turn), orbit2Spd: r3(f.orbit2Spd),
     orbit2Tail: r3(f.orbit2Tail), orbit2Pole: f.orbit2Pole,
     upEnd: r3(f.upEnd),
+    // Acro only: the level speed against the nose at the end (m/s), and a
+    // slow or stalled Flip's turn (deg, + front; 0: none).
+    backEnd: f.backEnd == null ? null : r3(f.backEnd), slowFlipDeg: degOf(f.slowFlip),
     // The segment's twist: its turn about the body axis nearest the flight
     // path, roll or yaw; and the heading's turn (the yaw's own turn about
     // the vertical while inverted: each step's yaw times the body's up-Z
@@ -431,7 +436,7 @@ function weakest(gates, n) {
 const SEG_SRC = {
   absR: 'absR', absY: 'absY', loopRise: 'v.loopRise', loopRet: 'v.loopRet', loopSweep: 'v.loopSweep',
   drop: 'v.drop', inv: 'v.inv', rollFirst: 'rollFirst', follow: 'v.follow', pathR: 'v.pathR', head: 'v.head', upEnd: 'f.upEnd',
-  pitch: 'f.pitch', dur: 'f.dur', againstNose: 'Math.max(v.against, v.invAg)', under: 'v.under',
+  pitch: 'f.pitch', dur: 'f.dur', againstNose: 'Math.max(v.against, v.invAg)', under: 'v.under', backEnd: 'v.backEnd',
 };
 function phaseMiss(id, val, lp) {
   const spec = PHASE_SPECS[id];
@@ -505,8 +510,10 @@ export function explainFeat(f, lp) {
   if (best < PICK_MIN || !bestId) {
     // A flip's rotation is never nothing (classifyFeat's flip fallback).
     pick.flipFallback = { feature: 'v.flipSpan', value: r3(v.flipSpan), op: '>=', need: FLIP_FALLBACK, ok: v.flipSpan >= FLIP_FALLBACK };
+    // Nor a slow or stalled one (Acro only: sim-tricks.js slowFlip).
+    pick.slowFlip = { feature: 'f.slowFlip', value: r3(f.slowFlip), ok: !!f.slowFlip };
   }
-  if (pick.flipFallback && pick.flipFallback.ok) {
+  if (pick.flipFallback && (pick.flipFallback.ok || pick.slowFlip.ok)) {
     finalId = 'flip';
   } else if (best < PICK_MIN || !bestId) {
     const fb = [
@@ -551,7 +558,9 @@ export function explainFeat(f, lp) {
       reason = ov ? 're-labelled from ' + ov.from + ' (' + ov.text + ')'
         : (id === 'flip' && pick.flipFallback && pick.flipFallback.ok)
           ? 'no trick reached ' + PICK_MIN + '; ' + degOf(v.flipSpan) + '° of pitch in ' + FLIP_WIN_LABEL + ' is a Flip (fallback)'
-          : 'top score ' + total.toFixed(2) + ' ≥ ' + PICK_MIN;
+          : (id === 'flip' && pick.slowFlip && pick.slowFlip.ok)
+            ? 'no trick reached ' + PICK_MIN + '; ' + Math.abs(degOf(f.slowFlip)) + '° of pitch in ' + SLOW_FLIP.winS + ' s is a slow Flip'
+            : 'top score ' + total.toFixed(2) + ' ≥ ' + PICK_MIN;
     } else if (id === bestId && best >= PICK_MIN) {
       verdict = 'overridden';
       reason = 'top score ' + total.toFixed(2) + ', re-labelled ' + pick.overrides.map((o) => o.from + '→' + o.to).join(', ');

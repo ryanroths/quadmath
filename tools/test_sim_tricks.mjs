@@ -2080,6 +2080,7 @@ function feedLoops(o, tick) {
 
 function loopRun(o) {
   const d = makeDetector();
+  if (o.acro != null) d.acro = o.acro;
   resetDetector(d, null);
   d.lockout = 0;
   const hits = [];
@@ -2101,11 +2102,14 @@ test('Powerloop: a loop round the bar (a slow loop is not a Flip\'s 1.2 s); endi
   // 2 m above the entry the way back runs over the bar, not under it: none.
   const high = loopRun({ v: 5, r: 1.8, n: 1, climb: 2.0 });
   assert.equal(high.hits.includes('powerloop'), false, high.why);
-  // The bar 2 m to the side, or none: no Powerloop (nor a Flip: too slow).
-  const side = loopRun({ v: 5, r: 1.8, n: 1, climb: 1.0, colliders: barSide(-0.15, 0.15, 6.5, 6.8) });
-  assert.deepEqual(side.hits, [], side.why);
-  const open = loopRun({ v: 5, r: 1.8, n: 1, climb: 1.0, colliders: null });
-  assert.deepEqual(open.hits, [], open.why);
+  // The bar 2 m to the side, or none: no Powerloop. Too slow for a Flip on
+  // Angle; on Acro a slow Flip (SLOW_FLIP: one way, 300 degrees in 1.9 s).
+  for (const [acro, want] of [[0, []], [1, ['flip']]]) {
+    const side = loopRun({ v: 5, r: 1.8, n: 1, climb: 1.0, acro, colliders: barSide(-0.15, 0.15, 6.5, 6.8) });
+    assert.deepEqual(side.hits, want, side.why);
+    const open = loopRun({ v: 5, r: 1.8, n: 1, climb: 1.0, acro, colliders: null });
+    assert.deepEqual(open.hits, want, open.why);
+  }
 });
 
 test('Double Powerloop: two loops on round the same bar are one Powerloop of 2 loops, named so, each loop scoring as one more Powerloop', () => {
