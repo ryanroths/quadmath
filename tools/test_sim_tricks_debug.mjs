@@ -1250,3 +1250,48 @@ test('the Cradle\'s log: a crash between the passes leaves its miss; a flip past
   assert.equal(cr.length, 1, JSON.stringify(cr.map((x) => x.reason)));
   assert.ok(cr[0].others.length >= 2 && cr[0].gate.why === 'over the top', cr[0].reason);
 });
+
+test('createTrickDebug on Acro: a Matty is the loop gate\'s line and record, and the Matty row says so', () => {
+  const doc = fakeDoc(), lines = [];
+  let t = 0;
+  const tricks = createTricks({ document: null, storage: null, now: () => t });
+  tricks.setActive(true, 'depot');
+  const dbg = createTrickDebug({ document: doc, tricks, now: () => t, info: () => ({ core: 'bf', map: 'depot' }), console: { info: (s) => lines.push(s), warn: (e) => { throw new Error(String(e)); } } });
+  const ws = 3.5, dt = 0.004, bar = [{ min: { x: -3 * ws, y: 3.9 * ws, z: -2.2 * ws }, max: { x: 3 * ws, y: 4.2 * ws, z: -1.8 * ws } }];
+  const evs = [];
+  let waited = '';
+  // [seconds, x, z, pitch]: a front flip over the bar, down, back under it.
+  const P = [[0, -1, 5, 0], [0.8, 1.2, 5, 0], [0.36, 2.1, 5, 180], [0.36, 3, 5, 360], [0.4, 3, 3, 360], [0.8, 0, 3, 360], [1, -2, 3, 360]];
+  for (let k = 1; k < P.length; k++) {
+    const [, x0, z0, p0] = P[k - 1], [s, x1, z1, p1] = P[k], n = Math.round(s / dt);
+    for (let i = 1; i <= n; i++) {
+      const u = i / n, a = (p0 + (p1 - p0) * u) * Math.PI / 360, x = x0 + (x1 - x0) * u, z = z0 + (z1 - z0) * u;
+      const smp = {
+        qx: 0, qy: Math.sin(a), qz: 0, qw: Math.cos(a), ox: 0, oy: (p1 - p0) * Math.PI / 180 / s, oz: 0, wx: 0, wy: z * ws, wz: -x * ws, alt: z,
+        vx: (x1 - x0) / s, vy: 0, vz: (z1 - z0) / s, speed: Math.hypot(x1 - x0, z1 - z0) / s, clearance: 1, contactFlags: 0, armed: true, throttle: 0.4, ws, colliders: bar, gaps: null,
+      };
+      t += dt;
+      dbg.before(smp, dt);
+      const ev = tricks.tick(smp, dt);
+      dbg.after(smp, dt, ev);
+      if (ev) evs.push(ev);
+      if (!waited && tricks.detector().lg.mt.wait) { dbg.paint(); waited = doc.getElementById('trickXrBody').innerHTML; }
+    }
+    if (evs.length === 1 && k === 5) {
+      dbg.paint();
+      assert.match(doc.getElementById('trickXrBody').innerHTML, /fired<\/span> matty: a front flip of 3\d\d° over the object, back under it backwards at \d\.\d m\/s/);
+    }
+  }
+  assert.deepEqual(evs, ['matty']);
+  assert.match(waited, /a Matty if it passes back under it/);
+  assert.equal(/undefined|NaN/.test(waited + doc.getElementById('trickXrBody').innerHTML), false);
+  const recs = lines.map((l) => JSON.parse(l)), loop = recs.filter((r) => r.type === 'loop' && r.result === 'matty');
+  assert.equal(loop.length, 1);
+  assert.equal(loop[0].need.maxS, 3);
+  assert.ok(loop[0].gate.turnDeg > 350 && loop[0].gate.backMs > 3 && loop[0].inputs.rows.length > 100);
+  const man = recs.filter((r) => r.type === 'maneuver');
+  assert.ok(man.length >= 1);
+  assert.match(man[0].candidates.find((c) => c.id === 'matty').reason, /^the loop gate calls it/);
+  assert.match(man[0].reason, /may still pass back under the object, a Matty/);
+  assert.match(doc.getElementById('trickXrBody').innerHTML, /✗ Matty Flip +0\.00 <\/span> <span class="d">the loop gate calls it/);
+});

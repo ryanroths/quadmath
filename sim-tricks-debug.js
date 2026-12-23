@@ -27,8 +27,8 @@ import {
   RATE_START, TRICK_BY_ID, mapIsIndoor,
   GAP_SIDE_K, GAP_MIN_DEPTH_M, GAP_NEAR_M, FRAME_W_M, TRIPPY_POLE_MUL, MAV_GAP_MUL, PHASE_SPECS,
   HIST_W, BH_W, PH_ROWS,
-  CRADLE, groupBoxes, simBoxes, cradlePostList, LOOP, SLOW_FLIP,
-} from './sim-tricks.js?v=cc482c741717';
+  CRADLE, groupBoxes, simBoxes, cradlePostList, LOOP, SLOW_FLIP, MATTY,
+} from './sim-tricks.js?v=8ffa11a06911';
 
 // classifyFeat's candidate order and specificity bonus (sim-tricks.js
 // CLASS_IDS, SPEC), and the score a pick needs. Barani, Powerloop and
@@ -695,7 +695,7 @@ export function createTrickObserver(det, opts) {
     const mg = det.lastMerge;
     // An orbit going on (the one before it scored): the detector's nothing.
     // A segment open at a Cradle's second pass: the detector's Cradle; at a
-    // loop gate's call: its Barani, Powerloop or Maverick.
+    // loop gate's call: its Barani, Powerloop, Maverick or (Acro) Matty.
     rec.result = mg || det.lastCont || det.lastCradleSeg || det.lastLoopSeg ? (det.lastId || null) : ex.id;
     rec.cradle = det.lastCradleSeg || 0;
     rec.loop = det.lastLoopSeg || 0;
@@ -714,6 +714,12 @@ export function createTrickObserver(det, opts) {
     try { sideAttach(rec, det.lastMerge); } catch (e) { rec.side = null; }
     rec.phases = phaseRecord(det.lastPhases);
     rec.gapBack = rec.result === 'maverick' && det.lastGapBack ? MAV_GAP_MUL : 0;
+    // On Acro the loop gate calls the Matty, never a segment.
+    if (det.acro) for (const c of ex.candidates) {
+      if (c.id !== 'matty') continue;
+      c.reason = 'the loop gate calls it: a front flip over an object, back under it flying backwards inside ' + MATTY.maxS + ' s';
+      c._gates = null;
+    }
     rec.pick = ex.pick;
     rec.candidates = ex.candidates.map((c) => ({ id: c.id, total: c.total, score: c.score, verdict: c.verdict, reason: c.reason, gates: c.gates }));
     const fb = diveFallbackRow(ex);
@@ -729,7 +735,10 @@ export function createTrickObserver(det, opts) {
     // Held for a half-flown Cradle (sim-tricks.js cradleHolds): called when
     // it comes to nothing, or replaced by it.
     rec.held = det.held ? 1 : 0;
-    if (det.held) rec.reason += '; held: a Cradle round a post or a loop round an object is half flown (replaced by it, or called when it comes to nothing)';
+    if (det.held) {
+      rec.reason += det.acro && det.lg.mt.wait ? '; held: it may still pass back under the object, a Matty (replaced by it, or called when it does not)'
+        : '; held: a Cradle round a post or a loop round an object is half flown (replaced by it, or called when it comes to nothing)';
+    }
     rec._explain = ex;
     emit(rec);
   }
@@ -1247,7 +1256,7 @@ export function createTrickObserver(det, opts) {
     rec.result = v.result || null;
     rec.reason = (v.result ? v.result + ': ' : 'no loop trick: ') + (v.why || '');
     rec.gate = v;
-    rec.need = LOOP;
+    rec.need = v.result === 'matty' ? MATTY : LOOP;
     rec.cam = { camDeg: r3(I.camDeg), vfov: r3(I.vfov), aspect: r3(I.aspect) };
     const ta = v.tFrom - LOOP_LOG.preS, due = v.t2 + LOOP_LOG.postS;
     rec.inputs = { cols: LG_COLS, rows: lgRows(ta, due), from: r3(ta), to: r3(due) };
@@ -1739,15 +1748,21 @@ export function createTrickDebug(opts) {
   function loopLine(t) {
     const det = tricks.detector(), g = det && det.lg;
     const fresh = lastLoop && t - lastLoop.t < 6;
+    // A Matty just called stays up 2 s: its way back under looks like a next loop.
+    const matty = fresh && lastLoop.result === 'matty' && t - lastLoop.t < 2;
     let s;
-    if (g && g.on && !g.run) {
+    if (matty) {
+      s = '<span class="ok">fired</span> ' + esc(lastLoop.reason) + '  <span class="d">' + (t - lastLoop.t).toFixed(1) + 's ago</span>';
+    } else if (g && det.acro && g.mt.wait) {
+      s = '<span class="near">front flip over an object</span>: a Matty if it passes back under it, backwards (≤' + MATTY.maxS + ' s)';
+    } else if (g && g.on && !g.run) {
       s = '<span class="near">under</span> box ' + g.anc[0] + '  ' + (g.inp.t - g.t1).toFixed(1) + '/' + LOOP.maxS + ' s  over it ' + mark(g.over)
         + '  up-Z min ' + g.upMin.toFixed(2) + '  yaw upside down ' + Math.round(g.yawV * 180 / Math.PI) + '°'
         + (g.pend ? '  <span class="ok">Powerloop ×' + g.pend.loops + ' waiting</span>' : '');
     } else if (fresh) {
       s = (lastLoop.result ? '<span class="ok">fired</span> ' : '') + esc(lastLoop.reason) + '  <span class="d">' + (t - lastLoop.t).toFixed(1) + 's ago</span>';
     } else {
-      s = '<span class="d">under an object, over it, back under it (≤' + LOOP.maxS + ' s): Barani upside down with 120-225° of yaw, Powerloop upside down, Maverick upright with a fast push at the top</span>';
+      s = '<span class="d">under an object, over it, back under it (≤' + LOOP.maxS + ' s): Barani upside down with 120-225° of yaw, Powerloop upside down, Maverick upright with a fast push at the top' + (det && det.acro ? ', Matty a front flip over it, back under it backwards' : '') + '</span>';
     }
     const ok = fresh && !!lastLoop.result;
     return '<span class="' + (ok ? 'ok' : 'no') + '">' + (ok ? '✓' : '✗') + ' ' + pad('Barani/Loop/Mav', 18) + pad('—', 5) + '</span> ' + s;

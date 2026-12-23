@@ -676,7 +676,7 @@ older rule named in each):
   centred to stick moved, are two tricks (Angle: 0.65 s). While the turning
   goes on the 0.45 s holds: a Cradle's closing push is not the start of the
   next Roll, and a spin that touched the floor and turned on is one spin.
-  After a slow or stalled Flip, or a Matty whose flip was already over,
+  After a slow or stalled Flip, or a Matty,
   there is no wait.
 - **Touch.** Only a touch the core reports (the floor, a box or a ramp, with
   the quad within 0.08 m of what is under it) ends or bumps a maneuver.

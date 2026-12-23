@@ -3887,9 +3887,9 @@ function finishLoop(d) {
   // Acro: a segment flying on past the call is not merged with the loop paid.
   if (d.acro) d.chainSegs = d.live ? d.chainSegs.slice(-1) : [];
   lockOut(d);
-  // A Matty whose flip was over before the pass back under: nothing turns on
-  // from it, so the next trick may begin at once.
-  if (d.lastId === 'matty' && !d.lastLoopSeg) d.lockout = 0;
+  // A Matty is called at the pass, often in the middle of the next trick's
+  // start: that may begin at once.
+  if (d.lastId === 'matty') d.lockout = 0;
   d.hangGot = 1;
   d.hangT = 0;
   d.diveOn = 0;

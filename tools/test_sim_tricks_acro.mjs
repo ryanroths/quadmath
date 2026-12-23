@@ -353,6 +353,8 @@ test('one flip pays once, and a trick done before a Matty is paid too', () => {
   assert.deepEqual(fly(course([...up, [0.4, 3, 3, 360], [0.8, 0, 3, 360], [0.5, -2, 3, 360]])).ids, ['matty']);
   // The next flip begun 0.05 s after the pass back under (x 2.2): both pay.
   assert.deepEqual(fly(course([...up, [0.4, 3, 3, 360], [0.25, 2, 3, 360], [0.6, 0, 3, 720], [0.8, -2, 3, 720]])).ids, ['matty', 'front flip']);
+  // A Roll begun before the pass back under, and still turning there: both pay.
+  assert.deepEqual(fly(course([...up, [0.4, 2.4, 3, 360], [0.72, 0, 3, 360, 360], [0.8, -2, 3, 360, 360]])).ids, ['matty', 'roll']);
   // Flown on forwards (the Front Flip is called), then back under it.
   assert.deepEqual(fly(course([...up, [0.5, 4.5, 5, 360], [0.4, 4.5, 3, 360], [0.8, 0, 3, 360], [0.5, -2, 3, 360]])).ids, ['front flip']);
   // Under the bar, up and over it with a Roll there, which waits for that
