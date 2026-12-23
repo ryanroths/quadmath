@@ -778,7 +778,8 @@ test('Angle keeps its own Matty, by the flip alone; Acro never calls one from a 
 
 // A scripted path (m; turns in degrees a second, one stretch after another):
 // [seconds, roll, pitch, yaw, forward m/s, up m/s, sideways m/s].
-function scripted(list, { x = 0, z = 3, cols = null, acro = 1, angleOf = null } = {}) {
+function scripted(list, { x = 0, z = 3, cols = null, acro = 1, angleOf = null, each = null } = {}) {
+  let clock = 0;
   const dt = 0.004, D = Math.PI / 180, W = 3.5, d = makeDetector(), out = [];
   let q = [0, 0, 0, 1], y = 0, first = 1;
   const push = (e) => { if (e && TRICK_BY_ID[e]) out.push(e === 'flip' ? (d.lastDir > 0 ? 'front' : 'back') : e); };
@@ -792,6 +793,8 @@ function scripted(list, { x = 0, z = 3, cols = null, acro = 1, angleOf = null } 
         qx: q[0], qy: q[1], qz: q[2], qw: q[3], ox: o[0], oy: o[1], oz: o[2], wx: -y * W, wy: z * W, wz: -x * W, alt: z, vx, vy, vz,
         speed: Math.hypot(vx, vy, vz), clearance: 3, contactFlags: 0, armed: true, throttle: 0.4, ws: W, colliders: cols, gaps: null,
       };
+      clock += dt;
+      if (each) each(s, clock);
       if (first) { resetDetector(d, s); d.acro = acro; first = 0; }
       push(stepDetector(d, s, dt));
     }
@@ -835,7 +838,7 @@ test('a loop Roll takes nothing from what is round it: a Side Loop just over 300
     for (let i = 0; i < 12; i++) { const a = (i + 0.5) / 6 * Math.PI; l.push([T / 12, -150, 0, 0, 0, (Math.sin(a) * 1.8 * Math.PI - 1) / T, Math.cos(a) * 2.75 * Math.PI / T]); }
     return scripted([...l, [late, -more / late, 0, 0, 0, -0.3, -0.3], [1.2, 0, 0, 0, 0, 0, -2]], { cols: [slab(-3, 0.2, 3.5, 3, 1, 3.7)] });
   };
-  for (const [deg, more, late] of [[302, 15, 0.5], [302, 20, 0.8], [305, 30, 1.3], [320, 20, 0.5]]) assert.deepEqual(side(deg, more, late), ['sideloop'], deg + ' and ' + more + ' in ' + late + ' s');
+  for (const [deg, more, late] of [[302, 15, 0.5], [302, 20, 0.8], [305, 30, 1.3], [320, 20, 0.5]]) assert.deepEqual(side(deg, more, late), ['sideloop'], 'one loop, one trick: ' + deg + ' and ' + more + ' in ' + late + ' s');
   const loop = (sg) => [[5, 2], [0, 4], [-7, 0], [0, -4], [4, -2]].map(([y, z]) => [0.4, 180 * sg, 0, 0, 2, z, y * -sg]);
   for (const [p, name] of [[-400, 'back'], [400, 'front']]) assert.deepEqual(scripted([[0.4, 0, 0, 0, 2, 0], ...loop(-1), ...loop(1), [0.9, 0, p, 0, 2, 0]]).at(-1), name, 'past the segment cap');
   // Drops as it turns, and never climbs: a slow roll.
@@ -867,6 +870,10 @@ test('the Half Matty of the owner\'s correction: half a roll, half a flip forwar
   assert.deepEqual(deck([[0.5, 0, 0, 0, 1, 0], [0.4, 450, 0, 0, 1, 0], [0.1, 0, 0, 0, 1, 0], [0.6, 0, 600, 0, 1, 0], [1, 0, 0, 0, 1, 0]]), ['front']);
   assert.deepEqual(deck([[0.5, 0, 0, 0, 1, 0], [0.4, 450, 0, 0, 1, 0], [0.8, 0, 450, 0, 1, 0], [0.4, 450, 0, 0, 1, 0], [1, 0, 0, 0, 1, 0]]), ['cubik']);
   assert.deepEqual(deck([[0.5, 0, 0, 0, 1, 0], [0.4, 450, 0, 0, 1, 0], [0.4, 0, 450, 0, 1, 0], [1, 0, 0, 0, 1, 0]]), ['halfmatty']);
+  // A touch before the push is over: none (after it, the call is made).
+  const push = (deg, at) => scripted([[0.5, 0, 0, 0, 1, 0], [0.4, 450, 0, 0, 1, 0], [deg / 600, 0, 600, 0, 1, 0], [1, 0, 0, 0, 1, 0]], { cols: [slab(-20, -20, 5.5, 20, 20, 5.7)], each: (s, t) => { if (Math.abs(t - at) < 0.003) s.contactFlags = 1; } });
+  assert.deepEqual(push(360, 0.9 + 200 / 600), ['front']);
+  assert.deepEqual(push(180, 1.6), ['halfmatty']);
   // A slow roll and a half stays none however long it then flies backwards under it.
   for (const rate of [120, 200, 240]) assert.deepEqual(deck([[0.5, 0, 0, 0, 1, 0], [540 / rate, rate, 0, 0, 1, 0], [0.4, 0, 450, 0, 1, 0], [3.5, 0, 0, 0, 1, 0]]), [], '540 at ' + rate);
   // The half roll made nose down, on the way round a flip: not one either (the Half Mavvy's).

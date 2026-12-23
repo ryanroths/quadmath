@@ -3337,7 +3337,7 @@ function halfMattyRoll(m, t) {
 // The Half Matty (Acro): it passes under an object upright and backwards, when
 // a half roll and a half flip forwards brought it there. Called once the push
 // is over (HALF_MATTY.still): pushed on past hi it is a whole flip, a Cube's or
-// a Half Mavvy's, and none.
+// a Half Mavvy's, and none. A touch, a crash or a disarm before then: none.
 function halfMattyStep(g, s) {
   const M = MATTY, S = HALF_MATTY, B = g.B, m = g.mt;
   if (s.contact) return;
@@ -3364,7 +3364,6 @@ function halfMattyStep(g, s) {
 // The Half Matty waiting for its push to end, called now, as of its pass.
 function halfMattyCall(g, s) {
   const m = g.mt, h = m.half, D = 180 / Math.PI;
-  if (!h) return;
   m.half = null;
   if (g.pend) loopFlush(g, s);
   loopVerdict(g, 'halfmatty', 'a roll of ' + Math.round(h.roll * D) + '° to upside down, ' + Math.round(h.pitch * D) + '° of pitch forwards, out backwards under the object at ' + h.back.toFixed(1) + ' m/s', s, {
@@ -3381,7 +3380,7 @@ function halfMattyCall(g, s) {
 function mattyStep(g, s) {
   const M = MATTY, B = g.B, m = g.mt;
   m.wait = 0;
-  if (s.contact) { halfMattyCall(g, s); mattyReset(g); return; }
+  if (s.contact) { mattyReset(g); return; }
   m.P += s.dp; m.R += s.dr; m.Y += s.dy;
   if (s.uz < 0) m.invT = s.t;
   if (s.t - m.hT >= MT_DT) {
@@ -4885,7 +4884,7 @@ export function stepDetector(d, sample, dt) {
 // A call waiting: a Powerloop for its next loop, a call not yet due (a
 // Maverick's wait), a trick held for a loop or a Cradle half flown.
 export function pendingCalls(d) {
-  return !!(d && (d.held || d.more.length || (d.lg && (d.lg.pend || d.lg.mt.half || d.lg.queue.length > 0))));
+  return !!(d && (d.held || d.more.length || (d.lg && (d.lg.pend || d.lg.queue.length > 0))));
 }
 
 // The run's time is up: a Powerloop waiting for its next loop is called now
@@ -4895,7 +4894,6 @@ export function flushCalls(d) {
   const g = d.lg;
   if (g) {
     if (g.pend) loopFlush(g, { t: d.clock });
-    if (g.mt.half) halfMattyCall(g, g.inp);
     for (const q of g.queue) if (q.due > d.clock) q.due = d.clock;
   }
   return d.clock;
