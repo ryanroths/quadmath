@@ -830,6 +830,24 @@ test('a rest in a Side Loop\'s roll loses neither it nor the flip before it; off
   }
 });
 
+test('up one window of a frame, over the spoke and down the next is a Side Loop; so is one that bobs up again on the far side', () => {
+  // Level under the rim, both ways past its same side: round the spoke only.
+  const frame = [slab(-0.1, -2, 3.6, 0.1, 2, 3.7), slab(1.5, -2, 3.6, 1.6, 2, 3.7), slab(-0.1, 2, 3.6, 3.2, 2.1, 3.7)];
+  const over = [[0.4, 0, 0, 0, 2.5, 0], [0.3, 300, 0, 0, 3, 3.3], [0.3, 300, 0, 0, 1.4, 1.5], [0.3, 300, 0, 0, 3, -3], [0.3, 300, 0, 0, -2, -3], [0.6, 0, 0, 0, -1, 0]];
+  assert.deepEqual(scripted(over, { x: -0.9, cols: frame }), ['sideloop']);
+  for (const v of [0, 5]) {
+    const bob = [[0.4, 0, 0, 0, 2.5, 0], [0.3, 300, 0, 0, 3, 1.5], [0.3, 300, 0, 0, -0.6, 3], [0.3, 300, 0, 0, -3.6, 0], [0.2, 300, 0, 0, 0.5, -5], [0.1, 0, 0, 0, 0, v], [0.1, 0, 0, 0, 0, -v], [0.1, 300, 0, 0, 0.5, -5], [0.3, 0, 0, 0, 2.5, 0]];
+    assert.deepEqual(scripted(bob, { x: -0.2, cols: [slab(1, -3, 3.6, 1.6, 3, 3.8)] }), ['sideloop'], 'up again at ' + v + ' m/s');
+  }
+});
+
+test('a front and a back flip flown straight into an Immelmann keep their names', () => {
+  for (const g of [0, 0.1]) {
+    const gap = [[Math.max(g, 0.004), 0, 0, 0, 3, 0]];
+    assert.deepEqual(scripted([[0.5, 0, 0, 0, 4, 0], [0.6, 0, 600, 0, 3, 1], ...gap, [0.6, 0, -600, 0, 3, 1], ...gap, [0.45, 0, -400, 0, 2, 4], [0.4, 450, 0, 0, -4, 0]], { z: 5 }), ['front', 'back'], g + ' s apart');
+  }
+});
+
 test('an Immelmann pulled past level and brought level again after its roll is one still', () => {
   for (const past of [0, 25, 45]) assert.deepEqual(scripted([[0.5, 0, 0, 0, 6, 0], [(180 + past) / 400, 0, -400, 0, 2, 4], [0.4, 450, 0, 0, -4, 0], ...(past ? [[past / 400, 0, -400, 0, -5, 0]] : [])], { z: 5 }), ['immelmann'], past + ' degrees past');
 });

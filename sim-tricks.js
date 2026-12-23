@@ -1677,8 +1677,10 @@ export function phaseFeat(d) {
       const m = halfMattyOut(d.hist, d.histN, f.alt1s);
       if (m) { r.score = 1; r.reached = 1; r.ms = { ph: [m], lead: 0, trail: 0, tail: 0 }; }
     }
-    // Acro: a whole flip before the half roll is no Immelmann's half.
-    if (d.acro && id === 'immelmann' && r.score > 0 && pitchRange(d.hist, r.ms.ph[0].a, d.histN) > PHASE_SPECS.immelmann.ph[0].hi + PH_SLOP) r.score = 0;
+    // Acro: a whole flip before the half roll is no Immelmann's half, in the
+    // pull itself or before it (a front and a back flip there add up to none).
+    if (d.acro && id === 'immelmann' && r.score > 0
+      && Math.max(pitchRange(d.hist, 0, d.histN), pitchRange(d.hist, r.ms.ph[0].a, d.histN)) > PHASE_SPECS.immelmann.ph[0].hi + PH_SLOP) r.score = 0;
     f[PHASE_FIELD[id]] = d.acro && id === 'matty' ? 0 : r.score;
     rep[id] = r;
   }
@@ -3345,22 +3347,28 @@ const SIDE_LEND_S = 0.1;
 // or less of pitch, inside LOOP.maxS, SIDE_LOOP.reach or less below it at the
 // second pass (these loops fall 2-5 m). Called at the pass back under, or as
 // the roll comes round up to SIDE_LOOP.lateS after it. The path goes round the
-// object: up past one side of it and down past another (sideTurn): a roll between two shelves, or out over an edge and back, goes
-// round nothing. A roll that goes round nothing is a Roll. No yaw is asked for.
+// object: up past one side of it and down past another (sideTurn): a roll
+// between two shelves, or out over an edge and back, goes round nothing. A roll that goes round nothing is a Roll. No yaw is asked for.
 export const SIDE_LOOP = Object.freeze({ roll: 5.236, pitch: 1.7, back: 0.52, lateS: 0.5, reach: 6, away: 3 });
-// Which side of the box e.b the quad is on as it passes the box's middle
-// height, up (e.ux, e.uy) and down again (e.dx, e.dy): 1 or -1 past a face, 0
-// between the two. Round the box is up past one face and down past another,
-// not the same one; how far it drifts along the box is no matter.
+// Does the path go round the object? Where the quad passes the middle height of
+// the box it began under, up (e.px, e.py) and down again (e.qx, e.qy), against
+// that box and each box of the object flown over since (e.o: a parasol's rim
+// and spokes): up past one face of one of them and down past another, not the
+// same one. How far it drifts along the box is no matter. Gone round, a bob
+// back up over that height keeps the way it first came up.
 function sideTurn(g, e, s) {
   const B = g.B, k = e.b * 6, z = s.z > (B[k + 2] + B[k + 5]) / 2 ? 1 : 0;
+  if (e.over >= 0 && e.o.length < LOOP.maxBoxes) for (let i = 0; i < g.dnN; i++) if (!e.o.includes(g.dn[i]) && sameObj(g, e.b, g.dn[i])) e.o.push(g.dn[i]);
   if (z !== e.hi1) {
-    const x = s.x > B[k + 3] ? 1 : s.x < B[k] ? -1 : 0, y = s.y > B[k + 4] ? 1 : s.y < B[k + 1] ? -1 : 0;
-    if (z) { e.ux = x; e.uy = y; e.dx = e.dy = 0; } else { e.dx = x; e.dy = y; }
+    if (!z) { e.qx = s.x; e.qy = s.y; } else if (!e.round) { e.px = s.x; e.py = s.y; }
     e.hi1 = z;
   }
-  const x = e.ux * e.dx, y = e.uy * e.dy;
-  return !z && (x < 0 || y < 0 || (!x && !y && !!(e.ux || e.uy) && !!(e.dx || e.dy)));
+  if (z) return e.round;
+  return e.o.some((b) => {
+    const c = b * 6, side = (v, a) => (v > B[c + 3 + a] ? 1 : v < B[c + a] ? -1 : 0);
+    const ux = side(e.px, 0), uy = side(e.py, 1), dx = side(e.qx, 0), dy = side(e.qy, 1), x = ux * dx, y = uy * dy;
+    return x < 0 || y < 0 || (!x && !y && !!(ux || uy) && !!(dx || dy));
+  });
 }
 
 // A finished Roll may still be a Side Loop's: over the object and turned
@@ -3369,7 +3377,7 @@ function sideMay(g) {
   const B = g.B, s = g.inp;
   return g.mt.side.some((e) => {
     const k = e.b * 6;
-    return e.over >= 0 && e.back < 0 && Math.max(e.hi, -e.lo) >= SIDE_LOOP.roll && (e.hi1 ? e.ux || e.uy : e.round)
+    return e.over >= 0 && e.back < 0 && Math.max(e.hi, -e.lo) >= SIDE_LOOP.roll && (e.hi1 || e.round)
       && Math.hypot(Math.max(B[k] - s.x, 0, s.x - B[k + 3]), Math.max(B[k + 1] - s.y, 0, s.y - B[k + 4])) <= SIDE_LOOP.away;
   });
 }
@@ -3388,7 +3396,7 @@ function sideStep(g, s) {
   }
   for (const e of u) {
     if (e.over < 0) { for (let k = 0; k < g.dnN; k++) if (sameObj(g, e.b, g.dn[k])) { e.over = s.t; break; } }
-    else if (e.back < 0 && e.up <= L.inv && e.round) {
+    else if (e.back < 0 && e.up <= L.inv && e.round && !e.hi1) {
       for (let i = 0; i < g.nA; i++) {
         const k = i * 6, B = g.B;
         if (s.x >= B[k] && s.x <= B[k + 3] && s.y >= B[k + 1] && s.y <= B[k + 4] && B[k + 2] > s.z && B[k + 2] - s.z <= S.reach && sameObj(g, e.b, i)) { e.back = s.t; e.i = i; break; }
@@ -3412,7 +3420,7 @@ function sideStep(g, s) {
     const b = g.up[k];
     let e = u.find((x) => x.b === b);
     if (!e) { if (u.length >= L.maxBoxes) continue; u.push(e = { b }); }
-    Object.assign(e, { t: s.t, R: m.R, P: m.P, z: s.z, zTop: s.z, hi: 0, lo: 0, pHi: 0, pLo: 0, up: s.uz, over: -1, back: -1, i: b, hi1: 0, ux: 0, uy: 0, dx: 0, dy: 0, round: false });
+    Object.assign(e, { t: s.t, R: m.R, P: m.P, z: s.z, zTop: s.z, hi: 0, lo: 0, pHi: 0, pLo: 0, up: s.uz, over: -1, back: -1, i: b, hi1: 0, px: NaN, py: NaN, qx: NaN, qy: NaN, o: [b], round: false });
   }
 }
 
