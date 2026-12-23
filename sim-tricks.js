@@ -38,6 +38,15 @@ export const POP_S = 1.05;
 export const POP_QUEUED_S = 0.55;
 export const MUL_CAP = 6;
 export const LOCKOUT_S = 0.45;
+// Acro (det.acro): after a call the next maneuver may begin this soon once
+// the turning has stopped (RATE_END); while it goes on (a Cradle's closing
+// push, a spin that touched the floor) LOCKOUT_S holds, so what is left of
+// one trick does not open the next.
+export const LOCKOUT_ACRO_S = 0.15;
+// Acro: a finished trick waits for a loop half flown (loopHolds) at most this
+// long; then it is called and the loop is given up. In the owner's own loops
+// the turning ended 0.5 s or less before the way back under.
+export const HOLD_ACRO_S = 1.5;
 export const RATE_START = 0.95;
 export const RATE_END = 0.55;
 export const SETTLE_S = 0.16;
@@ -2875,6 +2884,16 @@ export function loopHolds(g) {
   return !!g.pend || g.queue.length > 0 || (g.on && !g.run && (g.over || -g.pMin >= LOOP.holdPull));
 }
 
+// Only a loop half flown holds it: no Powerloop waiting, no call due.
+function loopHalf(g) { return !g.pend && !g.queue.length && !!g.on && !g.run; }
+
+// The loop half flown given up (why), as a touch gives it up; the rest of the
+// gate goes on.
+function loopDrop(g, why) {
+  if (g.over) loopVerdict(g, null, why, g.inp, null);
+  g.on = 0; g.run = 0;
+}
+
 // A call taken this step (g.last) put back: another call closed the segment.
 export function loopUnpop(g) {
   if (g.last) g.queue.unshift({ v: g.last, due: g.inp.t });
@@ -3071,7 +3090,7 @@ export function makeDetector() {
     // When the last call's trick was flown (the clock): a held trick's or a
     // loop's own time, not the step it was called on.
     callAt: 0, hitAt: -1,
-    lockout: 0,
+    lockout: 0, lockQuiet: 0,
     airT: 0, landT: 0, armedPrev: 0, wasAir: 0,
     dbgT: 0,
     dbgLine: '',
@@ -3551,6 +3570,10 @@ export function windowFeat(d) {
   return f;
 }
 
+// A call made: no maneuver begins for LOCKOUT_S (Acro: LOCKOUT_ACRO_S once
+// the turning stops, stepDetector).
+function lockOut(d) { d.lockout = LOCKOUT_S; d.lockQuiet = 0; }
+
 function finishManeuver(d) {
   d.lastCradleSeg = 0;
   d.lastLoopSeg = 0;
@@ -3624,7 +3647,7 @@ function finishManeuver(d) {
   // MERGE_GAP_S.
   if (id) d.chainOn = 0; else d.chainGap = 0;
   if (id) {
-    d.lockout = LOCKOUT_S;
+    lockOut(d);
     d.hangGot = 1;
     d.hangT = 0;
     d.diveOn = 0;
@@ -3667,7 +3690,7 @@ function finishCradle(d) {
   d.held = null;
   if (d.lastCradleSeg) resetFeat(d.feat);
   d.chainOn = 0;
-  d.lockout = LOCKOUT_S;
+  lockOut(d);
   d.hangGot = 1;
   d.hangT = 0;
   d.diveOn = 0;
@@ -3723,7 +3746,7 @@ function finishLoop(d) {
   if (d.lastLoopSeg) { try { d.recJson = encodeRecJson(d); } catch (e) { d.recJson = ''; } }
   if (d.lastLoopSeg) resetFeat(d.feat);
   d.chainOn = 0;
-  d.lockout = LOCKOUT_S;
+  lockOut(d);
   d.hangGot = 1;
   d.hangT = 0;
   d.diveOn = 0;
@@ -3770,6 +3793,31 @@ function sustained(d) {
   while (a > 0 && tb - H[a * W] < SUSTAIN_LOOK_S) a--;
   const dt = tb - H[a * W];
   return dt > 0 && d.susSg * (H[b * W + d.susCol] - H[a * W + d.susCol]) >= d.susMin * dt;
+}
+
+// The held trick, called now.
+function releaseHeld(d) {
+  const h = d.held;
+  d.held = null;
+  d.hitAt = h.at;
+  d.lastId = h.id; d.lastWhy = h.why + '\n  held ' + (d.clock - h.at).toFixed(2) + ' s for a Cradle or a loop that came to nothing';
+  d.lastDir = h.dir; d.lastLoops = h.loops; d.lastPole = h.pole; d.lastObj = h.obj; d.lastGapBack = h.gapBack;
+  d.lastSloppy = h.sloppy; d.lastBump = h.bump; d.lastMerge = h.merge; d.lastCont = h.cont;
+  return h.id;
+}
+
+// The next trick already flown and still waiting for its call (pendingCalls),
+// called now, for what is about to clear it: a crash, a respawn, a disarm, the
+// run's end (createTricks payWaiting). A loop's own call replaces the held
+// trick, as it does in flight. Null when none is left.
+export function takeWaiting(d) {
+  if (!pendingCalls(d)) return null;
+  flushCalls(d);
+  let id;
+  if (d.lg.queue.length) { d.lg.last = d.lg.queue.shift().v; id = finishLoop(d); }
+  else { id = releaseHeld(d); }
+  d.callAt = d.hitAt >= 0 ? d.hitAt : d.clock;
+  return id;
 }
 
 export function stepDetector(d, sample, dt) {
@@ -3821,6 +3869,14 @@ export function stepDetector(d, sample, dt) {
   const contact = (sample.clearance != null ? sample.clearance : 1) <= 0.08;
   const thr = sample.throttle || 0;
   const rate = Math.hypot(ox, oy, oz);
+  // Acro: a trick is touched only when the core says so. Within 0.08 m of
+  // what is under it and clear of it is a close pass, not a touch. (A core
+  // with no contact flags: the clearance, as on Angle.)
+  const touch = contact && (!d.acro || sample.contactFlags == null || (sample.contactFlags & 7) !== 0);
+  if (d.acro && d.lockout > 0) {
+    if (rate < RATE_END) d.lockQuiet = 1;
+    if (d.lockQuiet && d.lockout <= LOCKOUT_S - LOCKOUT_ACRO_S + 1e-9) d.lockout = 0;
+  }
 
   if (contact) { d.airT = 0; } else { d.airT += step; if (d.airT > 0.25) d.wasAir = 1; }
 
@@ -3849,7 +3905,7 @@ export function stepDetector(d, sample, dt) {
     I.fx = 1 - 2 * (sy * sy + sz * sz); I.fy = 2 * (sx * sy + sw * sz); I.fz = 2 * (sx * sz - sw * sy);
     I.upZ = upZ;
     // Contact: the floor under the quad, or any box within hitM (a clip).
-    I.contact = contact || d.clr.near / ws <= CRADLE.hitM ? 1 : 0;
+    I.contact = touch || d.clr.near / ws <= CRADLE.hitM ? 1 : 0;
     I.yr = dv;
     g.px = px; g.py = py; g.pz = pz; g.have = 1;
     if (armed) cradle = cradleStep(g);
@@ -3894,10 +3950,10 @@ export function stepDetector(d, sample, dt) {
   if (d.live || d.chainOn) chainPush(d, dr, dp, dv, dy, dtw, step, alt, wx, wz, upZ, vx, vy, vz, head);
   if (!d.live && d.chainOn) {
     d.chainGap += step;
-    if (d.chainGap >= MERGE_GAP_S || !armed || contact) d.chainOn = 0;
+    if (d.chainGap >= MERGE_GAP_S || !armed || touch) d.chainOn = 0;
   }
   if (d.live) {
-    if (contact) d.feat.bump = 1;
+    if (touch) d.feat.bump = 1;
     accumFeat(d, sample, dr, dp, dy, step, alt, wx, wz, head, speed, upZ, thr, vx, vy, vz, dtw);
     recPush(
       d, d.feat.dur, ox, oy, oz, sx, sy, sz, sw,
@@ -3914,7 +3970,7 @@ export function stepDetector(d, sample, dt) {
     const settled = d.quiet >= quietNeed && d.feat.dur >= 0.22;
     if (cradle) hit = finishCradle(d);
     else if (loopCall) { hit = finishLoop(d); loopUsed = 1; }
-    else if (settled || timedOut || (contact && d.feat.dur > 0.2)) {
+    else if (settled || timedOut || (touch && d.feat.dur > 0.2)) {
       hit = finishManeuver(d);
     }
   }
@@ -3926,6 +3982,9 @@ export function stepDetector(d, sample, dt) {
   // (cradleHolds, loopHolds): the call replaces it (finishCradle,
   // finishLoop), or it is called once neither is half flown. One at a
   // time; a disarm drops it.
+  // Acro: a loop only half flown holds it HOLD_ACRO_S at the most, and is then
+  // given up (what it turned is being paid as the held trick).
+  if (d.acro && d.held && d.clock - d.held.at >= HOLD_ACRO_S && loopHalf(d.lg)) loopDrop(d.lg, 'waited ' + HOLD_ACRO_S + ' s');
   const holding = cradleHolds(d.cg) || loopHolds(d.lg);
   if (hit && hit !== 'cradle' && !loopUsed && !d.held && holding) {
     d.held = {
@@ -3933,15 +3992,7 @@ export function stepDetector(d, sample, dt) {
       sloppy: d.lastSloppy, bump: d.lastBump, merge: d.lastMerge, cont: d.lastCont, at: d.clock,
     };
     hit = null;
-  } else if (!hit && d.held && !holding) {
-    const h = d.held;
-    d.held = null;
-    d.hitAt = h.at;
-    d.lastId = h.id; d.lastWhy = h.why + '\n  held ' + (d.clock - h.at).toFixed(2) + ' s for a Cradle or a loop that came to nothing';
-    d.lastDir = h.dir; d.lastLoops = h.loops; d.lastPole = h.pole; d.lastObj = h.obj; d.lastGapBack = h.gapBack;
-    d.lastSloppy = h.sloppy; d.lastBump = h.bump; d.lastMerge = h.merge; d.lastCont = h.cont;
-    hit = h.id;
-  }
+  } else if (!hit && d.held && !holding) hit = releaseHeld(d);
 
   d.px = wx; d.py = wy; d.pz = wz;
 
@@ -4306,8 +4357,8 @@ export function createTricks(opts) {
   // the slide alone (SLIDE DISARM, SLIDE RIDE), flat into the run score; in
   // free flight (Angle not flown) the same calls, by name, for no points.
   // Angle's trick rules (det.acro 0): a run on an Angle board, on either
-  // core, and an Angle flight outside one.
-  const angleRules = () => (run.state === 'running' ? boardMode(run.key) === 'angle' : angleFlight);
+  // core, until the page is ready for the next, and an Angle flight outside one.
+  const angleRules = () => (run.state !== 'idle' ? boardMode(run.key) === 'angle' : angleFlight);
   const acroRun = () => run.state === 'running' && boardMode(run.key) !== 'angle';
   const acroBoard = () => acroRun() && !(run.cut >= 0);
   const acroLine = createAngleLine({
@@ -4594,6 +4645,14 @@ export function createTricks(opts) {
     return got;
   }
 
+  // Acro: the tricks flown whose calls still wait (a loop or a Cradle half
+  // flown, a Powerloop's next loop) are called before a crash, a respawn, a
+  // disarm or the run's early end clears them. The rotation under way is not.
+  function payWaiting() {
+    if (!active || angleRules()) return;
+    for (let id = takeWaiting(det); id; id = takeWaiting(det)) award(id);
+  }
+
   // The run. beginRun(key): at takeoff (the page decides), the counts start
   // over and the run's clock from 0; key names its board (map, geometry,
   // class, mode) for the best. endRun(why): early (a respawn, P), the score
@@ -4733,6 +4792,7 @@ export function createTricks(opts) {
       if (combo.live && comboRemain(combo, simT) <= 0) bank('timeout');
       if (active && sample) {
         det.acro = angleRules() ? 0 : 1;
+        if (det.armedPrev && !sample.armed) payWaiting();
         const ev = stepDetector(det, sample, dt);
         lastEv = ev;
         if (angleRun()) aline.step({ t: simT, dt: dt > 0 && dt < 0.12 ? dt : ANGLE_DT_FALLBACK, sample, det, ev, indoor, running: angleBoard(), mapId });
@@ -4773,6 +4833,7 @@ export function createTricks(opts) {
   function noteCrash() {
     try {
       if (!active) return 0;
+      payWaiting();
       streak = 1;
       if (angleRun()) aline.noteCrash(simT);
       else if (angleFree()) freeLine.noteCrash(simT);
@@ -4798,6 +4859,7 @@ export function createTricks(opts) {
   // its score kept.
   function noteReset() {
     try {
+      payWaiting();
       if (run.state === 'running') finishRun('respawn');
       if (active) bank('reset');
       resetDetector(det, null);
@@ -4920,7 +4982,7 @@ export function createTricks(opts) {
     resetDetector: function (s) { resetDetector(det, s); },
     // The run (see beginRun).
     beginRun,
-    endRun: finishRun,
+    endRun: (why) => { payWaiting(); return finishRun(why); },
     voidRun,
     runReady,
     runState: function () { return run.state; },

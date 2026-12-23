@@ -979,3 +979,7 @@ replayed. The moments are in `tools/fixtures/acro-20261223.clips.json.gz`
 Time upside down: clean flips 0.25-0.50 s, stalled 0.65 and 0.70 s, slow 0.67
 and 1.08 s. The cap is 1.2 s. The three maneuvers with a roll or a yaw spin
 inside turned 188-330° on that axis; the slow flips wobbled 31° at the most.
+
+The Bando back flip ended at 9.7 s and popped at 12.9: it had waited for a
+loop round a beam it never flew. On Acro it pops at 11.2 s (1.5 s at the
+most). The rest of the two flights' calls stand.

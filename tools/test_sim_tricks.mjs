@@ -1160,6 +1160,7 @@ async function flyBf(phases, opts) {
   assert.ok(core.getState().armed, 'the bf core armed');
   core.teleport({ x: o.x0 || 0, y: o.y0 || 0, z: o.z0 == null ? 8 : o.z0 }, o.quat || { x: 0, y: 0, z: 0, w: 1 }, { x: o.vx || 0, y: o.vy || 0, z: o.vz || 0 });
   const d = makeDetector();
+  if (o.acro != null) d.acro = o.acro;
   const hits = [];
   const st = emptyState();
   const sample = { ws: WS, colliders: o.colliders || null, gaps: o.gaps || null };
@@ -2134,6 +2135,52 @@ test('Double Powerloop: two loops on round the same bar are one Powerloop of 2 l
     assert.equal(tricks.lastLoops(), loops);
     assert.equal(tricks.comboPoints(), scoreTrick('powerloop', 0, 1, 1, { streak: 1, bonus: mul }), n + ' loop(s)');
   }
+});
+
+test('bf core, on Acro: a Roll begun after a Cradle is called whenever it was on the longer wait (the Cradle\'s closing push is not the Roll\'s start), and sooner after it', async () => {
+  // The Cradle's flight up to `T` s, then a full roll.
+  const thenRoll = (phases, T) => {
+    const out = [];
+    let left = T;
+    for (const p of phases) { if (left <= 1e-9) break; out.push({ ...p, t: Math.min(p.t, left) }); left -= p.t; }
+    return [...out, { t: 0.52, roll: 12, tS: 0.5 }, { t: 0.8, tS: 0.5 }];
+  };
+  let sooner = 0;
+  for (const c of BF_CRADLES.slice(0, 3)) {
+    const base = await flyBf(c.phases, c.opts);
+    const at = base.hitAt[0];
+    for (const gap of [0.25, 0.35, 0.45, 0.55]) {
+      const run = (acro) => flyBf(thenRoll(c.phases, at + gap), { ...c.opts, maxT: at + gap + 1.3, acro });
+      const [was, now] = [(await run(0)).hits.join(), (await run(1)).hits.join()];
+      if (was === 'cradle,roll') assert.equal(now, 'cradle,roll', c.name + ' ' + gap + ' s after');
+      else if (now === 'cradle,roll') sooner++;
+    }
+  }
+  assert.ok(sooner >= 1, 'a Roll sooner after a Cradle: ' + sooner);
+});
+
+test('a Powerloop flown and waiting for its next loop is paid before a crash, a respawn or a disarm clears it (Acro); on Angle\'s rules it is not', () => {
+  const pts = scoreTrick('powerloop', 0, 1, 1, { streak: 1 });
+  const cut = (how, key) => {
+    const tr = createTricks({ document: null, storage: memStore(), muted: () => true, now: () => 1 });
+    tr.setActive(true, 'city');
+    assert.equal(tr.beginRun(key, { core: 'bf' }), true);
+    let wait = 0, done = false;
+    feedLoops({ v: 5, r: 1.8, n: 1, climb: 0.5 }, (s, dt) => {
+      if (done) return;
+      tr.step(s, dt);
+      if (pendingCalls(tr.detector())) wait += dt;
+      if (wait < 0.3) return;
+      done = true;
+      if (how === 'crash') tr.noteCrash();
+      else if (how === 'respawn') tr.noteReset();
+      else if (how === 'disarm') tr.step({ ...s, armed: false }, dt);
+    });
+    assert.ok(done, 'it waited');
+    return tr.runState() === 'done' ? tr.runResult().score : tr.endRun('end').score;
+  };
+  for (const how of ['crash', 'respawn', 'disarm', 'end']) assert.equal(cut(how, 'f.city.0a0b0c0d.65.acro.p9.a2'), pts, how);
+  assert.equal(cut('crash', 'f.city.0a0b0c0d.65.angle.p9.s1'), 0);
 });
 
 test('the run\'s time: a Powerloop flown before it, waiting for its next loop, is called at the time and scores in the run; one flown after it is called, scores nothing', () => {

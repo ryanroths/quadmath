@@ -651,6 +651,27 @@ scored as one for the matcher's tricks (compound tricks, above).
 
 Cruise / carving / hover wobble must classify as **none**.
 
+**Pauses, touches and waiting calls on Acro** (`det.acro`; Angle keeps the
+older rule named in each):
+
+- **Pause.** After a call the next maneuver may begin **0.15 s** later, once
+  the turning has stopped (Angle: 0.45 s). So two tricks 0.35 s apart, stick
+  centred to stick moved, are two tricks (Angle: 0.65 s). While the turning
+  goes on the 0.45 s holds: a Cradle's closing push is not the start of the
+  next Roll, and a spin that touched the floor and turned on is one spin.
+- **Touch.** Only a touch the core reports (the floor, a box or a ramp, with
+  the quad within 0.08 m of what is under it) ends or bumps a maneuver.
+  Passing within 0.08 m of something does not (Angle: it does). The js core
+  reports no touches, so there the 0.08 m still counts.
+- **Waiting.** A finished trick waits for a loop that looks half flown, as the
+  loop may replace it, for **1.5 s** at the most; then it is called and the
+  loop is given up (Angle: until the loop comes to nothing, up to 4 s from its
+  start). In the owner's own loops the turning ended 0.5 s or less before the
+  way back under.
+- **A crash, a respawn, a disarm or the run's early end** pays a trick that
+  was flown and still waiting (Angle: it is lost). A maneuver still turning
+  pays nothing, as before.
+
 ## Added vs skipped
 
 **Added** (besides the original set, retuned to TPW): Cradle, Juicy Flick,

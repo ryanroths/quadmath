@@ -8,6 +8,7 @@ import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import {
   makeDetector, resetDetector, stepDetector, createTricks, TRICK_BY_ID, matchSpec, PHASE_SPECS, SLOW_FLIP, BACK_END_S, runBoardKey, slowFlip, HIST_W,
+  LOCKOUT_S, LOCKOUT_ACRO_S, HOLD_ACRO_S,
 } from '../sim-tricks.js';
 import { COLS, sampleAt, unpackF32 } from '../sim-trick-log.js';
 
@@ -181,4 +182,171 @@ test('a run on an Angle board flies Angle\'s rules, on Acro and Horizon boards A
   assert.deepEqual([rules('angle'), rules('acro'), rules('horizon')], [0, 1, 1]);
   assert.deepEqual([rules('angle', false), rules('acro', true)], [0, 1], 'in a run the board decides');
   assert.deepEqual([rules('', true), rules('', false), rules('')], [0, 1, 1], 'free flight: the mode flown');
+});
+
+// ---- Pauses, touches, waiting calls ----
+
+test('two tricks 0.35 s apart are two tricks (0.65 s on Angle)', () => {
+  const roll = [0.72, 500, 0, 0], flip = [0.72, 0, 500, 0], back = [0.72, 0, -500, 0], yaw = [0.76, 0, 0, 500];
+  const names = new Map([[roll, 'roll'], [flip, 'front flip'], [back, 'back flip'], [yaw, 'yawspin']]);
+  for (const a of names.keys()) for (const b of names.keys()) {
+    const S = turns([a, [0.35, 0, 0, 0], b]), want = [names.get(a), names.get(b)];
+    assert.deepEqual(fly(S).ids, want);
+    assert.deepEqual(fly(S, { acro: 0 }).ids, want.slice(0, 1), 'Angle: the second lost, as it was');
+    assert.deepEqual(fly(turns([a, [0.65, 0, 0, 0], b]), { acro: 0 }).ids, want);
+  }
+  assert.deepEqual([LOCKOUT_S, LOCKOUT_ACRO_S], [0.45, 0.15]);
+});
+
+// The samples with the floor (or a box's top) `clear` m below from `from` to
+// `to` s, the core's contact flags `flags` there (null: a core without them).
+const near = (S, from, to, clear, flags) => S.map((x) => ({ ...x, s: { ...x.s, contactFlags: flags === null ? null : x.t >= from && x.t < to ? flags : 0, clearance: x.t >= from && x.t < to ? clear : 10 } }));
+
+test('only a real touch ends a trick: passing 5 cm over something does not', () => {
+  const S = turns([[0.72, 0, 500, 0]]);
+  const pass = fly(near(S, 0.8, 0.84, 0.05, 0));
+  assert.deepEqual(pass.ids, ['front flip'], 'a close pass');
+  assert.equal(pass.d.lastBump, 0, 'and no bump');
+  for (const flag of [1, 2, 4]) assert.deepEqual(fly(near(S, 0.8, 0.84, 0.0, flag)).ids, [], 'touched halfway (flag ' + flag + '): the rest is no flip');
+  assert.deepEqual(fly(near(S, 0.8, 0.84, 0.05, null)).ids, [], 'a core with no contact flags: the clearance');
+  assert.deepEqual(fly(near(S, 0.8, 0.84, 0.05, 0), { acro: 0 }).ids, [], 'Angle, as it was');
+  const late = fly(near(S, 1.19, 1.21, 0.0, 1));
+  assert.deepEqual([late.ids, late.d.lastBump], [['front flip'], 1], 'touched at its end: a bumped flip');
+});
+
+test('a spin that touches the floor and turns on is one Yaw Spin', () => {
+  // 380 degrees, a touch, 480 more: turning all the way.
+  const S = near(turns([[860 / 700, 0, 0, 700]]), 0.5 + 380 / 700, 0.5 + 380 / 700 + 0.02, 0, 1);
+  assert.deepEqual(fly(S).ids, ['yawspin']);
+});
+
+test('a trick waits for a half-flown loop 1.5 s at the most: the Bando back flip pops at 11.2 s, not 12.9', () => {
+  const at = (acro) => fly(samples('back-then-front-stalled'), { acro }).calls[0];
+  assert.equal(HOLD_ACRO_S, 1.5);
+  assert.equal(at(0).id, 'back flip');
+  assert.ok(Math.abs(at(0).t - 12.93) < 0.05, 'before: ' + at(0).t);
+  assert.equal(at(1).id, 'back flip');
+  assert.ok(Math.abs(at(1).t - 11.21) < 0.05, 'now: ' + at(1).t);
+});
+
+test('a trick flown and waiting for its call is paid before a crash, a respawn or a disarm; one still turning is not', () => {
+  // The Bando back flip turns until 9.55 s, ends at 9.71 and then waits.
+  const cut = (how, at, mode = 'acro') => {
+    const tr = createTricks({ document: null, storage: null, muted: () => true, now: () => 1, runs: true });
+    tr.setActive(true, 'bando');
+    const S = samples('back-then-front-stalled').filter((x) => x.t < at);
+    tr.resetDetector(S[0].s);
+    tr.beginRun(runBoardKey('bando', '0a0b0c0d', 65, mode, 9), { core: 'bf' });
+    for (const { s, dt } of S) tr.step(s, dt);
+    if (how === 'crash') tr.noteCrash();
+    else if (how === 'respawn') tr.noteReset();
+    else if (how === 'disarm') tr.step({ ...S.at(-1).s, armed: false }, 0.004);
+    return tr.runState() === 'done' ? tr.runResult().score : tr.endRun('end').score;
+  };
+  const flip = score('back-clean', 'acro');
+  for (const how of ['crash', 'respawn', 'disarm', 'end']) {
+    assert.equal(cut(how, 10.2), flip, how + ' while it waits');
+    assert.equal(cut(how, 9.3), 0, how + ' in the middle of it');
+    assert.equal(cut(how, 11.5), flip, how + ' after its call: paid once');
+  }
+});
+
+// ---- Angle does not move ----
+
+// Every clip, and runs of turns, pauses, close passes, touches, crashes and
+// respawns, on an Angle board: the calls (id, seconds) and the run's score.
+// The numbers are main's before the Acro rules (fe53bd0's sim-tricks.js run
+// on this same list), so any Acro rule that leaks into Angle shows here.
+function angleFlights(T) {
+  const rand = ((a) => () => { a = (a * 48271) % 2147483647; return a / 2147483647; })(20261223);
+  const out = [];
+  const run = (name, S, mark = {}) => {
+    const tr = T.createTricks({ document: null, storage: null, muted: () => true, now: () => 1, runs: true });
+    tr.setActive(true, 'bando');
+    tr.resetDetector(S[0].s);
+    tr.beginRun('f.bando.0a0b0c0d.65.angle.p9.s1', { core: 'bf' });
+    const calls = [];
+    S.forEach(({ s, dt, t }, i) => {
+      if (mark[i]) tr[mark[i]]();
+      const ev = tr.step(s, dt);
+      if (ev) calls.push(ev + ' ' + t.toFixed(1));
+    });
+    if (tr.runState() === 'running') tr.endRun('end');
+    out.push([name, calls.join(', '), Math.round(tr.runResult().score)]);
+  };
+  for (const c of CLIPS) run(c.name, samples(c.name));
+  const AX = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
+  for (let k = 0; k < 24; k++) {
+    const ph = [];
+    for (let j = 0; j < 6; j++) {
+      const ax = AX[Math.floor(rand() * 3)], dir = rand() < 0.5 ? -1 : 1, rate = [180, 400, 600][Math.floor(rand() * 3)];
+      const deg = [180, 370, 370, 740][Math.floor(rand() * 4)];
+      ph.push([deg / rate, ...ax.map((v) => v * dir * rate)], [0.1 + 0.1 * Math.floor(rand() * 8), 0, 0, 0]);
+    }
+    let S = turns(ph);
+    const at = 1 + rand() * 4;
+    if (k % 3 === 1) S = near(S, at, at + 0.03, 0.05, 0);
+    if (k % 3 === 2) S = near(S, at, at + 0.03, 0, 1);
+    run('turns ' + k, S, k % 4 === 3 ? { [Math.floor(at / 0.004)]: k % 8 === 3 ? 'noteCrash' : 'noteReset' } : {});
+  }
+  return out;
+}
+
+const ANGLE_BEFORE = [
+  ['front-clean', 'flip 12.9', 0],
+  ['barani-shape-depot', '', 0],
+  ['back-slow-depot', '', 0],
+  ['matty-real', 'matty 28.3', 0],
+  ['back-clean', 'flip 45.2', 0],
+  ['front-stalled-over', 'matty 48.0', 0],
+  ['cube-shape', '', 0],
+  ['back-then-front-stalled', 'flip 12.9, flip 13.4', 0],
+  ['barani-shape-bando', '', 0],
+  ['back-slow-bando', '', 0],
+  ['turns 0', 'yawspin 5.7, roll 6.8, roll 8.5, yawspin 14.5', 75],
+  ['turns 1', 'roll 1.3, flip 2.4, ham 8.9, ham 11.7', 0],
+  ['turns 2', 'flip 2.5, roll 3.8', 0],
+  ['turns 3', 'ham 8.1, roll 10.1', 0],
+  ['turns 4', 'flip 6.6', 0],
+  ['turns 5', 'yawspin 8.7', 75],
+  ['turns 6', 'flip 2.5, yawspin 4.1, yawspin 5.3, yawspin 11.3', 75],
+  ['turns 7', 'yawspin 5.0, yawspin 9.3', 0],
+  ['turns 8', 'yawspin 1.9, flip 5.9, roll 7.2, roll 13.6', 75],
+  ['turns 9', 'yawspin 3.0, roll 7.4', 75],
+  ['turns 10', 'flip 1.6, yawspin 3.3, roll 7.8', 75],
+  ['turns 11', 'yawspin 4.7, yawspin 6.5, roll 8.9, roll 10.2', 75],
+  ['turns 12', 'yawspin 1.9, yawspin 4.3, yawspin 6.7, roll 7.8', 75],
+  ['turns 13', 'roll 1.3, flip 4.2, roll 6.0, flip 8.4', 0],
+  ['turns 14', 'flip 1.3, cubik 3.7', 0],
+  ['turns 15', 'ham 7.7', 0],
+  ['turns 16', 'yawspin 6.8, flip 8.2, flip 9.9, flip 11.9', 75],
+  ['turns 17', 'juicyflick 1.6, yawspin 6.2, yawspin 14.8', 75],
+  ['turns 18', 'flip 3.9, yawspin 6.0, yawspin 9.2', 75],
+  ['turns 19', 'flip 5.4, flip 9.2', 0],
+  ['turns 20', 'flip 1.6, flip 3.0, roll 6.5, roll 9.0, roll 10.1', 0],
+  ['turns 21', 'flip 1.6, roll 5.2, flip 6.9, flip 9.4', 0],
+  ['turns 22', 'yawspin 1.6, roll 3.0', 75],
+  ['turns 23', 'ham 1.9, flip 6.9', 0],
+];
+
+test('Angle does not move: the same calls and scores as before the Acro rules', () => {
+  const now = angleFlights({ createTricks });
+  assert.ok(ANGLE_BEFORE.filter((x) => x[2] > 0).length >= 5, 'flights that score');
+  assert.deepEqual(now, ANGLE_BEFORE);
+});
+
+test('a Yaw Spin waiting when an Angle run crashes is still lost there, as before; on Acro it is paid', () => {
+  const crash = (mode) => {
+    const tr = createTricks({ document: null, storage: null, muted: () => true, now: () => 1, runs: true });
+    tr.setActive(true, 'bando');
+    tr.beginRun(runBoardKey('bando', '0a0b0c0d', 65, mode, 9), { core: 'bf' });
+    const S = samples('back-clean');
+    for (const { s, dt } of S.slice(0, 20)) tr.step(s, dt);
+    const d = tr.detector();
+    d.held = { id: 'yawspin', why: '', dir: 1, loops: 0, pole: 0, obj: 0, gapBack: 0, sloppy: 0, bump: 0, merge: null, cont: 0, at: d.clock };
+    tr.noteCrash();
+    return tr.endRun('end').score;
+  };
+  assert.equal(crash('angle'), 0);
+  assert.ok(crash('acro') > 0);
 });
