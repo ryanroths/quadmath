@@ -393,8 +393,10 @@ const LOOP_IDS = { matty: 1, splits: 1, halfmatty: 1, trippy: 1, sideloop: 1, ha
 function makeDlt() { return { r: 0, p: 0, y: 0 }; }
 function makeClr() { return { up: 50, dn: 50, px: 50, nx: 50, pz: 50, nz: 50, near: 50, over: 50, nearI: -1 }; }
 
-export function mapIsIndoor(id) {
-  return !!INDOOR_IDS[id];
+// Does a map pay the indoor points? The Bando, open to the sky, pays the
+// outdoor ones on Acro (acro); on Angle its points stay the indoor ones.
+export function mapIsIndoor(id, acro) {
+  return !!INDOOR_IDS[id] && !(acro && id === 'bando');
 }
 
 // Acro's own points, over TRICK_LIST's: an Immelmann, the weak ones too, pays
@@ -5192,15 +5194,16 @@ export function createTricks(opts) {
       for (let k = 0; k < loops; k++) sum += varietyMul(prior + k);
       loopMul = first > 0 ? sum / first : 0;
     }
+    const acro = !angleRules(), inPts = mapIsIndoor(mapId, acro);
     const got = pushCombo(combo, id, simT, {
-      prior, b2b, sloppy, bump, indoor, acro: !angleRules(), streak, bonus: pole ? TRIPPY_POLE_MUL : gapBack ? MAV_GAP_MUL : loopMul,
+      prior, b2b, sloppy, bump, indoor: inPts, acro, streak, bonus: pole ? TRIPPY_POLE_MUL : gapBack ? MAV_GAP_MUL : loopMul,
     });
     if (face) proxFaces[face] = 1;
     sessionCount[id] = prior + loops;
     if (b2b > 0) sessionB2b += 1;
     else sessionB2b = 0;
     sessionLast = id;
-    if (got > 0) streak = nextStreak(streak, trickPoints(id, indoor, !angleRules()));
+    if (got > 0) streak = nextStreak(streak, trickPoints(id, inPts, acro));
     if (bump) streak = Math.max(1, streak * 0.5);
     if (angleRun()) pushPop(angleOldPop(id, got), t, 0);
     else {

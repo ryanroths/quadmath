@@ -540,6 +540,24 @@ test('no Cube: a flip and a roll joined are two tricks, a lean before them is no
   assert.ok(!fly(moves([['p', 180, 450], ['r', 360, 450], ['p', -180, 450]])).ids.some((id) => /ubik/.test(id)));
 });
 
+test('the Bando pays outdoor points on Acro; Angle\'s Bando, and every other map, as before', () => {
+  const pay = (map, mode, core, id) => {
+    const tr = createTricks({ document: null, storage: null, muted: () => true, now: () => 1, runs: true });
+    tr.setActive(true, map);
+    assert.equal(tr.beginRun(runBoardKey(map, '0a0b0c0d', core === 'js' ? 85 : 65, mode, 9), { core }), true);
+    return Math.round(tr._award(id, { dt: 1, obj: 1 }));
+  };
+  const want = { flip: [50, 75], roll: [50, 75], yawspin: [50, 75], sideloop: [200, 225], juicyflick: [200, 225], snapback: [200, 225], rubik: [325, 450], cubik: [350, 450], orbit: [75, 100], barani: [750, 800] };
+  for (const id of Object.keys(want)) {
+    assert.equal(pay('bando', 'acro', 'bf', id), want[id][0], id + ' at the Bando on Acro');
+    assert.equal(pay('bando', 'angle', 'js', id), want[id][1], id + ' at the Bando on Angle');
+    for (const map of ['depot', 'house', 'rig']) assert.equal(pay(map, 'acro', 'bf', id), want[id][1], id + ' at the ' + map);
+  }
+  assert.equal(pay('bando', 'angle', 'bf', 'yawspin'), 75);
+  assert.deepEqual([pay('bando', 'acro', 'bf', 'immelmann'), pay('depot', 'acro', 'bf', 'immelmann')], [250, 275]);
+  assert.equal(pay('bando', 'acro', 'bf', 'matty'), 200);
+});
+
 test('two joined tricks pay as two, in order, each shown; one flip or roll flown on is still one', () => {
   const run = (list) => {
     let now = 0;

@@ -36,7 +36,9 @@ classifies from motion, so City freestyle without a pole still scores.
 
 Points are TPW **Outdoors**. Indoor maps use the TPW **Indoors** column when
 the site lists one; otherwise Outdoors. Roll uses **50** (spreadsheet; the
-site lists both 150 and 50).
+site lists both 150 and 50). The Bando, open to the sky, pays the Outdoors
+column on Acro (the owner's ruling of 2026-12-17) and the Indoors one on
+Angle, as before.
 
 | Id | Name | Tier | Out | In | Detection essence |
 |---|---|---|---|---|---|

@@ -28,7 +28,7 @@ import {
   GAP_SIDE_K, GAP_MIN_DEPTH_M, GAP_NEAR_M, FRAME_W_M, TRIPPY_POLE_MUL, MAV_GAP_MUL, phaseSpec,
   HIST_W, BH_W, PH_ROWS,
   CRADLE, groupBoxes, simBoxes, cradlePostList, LOOP, SLOW_FLIP, MATTY, SIDE_LOOP,
-} from './sim-tricks.js?v=9954911fb8e2';
+} from './sim-tricks.js?v=369d8bd8a513';
 
 // classifyFeat's candidate order and specificity bonus (sim-tricks.js
 // CLASS_IDS, SPEC), and the score a pick needs. Barani, Powerloop and
@@ -1793,7 +1793,7 @@ export function createTrickDebug(opts) {
     const active = tricks.isActive ? tricks.isActive() : true;
     const L = [];
     L.push('<span class="h">TRICKS DEBUG</span>  <span class="d">core</span> ' + esc(i.core || '?') + '  <span class="d">map</span> ' + esc(i.map || '?')
-      + (mapIsIndoor(i.map) ? ' (indoor)' : '') + '  ' + (active ? '' : '<span class="near">inactive (not free flight)</span>'));
+      + (mapIsIndoor(i.map, tricks.detector().acro) ? ' (indoor)' : '') + '  ' + (active ? '' : '<span class="near">inactive (not free flight)</span>'));
     const upZ = upZParts(det.qx, det.qy);
     L.push('<span class="d">segment</span>  armed ' + mark(v.armed) + '  air ' + mark(!v.contact) + '  rate ' + v.rate.toFixed(2) + '≥' + RATE_START + ' ' + mark(v.rate >= RATE_START)
       + '  lockout ' + Math.max(0, v.lockout).toFixed(2) + ' ' + mark(v.lockout <= 0) + '  diving ' + (v.diving ? '✓ blocks' : '✗'));
