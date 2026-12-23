@@ -176,7 +176,7 @@ test('the definitions file stays out of the repo', () => {
 });
 
 test('every new trick is in the list, each trick once', () => {
-  for (const k of ['Segmented Flip', 'Segmented Roll', 'Stall Matty Rewind', 'Mavvy Roll', '540 Half Matty', 'Whiplash']) assert.ok(NEW_TRICKS.includes(k) && LAB_TRICKS.includes(k), k);
+  for (const k of ['Segmented Flip', 'Segmented Roll', 'Stall Matty Rewind', 'Mavvy Roll', '540 Half Matty', 'Whiplash', 'Flip Invert', 'Roll Invert']) assert.ok(NEW_TRICKS.includes(k) && LAB_TRICKS.includes(k), k);
   assert.equal(new Set(LAB_TRICKS).size, LAB_TRICKS.length);
   for (const k of ['Front Flip', 'Back Flip', 'Matty Flip']) assert.ok(LAB_TRICKS.includes(k));
 });

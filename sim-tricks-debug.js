@@ -28,7 +28,7 @@ import {
   GAP_SIDE_K, GAP_MIN_DEPTH_M, GAP_NEAR_M, FRAME_W_M, TRIPPY_POLE_MUL, MAV_GAP_MUL, phaseSpec,
   HIST_W, BH_W, PH_ROWS,
   CRADLE, groupBoxes, simBoxes, cradlePostList, LOOP, SLOW_FLIP, MATTY, HALF_MATTY, SIDE_LOOP,
-} from './sim-tricks.js?v=33b3f1b4ce7a';
+} from './sim-tricks.js?v=330dba34ac0d';
 
 // classifyFeat's candidate order and specificity bonus (sim-tricks.js
 // CLASS_IDS, SPEC), and the score a pick needs. Barani, Powerloop and
@@ -200,7 +200,7 @@ export const OVERRIDES = Object.freeze([
   { from: 'roll', to: 'sideloop', text: 'roll→sideloop: sideloop > 0.4', when: (c) => c.sc.sideloop > 0.4 },
   { from: 'yawspin', to: 'sideloop', text: 'yawspin→sideloop: sideloop > 0.4', when: (c) => c.sc.sideloop > 0.4 },
   { from: 'matty', to: 'juicyflick', text: 'matty→juicyflick: absR > 2.1, pitchFirst > 0.02, juicyflick > 0.3', when: (c) => c.absR > 2.1 && c.pitchFirst > 0.02 && c.sc.juicyflick > 0.3 },
-  { from: 'juicyflick', to: 'halfmatty', text: 'juicyflick→halfmatty: rollFirst > 0.04 (Angle), halfmatty > 0.35', when: (c) => (c.f.cube || c.rollFirst > 0.04) && c.sc.halfmatty > 0.35 },
+  { from: 'juicyflick', to: 'halfmatty', text: 'juicyflick→halfmatty: rollFirst > 0.04, halfmatty > 0.35', when: (c) => c.rollFirst > 0.04 && c.sc.halfmatty > 0.35 },
   { from: 'snapback', to: 'splits', text: 'snapback→splits: rollFirst > 0.04, splits > 0.35', when: (c) => c.rollFirst > 0.04 && c.sc.splits > 0.35 },
   { from: 'juicyflick', to: 'rubik', text: 'juicyflick→rubik: rubik > juicyflick + 0.04', when: (c) => c.sc.rubik > c.sc.juicyflick + 0.04 },
   { from: 'snapback', to: 'cubik', text: 'snapback→cubik: cubik > snapback + 0.04', when: (c) => c.sc.cubik > c.sc.snapback + 0.04 },

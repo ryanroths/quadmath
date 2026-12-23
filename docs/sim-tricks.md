@@ -56,7 +56,7 @@ Angle, as before.
 | `matty` | Matty Flip | Novice | 200 | 200 | Phase matcher, as the owner flies it: **250–400° of forward pitch over an object** (the object below at or before the top), **climbed into**: the top ≥1 m above the altitude **1.0 s before the maneuver began**, and no lower at the start than then (a climb made inside the flip after a descent does not count). Flown **against the nose** half the time or more (or of the inverted part), ending **upright**. **On Acro** another rule stands in its place: a **front flip over an object, then back under that same object flying backwards**, however slowly, inside **3 s** (below). |
 | `juicyflick` | Juicy Flick | Novice | 200 | 225 | Open-air: pitch **forward** with throttle to inverted, then a prompt **180° roll**. Travel stays forward. |
 | `snapback` | Snapback | Novice | 200 | 225 | Pitch **back** to inverted (half-loop style), then a prompt **180° roll**. Not a completed Powerloop. |
-| `halfmatty` | Half Matty | Intermediate | 350 | 350 | Phase matcher: a Matty's **first 180 ± 45°** of forward pitch, climbing **≥1 m over the object**, ending **inverted** (nose down behind it). On Acro it also counts when it is rolled out of or pitched back out of at once, with 90° or less of yaw (`halfMattyOut`). |
+| `halfmatty` | Half Matty | Intermediate | 350 | 350 | Phase matcher: a Matty's **first 180 ± 45°** of forward pitch, climbing **≥1 m over the object**, ending **inverted** (nose down behind it). **Angle only.** On Acro it is half a roll, half a flip **forwards** and out **backwards** under an object (`halfMattyStep`). |
 | `halfmavvy` | Half Mavvy | Intermediate | 400 | 400 | Phase matcher, as the owner flies it: **forward pitch, a roll of 180 ± 45° between its halves, forward pitch on to upright**: **330–450° of forward pitch net**, a **climb ≥3 m**, the segment **≥2 s**, ending **upright**, **through an object**: under one (an object above, within 2.3 m) for **≥25 %** of the maneuver, and flown **against the nose ≥30 %** of the time after the roll. The pull-up before it may turn 120° back; the pitch may run on through the roll. Without the object it is a Barani. Scores above Maverick, Matty and Barani. |
 | `cubik` | Cubik's Rube | Intermediate | 350 | 450 | 180° roll → 360° flip → 180° roll, same roll direction. Open air. |
 | `rubik` | Rubik's Cube | Intermediate | 325 | 450 | 180° flip → 360° roll → 180° flip, same pitch direction. Open air. |
@@ -188,8 +188,7 @@ its segment as that: it never also scores as Matty.
 
 - Matty: the whole forward flip over the object, 250–400°, upright at the end.
 - Half Matty: its first 180 ± 45°, over the object, **ending inverted**
-  behind it. On Acro what follows may come in the same segment: a roll out
-  (up to 250°) or a pitch back. One maneuver, one label — continuing through a full Matty is
+  behind it (Angle; Acro's is below). One maneuver, one label — continuing through a full Matty is
   a Matty, not a Half Matty plus something.
 
 ### Split-S vs Half Matty
@@ -198,12 +197,15 @@ its segment as that: it never also scores as Matty.
   **forward** out.
 - Half Matty: no roll: a **forward** half loop over an object, climbing,
   ending inverted.
-- **On Acro** a second shape is a Half Matty too (`halfMattyStep`, the owner's
+- **On Acro** the Half Matty is this shape alone (`halfMattyStep`, the owner's
   correction of 2026-12-23): 135-225° of roll to upside down, then 135-250°
   **forward** at any speed, and out **backwards** under an object (6 m above at
-  the most). It is called at that pass. The end of a longer roll does not count
-  as the half roll, and with nothing overhead it is not one. Whether the first
-  shape keeps the name on Acro is still to be ruled.
+  the most). It is called once the push has
+  ended: pushed on past 250° it is a whole flip, a Cubik's Rube's or a Half
+  Mavvy's, and keeps that name. The end of a longer roll does not count
+  as the half roll, and with nothing overhead it is not one. Going upside down
+  over an object and rolling or pitching back out is not one either: it pays
+  what its parts pay (a Juicy Flick, or nothing).
 
 ### Maverick Loop vs Powerloop
 
@@ -337,7 +339,8 @@ At the pass back under, the gate calls:
   **nothing** (Power Swap and True Barani are queued for later, with the
   audit).
 - **Powerloop**: upside down at some step; under 90° of yaw upside down;
-  ≥270° of back pitch; the roll ≤97° net. Loops on round the same object
+  ≥270° of back pitch; the roll ≤97° net. On Acro back under **nose
+  first**: back under backwards is a Back Flip. Loops on round the same object
   are one Powerloop of that many loops.
 - **Maverick**: never upside down; ≥50° pulled back (the owner's read 60–112°,
   one 59.8°); above the object's top
@@ -500,7 +503,8 @@ medal or a board.
   Roll, if it is one: a yaw and a roll in open air used to be a Side Loop.
   The same loop round nothing is a Roll at any rate (`LOOP_ROLL`): 300° of
   roll one way in 3 s or less, right side up at both ends, while the path
-  turns 220° or more seen along the nose and goes 2 m or more from side to side.
+  turns 220° or more seen along the nose and goes 2 m or more from side to side. It climbs 1 m or more
+  and falls 2.5 times that at the most: a roll that hooks over and drops is none.
 - Trippy: **≥360° of yaw** while orbiting a centre (a nearby pole/tree a
   bonus), not yaw-then-roll, not a completed vertical loop, not a
   coordinated turn.

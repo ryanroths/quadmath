@@ -66,6 +66,7 @@ function qpSample(qp, extra) {
   };
 }
 
+const ON_ANGLE = (d) => { d.acro = 0; };
 function fly(phases, opts) {
   const o = opts || {};
   const qp = new QuadPhysics(PRESETS.whoop65);
@@ -297,10 +298,11 @@ const LIBRARY = [
   { id: 'matty', name: 'matty-std', phases: [{ t: 0.15, thr: 1.0 }, { t: 0.5, pitch: 6, thr: 0.15 }, { t: 0.45, pitch: 6, thr: 0.95 }, { t: 0.8, thr: 0.55 }], opts: { z0: 4, vx: 5, maxT: 2.4, colliders: MATTY_BAR } },
   { id: 'matty', name: 'matty-fast', phases: [{ t: 0.15, thr: 1.0 }, { t: 0.45, pitch: 6.6, thr: 0.15 }, { t: 0.42, pitch: 6.6, thr: 0.95 }, { t: 0.8, thr: 0.55 }], opts: { z0: 4, vx: 5, maxT: 2.4, colliders: MATTY_FAST_BAR } },
   { id: 'matty', name: 'matty-slow', phases: [{ t: 0.15, thr: 1.0 }, { t: 0.55, pitch: 5.5, thr: 0.15 }, { t: 0.5, pitch: 5.5, thr: 0.95 }, { t: 0.8, thr: 0.55 }], opts: { z0: 4, vx: 5, maxT: 2.5, colliders: MATTY_BAR } },
-  // Half Matty: the Matty's first half over the bar, held inverted behind it.
-  { id: 'halfmatty', name: 'hm-std', phases: [{ t: 0.15, thr: 1.0 }, { t: 0.52, pitch: 6, thr: 0.15 }, { t: 0.9, thr: 0.1 }], opts: { z0: 4, vx: 5, maxT: 2.0, colliders: MATTY_BAR } },
-  { id: 'halfmatty', name: 'hm-fast', phases: [{ t: 0.15, thr: 1.0 }, { t: 0.46, pitch: 6.8, thr: 0.15 }, { t: 0.9, thr: 0.1 }], opts: { z0: 4, vx: 5, maxT: 2.0, colliders: MATTY_BAR } },
-  { id: 'halfmatty', name: 'hm-slow', phases: [{ t: 0.15, thr: 1.0 }, { t: 0.6, pitch: 5.2, thr: 0.15 }, { t: 0.9, thr: 0.1 }], opts: { z0: 4, vx: 5, maxT: 2.1, colliders: MATTY_BAR } },
+  // Half Matty, Angle's: the Matty's first half over the bar, held inverted behind it.
+  // Acro's is another shape (tools/test_sim_tricks_acro.mjs).
+  { id: 'halfmatty', name: 'hm-std', phases: [{ t: 0.15, thr: 1.0 }, { t: 0.52, pitch: 6, thr: 0.15 }, { t: 0.9, thr: 0.1 }], opts: { pre: ON_ANGLE, z0: 4, vx: 5, maxT: 2.0, colliders: MATTY_BAR } },
+  { id: 'halfmatty', name: 'hm-fast', phases: [{ t: 0.15, thr: 1.0 }, { t: 0.46, pitch: 6.8, thr: 0.15 }, { t: 0.9, thr: 0.1 }], opts: { pre: ON_ANGLE, z0: 4, vx: 5, maxT: 2.0, colliders: MATTY_BAR } },
+  { id: 'halfmatty', name: 'hm-slow', phases: [{ t: 0.15, thr: 1.0 }, { t: 0.6, pitch: 5.2, thr: 0.15 }, { t: 0.9, thr: 0.1 }], opts: { pre: ON_ANGLE, z0: 4, vx: 5, maxT: 2.1, colliders: MATTY_BAR } },
   // Half Mavvy, as the owner flies it: a pull-up with full throttle, forward
   // to the nose straight down, a half roll there, forward on to upright,
   // under an object (HMV_CEIL). In open air the same flight is nothing: it
@@ -1109,31 +1111,23 @@ const ROUND = [
   [-6.28, 4.5, 5, 0.85, 0.4, 7.08], [-6.28, 5.5, 7, 0.85, 1.5, 6.84], [-6.28, 7.5, 3, 0.85, 0.5, 6.57], [-6.28, 9, 5, 0.85, 1.6, 6.53],
 ];
 
-test('Half Matty (Acro): rolled out of or pitched back out of, however short the stop; pitched on, a flip', () => {
-  const angle = (d) => { d.acro = 0; };
+test('upside down over an object, then rolled or pitched back out: no Half Matty on Acro, it pays what it does over nothing', () => {
   const half = [{ t: 0.15, thr: 1 }, { t: 0.52, pitch: 6, thr: 0.15 }], o = { z0: 4, vx: 5, maxT: 3, colliders: MATTY_BAR };
   const out = { right: { t: 0.35, roll: 9, thr: 0.3 }, left: { t: 0.35, roll: -9, thr: 0.3 }, back: { t: 0.5, pitch: -6, thr: 0.3 }, on: { t: 0.52, pitch: 6, thr: 0.3 } };
   for (const hold of [0, 0.1, 0.2, 0.3, 0.4, 0.6]) {
     const run = (way, x) => labels(fly([...half, ...(hold ? [{ t: hold, thr: 0.1 }] : []), out[way], { t: 1, thr: 0.6 }], { ...o, ...x }));
     for (const way of ['right', 'left', 'back']) {
-      assert.deepEqual(run(way), ['halfmatty'], way + ' after ' + hold + ' s');
-      // Over nothing it is what it was.
-      assert.ok(!run(way, { colliders: null }).includes('halfmatty'), way + ' over nothing');
+      const got = run(way);
+      assert.ok(!got.includes('halfmatty'), way + ' after ' + hold + ' s');
+      assert.deepEqual(got, run(way, { colliders: null }), way + ' after ' + hold + ' s, as over nothing');
     }
+    if (hold < 0.4) assert.deepEqual(run('right'), ['juicyflick'], hold + ' s');
     if (hold < 0.5) {
       assert.deepEqual(run('on'), ['flip'], 'pitched on after ' + hold + ' s, never back under');
-      assert.deepEqual(run('right', { pre: angle }), ['juicyflick'], 'Angle as before');
+      assert.deepEqual(run('right', { pre: ON_ANGLE }), ['juicyflick'], 'Angle as before');
     }
   }
-});
-
-test('Half Matty (Acro): a half yaw upside down before the way out is another trick', () => {
-  const half = [{ t: 0.15, thr: 1 }, { t: 0.52, pitch: 6, thr: 0.15 }], o = { z0: 4, vx: 5, maxT: 3, colliders: MATTY_BAR };
-  const out = [{ t: 0.35, roll: 9, thr: 0.3 }, { t: 0.5, pitch: -6, thr: 0.3 }];
-  for (const way of out) {
-    assert.ok(!labels(fly([...half, { t: Math.PI / 8, yaw: 8, thr: 0.1 }, way, { t: 1, thr: 0.6 }], o)).includes('halfmatty'));
-    assert.deepEqual(labels(fly([...half, { t: Math.PI / 24, yaw: 8, thr: 0.1 }, way, { t: 1, thr: 0.6 }], o)), ['halfmatty'], 'a little yaw is');
-  }
+  assert.deepEqual(labels(fly([...half, { t: 0.9, thr: 0.1 }], { ...o, maxT: 2 })), [], 'held upside down');
 });
 
 test('Immelmann (Acro): a weak one, 0.5 m of climb, is an Immelmann at 250 (275 indoors); out lower than in, a Snapback', () => {
@@ -1288,7 +1282,7 @@ async function flyBf(phases, opts) {
 // matcher's tricks fly their paths a little differently (their objects are
 // placed round the Air65's path).
 const BF_MATTY = { id: 'matty', name: 'bf-matty', phases: [{ t: 0.3, tS: 1.0 }, { t: 0.5, pitch: 6, tS: 0.05 }, { t: 0.45, pitch: 6, tS: 0.9 }, { t: 0.8, tS: 0.45 }], opts: { z0: 4, vx: 5, maxT: 2.5, colliders: BF_MATTY_BAR } };
-const BF_HALFMATTY = { id: 'halfmatty', name: 'bf-halfmatty', phases: [{ t: 0.3, tS: 1.0 }, { t: 0.52, pitch: 6, tS: 0.05 }, { t: 0.9, tS: 0.1 }], opts: { z0: 4, vx: 5, maxT: 2.0, colliders: BF_MATTY_BAR } };
+const BF_HALFMATTY = { id: 'halfmatty', name: 'bf-halfmatty', phases: [{ t: 0.3, tS: 1.0 }, { t: 0.52, pitch: 6, tS: 0.05 }, { t: 0.9, tS: 0.1 }], opts: { acro: 0, z0: 4, vx: 5, maxT: 2.0, colliders: BF_MATTY_BAR } };
 // The Maverick round its bar on the Air65: a pull of about 70 degrees over
 // it, a fast push at the top (about 100 in 0.22 s), the glide down backwards,
 // forward under it again.
@@ -1592,7 +1586,7 @@ test('bf core, Matty: a front flip over an object and back under it, backwards; 
   assert.deepEqual(flat.hits, ['flip'], 'no climb before: ' + flat.why);
 });
 
-test('bf core, Half Matty: the Matty\'s first 135-225 degrees climbing 1 m over the bar, inverted behind it; with nothing to go over it is nothing', async () => {
+test('bf core, Half Matty on Angle: the Matty\'s first 135-225 degrees climbing 1 m over the bar, inverted behind it; with nothing to go over it is nothing', async () => {
   const r = await flyBf(BF_HALFMATTY.phases, BF_HALFMATTY.opts);
   assert.deepEqual(r.hits, ['halfmatty'], r.why);
   const [half] = r.phases.halfmatty.ms.ph;

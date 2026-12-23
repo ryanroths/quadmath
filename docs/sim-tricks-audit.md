@@ -1023,7 +1023,8 @@ roll out of it, then a hit that tumbled the quad; it is nothing now.
 
 The Half Matty rolled or pitched out of at once, and an Immelmann that climbs
 0.5-1 m, come from scripted flights: the eight logs hold neither, and no call in
-them moved.
+them moved. (Since 2026-12-23 that Half Matty is Angle's alone:
+docs/sim-tricks.md, "Split-S vs Half Matty".)
 
 Joined tricks, from the same eight flights (`acro-20261223d.clips.json.gz`):
 

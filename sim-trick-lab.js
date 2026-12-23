@@ -11,7 +11,7 @@
 // run best, medal or board.
 // tools/replay_trick_lab.mjs flies the file through the detector.
 import { COLS, packF32, writeRow } from './sim-trick-log.js?v=01061e25f3e6';
-import { TRICK_LIST } from './sim-tricks.js?v=33b3f1b4ce7a';
+import { TRICK_LIST } from './sim-tricks.js?v=330dba34ac0d';
 
 export const LAB_KIND = 'quadmath-trick-lab';
 export const LAB_V = 1;
@@ -31,6 +31,8 @@ export const NEW_TRICKS = Object.freeze([
   'Mavvy Roll',         // a Maverick Loop with a full roll at its top
   '540 Half Matty',     // one and a half rolls, then out backwards as from a Matty
   'Whiplash',           // a turn back at an object, rolling and pitching to level, eyes on it
+  'Flip Invert',        // no definition yet: reps first
+  'Roll Invert',        // no definition yet: reps first
 ]);
 // Every trick to pick from: the new ones, then the detector's.
 export const LAB_TRICKS = Object.freeze([...new Set([

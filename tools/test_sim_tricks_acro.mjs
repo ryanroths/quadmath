@@ -331,8 +331,8 @@ test('a Front Flip over an object waits for its Matty only while it can still be
   }
   assert.equal(held, 1);
   tr.noteCrash();
-  assert.equal(tr.lastId(), 'flip');
-  assert.ok(tr.endRun('end').score > 0);
+  // (lastId is cleared: the next turn had begun.)
+  assert.equal(tr.endRun('end').score, 118);
 });
 
 // The same kind of path as the page's samples, round a bar: corners of
@@ -706,6 +706,7 @@ const ANGLE_BEFORE = [
   ['half-matty-3', '', 0],
   ['half-matty-4', '', 0],
   ['stalled-roll-then-bank', '', 50],
+  ['back-over-roof', 'powerloop 36.1', 0],
   ['turns 0', 'yawspin 5.7, roll 6.8, roll 8.5, yawspin 14.5', 75],
   ['turns 1', 'roll 1.3, flip 2.4, ham 8.9, ham 11.7', 0],
   ['turns 2', 'flip 2.5, roll 3.8', 0],
@@ -827,8 +828,22 @@ test('a loop round nothing is a Roll, however slow its roll; round an object it 
   assert.deepEqual(scripted([[0.5, 0, 0, 0, 2, 0], [2, 180, 0, 0, 2, 0], [0.5, 0, 0, 0, 2, 0]]), [], 'a slow roll flown straight on');
 });
 
+test('a loop Roll takes nothing from what is round it: a Side Loop just over 300 degrees, the flip flown straight on', () => {
+  // Round a slab at 150 deg/s, then the last few degrees slowly.
+  const side = (deg, more, late) => {
+    const T = deg / 150, l = [[0.5, 0, 0, 0, 0, 0, 1.5]];
+    for (let i = 0; i < 12; i++) { const a = (i + 0.5) / 6 * Math.PI; l.push([T / 12, -150, 0, 0, 0, (Math.sin(a) * 1.8 * Math.PI - 1) / T, Math.cos(a) * 2.75 * Math.PI / T]); }
+    return scripted([...l, [late, -more / late, 0, 0, 0, -0.3, -0.3], [1.2, 0, 0, 0, 0, 0, -2]], { cols: [slab(-3, 0.2, 3.5, 3, 1, 3.7)] });
+  };
+  for (const [deg, more, late] of [[302, 15, 0.5], [302, 20, 0.8], [305, 30, 1.3], [320, 20, 0.5]]) assert.deepEqual(side(deg, more, late), ['sideloop'], deg + ' and ' + more + ' in ' + late + ' s');
+  const loop = (sg) => [[5, 2], [0, 4], [-7, 0], [0, -4], [4, -2]].map(([y, z]) => [0.4, 180 * sg, 0, 0, 2, z, y * -sg]);
+  for (const [p, name] of [[-400, 'back'], [400, 'front']]) assert.deepEqual(scripted([[0.4, 0, 0, 0, 2, 0], ...loop(-1), ...loop(1), [0.9, 0, p, 0, 2, 0]]).at(-1), name, 'past the segment cap');
+  // Drops as it turns, and never climbs: a slow roll.
+  assert.deepEqual(scripted([[0.5, 0, 0, 0, 2, 0], ...[[3, 0], [2, -1], [-2, -4], [-3, -8], [0, -9]].map(([y, z]) => [0.4, 180, 0, 0, 2, z, y])]), []);
+});
+
 test('the Half Matty of the owner\'s correction: half a roll, half a flip forwards, out backwards under an object', () => {
-  for (const [n, at] of [[1, 4.86], [2, 30.49], [3, 45.06], [4, 53.86]]) {
+  for (const [n, at] of [[1, 5.05], [2, 30.52], [3, 45.07], [4, 53.86]]) {
     const { calls } = fly(samples('half-matty-' + n));
     assert.deepEqual(calls.filter((c) => c.id === 'halfmatty').map((c) => c.t), [at], 'Depot, attempt ' + n);
     assert.ok(!fly(samples('half-matty-' + n), { acro: 0 }).ids.includes('halfmatty'), 'Angle, attempt ' + n);
@@ -847,8 +862,20 @@ test('the Half Matty of the owner\'s correction: half a roll, half a flip forwar
   none({ roll: 360 }, bar, 'a whole roll');
   none({ pitch: -180 }, bar, 'pulled, not pushed: a Split-S');
   none({ pitch: 360 }, bar, 'a whole flip');
+  // Under a deck all the way: called when the push ends, so a whole flip and a Cube keep their names.
+  const deck = (list, z = 5.5) => scripted(list, { cols: [slab(-20, -20, z, 20, 20, z + 0.2)] });
+  assert.deepEqual(deck([[0.5, 0, 0, 0, 1, 0], [0.4, 450, 0, 0, 1, 0], [0.1, 0, 0, 0, 1, 0], [0.6, 0, 600, 0, 1, 0], [1, 0, 0, 0, 1, 0]]), ['front']);
+  assert.deepEqual(deck([[0.5, 0, 0, 0, 1, 0], [0.4, 450, 0, 0, 1, 0], [0.8, 0, 450, 0, 1, 0], [0.4, 450, 0, 0, 1, 0], [1, 0, 0, 0, 1, 0]]), ['cubik']);
+  assert.deepEqual(deck([[0.5, 0, 0, 0, 1, 0], [0.4, 450, 0, 0, 1, 0], [0.4, 0, 450, 0, 1, 0], [1, 0, 0, 0, 1, 0]]), ['halfmatty']);
+  // A slow roll and a half stays none however long it then flies backwards under it.
+  for (const rate of [120, 200, 240]) assert.deepEqual(deck([[0.5, 0, 0, 0, 1, 0], [540 / rate, rate, 0, 0, 1, 0], [0.4, 0, 450, 0, 1, 0], [3.5, 0, 0, 0, 1, 0]]), [], '540 at ' + rate);
   // The half roll made nose down, on the way round a flip: not one either (the Half Mavvy's).
   assert.ok(!scripted([[0.4, 0, 0, 0, 1, 0], [0.2, 0, 450, 0, 1, 0], [0.4, 450, 0, 0, 1, 0], [0.6, 0, 450, 0, 0.2, 0], [1, 0, 0, 0, 4, 0]], bar).includes('halfmatty'), 'rolled nose down');
+});
+
+test('a back flip over an object, then out backwards under it, is a Back Flip and nothing more', () => {
+  assert.deepEqual(fly(samples('back-over-roof')).ids, ['back flip'], 'Depot 32-35 s, back under the roof backwards at 4.9 m/s');
+  assert.deepEqual(fly(samples('back-over-roof'), { acro: 0 }).ids, ['powerloop'], 'Angle as before');
 });
 
 test('a flip flown straight into a Side Loop is paid too, before it', () => {
