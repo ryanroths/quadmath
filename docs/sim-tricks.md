@@ -442,6 +442,26 @@ The file (`kind: quadmath-trick-run`, `sim-trick-log.js`) holds every sample
 the detector was given, from about 5 s before takeoff, so a run can be scored
 again after a rule changes.
 
+### Trick Lab: reps to write a rule from
+
+1. Open the sim with `?tricklab=1`, Freestyle, Acro, on the Betaflight core.
+2. Pick a trick in the box on the right. The trick's definition
+   shows under it when `trick-lab-definitions.local.json` (`{ "name": "text" }`)
+   is beside `sim.html`; without it, the name only. That file is gitignored: the
+   Tricktionary's wording is never committed or served from the site.
+3. Fly it, then press **Y** for a good rep or **X** for a bad one. A rep is the
+   flight since the last press or respawn, its last 20 s at the most, so X also
+   starts clean. UNDO takes the last press back. The count is of good reps, of 5.
+4. **SAVE ALL** saves the sitting to `tricklab-<date>-<time>.json`, every sample
+   of every rep under the trick's name. A later save holds the earlier reps
+   too; the tool below counts each rep once.
+5. `node tools/replay_trick_lab.mjs <file> [more files] [--reps]` flies them
+   through this tree's detector: for each trick its reps, called right, called
+   wrong (as what) and missed, and the other tricks' reps it was called on.
+
+No freestyle run begins in Trick Lab, so nothing there reaches a run best, a
+medal or a board.
+
 ### How to record a real trace
 
 1. Freestyle, Tune panel → **Trick debug** (or `?trickdebug=1`).

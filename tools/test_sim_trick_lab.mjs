@@ -1,0 +1,190 @@
+// Trick Lab (sim-trick-lab.js, ?tricklab=1) and its scoreboard
+// (tools/replay_trick_lab.mjs): the owner's flown moments marked as reps,
+// saved, read back and flown again. Node only.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { gunzipSync } from 'node:zlib';
+import { createTricks } from '../sim-tricks.js';
+import { COLS, sampleAt, unpackF32 } from '../sim-trick-log.js';
+import { createTrickLab, DEFS_FILE, LAB_KIND, LAB_TRICKS, NEW_TRICKS, REP_S } from '../sim-trick-lab.js';
+import { callsOf, scoreboard, verdict } from './replay_trick_lab.mjs';
+
+const read = (p) => readFileSync(new URL('../' + p, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+const CLIPS = JSON.parse(gunzipSync(readFileSync(new URL('./fixtures/acro-20261223.clips.json.gz', import.meta.url))).toString()).clips;
+const xyz = (x, y, z) => ({ x, y, z });
+function clip(name) {
+  const c = CLIPS.find((x) => x.name === name), data = unpackF32(c.data);
+  const map = { colliders: c.boxes.map((b) => ({ min: xyz(b[0], b[1], b[2]), max: xyz(b[3], b[4], b[5]) })), gaps: null };
+  return { map, S: Array.from({ length: c.n }, (_, i) => ({ s: sampleAt(c, data, i, map), dt: data[i * COLS.length] / 1e6 })) };
+}
+
+function lab(o = {}) {
+  const tricks = createTricks({ document: null, storage: null, muted: () => true, now: () => 0, runs: true });
+  tricks.setActive(true, 'depot');
+  const made = [], heard = {}, saved = [], state = { why: '', open: false };
+  const el = (tag) => { const e = { tagName: tag.toUpperCase(), kids: [], appendChild(k) { this.kids.push(k); }, blur() {} }; made.push(e); return e; };
+  const doc = { createElement: el, head: { appendChild() {} }, body: { appendChild() {}, classList: { contains: () => state.open } } };
+  const l = createTrickLab({
+    document: doc, window: { addEventListener: (k, f) => { heard[k] = f; } }, tricks, ready: () => state.why, load: o.load,
+    info: () => ({ key: 'f.depot.deadbeef.65.acro.p9', core: 'bf' }), date: () => new Date(2026, 11, 23, 18, 5),
+    save: o.save || ((parts, name) => saved.push({ name, lab: JSON.parse(parts.join('')) })),
+  });
+  const press = (key, more = {}) => { let took = false; heard.keydown({ key, preventDefault() { took = true; }, ...more }); return took; };
+  const fly = (name) => { const c = clip(name); tricks.resetDetector(c.S[0].s); for (const { s, dt } of c.S) tricks.step(s, dt); return c; };
+  return { l, tricks, made, heard, saved, state, press, fly, said: () => made.find((e) => e.className === 's').textContent };
+}
+
+test('a rep keeps every sample since the last press, and flies again to the same call', () => {
+  const t = lab();
+  t.l.pick('Matty Flip');
+  const m = t.fly('matty-real');
+  assert.ok(t.press('y'));
+  t.l.pick('Front Flip');
+  const f = t.fly('front-clean');
+  t.press('Y');
+  t.l.save();
+  const { name, lab: file } = t.saved[0];
+  assert.equal(name, 'tricklab-2026-12-23-1805.json');
+  assert.equal(file.kind, LAB_KIND);
+  assert.deepEqual(file.reps.map((r) => [r.trick, r.good, r.n, r.map]), [['Matty Flip', true, m.S.length, 'depot'], ['Front Flip', true, f.S.length, 'depot']]);
+  const back = sampleAt(file.reps[0], unpackF32(file.reps[0].data), 100, m.map);
+  for (const k of ['qx', 'qw', 'ox', 'wx', 'vy', 'throttle', 'armed']) assert.equal(back[k], m.S[100].s[k], k);
+  assert.deepEqual(callsOf(file.reps[0], m.map), ['Matty Flip']);
+  assert.deepEqual(callsOf(file.reps[1], f.map), ['Front Flip']);
+});
+
+test('X keeps the flight as a bad rep that counts for nothing and starts clean; UNDO takes the last press back', () => {
+  const t = lab();
+  t.l.pick('Front Flip');
+  t.fly('back-clean');
+  t.press('x');
+  const f = t.fly('front-clean');
+  t.press('y');
+  assert.deepEqual(t.l.reps().map((r) => [r.good, r.n]), [[false, clip('back-clean').S.length], [true, f.S.length]]);
+  assert.equal(t.l.count('Front Flip'), 1);
+  t.l.undo();
+  assert.equal(t.l.count('Front Flip'), 0);
+  assert.equal(t.l.reps().length, 1);
+});
+
+test('nothing is saved off Acro on the bf core, with nothing flown, or from a menu, a field or a held key', () => {
+  const t = lab();
+  t.press('y');
+  assert.equal(t.said(), 'NOT SAVED: NOTHING FLOWN YET');
+  t.fly('front-clean');
+  t.state.why = 'ACRO ONLY';
+  t.press('y');
+  assert.equal(t.said(), 'NOT SAVED: ACRO ONLY');
+  t.state.why = '';
+  assert.equal(t.press('y', { repeat: true }), false);
+  assert.equal(t.press('y', { target: { tagName: 'INPUT' } }), false);
+  assert.equal(t.l.reps().length, 0);
+  // The trick list closed unchanged keeps the focus: a press counts all the same.
+  assert.ok(t.press('y', { target: t.made.find((e) => e.tagName === 'SELECT') }));
+  t.l.undo();
+  t.fly('front-clean');
+  t.state.open = true;
+  assert.equal(t.press('y'), false);
+  assert.equal(t.l.reps().length, 0);
+});
+
+test('a respawn starts the rep again, a crash is kept in it, and a rep is REP_S at the most', () => {
+  const t = lab(), c = clip('front-clean');
+  t.fly('back-clean');
+  t.tricks.noteReset();
+  t.fly('front-clean');
+  t.tricks.noteCrash();
+  t.tricks.step(c.S[0].s, 0.004);
+  t.press('y');
+  const r = t.l.reps()[0];
+  assert.equal(r.n, c.S.length + 1);
+  assert.deepEqual(r.events.at(-1), { i: c.S.length, f: 'noteCrash', a: [] });
+  for (let i = 0; i < 3 * REP_S * 250 + 7; i++) t.tricks.step(c.S[0].s, 0.004);
+  t.press('y');
+  assert.equal(t.l.reps()[1].n, REP_S * 250);
+});
+
+test('no freestyle run begins, and nothing asks for a landing to start one', () => {
+  const t = lab();
+  assert.equal(t.tricks.runsOff, true);
+  const src = read('sim.html');
+  assert.match(src, /else if\(!tricks\.runsOff&&cs\.armed&&inTheAir\(\)/);
+});
+
+test('the recorder changes no call', () => {
+  const c = clip('matty-real'), plain = createTricks({ document: null, storage: null, muted: () => true, now: () => 0, runs: true }), t = lab();
+  plain.setActive(true, 'depot');
+  for (const x of [plain, t.tricks]) x.resetDetector(c.S[0].s);
+  for (const { s, dt } of c.S) assert.equal(t.tricks.step(s, dt), plain.step(s, dt));
+});
+
+test('a failed save says so and keeps the reps; the page warns before unsaved reps are lost', () => {
+  const t = lab({ save: () => { throw new Error('no'); } });
+  t.fly('front-clean');
+  t.press('y');
+  assert.equal(t.l.save(), false);
+  assert.equal(t.said(), 'SAVE FAILED');
+  assert.equal(t.l.reps().length, 1);
+  let asked = false;
+  t.heard.beforeunload({ preventDefault() { asked = true; } });
+  assert.ok(asked);
+});
+
+test('tricks a crash calls keep each its own direction', () => {
+  const t = lab(), c = clip('back-then-front-stalled');
+  t.tricks.resetDetector(c.S[0].s);
+  for (const { s, dt } of c.S) t.tricks.step(s, dt);
+  t.press('y');
+  const rep = t.l.reps()[0], whole = callsOf(rep, c.map);
+  assert.deepEqual(whole, ['Back Flip', 'Front Flip']);
+  assert.deepEqual(callsOf({ ...rep, events: [...rep.events, { i: rep.n - 1, f: 'noteCrash', a: [] }] }, c.map), whole);
+});
+
+test('the scoreboard: right, wrong as what, missed, and a trick called on another\'s reps', () => {
+  const rep = (trick, calls, good = true) => ({ trick, good, calls });
+  assert.equal(verdict({ trick: 'Roll' }, ['Proximity']), 'missed');
+  const rows = scoreboard([
+    rep('Roll', ['Roll']), rep('Roll', ['Back Flip', 'Roll']), rep('Roll', ['Side Loop']), rep('Roll', []), rep('Roll', ['Roll'], false),
+    rep('Side Loop', ['Side Loop']), rep('New Trick', ['Proximity']),
+  ]);
+  assert.deepEqual(rows[0], { trick: 'Roll', reps: 4, right: 2, wrong: 1, as: { 'Side Loop': 1 }, missed: 1, bad: 1, firedOn: {} });
+  assert.deepEqual(rows[1].firedOn, { Roll: 1 });
+  assert.equal(rows[2].missed, 1);
+});
+
+test('a definition shows when the local file is there; without it, or with a broken one, the name only', async () => {
+  const text = (t) => t.made.find((e) => e.tagName === 'P').textContent, settle = () => new Promise((r) => setTimeout(r, 0));
+  const asked = [], t = lab({ load: (f) => { asked.push(f); return Promise.resolve({ 'Mavvy Roll': 'Our test words.' }); } });
+  await settle();
+  assert.deepEqual(asked, [DEFS_FILE]);
+  t.l.pick('Mavvy Roll');
+  assert.equal(text(t), 'Our test words.');
+  t.l.pick('Whiplash');
+  assert.equal(text(t), '');
+  for (const load of [undefined, () => Promise.resolve(null), () => Promise.reject(new Error('no'))]) {
+    const u = lab({ load });
+    await settle();
+    u.l.pick('Mavvy Roll');
+    assert.equal(text(u), '');
+  }
+});
+
+test('the definitions file stays out of the repo', () => {
+  assert.ok(read('.gitignore').split('\n').includes(DEFS_FILE));
+  assert.ok(!read('scripts/ci/stamp_asset_cache.py').includes(DEFS_FILE));
+});
+
+test('every new trick is in the list, each trick once', () => {
+  for (const k of ['Segmented Flip', 'Segmented Roll', 'Stall Matty Rewind', 'Mavvy Roll', '540 Half Matty', 'Whiplash']) assert.ok(NEW_TRICKS.includes(k) && LAB_TRICKS.includes(k), k);
+  assert.equal(new Set(LAB_TRICKS).size, LAB_TRICKS.length);
+  for (const k of ['Front Flip', 'Back Flip', 'Matty Flip']) assert.ok(LAB_TRICKS.includes(k));
+});
+
+test('the page fetches it only with ?tricklab=1, on Acro and the bf core', () => {
+  const src = read('sim.html');
+  assert.match(src, /if\(new URLSearchParams\(location\.search\)\.get\('tricklab'\)==='1'\)\{\n\s*import\('\.\/sim-trick-lab\.js\?v=[0-9a-f]{12}'\)/);
+  assert.equal((src.match(/sim-trick-lab\.js\?v=/g) || []).length, 1);
+  assert.match(src, /core\.kind!=='bf'\?[^:]*:threeD\|\|fsMode\(\)!=='acro'\|\|camMode\(\)==='horizon'\?'ACRO ONLY'/);
+  assert.match(read('scripts/ci/stamp_asset_cache.py'), /"sim-trick-lab\.js",/);
+});

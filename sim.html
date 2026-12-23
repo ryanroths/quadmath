@@ -5491,7 +5491,7 @@ function fsRunTick(ms){
     // at its top, a rest on the deck) is spent, and the next run waits for the
     // one after it.
     fsRun.landed=false;
-  }else if(cs.armed&&inTheAir()&&!threeD&&!replayOn&&!builderOn&&(fsMode()!=='angle'||core.kind==='bf')){
+  }else if(!tricks.runsOff&&cs.armed&&inTheAir()&&!threeD&&!replayOn&&!builderOn&&(fsMode()!=='angle'||core.kind==='bf')){
     // An Angle run flies the Angle line, on the bf core only (rulings
     // 2026-12-10, R5): on the js core (the 85, or before Betaflight loads)
     // none begins, and nothing says land to start one. Its tricks keep the
@@ -14575,13 +14575,24 @@ try{
 function loadTrickLog(){
   if(trickLogAsked||!tricks||!tricks.debugOn())return;
   trickLogAsked=true;
-  import('./sim-trick-log.js?v=eaf864d8125f').then((m)=>{
+  import('./sim-trick-log.js?v=01061e25f3e6').then((m)=>{
     window._trickLog=m.createTrickLog({document,tricks,
       save:(text,name)=>downloadBlob(new Blob([text],{type:'application/json'}),name),
       info:()=>({phys:PHYS_VER,core:core.kind,quad:droneType})});
   }).catch((e)=>{trickLogAsked=false;console.warn('trick log: failed to load',e);});
 }
 loadTrickLog();
+// ?tricklab=1: labelled reps of one trick saved to a file (sim-trick-lab.js),
+// Acro on the bf core. Without the flag the file is never fetched.
+if(new URLSearchParams(location.search).get('tricklab')==='1'){
+  import('./sim-trick-lab.js?v=7d66faf806b0').then((m)=>{
+    window._trickLab=m.createTrickLab({document,window,tricks,
+      save:(parts,name)=>downloadBlob(new Blob(parts,{type:'application/json'}),name),
+      ready:()=>core.kind!=='bf'?'BETAFLIGHT CORE ONLY':threeD||fsMode()!=='acro'||camMode()==='horizon'?'ACRO ONLY':replayOn||builderOn||!trickSampling()?'FREESTYLE ONLY':'',
+      load:(file)=>fetch('./'+file).then((r)=>r.ok?r.json():null),
+      info:()=>({key:fsKey('acro'),phys:PHYS_VER,core:core.kind,quad:droneType})});
+  }).catch((e)=>console.warn('trick lab: failed to load',e));
+}
 const tricksCbBoot=document.getElementById('cbTricksHud');
 if(tricksCbBoot)tricksCbBoot.checked=tricks.hudOn();
 const trickDbgBoot=document.getElementById('cbTrickDebug');

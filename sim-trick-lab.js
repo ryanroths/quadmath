@@ -1,0 +1,186 @@
+// Trick Lab: labelled reps of one trick, for writing its rule from.
+//
+// Fetched only with ?tricklab=1. Pick a trick, fly it, press Y for a good rep
+// or X for a bad one. A rep is the flight since the last press or the last
+// respawn, REP_S at the most: every sample the detector is given, as the trick
+// log keeps it (sim-trick-log.js), with the trick's name on it. One button
+// saves the sitting's reps to one file. Acro on the bf core only.
+//
+// A recorder: every call and its score stay as they are. Only the freestyle
+// run is off (runsOff, read by the page's fsRunTick), so a sitting reaches no
+// run best, medal or board.
+// tools/replay_trick_lab.mjs flies the file through the detector.
+import { COLS, packF32, writeRow } from './sim-trick-log.js?v=01061e25f3e6';
+import { TRICK_LIST } from './sim-tricks.js?v=966a57ec07a5';
+
+export const LAB_KIND = 'quadmath-trick-lab';
+export const LAB_V = 1;
+export const REP_TARGET = 5;
+export const REP_S = 20;
+const N = COLS.length;
+const CAP = 5000;       // samples in REP_S, at 4 ms
+const MIN = 125;        // half a second: less is a stray press
+
+// Tricks with no detector yet, by the name their detector will call them. Names
+// and our own words only: the source's definitions are not ours to publish, so
+// they live in an untracked file on the pilot's computer (DEFS_FILE).
+export const NEW_TRICKS = Object.freeze([
+  'Segmented Flip',     // a flip held still part way round
+  'Segmented Roll',     // a roll held still part way round
+  'Stall Matty Rewind', // a front flip held still above an object, out backwards under it
+  'Mavvy Roll',         // a Maverick Loop with a full roll at its top
+  '540 Half Matty',     // one and a half rolls, then out backwards as from a Matty
+  'Whiplash',           // a turn back at an object, rolling and pitching to level, eyes on it
+]);
+// Every trick to pick from: the new ones, then the detector's.
+export const LAB_TRICKS = Object.freeze([...new Set([
+  ...NEW_TRICKS,
+  ...TRICK_LIST.flatMap((t) => (t.id === 'flip' ? ['Front Flip', 'Back Flip'] : [t.name])),
+])]);
+// { trick name: definition }, gitignored. Without it only the names show.
+export const DEFS_FILE = 'trick-lab-definitions.local.json';
+
+const CSS = '#trickLab{position:fixed;right:16px;top:120px;z-index:6;width:270px;padding:10px 12px;border-radius:8px;color:#fff;'
+  + 'background:rgba(8,6,18,.72);font-family:\'JetBrains Mono\',ui-monospace,monospace;font-size:12px;line-height:1.4}'
+  + '#trickLab select,#trickLab button{font:inherit;color:#fff;background:#1b1730;border:1px solid #4a4370;border-radius:5px;padding:5px 8px}'
+  + '#trickLab select{width:100%}'
+  + '#trickLab .n{font-size:20px;color:#00f0ff}'
+  + '#trickLab .s{min-height:17px;color:#ffd166}'
+  + 'body.menu-open #trickLab,body.builder-on #trickLab,body:has(#panel.open) #trickLab{display:none}';
+
+// createTrickLab({ document, window, tricks, save(parts, name), ready(), info(), date(), load(file) }).
+// load: a promise of DEFS_FILE's object; it may fail.
+// ready: '' while a rep can be flown, else what is in the way. info: the
+// flight's key, core, quad and physics version.
+export function createTrickLab(opts) {
+  const { document: doc, window: win, tricks, save, ready } = opts;
+  const info = opts.info || (() => ({}));
+  const date = opts.date || (() => new Date());
+  const buf = new Float32Array(CAP * 2 * N);
+  let n = 0, events = [], map = '', ws = 0, frameW = 0;
+  let reps = [], unsaved = false, trick = LAB_TRICKS[0], defs = {};
+  const ui = {};
+
+  function clear() { n = 0; events = []; }
+  function row(s, dt) {
+    if (ready() || !s) { clear(); return; }
+    if (tricks.mapId() !== map) { clear(); map = tricks.mapId(); }
+    if (n >= CAP * 2) {
+      buf.copyWithin(0, CAP * N, n * N);
+      n = CAP;
+      events = events.filter((e) => e.i >= CAP).map((e) => ({ ...e, i: e.i - CAP }));
+    }
+    writeRow(buf, n * N, s, dt);
+    ws = s.ws; frameW = s.frameW;
+    n++;
+  }
+
+  const count = (name) => reps.reduce((a, r) => a + (r.good && r.trick === name ? 1 : 0), 0);
+  function paint(said) {
+    if (!ui.box) return;
+    ui.text.textContent = typeof defs[trick] === 'string' ? defs[trick] : '';
+    ui.count.textContent = count(trick) + ' / ' + REP_TARGET;
+    ui.save.textContent = 'SAVE ALL (' + reps.length + ')';
+    if (said !== undefined) ui.said.textContent = said;
+  }
+  function pick(name) {
+    if (!LAB_TRICKS.includes(name)) return;
+    trick = name;
+    clear();
+    paint('');
+  }
+
+  // A press: the flight since the last one becomes a rep.
+  function mark(good) {
+    const why = ready();
+    if (why) { paint('NOT SAVED: ' + why); return false; }
+    const from = Math.max(0, n - CAP), len = n - from;
+    if (len < MIN) { paint('NOT SAVED: NOTHING FLOWN YET'); return false; }
+    reps.push({
+      trick, good: !!good, at: date().toISOString(), map, mode: 'acro', ws, frameW, ...info(), cols: COLS, n: len,
+      events: [{ i: 0, f: 'resetDetector', s: true }, ...events.filter((e) => e.i > from).map((e) => ({ ...e, i: e.i - from }))],
+      data: packF32(buf.subarray(from * N, n * N)),
+    });
+    unsaved = true;
+    clear();
+    paint((good ? 'GOOD REP, ' : 'BAD REP, ') + (len * 0.004).toFixed(1) + ' S');
+    return true;
+  }
+  function undo() {
+    const r = reps.pop();
+    paint(r ? 'TOOK BACK: ' + (r.good ? 'GOOD ' : 'BAD ') + r.trick.toUpperCase() : 'NOTHING TO TAKE BACK');
+  }
+  function fileName() {
+    const two = (v) => String(v).padStart(2, '0'), d = date();
+    return 'tricklab-' + d.getFullYear() + '-' + two(d.getMonth() + 1) + '-' + two(d.getDate()) + '-' + two(d.getHours()) + two(d.getMinutes()) + '.json';
+  }
+  // The file in parts, a rep each: a long sitting is tens of megabytes.
+  function parts() {
+    const head = JSON.stringify({ kind: LAB_KIND, v: LAB_V, at: date().toISOString() }).slice(0, -1) + ',"reps":[';
+    return [head, ...reps.map((r, i) => (i ? ',' : '') + JSON.stringify(r)), ']}'];
+  }
+  function saveAll() {
+    if (!reps.length) { paint('NO REPS YET'); return false; }
+    try { save(parts(), fileName()); } catch (e) { paint('SAVE FAILED'); return false; }
+    unsaved = false;
+    paint('SAVED ' + reps.length + ' REPS');
+    return true;
+  }
+
+  // Round the tricks object's own methods: what they do and return is theirs.
+  // A fault in the recorder never reaches the flight.
+  const safe = (f) => { try { f(); } catch (e) { /* the flight goes on */ } };
+  for (const f of ['noteCrash', 'noteDisarm', 'resetDetector', 'noteReset']) {
+    const was = tricks[f];
+    tricks[f] = function (...a) {
+      safe(() => { if (f === 'noteReset') clear(); else events.push(f === 'resetDetector' ? { i: n, f, s: !!a[0] } : { i: n, f, a }); });
+      return was.apply(tricks, a);
+    };
+  }
+  if (tricks.runState() === 'running') tricks.voidRun('lab');
+  tricks.runsOff = true;
+  const setNoRun = tricks.setNoRun;
+  tricks.setNoRun = () => setNoRun.call(tricks, '');
+  const step = tricks.step;
+  tricks.step = function (s, dt) {
+    safe(() => row(s, dt));
+    return step.call(tricks, s, dt);
+  };
+
+  function onKey(e) {
+    const k = String(e.key).toLowerCase();
+    if ((k !== 'y' && k !== 'x') || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+    // The lab's own list keeps the focus when it is closed unchanged.
+    if (e.target && e.target !== ui.pick && /^(SELECT|INPUT|TEXTAREA)$/.test(e.target.tagName)) return;
+    if (doc.body.classList.contains('menu-open')) return;
+    e.preventDefault();
+    mark(k === 'y');
+  }
+  function el(tag, cls, text) {
+    const e = doc.createElement(tag);
+    e.className = cls || '';
+    e.textContent = text || '';
+    return e;
+  }
+  // A focused button would take the next Space (the arm key) as a click.
+  const button = (text, f) => { const b = el('button', '', text); b.type = 'button'; b.onclick = () => { f(); b.blur(); }; return b; };
+  function build() {
+    const st = el('style', '', CSS);
+    doc.head.appendChild(st);
+    ui.box = el('div'); ui.box.id = 'trickLab';
+    ui.pick = el('select');
+    for (const t of LAB_TRICKS) { const o = el('option', '', t); o.value = t; ui.pick.appendChild(o); }
+    ui.pick.onchange = () => { pick(ui.pick.value); ui.pick.blur(); };
+    ui.text = el('p'); ui.count = el('div', 'n'); ui.said = el('div', 's');
+    ui.save = button('', saveAll);
+    for (const e of [ui.pick, ui.text, ui.count, el('div', '', 'Y good rep · X bad rep, or start clean'), ui.said, ui.save, button('UNDO', undo)]) ui.box.appendChild(e);
+    doc.body.appendChild(ui.box);
+    win.addEventListener('keydown', onKey);
+    win.addEventListener('beforeunload', (e) => { if (unsaved && reps.length) { e.preventDefault(); e.returnValue = ''; } });
+    paint('');
+  }
+  build();
+  if (opts.load) Promise.resolve(opts.load(DEFS_FILE)).then((d) => { defs = d || {}; paint(); }).catch(() => { /* names only */ });
+
+  return { mark, pick, undo, save: saveAll, count, reps: () => reps, samples: () => n, trick: () => trick };
+}

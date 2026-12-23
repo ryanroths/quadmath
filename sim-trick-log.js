@@ -43,6 +43,14 @@ export function unpackF32(s) {
   return a;
 }
 
+// A sample the detector was given, into row k (an index into buf).
+export function writeRow(buf, k, s, dt) {
+  buf[k] = Math.round(dt * 1e6);
+  for (let c = 1; c < N; c++) buf[k + c] = +s[COLS[c]];
+  buf[k + 19] = s.armed ? 1 : 0;
+  buf[k + 20] = s.contactFlags == null ? NaN : +s.contactFlags;
+}
+
 // Row i of a log as the sample the detector takes. m: { colliders, gaps },
 // the map's (null: open air).
 export function sampleAt(log, data, i, m) {
@@ -115,10 +123,7 @@ export function createTrickLog(opts) {
     if (tricks.runState() !== 'running') trim();
     if (n >= CAP) { over = true; return; }
     const k = n * N;
-    buf[k] = Math.round(dt * 1e6);
-    for (let c = 1; c < N; c++) buf[k + c] = +s[COLS[c]];
-    buf[k + 19] = s.armed ? 1 : 0;
-    buf[k + 20] = s.contactFlags == null ? NaN : +s.contactFlags;
+    writeRow(buf, k, s, dt);
     ws = s.ws; frameW = s.frameW;
     n++;
   }

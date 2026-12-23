@@ -33,3 +33,6 @@ workers/**/.wrangler/
 .wrangler
 .dev.vars*
 !.dev.vars.example
+
+# Trick Lab: the source's trick definitions, on this computer only.
+trick-lab-definitions.local.json
