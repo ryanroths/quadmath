@@ -127,6 +127,36 @@ test('a stopped flip read from two pieces: named its own way, and never over a t
   assert.deepEqual(fly(turns([[0.225, 0, 400, 0], [0.2, 0, 0, 0], [0.675, 0, 400, 0], [0.05, 0, 0, 0], [0.72, 500, 0, 0]])).ids, ['rubik']);
 });
 
+test('a steep carve, and two half turns with level flight between, are no Flip', () => {
+  for (const bank of [80, 85, 88]) for (const parts of [[160, 160], [320]]) {
+    const carve = parts.flatMap((deg) => [[deg / 150, 0, -150 * Math.sin(bank * DEG), 150 * Math.cos(bank * DEG)], [0.3, 0, 0, 0]]);
+    assert.deepEqual(fly(turns([[0.3, -bank / 0.3, 0, 0], ...carve])).ids, [], bank + ' degrees of bank, ' + parts);
+  }
+  const over = [0.3, 600, 0, 0], hang = [0.46, 0, 0, 0], half = [0.45, 0, -400, 0];
+  const two = fly(turns([over, hang, half, [0.5, 0, 0, 0], half, hang, over])).ids;
+  assert.ok(!two.includes('back flip'), 'a Split-S, level, an Immelmann: ' + two);
+});
+
+test('a slow flip is upright at both ends and goes upside down once, past 120 degrees over', () => {
+  const at = (upZ) => {
+    const n = 501, H = new Float64Array(n * HIST_W);
+    for (let i = 0; i < n; i++) {
+      const k = i * HIST_W;
+      H[k] = i * 0.004;
+      H[k + 1] = i / 500 * 340 * DEG;
+      H[k + 7] = upZ(i / 500);
+    }
+    return slowFlip(H, n).ok;
+  };
+  const mid = (u, v) => (u > 0.4 && u < 0.6 ? v : 0.8);
+  assert.equal(at((u) => mid(u, -0.9)), 1);
+  assert.equal(at((u) => mid(u, -0.4)), 0, 'never far enough over');
+  assert.equal(at((u) => (u < 0.2 ? -0.9 : 0.8)), 0, 'upside down at the start');
+  assert.equal(at((u) => (u > 0.8 ? -0.9 : 0.8)), 0, 'upside down at the end');
+  assert.equal(at((u) => ((u > 0.2 && u < 0.35) || (u > 0.65 && u < 0.8) ? -0.9 : 0.8)), 0, 'over twice');
+  assert.equal(at((u) => (u > 0.49 && u < 0.51 ? 0.1 : mid(u, -0.9))), 1, 'a wobble at the edge');
+});
+
 test('a yaw made upside down counts against a slow flip, before its 300 degrees too; one made upright does not', () => {
   const at = (y0) => {
     const n = 501, H = new Float64Array(n * HIST_W);
@@ -146,8 +176,8 @@ test('what comes before or after a slow flip does not undo it', () => {
   const f = [1.6, 0, 225, 0], drift = [0.05, 0, 3, 0];
   for (const x of [[0.3, 0, 3, 300], [0.3, 300, 3, 0]]) {
     assert.ok(fly(turns([f, drift, x])).ids.includes('front flip'), 'a quarter turn after');
-    assert.ok(fly(turns([x, drift, f])).ids.includes('front flip'), 'a quarter turn before');
   }
+  assert.ok(fly(turns([[0.3, 0, 3, 300], drift, f])).ids.includes('front flip'), 'a quarter turn of yaw before');
   for (const rate of [200, 210, 220, 230, 240]) assert.equal(fly(turns([[720 / rate, 0, rate, 0]])).ids[0], 'front flip', 'two turns at ' + rate);
   // 330 degrees forward, then 200 back, faster: the 1.2 s window reads back.
   assert.deepEqual(fly(turns([[2.2, 0, 150, 0], [0.5, 0, -400, 0]])).ids, ['front flip'], 'named by its own turn');

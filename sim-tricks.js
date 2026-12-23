@@ -1654,13 +1654,17 @@ export function slowFlip(H, n, dq) {
 // Rows a..b of a history, the pitch turning sg's way, against SLOW_FLIP. The
 // limits hold on to where the quad is upright at both ends: what is done while
 // still upside down is in the stall, whatever the pitch has turned (the
-// owner's Barani shape at Depot 19.2 s: 300 degrees, then the yaw).
+// owner's Barani shape at Depot 19.2 s: 300 degrees, then the yaw). It goes
+// upside down once, past 120 degrees over (a carve pulled in a steep bank
+// never does), and is upright at both ends: two half turns with level flight
+// between them, or a roll onto its back and a pull out of it, are not a Flip.
 function slowTurn(H, n, a, b, sg) {
   const W = HIST_W, S = SLOW_FLIP;
   const o = { turn: sg * (H[b * W + 1] - H[a * W + 1]), dir: sg, t: H[b * W] - H[a * W], inv: 0, roll: 0, yaw: 0, back: 0, ok: 0 };
   while (a > 0 && H[a * W + 7] < 0) a--;
   while (b < n - 1 && H[b * W + 7] < 0) b++;
   let top = -Infinity, r0 = Infinity, r1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+  let low = 1, was = 0, again = 0;
   for (let r = a; r <= b; r++) {
     const i = r * W, p = sg * H[i + 1], ro = H[i + 2], ya = H[i + 14];
     if (p > top) top = p; else if (top - p > o.back) o.back = top - p;
@@ -1668,10 +1672,15 @@ function slowTurn(H, n, a, b, sg) {
     if (ro > r1) r1 = ro;
     if (ya < y0) y0 = ya;
     if (ya > y1) y1 = ya;
-    if (r > a && H[i + 7] < 0) o.inv += H[i] - H[i - W];
+    const uz = H[i + 7];
+    if (r > a && uz < 0) o.inv += H[i] - H[i - W];
+    if (uz < low) low = uz;
+    // Upright again after upside down (0.5: a wobble at the edge is not), then over again.
+    if (uz < 0) { if (was === 2) again = 1; was = 1; } else if (uz > 0.5 && was === 1) was = 2;
   }
+  const whole = H[a * W + 7] >= 0 && H[b * W + 7] >= 0 && low < -0.5 && !again;
   o.roll = r1 - r0; o.yaw = y1 - y0;
-  o.ok = o.turn >= 5.236 && o.inv <= S.invMaxS && o.roll <= S.side && o.yaw <= S.side && o.back <= S.back ? 1 : 0;
+  o.ok = whole && o.turn >= 5.236 && o.inv <= S.invMaxS && o.roll <= S.side && o.yaw <= S.side && o.back <= S.back ? 1 : 0;
   return o;
 }
 
@@ -1680,12 +1689,10 @@ function slowTurn(H, n, a, b, sg) {
 function stalledFlip(d) {
   const S = d.chainSegs;
   if (!d.acro || S.length < 2) return null;
-  for (let k = S.length - 2; k >= 0; k--) {
-    const a = S[k].row, n = d.chainN - a;
-    const o = slowFlip(d.chain.subarray(a * HIST_W, d.chainN * HIST_W), n, null);
-    if (o.ok) return { id: 'flip', score: 1, k, segs: S.length - k, t: d.chain[(d.chainN - 1) * HIST_W] - d.chain[a * HIST_W], ms: null, gapBack: 0, dir: o.dir, turn: o.turn };
-  }
-  return null;
+  const a = S[0].row;
+  const o = slowFlip(d.chain.subarray(a * HIST_W, d.chainN * HIST_W), d.chainN - a, null);
+  if (!o.ok) return null;
+  return { id: 'flip', score: 1, k: 0, segs: S.length, t: d.chain[(d.chainN - 1) * HIST_W] - d.chain[a * HIST_W], ms: null, gapBack: 0, dir: o.dir, turn: o.turn };
 }
 
 // ---- Compound tricks across segments ----
@@ -3750,7 +3757,7 @@ function finishCradle(d) {
 // segment it closed (closed: its seq, 0 none). A trick held for
 // the loop is replaced by it, but one begun after U2 (Acro) and a Half Mavvy, which holds a Maverick's
 // loop and more: that stands, and the Maverick is not called.
-function finishLoop(d) {
+function finishLoop(d, last) {
   const v = d.lg.last;
   d.lastCradleSeg = 0;
   d.lastLoopSeg = 0;
@@ -3781,9 +3788,11 @@ function finishLoop(d) {
     d.lastLoops = id === 'powerloop' ? Math.max(1, (v && v.loops) || 1) : 0;
     d.lastPole = 0; d.lastObj = 0; d.lastSloppy = 0; d.lastBump = 0;
     d.lastGapBack = id === 'maverick' && v ? loopGapBack(d, v) : 0;
-    // Acro: a trick begun after the pass back under is not the loop's. It
-    // stays held, and is called next.
-    const own = d.acro && h && v && h.from >= v.t2 - 1e-6;
+    // Acro: a trick begun after the pass back under is not the loop's: it is
+    // called next. Unless another loop or a Cradle is half flown by now (it may
+    // be that one's turning), but for a crash and the like (last), when that
+    // one will not be called.
+    const own = d.acro && h && v && h.from >= v.t2 - 1e-6 && (last || !(cradleHolds(d.cg) || loopHolds(d.lg)));
     d.lastLoopRepl = h && !own ? h.id : '';
     if (!own) d.held = null;
   }
@@ -3791,6 +3800,8 @@ function finishLoop(d) {
   if (d.lastLoopSeg) { try { d.recJson = encodeRecJson(d); } catch (e) { d.recJson = ''; } }
   if (d.lastLoopSeg) resetFeat(d.feat);
   d.chainOn = 0;
+  // Acro: a segment flying on past the call is not merged with the loop paid.
+  if (d.acro) d.chainSegs = d.live ? d.chainSegs.slice(-1) : [];
   lockOut(d);
   d.hangGot = 1;
   d.hangT = 0;
@@ -3859,7 +3870,7 @@ export function takeWaiting(d) {
   if (!pendingCalls(d)) return null;
   flushCalls(d);
   let id;
-  if (d.lg.queue.length) { d.lg.last = d.lg.queue.shift().v; id = finishLoop(d); }
+  if (d.lg.queue.length) { d.lg.last = d.lg.queue.shift().v; id = finishLoop(d, 1); }
   else { id = releaseHeld(d); }
   d.callAt = d.hitAt >= 0 ? d.hitAt : d.clock;
   return id;
@@ -4031,11 +4042,15 @@ export function stepDetector(d, sample, dt) {
   // given up (what it turned is being paid as the held trick).
   if (d.acro && d.held && d.clock - d.held.at >= HOLD_ACRO_S && loopHalf(d.lg)) loopDrop(d.lg, 'waited ' + HOLD_ACRO_S + ' s');
   const holding = cradleHolds(d.cg) || loopHolds(d.lg);
-  if (hit && hit !== 'cradle' && !loopUsed && !d.held && holding) {
+  const from = d.clock - Math.max(d.lastFeat.dur, d.lastMerge ? d.lastMerge.t : 0);
+  // Acro: a Roll or a Yaw Spin begun after a Powerloop's pass back under is no
+  // loop's turning, not the next one's either: called at once.
+  const free = d.acro && (hit === 'roll' || hit === 'yawspin') && d.lg.pend && from >= d.lg.pend.tU2 - 1e-6 && !cradleHolds(d.cg);
+  if (hit && hit !== 'cradle' && !loopUsed && !d.held && holding && !free) {
     d.held = {
       id: hit, why: d.lastWhy, dir: d.lastDir, loops: d.lastLoops, pole: d.lastPole, obj: d.lastObj, gapBack: d.lastGapBack,
       sloppy: d.lastSloppy, bump: d.lastBump, merge: d.lastMerge, cont: d.lastCont, at: d.clock,
-      from: d.clock - Math.max(d.lastFeat.dur, d.lastMerge ? d.lastMerge.t : 0),
+      from,
     };
     hit = null;
   } else if (!hit && d.held && !holding) hit = releaseHeld(d);

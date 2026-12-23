@@ -2212,12 +2212,80 @@ test('a Roll flown after a Powerloop, while that waits for its next loop, is pai
   };
   const both = scoreTrick('powerloop', 0, 1, 1, { streak: 1 }) + scoreTrick('roll', 0, 1, 1, { streak: 1 });
   const air = flown('acro', '');
-  assert.deepEqual(air.calls, ['powerloop', 'roll']);
+  assert.deepEqual(air.calls, ['roll', 'powerloop']);
   assert.ok(air.score >= both, 'both paid: ' + air.score);
   const crash = flown('acro', 'crash');
   assert.equal(crash.score, air.score, 'a crash pays the same two');
-  assert.deepEqual(crash.log.filter((c) => c.ev).map((c) => c.ev), ['powerloop+roll']);
+  assert.deepEqual(crash.log.filter((c) => c.ev).map((c) => c.ev), ['roll', 'powerloop']);
   assert.deepEqual(flown('angle', '').calls, ['powerloop'], 'Angle, as it was');
+});
+
+// A path of parts on the city's Acro board (angle: Angle's), 4 ms steps, round
+// a bar 1.5 m over the entry: { s, deg: [roll, pitch, yaw] over it, loop } or
+// level at v m/s. The calls, in order.
+function partsRun(parts, mode = 'acro', crash = false) {
+  const tr = createTricks({ document: null, storage: memStore(), muted: () => true, now: () => 1 });
+  tr.setActive(true, 'city');
+  assert.equal(tr.beginRun('f.city.0a0b0c0d.65.' + mode + '.p9' + (mode === 'acro' ? '.a2' : '.s1'), { core: 'bf' }), true);
+  const colliders = barAt(-0.15, 0.45, 6.5, 6.8), dt = 0.004, calls = [];
+  let q = { x: 0, y: 0, z: 0, w: 1 }, px = -1.5, pz = 5;
+  for (const g of [{ s: 0.5, v: 3 }, ...parts, { s: crash ? 0.25 : 3, v: 2 }]) {
+    const n = Math.round(g.s / dt), x0 = px, z0 = pz, w = (g.deg || [0, 0, 0]).map((a) => a * Math.PI / 180 / g.s);
+    const a = Math.hypot(...w) * dt / 2, k = a ? Math.sin(a) / (2 * a) * dt : 0, e = { x: w[0] * k, y: w[1] * k, z: w[2] * k, w: Math.cos(a) };
+    for (let i = 1; i <= n; i++) {
+      q = {
+        x: q.w * e.x + q.x * e.w + q.y * e.z - q.z * e.y, y: q.w * e.y - q.x * e.z + q.y * e.w + q.z * e.x,
+        z: q.w * e.z + q.x * e.y - q.y * e.x + q.z * e.w, w: q.w * e.w - q.x * e.x - q.y * e.y - q.z * e.z,
+      };
+      const u = TAU * (g.part || 1) * i / n, x = g.loop ? x0 + 1.8 * Math.sin(u) : x0 + g.v * i * dt, z = g.loop ? z0 + 1.8 - 1.8 * Math.cos(u) : z0;
+      const vx = (x - px) / dt, vz = (z - pz) / dt;
+      px = x; pz = z;
+      const ev = tr.step({
+        qx: q.x, qy: q.y, qz: q.z, qw: q.w, ox: w[0], oy: w[1], oz: w[2], wx: x * WS, wy: z * WS, wz: 0, alt: z,
+        speed: Math.hypot(vx, vz), vx, vy: 0, vz, clearance: 2, throttle: 0.6, armed: true, ws: WS, colliders,
+      }, dt);
+      if (TRICK_BY_ID[ev]) calls.push(ev);
+    }
+  }
+  if (crash) tr.noteCrash();
+  tr.endRun('end');
+  return { calls, score: tr.runResult().score };
+}
+const loopPart = (s, deg = 360) => ({ s, deg: [0, -deg, 0], loop: 1 }), level = (s, deg, v = 1) => ({ s, deg, v });
+
+test('a Powerloop\'s turning is paid once: a slow way out of it is no Flip', () => {
+  for (const deg of [288, 295, 300]) for (const s of [0.8, 1.2, 1.8]) {
+    for (const out of [level(1.9, [0, deg - 360, 110], 2), level(1.9, [0, -120, 0], 2)]) {
+      assert.deepEqual(partsRun([loopPart(s, deg), level(0.2), out]).calls, ['powerloop'], deg + ' degrees in ' + s + ' s');
+    }
+  }
+});
+
+test('a Flip flown after a Powerloop that waits is paid after it, in flight or at a crash; with the next loop half flown it may be that one\'s, and is not', () => {
+  const flip = level(0.6, [0, 360, 0], 0.2), one = [loopPart(2.8), level(0.3, null, 0.2), flip];
+  const air = partsRun(one);
+  assert.deepEqual(air.calls, ['powerloop', 'flip']);
+  assert.deepEqual(partsRun(one, 'angle').calls, ['powerloop'], 'Angle, as it was');
+  assert.equal(partsRun(one, 'acro', true).score, air.score, 'a crash pays the same two');
+  const quick = [loopPart(2.8), level(0.2, null, 0.2), level(0.5, [0, 360, 0], 0.2), level(0.2, null, 0.2)];
+  const into = { s: 0.35, deg: [0, -126, 0], loop: 1, part: 0.35 };
+  assert.equal(partsRun([...quick, into], 'acro', true).score, air.score, 'a crash on the way up the next loop: that one is lost, the Flip is not');
+  assert.equal(partsRun([loopPart(2.8)], 'acro', true).score, partsRun([loopPart(2.8)]).score);
+  assert.deepEqual(partsRun([...one, level(0.6, null, 0.2), loopPart(1)]).calls, ['powerloop', 'flip', 'powerloop'], 'called before the next loop is');
+  for (const gap of [0.3, 0.5]) assert.deepEqual(partsRun([...one, level(gap, null, 0.2), loopPart(1)]).calls, ['powerloop', 'powerloop'], gap + ' s');
+});
+
+test('a Roll or a Yaw Spin between two Powerloops is paid, and each loop once', () => {
+  for (const [id, deg] of [['roll', [360, 0, 0]], ['yawspin', [0, 0, 360]]]) for (const gap of [0.2, 0.7, 0.8]) for (const s of [0.8, 1]) {
+    const run = partsRun([loopPart(2.8), level(0.2, null, 0.2), level(0.3, deg, 0.2), level(gap, null, 0.2), loopPart(s)]);
+    const n = run.calls.filter((c) => c === 'powerloop').length;
+    assert.deepEqual([...new Set(run.calls)].sort(), ['powerloop', id].sort(), id + ', ' + gap + ' s, loop ' + s + ' s: ' + run.calls);
+    assert.equal(run.calls.filter((c) => c === id).length, 1);
+    assert.ok(n === 1 || n === 2, n + ' calls');
+    const bare = partsRun([loopPart(2.8), level(0.5 + gap, null, 0.2), loopPart(s)]);
+    assert.ok(run.score > bare.score, 'more than the two loops alone: ' + run.score + ' ' + bare.score);
+    assert.deepEqual(run.calls.filter((c) => c === 'powerloop'), bare.calls, 'the loops as without it');
+  }
 });
 
 test('the run\'s time: a Powerloop flown before it, waiting for its next loop, is called at the time and scores in the run; one flown after it is called, scores nothing', () => {

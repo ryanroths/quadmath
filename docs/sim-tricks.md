@@ -135,13 +135,16 @@ Mavvy's after its roll, 0.3).
   back by more than 30°, **upside down (up-Z below 0) for 1.2 s of it at the
   most**, the roll and the yaw each within 60°, from upright to upright: what
   is flown before the flip or after it does not count against it, what is
-  flown while still upside down does. The 1.2 s is the
+  flown while still upside down does. It goes upside down once, past 120° over
+  (up-Z under -0.5), and is upright at both ends: a carve in a steep bank, or
+  two half turns with level flight between them, is no Flip. The 1.2 s is the
   stall's cap: the owner's longest was 1.08 s (2026-12-23), and it is the
   whole time a Flip has in its own window. Past it (half a flip, a flight
   upside down, the other half) it pays nothing. A flip that stops dead on the
   way round ends the maneuver there (0.16 s, upside down 0.42 s); the two
   pieces are read together (`stalledFlip`, over the merge's chain) by the same
-  limits, so creeping over or stopped, the cap is the same. A roll or a yaw spin
+  limits, so creeping over or stopped, the cap is the same (stopped while still
+  upright it has 0.96 s, the merge's pause). A roll or a yaw spin
   in the stall is not a stalled Flip.
 - A loop of pitch is a Powerloop only round an object (the loop gate,
   below). In open air it is a Flip when it turns 300° inside 1.2 s, and on
