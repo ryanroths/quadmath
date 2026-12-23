@@ -98,6 +98,16 @@ export const SLOW_FLIP = Object.freeze({ winS: 2.5, invMaxS: 1.2, side: 1.047, b
 export const MATTY = Object.freeze({
   lo: 4.363, hi: 7.854, lead: 1.5, begun: 0.785, late: 0.5, slack: 0.175, maxS: 3, side: 1.047, reach: 6, up: 0.342, fwd: 0.5,
 });
+// The Half Matty on Acro (halfMattyRoll; the owner's correction of 2026-12-23,
+// from four flown that day): right side up (up), half a roll to upside down, roll (from where the
+// roll began: the end of a longer roll is not one), then half a flip forwards,
+// pitch, at any speed, and out backwards under an object, as a Matty's pass
+// (MATTY up, reach). cross: the pitch in the roll; side: the roll and the yaw
+// after it, each at most. maxS: from the roll's start to the pass. The four
+// rolled 158-196 degrees and had pitched 137-205 forwards at the pass.
+export const HALF_MATTY = Object.freeze({
+  rollLo: 2.356, rollHi: 3.927, lo: 2.356, hi: 4.363, cross: 0.785, side: 1.047, maxS: 4, still: 1.5, up: 0.5,
+});
 // Each segment's history, one row of HIST_W per step, for the windows and
 // the phase matcher: t, pitch, roll, the yaw about the vertical (vyaw,
 // below), the horizontal position in metres (x, z), the altitude (m), up-Z,
@@ -1837,13 +1847,38 @@ function fullTurns(H, n, col, sg, win, ok) {
 // The flips and rolls in a history, in the order they were done:
 // [{ id, dir, a, b, turn }]. A flip: 300 degrees inside FLIP_WIN_S, or a slow
 // one (slowTurn). A roll: its fastest 300 degrees at ROLL_RATE or more, so a
-// soft finish does not slow it. Each is upright at both ends, with JOIN.side
+// soft finish does not slow it, or one that flies a loop (LOOP_ROLL). Each is upright at both ends, with JOIN.side
 // or less of roll or pitch and of yaw in it that is no part of the trick next
 // to it, and JOIN.over or less of the next one's in its 300; what is flown before and after it counts neither for nor against it.
 // Two that share more than half the shorter one's time are one turn, the first.
 // The same trick the same way again with nothing between is not another one.
 export const JOIN = Object.freeze({ side: 2.1, over: 2.62, share: 0.5, rate: 1.5 });
 const ROLL_RATE = 4.363;
+// A roll that flies a loop round nothing (Acro; the owner's ruling: a Side
+// Loop's shape with no object in it is a Roll), at whatever rate. winS: its 300
+// degrees; turn: how far the path turns, seen along the nose, at least; wide:
+// how far it goes from side to side, at least (m); right side up at both ends (a
+// stalled roll's second half and the banked turn after it are not one). The owner's three loops
+// turned 262-285 degrees and 3.0-4.8 m wide in 1.4-1.9 s, with 36 degrees of yaw
+// at the most; a roll, held still part way round or not, falls through 150-190
+// and stays under 1.2 m.
+export const LOOP_ROLL = Object.freeze({ winS: 3, turn: 3.84, wide: 2, pitch: 1.7, yaw: 1.7 });
+function loopRoll(H, a, b) {
+  const W = HIST_W, L = LOOP_ROLL, h = H[a * W + 13], lx = -Math.sin(h), ly = Math.cos(h);
+  if (!(H[a * W + 7] > 0 && H[b * W + 7] > 0) || most(H, a, b, 1) > L.pitch || most(H, a, b, 14) > L.yaw) return false;
+  let turn = 0, was = NaN, s = 0, s0 = 0, s1 = 0;
+  for (let r = a + 1; r <= b; r++) {
+    const i = r * W, dt = H[i] - H[i - W];
+    if (!(dt > 0)) continue;
+    const v = H[i + 9] * lx + H[i + 12] * ly, up = (H[i + 6] - H[i - W + 6]) / dt;
+    s += v * dt; s0 = Math.min(s0, s); s1 = Math.max(s1, s);
+    if (Math.hypot(v, up) < 0.5) continue;
+    const g = Math.atan2(up, v);
+    if (was === was) turn += unwrapDelta(was, g);
+    was = g;
+  }
+  return Math.abs(turn) >= L.turn && s1 - s0 >= L.wide;
+}
 // The most column col changes over rows a..b.
 function most(H, a, b, col) {
   let lo = Infinity, hi = -Infinity;
@@ -1853,7 +1888,11 @@ function most(H, a, b, col) {
 export function flipsAndRolls(H, n) {
   const W = HIST_W, all = [];
   for (const sg of [1, -1]) {
-    for (const w of fullTurns(H, n, 2, sg, TURN_MIN / ROLL_RATE)) all.push({ id: 'roll', dir: sg, col: 2, ...w });
+    const quick = fullTurns(H, n, 2, sg, TURN_MIN / ROLL_RATE);
+    for (const w of quick) all.push({ id: 'roll', dir: sg, col: 2, ...w });
+    for (const w of fullTurns(H, n, 2, sg, LOOP_ROLL.winS, (i, j) => loopRoll(H, i, j))) {
+      if (!quick.some((x) => x.a < w.b && x.b > w.a)) all.push({ id: 'roll', dir: sg, col: 2, ...w });
+    }
     const fast = fullTurns(H, n, 1, sg, FLIP_WIN_S);
     for (const w of fast) all.push({ id: 'flip', dir: sg, col: 1, ...w });
     for (const w of fullTurns(H, n, 1, sg, SLOW_FLIP.winS, (i, j) => slowTurn(H, n, i, j, sg).ok)) {
@@ -2893,10 +2932,11 @@ const MT_CAP = 1024, MT_DT = 0.01;
 // The Matty's memory (mattyStep): the turn so far (P pitch, R roll, Y yaw,
 // summed), rows of it MT_DT apart (h: t, P, R, Y), each box flown over (over:
 // the box, from when, to when), base: the turning before it is another trick's,
-// and wait: a pass back under may still come. side: the passes level under a
+// and wait: a pass back under may still come. hu: the rows' up-Z, invT: when it
+// was last upside down (halfMattyRoll). side: the passes level under a
 // box a Side Loop may have begun at (sideStep).
 function makeMatty() {
-  return { P: 0, R: 0, Y: 0, h: new Float64Array(MT_CAP * 4), hN: 0, hT: -1, over: [], base: -Infinity, wait: 0, side: [] };
+  return { P: 0, R: 0, Y: 0, h: new Float64Array(MT_CAP * 4), hu: new Float64Array(MT_CAP), invT: -Infinity, hN: 0, hT: -1, over: [], base: -Infinity, wait: 0, side: [] };
 }
 const LG_PUSH = 128;
 const LG_OUT = 32;
@@ -3257,7 +3297,7 @@ export function loopUnpop(g) {
 // The Matty's memory cleared (a touch, a jump, a crash, a disarm).
 function mattyReset(g) {
   const m = g.mt;
-  m.P = 0; m.R = 0; m.Y = 0; m.hN = 0; m.hT = -1; m.over.length = 0; m.base = -Infinity; m.wait = 0; m.side.length = 0;
+  m.P = 0; m.R = 0; m.Y = 0; m.invT = -Infinity; m.hN = 0; m.hT = -1; m.over.length = 0; m.base = -Infinity; m.wait = 0; m.side.length = 0;
 }
 
 // The front flip flown over o (a box flown over, from o.from to o.to), as far
@@ -3290,6 +3330,66 @@ function mattyFlip(m, o) {
   return side <= M.side ? { ta: H[A], turn, side } : null;
 }
 
+// The half roll and the half flip forwards flown up to now (HALF_MATTY):
+// { ta the roll's start, roll, pitch, side }, or null.
+function halfMattyRoll(m, t) {
+  const S = HALF_MATTY, H = m.h, from = Math.max(m.base, t - S.maxS), k0 = Math.max(0, m.hN - MT_CAP);
+  const at = (k, c) => H[(k % MT_CAP) * 4 + c], up = (k) => m.hu[k % MT_CAP];
+  // Upside down last: rows i0..i1.
+  let i1 = m.hN - 1;
+  while (i1 >= k0 && at(i1, 0) >= from && up(i1) >= 0) i1--;
+  if (i1 < k0 || at(i1, 0) < from) return null;
+  let i0 = i1, low = 0;
+  while (i0 > k0 && at(i0, 0) >= from && up(i0) < 0) { if (up(i0) < low) low = up(i0); i0--; }
+  if (low > -0.5 || up(i0) < 0) return null;
+  // The flip begins where the pitch is lowest while upside down; the roll, back
+  // from there, where it was last still for 0.05 s before it went over.
+  let c = i0;
+  for (let k = i0; k <= i1; k++) if (at(k, 1) < at(c, 1)) c = k;
+  const p = at(c, 1) + 0.05;
+  for (let k = i1; k > c; k--) if (at(k, 1) <= p) { c = k; break; }
+  let a = i0;
+  while (a - 5 >= k0 && at(a - 5, 0) >= from && Math.abs(at(a, 2) - at(a - 5, 2)) >= S.still * (at(a, 0) - at(a - 5, 0))) a--;
+  if (up(a) < S.up) return null;
+  const roll = Math.abs(at(c, 2) - at(a, 2)), pitch = m.P - at(c, 1);
+  if (roll < S.rollLo || roll > S.rollHi || pitch < S.lo || pitch > S.hi) return null;
+  let p0 = at(a, 1), p1 = p0, r0 = m.R, r1 = r0, y0 = m.Y, y1 = y0;
+  for (let k = a; k <= c; k++) { const q = at(k, 1); if (q < p0) p0 = q; else if (q > p1) p1 = q; }
+  for (let k = c; k < m.hN; k++) {
+    const r = at(k, 2), y = at(k, 3);
+    if (r < r0) r0 = r; else if (r > r1) r1 = r;
+    if (y < y0) y0 = y; else if (y > y1) y1 = y;
+  }
+  const side = Math.max(r1 - r0, y1 - y0);
+  return p1 - p0 <= S.cross && side <= S.side ? { ta: at(a, 0), roll, pitch, side } : null;
+}
+
+// The Half Matty (Acro): called as it passes under an object upright and
+// backwards, when a half roll and a half flip forwards brought it there.
+function halfMattyStep(g, s) {
+  const M = MATTY, B = g.B, m = g.mt;
+  if (s.contact || s.uz < M.up || s.t - m.invT > HALF_MATTY.maxS) return;
+  const n = Math.hypot(s.fx, s.fy), along = n > 1e-6 ? (s.vx * s.fx + s.vy * s.fy) / n : 0;
+  // Flown off nose first after it: none.
+  if (along > M.fwd) m.invT = -Infinity;
+  if (!(along < 0)) return;
+  let b = -1;
+  for (let i = 0; i < g.nA; i++) {
+    const k = i * 6;
+    if (s.x >= B[k] && s.x <= B[k + 3] && s.y >= B[k + 1] && s.y <= B[k + 4] && B[k + 2] > s.z && B[k + 2] - s.z <= M.reach && (b < 0 || B[k + 2] < B[b * 6 + 2])) b = i;
+  }
+  const f = b >= 0 ? halfMattyRoll(m, s.t) : null;
+  if (!f) return;
+  const D = 180 / Math.PI;
+  if (g.pend) loopFlush(g, s);
+  loopVerdict(g, 'halfmatty', 'a roll of ' + Math.round(f.roll * D) + '° to upside down, ' + Math.round(f.pitch * D) + '° of pitch forwards, out backwards under the object at ' + (-along).toFixed(1) + ' m/s', s, {
+    tFrom: r3l(f.ta), tRun: r3l(f.ta), t1: r3l(f.ta), obj: [b], boxes: [[b, ...Array.from(B.subarray(b * 6, b * 6 + 6), r3l)]],
+    rollDeg: Math.round(f.roll * D), pitchDeg: Math.round(f.pitch * D), backMs: r3l(-along), sideDeg: Math.round(f.side * D),
+  });
+  m.base = s.t; m.invT = -Infinity; m.over.length = 0;
+  g.on = 0; g.run = 0;
+}
+
 // The Matty (Acro): the first pass upright back under an object flown over
 // decides, by the way it is flown. Backwards, after a front flip over that
 // object, is a Matty, called there. Forwards is none, and the object is done with.
@@ -3298,9 +3398,11 @@ function mattyStep(g, s) {
   m.wait = 0;
   if (s.contact) { mattyReset(g); return; }
   m.P += s.dp; m.R += s.dr; m.Y += s.dy;
+  if (s.uz < 0) m.invT = s.t;
   if (s.t - m.hT >= MT_DT) {
     const i = (m.hN % MT_CAP) * 4;
     m.h[i] = s.t; m.h[i + 1] = m.P; m.h[i + 2] = m.R; m.h[i + 3] = m.Y;
+    m.hu[m.hN % MT_CAP] = s.uz;
     m.hN++; m.hT = s.t;
   }
   for (let k = m.over.length - 1; k >= 0; k--) if (s.t - m.over[k].to > M.maxS) m.over.splice(k, 1);
@@ -3338,6 +3440,8 @@ function mattyStep(g, s) {
   if (along < M.fwd) for (const o of m.over) if (mattyFlip(m, o)) { m.wait = 1; break; }
 }
 
+// The loop gate's calls that know where their own turning began (v.t1).
+const OWN_START = Object.freeze({ matty: 1, halfmatty: 1, sideloop: 1 });
 // What a Roll already paid may share with a Side Loop's roll, s.
 const SIDE_LEND_S = 0.1;
 // The Side Loop (Acro; the owner's ruling of 2026-12-23): a full roll that
@@ -3348,7 +3452,7 @@ const SIDE_LEND_S = 0.1;
 // second pass (these loops fall 2-5 m). Called at the pass back under, or as
 // the roll comes round up to SIDE_LOOP.lateS after it. The path goes round the
 // object: up past one side of it and down past another (sideTurn): a roll
-// between two shelves, or out over an edge and back, goes round nothing. A roll that goes round nothing is a Roll. No yaw is asked for.
+// between two shelves, or out over an edge and back, goes round nothing. A roll that goes round nothing is a Roll, however slow (LOOP_ROLL). No yaw is asked for.
 export const SIDE_LOOP = Object.freeze({ roll: 5.236, pitch: 1.7, back: 0.52, lateS: 0.5, reach: 6, away: 3 });
 // Does the path go round the object? Where the quad passes the middle height of
 // the box it began under, up (e.px, e.py) and down again (e.qx, e.qy), against
@@ -3432,7 +3536,7 @@ export function loopStep(g) {
   const dt = g.tPrev >= 0 ? s.t - g.tPrev : 0;
   g.tPrev = s.t;
   loopScan(g, s);
-  if (g.acro) { mattyStep(g, s); sideStep(g, s); }
+  if (g.acro) { mattyStep(g, s); halfMattyStep(g, s); sideStep(g, s); }
   const spd = Math.hypot(s.vx, s.vy, s.vz);
   const vd = spd > 0.85 ? (s.vx * s.fx + s.vy * s.fy + s.vz * s.fz) / spd : NaN;
   if (s.contact) {
@@ -4264,12 +4368,12 @@ function finishCradle(d) {
   return 'cradle';
 }
 
-// Was a waiting trick done before a Matty's or a Side Loop's own turning began
+// Was a waiting trick done before a Matty's, a Half Matty's or a Side Loop's own turning began
 // (v, its verdict)? By the end of its turning; a Roll may lend a Side Loop
 // hardly any of its roll.
 function doneBefore(x, v) {
-  if (v.result !== 'matty' && v.result !== 'sideloop') return false;
-  return x.end <= v.t1 + (v.result === 'sideloop' && x.id === 'roll' ? SIDE_LEND_S : SETTLE_S);
+  if (!OWN_START[v.result]) return false;
+  return x.end <= v.t1 + (v.result !== 'matty' && x.id === 'roll' ? SIDE_LEND_S : SETTLE_S);
 }
 
 // The first flown of the waiting tricks done before the loop's (v): it is
@@ -4346,7 +4450,7 @@ function finishLoop(d) {
   lockOut(d);
   // A Matty is called at the pass, often in the middle of the next trick's
   // start: that may begin at once.
-  if (d.lastId === 'matty') d.lockout = 0;
+  if (d.lastId === 'matty' || d.lastId === 'halfmatty') d.lockout = 0;
   d.hangGot = 1;
   d.hangT = 0;
   d.diveOn = 0;
@@ -4597,7 +4701,7 @@ export function stepDetector(d, sample, dt) {
     const settled = d.quiet >= quietNeed && d.feat.dur >= 0.22;
     // A flip or a roll flown straight into a Matty or a Side Loop is a trick of its own,
     // called on the step before it (the loop's call put back for the next).
-    if (loopCall && !cradle && d.acro && (d.lg.last.result === 'matty' || d.lg.last.result === 'sideloop') && d.clock - d.feat.dur < d.lg.last.t2 + 1e-6) {
+    if (loopCall && !cradle && d.acro && OWN_START[d.lg.last.result] && d.clock - d.feat.dur < d.lg.last.t2 + 1e-6) {
       const n = d.more.length, after = n ? d.more[n - 1].end - 0.02 : -Infinity;
       const J = joined(d, d.lg.last.t1 + SETTLE_S).filter((x) => doneBefore(x, d.lg.last) && x.from >= after);
       if (J.length) { d.more = d.more.concat(J); d.paidTo = J[J.length - 1].at; }

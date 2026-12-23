@@ -14,7 +14,7 @@ import { COLS, sampleAt, unpackF32 } from '../sim-trick-log.js';
 
 const DEG = Math.PI / 180, WS = 3.5;
 // The morning's two flights, the three flown on the first build, and those of the second.
-const CLIPS = ['acro-20261223', 'acro-20261223b', 'acro-20261223c', 'acro-20261223d'].flatMap((f) => JSON.parse(gunzipSync(readFileSync(new URL('./fixtures/' + f + '.clips.json.gz', import.meta.url))).toString()).clips);
+const CLIPS = ['acro-20261223', 'acro-20261223b', 'acro-20261223c', 'acro-20261223d', 'acro-20261223e'].flatMap((f) => JSON.parse(gunzipSync(readFileSync(new URL('./fixtures/' + f + '.clips.json.gz', import.meta.url))).toString()).clips);
 
 // A clip's samples, on its boxes: [{ s, dt, t }], t the run's seconds.
 function samples(name) {
@@ -699,6 +699,13 @@ const ANGLE_BEFORE = [
   ['roll-soft-bank', '', 0],
   ['roll-soft-loop', '', 0],
   ['front-late-then-roll', 'roll 12.6', 0],
+  ['loops-round-nothing', '', 0],
+  ['loop-round-beam', '', 0],
+  ['half-matty-1', '', 0],
+  ['half-matty-2', '', 0],
+  ['half-matty-3', '', 0],
+  ['half-matty-4', '', 0],
+  ['stalled-roll-then-bank', '', 50],
   ['turns 0', 'yawspin 5.7, roll 6.8, roll 8.5, yawspin 14.5', 75],
   ['turns 1', 'roll 1.3, flip 2.4, ham 8.9, ham 11.7', 0],
   ['turns 2', 'flip 2.5, roll 3.8', 0],
@@ -806,6 +813,42 @@ test('a roll between two shelves, or out over an edge and back, goes round nothi
   // Out past the edge of a deck, up, in over it, out and down, back in under.
   const edge = [[0.4, 0, 0, 0, 2.5, 0], [0.3, 300, 0, 0, 2, 2.4], [0.2, 300, 0, 0, 0, 3.5], [0.2, 300, 0, 0, -4, 0], [0.2, 300, 0, 0, 4, 0], [0.3, 300, 0, 0, 0, -5], [0.4, 0, 0, 0, -3, 0]];
   assert.ok(!scripted(edge, { x: -1, z: 4.5, cols: [slab(-6, -3, 5, 0, 3, 5.3)] }).includes('sideloop'));
+});
+
+test('a loop round nothing is a Roll, however slow its roll; round an object it is the Side Loop alone', () => {
+  assert.deepEqual(fly(samples('loops-round-nothing')).ids, ['roll', 'roll'], 'Depot 31.4 and 35.8 s, 158 and 177 deg/s');
+  assert.deepEqual(fly(samples('loops-round-nothing'), { acro: 0 }).ids, []);
+  assert.deepEqual(fly(samples('loop-round-beam')).ids, ['sideloop'], 'Depot 8.9 s');
+  assert.deepEqual(fly(samples('stalled-roll-then-bank')).ids, [], 'a stalled roll and the banked turn after it are no loop');
+  // Out one way, up, over, down and back: 360 degrees at 180 deg/s.
+  const loop = (k) => [[0.5, 0, 0, 0, 2, 0], ...[[5, 2], [0, 4], [-7, 0], [0, -4], [4, -2]].map(([y, z]) => [0.4, 180, 0, 0, 2, z * k, y * k]), [0.5, 0, 0, 0, 2, 0]];
+  assert.deepEqual(scripted(loop(1)), ['roll']);
+  assert.deepEqual(scripted(loop(0.2)), [], 'too narrow: a slow roll');
+  assert.deepEqual(scripted([[0.5, 0, 0, 0, 2, 0], [2, 180, 0, 0, 2, 0], [0.5, 0, 0, 0, 2, 0]]), [], 'a slow roll flown straight on');
+});
+
+test('the Half Matty of the owner\'s correction: half a roll, half a flip forwards, out backwards under an object', () => {
+  for (const [n, at] of [[1, 4.86], [2, 30.49], [3, 45.06], [4, 53.86]]) {
+    const { calls } = fly(samples('half-matty-' + n));
+    assert.deepEqual(calls.filter((c) => c.id === 'halfmatty').map((c) => c.t), [at], 'Depot, attempt ' + n);
+    assert.ok(!fly(samples('half-matty-' + n), { acro: 0 }).ids.includes('halfmatty'), 'Angle, attempt ' + n);
+  }
+  const bar = { x: 0, z: 3, cols: [slab(1.5, -3, 3.6, 4, 3, 3.8)] };
+  const way = ({ roll = 180, stop = 0.1, pitch = 180, rate = 450, out = 4 } = {}) => [
+    [0.4, 0, 0, 0, 1, 0], [Math.abs(roll) / 450, 450 * Math.sign(roll), 0, 0, 1, 0], [stop, 0, 0, 0, 1, 0],
+    [Math.abs(pitch) / rate, 0, rate * Math.sign(pitch), 0, 0.2, 0], [1, 0, 0, 0, out, 0]];
+  for (const roll of [180, -180, 150, 210]) assert.deepEqual(scripted(way({ roll }), bar), ['halfmatty'], roll + ' degrees of roll');
+  for (const rate of [90, 120, 250, 900]) assert.deepEqual(scripted(way({ rate }), bar), ['halfmatty'], 'the flip at ' + rate + ' deg/s');
+  for (const stop of [0, 0.3, 1]) assert.deepEqual(scripted(way({ stop }), bar), ['halfmatty'], stop + ' s upside down');
+  const none = (o, b, why) => assert.ok(!scripted(way(o), b).includes('halfmatty'), why);
+  none({}, { ...bar, cols: null }, 'under nothing');
+  none({ out: -4 }, { ...bar, cols: [slab(-4, -3, 3.6, -0.5, 3, 3.8)] }, 'out nose first');
+  none({ roll: 540 }, bar, 'the end of a roll and a half');
+  none({ roll: 360 }, bar, 'a whole roll');
+  none({ pitch: -180 }, bar, 'pulled, not pushed: a Split-S');
+  none({ pitch: 360 }, bar, 'a whole flip');
+  // The half roll made nose down, on the way round a flip: not one either (the Half Mavvy's).
+  assert.ok(!scripted([[0.4, 0, 0, 0, 1, 0], [0.2, 0, 450, 0, 1, 0], [0.4, 450, 0, 0, 1, 0], [0.6, 0, 450, 0, 0.2, 0], [1, 0, 0, 0, 4, 0]], bar).includes('halfmatty'), 'rolled nose down');
 });
 
 test('a flip flown straight into a Side Loop is paid too, before it', () => {

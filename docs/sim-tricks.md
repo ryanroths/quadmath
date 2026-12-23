@@ -198,6 +198,12 @@ its segment as that: it never also scores as Matty.
   **forward** out.
 - Half Matty: no roll: a **forward** half loop over an object, climbing,
   ending inverted.
+- **On Acro** a second shape is a Half Matty too (`halfMattyStep`, the owner's
+  correction of 2026-12-23): 135-225° of roll to upside down, then 135-250°
+  **forward** at any speed, and out **backwards** under an object (6 m above at
+  the most). It is called at that pass. The end of a longer roll does not count
+  as the half roll, and with nothing overhead it is not one. Whether the first
+  shape keeps the name on Acro is still to be ruled.
 
 ### Maverick Loop vs Powerloop
 
@@ -492,6 +498,9 @@ medal or a board.
   the object, up past one side and down past another, and the roll must not have been
   paid already (as a Roll). Anything else is a
   Roll, if it is one: a yaw and a roll in open air used to be a Side Loop.
+  The same loop round nothing is a Roll at any rate (`LOOP_ROLL`): 300° of
+  roll one way in 3 s or less, right side up at both ends, while the path
+  turns 220° or more seen along the nose and goes 2 m or more from side to side.
 - Trippy: **≥360° of yaw** while orbiting a centre (a nearby pole/tree a
   bonus), not yaw-then-roll, not a completed vertical loop, not a
   coordinated turn.
@@ -527,7 +536,7 @@ segment that ends as a Flip, a Roll or nothing is read again for its full turns
 (`flipsAndRolls`): the quickest 300° of each, upright at both ends, 120° or
 less of any other axis in it that is not the next trick's. Each
 is paid, in order, as its own trick; the board's repeat rule applies to them as
-to any others. A Roll's is at 250°/s or more, a Flip's in 1.5 s, or a
+to any others. A Roll's is at 250°/s or more or flies a loop, a Flip's in 1.5 s, or a
 slow or stalled Flip's rule. Two turns the same way with nothing between
 them are still one trick, and so is a roll one way and then the other.
 
