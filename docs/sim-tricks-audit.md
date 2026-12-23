@@ -1011,3 +1011,16 @@ Three more runs on that build (two Playground, one Bando;
 60 or less, so it was a Front Flip 2.2 s later. The limit is now 70. A
 Front Flip that stopped 0.86 m short of the rim, one that hit a rail 4 cm short
 and one that hit a wall are none, as before.
+
+Joined tricks, from the same eight flights (`acro-20261223d.clips.json.gz`):
+
+| Moment | What it was | Before | Now (Acro) |
+|---|---|---|---|
+| Bando 3.9 s | half flip, a full roll, half flip | nothing | Rubik's Cube |
+| Bando 19.3 s (2nd) | a roll with a soft finish, 243°/s to its end | nothing | Roll |
+| Bando 41.6 s (2nd) | the same, then a banked turn of 140° | nothing | Roll |
+| Playground 43.7 s | the same | nothing | Roll |
+| Bando 19.1 s (3rd) | the same | nothing | Roll |
+| Depot 8.0 s (2nd) | a slow back flip straight into a Matty | Matty | Back Flip, Matty |
+| Playground 14.0 s | the same | Matty | Back Flip, Matty |
+| Playground 7.8 s (4th) | a stalled front flip, levelled out late, then a roll | Roll | Front Flip, Roll |

@@ -14,7 +14,7 @@ import { COLS, sampleAt, unpackF32 } from '../sim-trick-log.js';
 
 const DEG = Math.PI / 180, WS = 3.5;
 // The morning's two flights, the three flown on the first build, and those of the second.
-const CLIPS = ['acro-20261223', 'acro-20261223b', 'acro-20261223c'].flatMap((f) => JSON.parse(gunzipSync(readFileSync(new URL('./fixtures/' + f + '.clips.json.gz', import.meta.url))).toString()).clips);
+const CLIPS = ['acro-20261223', 'acro-20261223b', 'acro-20261223c', 'acro-20261223d'].flatMap((f) => JSON.parse(gunzipSync(readFileSync(new URL('./fixtures/' + f + '.clips.json.gz', import.meta.url))).toString()).clips);
 
 // A clip's samples, on its boxes: [{ s, dt, t }], t the run's seconds.
 function samples(name) {
@@ -56,7 +56,7 @@ test('the owner\'s flights of 2026-12-23: the Matty stays, a flip stalled over t
   assert.deepEqual(fly(samples('back-clean')).ids, ['back flip']);
 });
 
-test('a roll or a yaw spin inside the stall is not a stalled flip: Bando 3.9 s (a Cube to come) and the two Barani shapes', () => {
+test('a roll or a yaw spin inside the stall is not a stalled flip: Bando 3.9 s (a Cube, below) and the two Barani shapes', () => {
   for (const n of ['cube-shape', 'barani-shape-depot', 'barani-shape-bando']) {
     // What still waits for its call where the clip ends counts too.
     const { d, ids } = fly(samples(n)), all = [...ids];
@@ -125,7 +125,7 @@ test('a flip stopped anywhere on the way round is one Flip', () => {
 test('a stopped flip read from two pieces: named its own way, and never over a trick the second piece is', () => {
   // 90 degrees back, a stop, 270 more, then 280 forward.
   assert.deepEqual(fly(turns([[0.225, 0, -400, 0], [0.2, 0, 0, 0], [0.675, 0, -400, 0], [0.05, 0, 0, 0], [0.7, 0, 400, 0]])).ids, ['back flip']);
-  assert.deepEqual(fly(turns([[0.225, 0, 400, 0], [0.2, 0, 0, 0], [0.675, 0, 400, 0], [0.05, 0, 0, 0], [0.72, 500, 0, 0]])).ids, ['rubik']);
+  assert.deepEqual(fly(turns([[0.225, 0, 400, 0], [0.2, 0, 0, 0], [0.675, 0, 400, 0], [0.05, 0, 0, 0], [0.72, 500, 0, 0]])).ids, ['front flip', 'roll'], 'the flip and the roll joined to it');
 });
 
 test('a steep carve, and two half turns with level flight between, are no Flip', () => {
@@ -220,11 +220,11 @@ test('each limit of a slow flip on its own', () => {
 
 test('the owner\'s Mattys of the second flights: over an object and back under it, each called as it passes back under', () => {
   const at = (n, o) => fly(samples(n), o).calls.map((c) => c.id + ' ' + c.t.toFixed(1));
-  assert.deepEqual(at('matty-slow-drift'), ['matty 12.0'], 'Depot, through the hatch and slowly back under the deck: was a Front Flip');
+  assert.deepEqual(at('matty-slow-drift'), ['back flip 11.2', 'matty 12.0'], 'Depot, a slow back flip at 8.0, then through the hatch and slowly back under the deck');
   assert.deepEqual(at('matty-wall'), ['matty 24.8'], 'Depot, over the hanging wall and back under it');
   assert.deepEqual(at('matty-window'), ['matty 38.8'], 'Bando, out over the floor\'s edge and back in under it');
   assert.deepEqual(at('matty-slide'), ['matty 5.9'], 'Playground, the slide, straight into the next move');
-  assert.deepEqual(at('matty-bars'), ['matty 17.9'], 'Playground, the bars, 3.4 m under them');
+  assert.deepEqual(at('matty-bars'), ['back flip 17.9', 'matty 17.9'], 'Playground, the bars, 3.4 m under them');
   assert.deepEqual(at('matty-three'), ['matty 36.9', 'matty 39.8', 'matty 42.5'], 'Playground, three in a row with no pause: three');
   assert.deepEqual(at('matty-slide-2'), ['matty 49.8']);
   // Leaves backwards at 3 m/s, over the slide all the way: never under it.
@@ -494,6 +494,94 @@ test('a trick flown and waiting for its call is paid before a crash, a respawn o
 
 // ---- Angle does not move ----
 
+// Joined tricks and Cubes: moves flown one after another in open air,
+// [axis r or p, degrees, deg/s], `gap` seconds between them (negative: the
+// next begins before the last ends).
+function moves(list, gap = 0, hold = 0) {
+  const on = [];
+  let t = 0;
+  for (const [ax, g, rate] of list) { const T = Math.abs(g) / rate; on.push([ax, t, t + T, Math.sign(g) * rate]); t += T + gap; }
+  const ph = [];
+  for (let u = 0; u < t - gap; u += 0.004) {
+    const w = { r: 0, p: 0 };
+    for (const [ax, a, b, v] of on) if (u >= a && u < b) w[ax] += v;
+    ph.push([0.004, w.r, w.p, 0]);
+  }
+  return turns([...ph, [0.004 + hold, 0, 0, 0]]);
+}
+
+test('a Cube: Bando 3.9 s is a Rubik\'s Cube, half a flip, a full roll upside down to upside down, the other half', () => {
+  assert.deepEqual(fly(samples('cube-shape')).calls, [{ id: 'rubik', t: 3.91 }]);
+  assert.deepEqual(fly(samples('cube-shape'), { acro: 0 }).ids, []);
+  for (const gap of [-0.1, 0, 0.1, 0.3]) for (const s of [1, -1]) {
+    assert.deepEqual(fly(moves([['p', 180 * s, 450], ['r', 360, 450], ['p', 180 * s, 450]], gap)).ids, ['rubik'], gap + ' s');
+    assert.deepEqual(fly(moves([['r', 180 * s, 450], ['p', 360, 450], ['r', 180 * s, 450]], gap)).ids, ['cubik'], gap + ' s');
+  }
+  // A half roll straight after one does not undo it.
+  assert.equal(fly(moves([['r', -180, 445], ['p', -360, 445], ['r', -180, 445], ['r', -195, 70]])).ids[0], 'cubik');
+});
+
+test('no Cube: a flip and a roll joined are two tricks, a lean before them is nothing', () => {
+  for (const gap of [-0.1, 0, 0.1, 0.2, 0.35]) for (const s of [1, -1]) {
+    const f = s > 0 ? 'front flip' : 'back flip';
+    assert.deepEqual(fly(moves([['r', 360, 450], ['p', 360 * s, 450]], gap)).ids, ['roll', f], gap + ' s');
+    assert.deepEqual(fly(moves([['p', 360 * s, 450], ['r', -360, 450]], gap)).ids, [f, 'roll'], gap + ' s');
+  }
+  assert.deepEqual(fly(moves([['r', 360, 450], ['p', 360, 450], ['r', 360, 450]])).ids, ['roll', 'front flip', 'roll']);
+  // Angle: one Cubik's Rube, as before.
+  assert.deepEqual(fly(moves([['r', 360, 450], ['p', 360, 450]]), { acro: 0 }).ids, ['cubik']);
+  // Pitched 60 or 100 degrees first; the same way as the flip or the other.
+  for (const lean of [60, -60, 100]) {
+    const { ids } = fly(moves([['p', lean, 450], ['r', 360, 450], ['p', 360, 450]]));
+    assert.ok(!ids.some((id) => /ubik/.test(id)), lean + ' degrees: ' + ids);
+    assert.ok(ids.includes('roll') && ids.includes('front flip'), lean + ' degrees: ' + ids);
+  }
+  // Halves that turn opposite ways.
+  assert.ok(!fly(moves([['p', 180, 450], ['r', 360, 450], ['p', -180, 450]])).ids.some((id) => /ubik/.test(id)));
+});
+
+test('two joined tricks pay as two, in order, each shown; one flip or roll flown on is still one', () => {
+  const run = (list) => {
+    let now = 0;
+    const tr = createTricks({ document: null, storage: null, muted: () => true, now: () => now, runs: true }), S = moves(list), pops = [];
+    tr.setActive(true, 'depot');
+    tr.resetDetector(S[0].s);
+    assert.equal(tr.beginRun(runBoardKey('depot', '0a0b0c0d', 65, 'acro', 9), { core: 'bf' }), true);
+    for (let k = 0; k < S.length + 750; k++) {
+      const { s, dt } = S[Math.min(k, S.length - 1)];
+      now += dt; tr.step(s, dt); tr.frame();
+      if (tr.popText() && pops[pops.length - 1] !== tr.popText()) pops.push(tr.popText());
+    }
+    return { pops, score: tr.endRun('end').score };
+  };
+  const both = run([['r', 360, 450], ['p', 360, 450]]), roll = run([['r', 360, 450]]), flip = run([['p', 360, 450]]);
+  assert.deepEqual(both.pops, ['Roll', 'Front Flip']);
+  assert.deepEqual([roll.pops, flip.pops], [['Roll'], ['Front Flip']]);
+  assert.ok(both.score >= roll.score + flip.score && both.score < 250, 'two tricks and their combo, not a Cube: ' + both.score);
+  assert.deepEqual(fly(moves([['p', 720, 450]])).ids, ['front flip']);
+  assert.deepEqual(fly(moves([['r', 720, 450]])).ids, ['roll']);
+  assert.deepEqual(fly(moves([['p', -360, 450], ['p', 360, 450]])).ids, ['back flip', 'front flip'], 'one way, then the other');
+});
+
+test('a Roll\'s rate is its fastest 300 degrees: a soft finish does not lose it, and a banked turn after it does not count', () => {
+  assert.deepEqual(fly(samples('roll-soft')).ids.filter((id) => id === 'roll'), ['roll'], 'Bando 19.3 s, 243 deg/s to its end');
+  assert.deepEqual(fly(samples('roll-soft-bank')).ids, ['roll'], 'Bando 41.6 s, a banked turn of 140 degrees after it');
+  assert.deepEqual(fly(samples('roll-soft-loop')).ids, ['roll'], 'Playground 43.6 s');
+  for (const n of ['roll-soft', 'roll-soft-bank', 'roll-soft-loop']) assert.ok(!fly(samples(n), { acro: 0 }).ids.includes('roll'), n + ' on Angle');
+  // 270 degrees fast and 90 slow; 360 at 200 deg/s all the way is no Roll.
+  assert.deepEqual(fly(moves([['r', 290, 500], ['r', 70, 70]])).ids, ['roll']);
+  assert.deepEqual(fly(moves([['r', 360, 200]])).ids, []);
+  assert.deepEqual(fly(moves([['r', 360, 265]])).ids, ['roll']);
+});
+
+test('a slow back flip flown straight into a Matty is paid, and the Matty too', () => {
+  const at = (n) => fly(samples(n)).calls.map((c) => c.id + ' ' + c.t.toFixed(1));
+  assert.deepEqual(at('matty-slow-drift'), ['back flip 11.2', 'matty 12.0'], 'Depot 8.0 s');
+  assert.deepEqual(at('matty-bars'), ['back flip 17.9', 'matty 17.9'], 'Playground 14.0 s');
+  const { calls } = fly(samples('front-late-then-roll'));
+  assert.deepEqual(calls.map((c) => c.id), ['front flip', 'roll'], 'Playground 8.0 and 11.0 s: a stalled Front Flip that levelled out late, then a Roll');
+});
+
 // Every clip, and runs of turns, pauses, close passes, touches, crashes and
 // respawns, on an Angle board: the calls (id, seconds) and the run's score.
 // The numbers are main's before the Acro rules (fe53bd0's sim-tricks.js run
@@ -559,6 +647,10 @@ const ANGLE_BEFORE = [
   ['front-short-of-rim', 'matty 32.3', 0],
   ['matty-into-wall', '', 0],
   ['matty-tree', '', 0],
+  ['roll-soft', '', 0],
+  ['roll-soft-bank', '', 0],
+  ['roll-soft-loop', '', 0],
+  ['front-late-then-roll', 'roll 12.6', 0],
   ['turns 0', 'yawspin 5.7, roll 6.8, roll 8.5, yawspin 14.5', 75],
   ['turns 1', 'roll 1.3, flip 2.4, ham 8.9, ham 11.7', 0],
   ['turns 2', 'flip 2.5, roll 3.8', 0],

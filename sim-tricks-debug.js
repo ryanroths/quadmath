@@ -28,7 +28,7 @@ import {
   GAP_SIDE_K, GAP_MIN_DEPTH_M, GAP_NEAR_M, FRAME_W_M, TRIPPY_POLE_MUL, MAV_GAP_MUL, PHASE_SPECS,
   HIST_W, BH_W, PH_ROWS,
   CRADLE, groupBoxes, simBoxes, cradlePostList, LOOP, SLOW_FLIP, MATTY,
-} from './sim-tricks.js?v=58dcce7f5acc';
+} from './sim-tricks.js?v=5332d403bbbc';
 
 // classifyFeat's candidate order and specificity bonus (sim-tricks.js
 // CLASS_IDS, SPEC), and the score a pick needs. Barani, Powerloop and
@@ -204,8 +204,8 @@ export const OVERRIDES = Object.freeze([
   { from: 'snapback', to: 'splits', text: 'snapback→splits: rollFirst > 0.04, splits > 0.35', when: (c) => c.rollFirst > 0.04 && c.sc.splits > 0.35 },
   { from: 'juicyflick', to: 'rubik', text: 'juicyflick→rubik: rubik > juicyflick + 0.04', when: (c) => c.sc.rubik > c.sc.juicyflick + 0.04 },
   { from: 'snapback', to: 'cubik', text: 'snapback→cubik: cubik > snapback + 0.04', when: (c) => c.sc.cubik > c.sc.snapback + 0.04 },
-  { from: 'rubik', to: 'cubik', max: true, text: 'rubik→cubik: rollFirst > 0.06', when: (c) => c.rollFirst > 0.06 },
-  { from: 'cubik', to: 'rubik', max: true, text: 'cubik→rubik: pitchFirst > 0.06', when: (c) => c.pitchFirst > 0.06 },
+  { from: 'rubik', to: 'cubik', max: true, text: 'rubik→cubik: rollFirst > 0.06', when: (c) => !c.f.cube && c.rollFirst > 0.06 },
+  { from: 'cubik', to: 'rubik', max: true, text: 'cubik→rubik: pitchFirst > 0.06', when: (c) => !c.f.cube && c.pitchFirst > 0.06 },
 ]);
 export const OVERRIDE_TEXT = Object.freeze(OVERRIDES.map((r) => r.text));
 
@@ -487,6 +487,12 @@ export function explainFeat(f, lp) {
     const gates = GATES[id].map((g) => evalGate(g, ctx.val));
     let p = 1;
     for (let i = 0; i < gates.length; i++) p *= gates[i].f;
+    // Acro: a Cube is judged by where its full turn sits (sim-tricks.js cubeOf).
+    if (f.cube && (id === 'rubik' || id === 'cubik')) {
+      const g = evalGate(ge('f.cube', 1, 1), { 'f.cube': f.cube === (id === 'rubik' ? 1 : 2) ? 1 : 0 });
+      ctx.sc[id] = g.f; evals[id] = [g];
+      continue;
+    }
     ctx.sc[id] = p;
     evals[id] = gates;
   }
@@ -563,7 +569,9 @@ export function explainFeat(f, lp) {
       reason = 'top score ' + total.toFixed(2) + ', re-labelled ' + pick.overrides.map((o) => o.from + '→' + o.to).join(', ');
     } else if (total < PICK_MIN) {
       verdict = 'missed';
-      const w = phaseMiss(id, ctx.val, lp) || weakest(gates, 2).map(gateText);
+      const w = phaseMiss(id, ctx.val, lp) || (f.cube && (id === 'rubik' || id === 'cubik')
+        ? ['no full ' + (id === 'rubik' ? 'roll between two half flips' : 'flip between two half rolls') + ' the same way']
+        : weakest(gates, 2).map(gateText));
       reason = 'score ' + total.toFixed(2) + ' < ' + PICK_MIN + (w.length ? ': ' + w.join(' · ') : '');
     } else {
       verdict = 'lost';
@@ -696,7 +704,9 @@ export function createTrickObserver(det, opts) {
     // An orbit going on (the one before it scored): the detector's nothing.
     // A segment open at a Cradle's second pass: the detector's Cradle; at a
     // loop gate's call: its Barani, Powerloop, Maverick or (Acro) Matty.
-    rec.result = mg || det.lastCont || det.lastCradleSeg || det.lastLoopSeg ? (det.lastId || null) : ex.id;
+    // On Acro one segment may hold several joined tricks (split: their names).
+    rec.split = det.lastSplit && !det.lastLoopSeg && !det.lastCradleSeg ? det.lastSplit.slice() : null;
+    rec.result = mg || rec.split || det.lastCont || det.lastCradleSeg || det.lastLoopSeg ? (det.lastId || null) : ex.id;
     rec.cradle = det.lastCradleSeg || 0;
     rec.loop = det.lastLoopSeg || 0;
     rec.merged = mg ? { id: mg.id, segs: mg.segs, t: r3(mg.t), score: r3(mg.score), alone: ex.id } : null;
@@ -729,6 +739,7 @@ export function createTrickObserver(det, opts) {
     else if (!ex.id) rec.reason = 'no candidate reached ' + PICK_MIN + ' (top ' + (ex.pick.topId || '—') + ' ' + ex.pick.top + ')';
     else rec.reason = ex.candidates.find((c) => c.id === ex.id)?.reason || (ex.id === 'dive' ? 'dive fallback' : '');
     if (mg) rec.reason = 'merged with the ' + (mg.segs - 1) + ' segment(s) before (pauses under 0.8 s): ' + mg.id + '; this one alone: ' + (ex.id || 'nothing');
+    if (rec.split) rec.reason = rec.split.join(', then ') + (rec.split.length > 1 ? ': flown with no pause between, each called' : ': by its own turning; what was flown before and after it does not count') + '; as one movement: ' + (ex.id || 'nothing');
     if (det.lastCont) rec.reason = 'the orbit before it goes on (one orbit scores once)';
     if (det.lastCradleSeg) rec.reason = 'closed at a Cradle\'s second pass (the cradle record after this one); this one alone: ' + (ex.id || 'nothing');
     if (det.lastLoopSeg) rec.reason = 'closed at the loop gate\'s call (the loop record after this one); this one alone: ' + (ex.id || 'nothing');

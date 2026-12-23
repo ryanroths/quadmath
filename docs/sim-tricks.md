@@ -41,7 +41,7 @@ site lists both 150 and 50).
 | Id | Name | Tier | Out | In | Detection essence |
 |---|---|---|---|---|---|
 | `flip` | Flip | Beginner | 50 | 75 | Phase matcher: **≥300° of pitch within any 1.2 s**, little net roll/yaw. Any speed, any travel. On Acro a slow or stalled one too (below). Front or back by the way the pitch turned (the pop says Front Flip / Back Flip). |
-| `roll` | Roll | Beginner | 50 | 75 | **≥300° of roll within any 1.5 s at a mean rate of ≥250°/s**, little net pitch/yaw. Slower turns are not tricks. |
+| `roll` | Roll | Beginner | 50 | 75 | **≥300° of roll within any 1.5 s at a mean rate of ≥250°/s**, little net pitch/yaw. Slower turns are not tricks. On Acro the rate is that of its **fastest 300°**, so a soft finish does not lose it ("Joined tricks" below). |
 | `yawspin` | Yaw Spin | Beginner | 50 | 75 | Continuous ~360° yaw, mostly upright. |
 | `maverick` | Maverick Loop | Beginner | 100 | 100 | **The loop gate** (below), as the owner flies it: **under an object**, the climb **over the same object**, **never upside down** (up-Z above −0.5 throughout; the owner's dip to −0.06 counts), a pull back of **≥50°**, then above the object's top a **fast forward pitch**: **≥60° inside 0.4 s** (a slow level-out is not one), then **≥0.3 s gliding down backwards** (descending, moving back against the nose's heading across the floor), and **back under the same object**, all inside **4 s**. A touch between the passes voids it. The object in the camera's view on the glide is logged, not judged. Called 0.3 s after the pass back under; back out through the authored gap it came in by: **1.25×** points. A wall beside the path, or open air, is no Maverick. |
 | `splits` | Split-S | Beginner | 100 | 100 | Phase matcher: a **roll of 103–258°**, then a **back pitch of 69–258°** (pull), the path dropping ≥0.35 m, flying with the nose. The old terms' tolerances, so it fires where it did. |
@@ -481,6 +481,27 @@ Site wording (not the spreadsheet, which swaps them):
 - Cubik: 180 **roll**, 360 **flip**, 180 **roll**.
 
 Order of the 180° axis is the split.
+
+On Acro a Cube is judged by where its full turn sits (`cubeOf`): the middle of
+the full turn has half a turn (110-270°) of the other axis before it and
+half a turn or more after it, both the same way. Bando 3.9 s of
+2026-12-23 is a Rubik's Cube.
+
+### Joined tricks (Acro)
+
+A flip and a roll flown with no pause between them are one segment, and used
+to be named as one move: a Cube, one of the two, or nothing. On Acro a
+segment that ends as a Flip, a Roll or nothing is read again for its full turns
+(`flipsAndRolls`): the quickest 300° of each, upright at both ends, 120° or
+less of any other axis in it that is not the next trick's. Each
+is paid, in order, as its own trick; the board's repeat rule applies to them as
+to any others. A Roll's is at 250°/s or more, a Flip's in 1.5 s, or a
+slow or stalled Flip's rule. Two turns the same way with nothing between
+them are still one trick, and so is a roll one way and then the other.
+
+A flip or a roll flown straight into a Matty is called first, then the Matty.
+A trick that is waiting for its segment to end pops when it does,
+up to about 3 s after it was flown.
 
 ### Cradle vs Maverick / Matty
 

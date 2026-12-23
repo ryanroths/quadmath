@@ -897,11 +897,14 @@ export function makeFeat() {
     // Acro only (0 on Angle): a slow or stalled Flip (slowFlip: the turn,
     // rad, + front; 0: none).
     slowFlip: 0,
+    // Acro only (0 on Angle): the Cube the segment is (cubeOf): 1 a Rubik's
+    // Cube, 2 a Cubik's Rube, -1 neither.
+    cube: 0,
   };
 }
 
 export function resetFeat(f) {
-  f.slowFlip = 0;
+  f.slowFlip = 0; f.cube = 0;
   f.dur = 0; f.n = 0;
   f.pitch = 0; f.roll = 0; f.yaw = 0;
   f.pathP = 0; f.pathR = 0; f.pathY = 0;
@@ -938,7 +941,7 @@ export function resetFeat(f) {
 export function copyFeat(src, dst) {
   const d = dst || makeFeat();
   d.dur = src.dur; d.n = src.n;
-  d.slowFlip = src.slowFlip;
+  d.slowFlip = src.slowFlip; d.cube = src.cube;
   d.pitch = src.pitch; d.roll = src.roll; d.yaw = src.yaw;
   d.pathP = src.pathP; d.pathR = src.pathR; d.pathY = src.pathY;
   d.peakP = src.peakP; d.peakR = src.peakR; d.peakY = src.peakY; d.peakRate = src.peakRate;
@@ -1686,6 +1689,159 @@ function stalledFlip(d) {
   return { id: 'flip', score: 1, k: 0, segs: S.length, t: d.chain[(d.chainN - 1) * HIST_W] - d.chain[a * HIST_W], ms: null, gapBack: 0, dir: o.dir, turn: o.turn };
 }
 
+// ---- Acro: a Cube, and tricks joined with no pause between them ----
+//
+// A Cube is a full turn on one axis between the two halves of a turn on the
+// other: at the full turn's middle the half axis has turned one half and has
+// the other to go, both the same way (CUBE.half to CUBE.halfHi), it stands
+// still while the full turn passes (CUBE.still), and the quad is right side up
+// (the full turn began upside down; a plain roll is upside down there). The
+// second half is less than a flip or a roll of its own.
+export const CUBE = Object.freeze({ winS: 1.5, half: 1.92, halfHi: 4.712, still: 2.094, up: 0.3, yaw: 2.4 });
+
+// The Cube in a history: 1 a Rubik's Cube (the roll is the full turn), 2 a
+// Cubik's Rube (the flip is), 0 none.
+export function cubeOf(H, n) {
+  const W = HIST_W, C = CUBE;
+  for (const full of [2, 1]) {
+    const half = 3 - full;
+    for (const sg of [1, -1]) for (const w of fullTurns(H, n, full, sg, C.winS)) {
+      // The whole of it, not only its quickest 300 degrees.
+      const on = (r) => sg * (H[r * W + full] - H[(r - 1) * W + full]) >= JOIN.rate * (H[r * W] - H[(r - 1) * W]);
+      let a = w.a, b = w.b;
+      while (a > 0 && on(a)) a--;
+      while (b < n - 1 && on(b + 1)) b++;
+      const all = sg * (H[b * W + full] - H[a * W + full]);
+      const at = (k) => { let r = a; while (r < b && sg * (H[r * W + full] - H[a * W + full]) < k * all) r++; return r; };
+      const q1 = at(0.25), mid = at(0.5), q3 = at(0.75);
+      if (H[mid * W + 7] < C.up || Math.abs(H[q3 * W + half] - H[q1 * W + half]) > C.still) continue;
+      if (Math.abs(H[w.b * W + 14] - H[w.a * W + 14]) > C.yaw) continue;
+      for (const way of [1, -1]) {
+        const one = halfTurn(H, n, half, mid, -1, way), two = halfTurn(H, n, half, mid, 1, way);
+        if (one >= C.half && one <= C.halfHi && two >= C.half && two < TURN_MIN) return full === 2 ? 1 : 2;
+      }
+    }
+  }
+  return 0;
+}
+
+// A Cube's half on column col from row mid, back in time (to -1) or on (1),
+// turning way's way: how far it turns before it all but stops (JOIN.rate) or
+// turns back, once it has turned CUBE.half.
+function halfTurn(H, n, col, mid, to, way) {
+  const W = HIST_W, h = H[mid * W + col];
+  let far = 0;
+  for (let r = mid + to; r >= 0 && r < n; r += to) {
+    const x = to * way * (H[r * W + col] - h), dt = Math.abs(H[r * W] - H[(r - to) * W]);
+    if (far >= CUBE.half && x - far < JOIN.rate * dt) break;
+    if (x > far) far = x;
+  }
+  return far;
+}
+
+// The turns of 300 degrees (TURN_MIN) on a history's column col, sg's way, each
+// inside win s (and ok(a, b), when given), in order and apart: { a, b }, the
+// quickest 300 degrees of each turn, so a lean the same way before it is not
+// taken for its start.
+const TURN_MIN = 5.236;
+function fullTurns(H, n, col, sg, win, ok) {
+  const W = HIST_W, q = new Int32Array(n), out = [];
+  let cur = null;
+  for (let b = 0, h = 0, t = 0; b < n; b++) {
+    const x = sg * H[b * W + col];
+    let a = -1;
+    while (t > h && x - sg * H[q[h] * W + col] >= TURN_MIN) a = q[h++];
+    if (a >= 0 && H[b * W] - H[a * W] <= win && !(cur && a < cur.b && H[b * W] - H[a * W] >= cur.t) && (!ok || ok(a, b))) {
+      if (cur && a >= cur.b) { out.push(cur); cur = null; }
+      cur = { a, b, t: H[b * W] - H[a * W] };
+    }
+    while (t > h && sg * H[q[t - 1] * W + col] >= x) t--;
+    q[t++] = b;
+  }
+  if (cur) out.push(cur);
+  return out;
+}
+
+// The flips and rolls in a history, in the order they were done:
+// [{ id, dir, a, b, turn }]. A flip: 300 degrees inside FLIP_WIN_S, or a slow
+// one (slowTurn). A roll: its fastest 300 degrees at ROLL_RATE or more, so a
+// soft finish does not slow it. Each is upright at both ends, with JOIN.side
+// or less of roll or pitch and of yaw in it that is no part of the trick next
+// to it, and JOIN.over or less of the next one's in its 300; what is flown before and after it counts neither for nor against it.
+// Two that share more than half the shorter one's time are one turn, the first.
+// The same trick the same way again with nothing between is not another one.
+export const JOIN = Object.freeze({ side: 2.1, over: 2.62, share: 0.5, rate: 1.5 });
+const ROLL_RATE = 4.363;
+// The most column col changes over rows a..b.
+function most(H, a, b, col) {
+  let lo = Infinity, hi = -Infinity;
+  for (let r = a; r <= b; r++) { const x = H[r * HIST_W + col]; if (x < lo) lo = x; if (x > hi) hi = x; }
+  return hi - lo;
+}
+export function flipsAndRolls(H, n) {
+  const W = HIST_W, all = [];
+  for (const sg of [1, -1]) {
+    for (const w of fullTurns(H, n, 2, sg, TURN_MIN / ROLL_RATE)) all.push({ id: 'roll', dir: sg, col: 2, ...w });
+    const fast = fullTurns(H, n, 1, sg, FLIP_WIN_S);
+    for (const w of fast) all.push({ id: 'flip', dir: sg, col: 1, ...w });
+    for (const w of fullTurns(H, n, 1, sg, SLOW_FLIP.winS, (i, j) => slowTurn(H, n, i, j, sg).ok)) {
+      if (!fast.some((x) => x.a < w.b && x.b > w.a)) all.push({ id: 'flip', dir: sg, col: 1, ...w });
+    }
+  }
+  all.sort((x, y) => x.b - y.b);
+  const T = (r) => H[r * W];
+  const kept = [];
+  for (const p of all) {
+    // Out to where it is upright.
+    let a = p.a, b = p.b;
+    while (a > 0 && H[a * W + 7] < 0) a--;
+    while (b < n - 1 && H[b * W + 7] < 0) b++;
+    if (H[a * W + 7] < 0 || H[b * W + 7] < 0) continue;
+    const other = 3 - p.col;
+    let s = 0, y = 0, s0 = 0, s1 = 0, y0 = 0, y1 = 0;
+    for (let r = a + 1; r <= b; r++) {
+      if (all.some((x) => x.col === other && r > x.a && r <= x.b)) continue;
+      s += H[r * W + other] - H[(r - 1) * W + other]; y += H[r * W + 14] - H[(r - 1) * W + 14];
+      s0 = Math.min(s0, s); s1 = Math.max(s1, s); y0 = Math.min(y0, y); y1 = Math.max(y1, y);
+    }
+    const side = s1 - s0, yaw = y1 - y0;
+    if (side > JOIN.side || yaw > JOIN.side || most(H, p.a, p.b, other) > JOIN.over) continue;
+    const last = kept[kept.length - 1];
+    if (last) {
+      const share = T(Math.min(last.b, p.b)) - T(Math.max(last.a, p.a));
+      if (share > JOIN.share * Math.min(T(last.b) - T(last.a), T(p.b) - T(p.a))) continue;
+      if (last.id === p.id && (last.dir === p.dir || p.id === 'roll')) continue;
+    }
+    // On to where it all but stops turning (JOIN.rate).
+    let e = p.b;
+    while (e < n - 1 && p.dir * (H[(e + 1) * W + p.col] - H[e * W + p.col]) >= JOIN.rate * (T(e + 1) - T(e))) e++;
+    kept.push({ id: p.id, dir: p.dir, a: p.a, b: e, turn: p.dir * (H[e * W + p.col] - H[p.a * W + p.col]), t: T(p.b) - T(p.a) });
+  }
+  return kept;
+}
+
+// The tricks in what was just flown, as calls (the held trick's fields), or
+// null: what the segment is called stands. Over the chain, so a flip stopped
+// on its way round is there whole. until: only those done by then (clock).
+function joined(d, until) {
+  const W = HIST_W, whole = d.chainOn && d.chainSegs.length > 0;
+  const H = whole ? d.chain : d.hist, n = whole ? d.chainN : d.histN;
+  if (n < 2) return [];
+  const t0 = d.clock - H[(n - 1) * W];
+  const out = [];
+  for (const p of flipsAndRolls(H, n)) {
+    const from = t0 + H[p.a * W], at = t0 + H[p.b * W];
+    if (at > until || from < d.paidTo - 1e-6) continue;
+    const def = BY_ID[p.id];
+    out.push({
+      id: p.id, dir: p.dir, from, at, loops: 0, pole: 0, obj: 0, gapBack: 0, sloppy: 0, bump: 0, merge: null, cont: 0,
+      row: whole ? p.b : -1,
+      why: trickName(p.id, p.dir, 1) + '  ' + def.tier + '  ' + def.points + '\n  ' + Math.round(p.turn * 180 / PI) + ' degrees, its fastest 300 in ' + p.t.toFixed(2) + ' s',
+    });
+  }
+  return out;
+}
+
 // ---- Compound tricks across segments ----
 //
 // A trick the segmentation split at a pause (the Maverick's pull and its
@@ -1736,7 +1892,7 @@ export function mergeFeat(d) {
     const ctx = { ux: S[k].ux, uy: S[k].uy, pre: S[k].pre };
     for (const id in PHASE_SPECS) {
       const spec = PHASE_SPECS[id];
-      if (!spec.merge || (d.acro && id === 'matty')) continue;
+      if (!spec.merge || S[k].cut || (d.acro && id === 'matty')) continue;
       const r = measureSpec(spec, sub, len, rv.f, rv.v, null, ctx);
       const sc = r.score + (SPEC[id] || 0) * (r.score > 0.15 ? 1 : 0);
       if (r.score >= 0.42 && sc > bestSc) {
@@ -1762,6 +1918,16 @@ function chainPush(d, dr, dp, dv, dy, dtw, step, alt, wx, wz, upZ, vx, vy, vz, h
   H[i + 11] = d.cGapN; H[i + 12] = vy; H[i + 13] = head;
   H[i + 14] = d.cY; H[i + 15] = d.cTw;
   d.chainN += 1;
+}
+
+// The chain from its row r on, as one segment no merge trick begins with.
+// 0 when nothing is left.
+function chainCut(d, r) {
+  if (r >= d.chainN - 1) return 0;
+  d.chain.copyWithin(0, r * HIST_W, d.chainN * HIST_W);
+  d.chainN -= r;
+  d.chainSegs = [{ ...d.chainSegs[d.chainSegs.length - 1], row: 0, cut: 1 }];
+  return 1;
 }
 
 // A segment begins: the chain goes on if the last one ended under
@@ -1940,6 +2106,8 @@ export function classifyFeat(f, out) {
     atLeast(v.inv, 0.12, 0.08),
     atMost(absY, 2.4, 0.7),
   );
+  // Acro: a Cube is judged by where its full turn sits (cubeOf).
+  if (f.cube) { _sc.rubik = f.cube === 1 ? 1 : 0; _sc.cubik = f.cube === 2 ? 1 : 0; }
   {
     // Trippy Spin: >= 360 degrees of turn about the vertical at >= 150 deg/s
     // between its two ends, while the path orbits a centre over the whole
@@ -2114,8 +2282,8 @@ export function classifyFeat(f, out) {
   if (bestId === 'snapback' && rollFirst > 0.04 && _sc.splits > 0.35) { bestId = 'splits'; best = _sc.splits; }
   if (bestId === 'juicyflick' && _sc.rubik > _sc.juicyflick + 0.04) { bestId = 'rubik'; best = _sc.rubik; }
   if (bestId === 'snapback' && _sc.cubik > _sc.snapback + 0.04) { bestId = 'cubik'; best = _sc.cubik; }
-  if (bestId === 'rubik' && rollFirst > 0.06) { bestId = 'cubik'; best = Math.max(_sc.cubik, best); }
-  if (bestId === 'cubik' && pitchFirst > 0.06) { bestId = 'rubik'; best = Math.max(_sc.rubik, best); }
+  if (bestId === 'rubik' && !f.cube && rollFirst > 0.06) { bestId = 'cubik'; best = Math.max(_sc.cubik, best); }
+  if (bestId === 'cubik' && !f.cube && pitchFirst > 0.06) { bestId = 'rubik'; best = Math.max(_sc.rubik, best); }
   o.id = bestId;
   o.best = best;
   o.why = whyLine(bestId, f, v, secondId, second);
@@ -3163,6 +3331,11 @@ export function makeDetector() {
     // A trick held for a half-flown Cradle (cradleHolds): its id and the
     // last-trick fields it set; and the one the last Cradle replaced.
     held: null, lastCradleRepl: '',
+    // Acro: the tricks joined to the one last called, still to call, in order
+    // (joined: the held trick's fields); the one the call this step is, and
+    // whether the last call was one of several (lastSplit: the names of those
+    // the last segment held); and up to when (clock) the turning is paid for.
+    more: [], piece: null, lastJoined: 0, lastSplit: null, paidTo: -Infinity,
     // The loop gate (Barani, Powerloop, Maverick round an object: makeLoop),
     // the call that closed the last segment (its seq; 0 when none did), the
     // trick its call replaced, and the authored gaps passed lately (index,
@@ -3312,7 +3485,7 @@ export function resetDetector(d, sample) {
   if (d.lg) loopReset(d.lg, 'reset');
   d.lastLoopSeg = 0;
   d.gapLog = [];
-  d.held = null;
+  d.held = null; d.more.length = 0; d.piece = null; d.lastJoined = 0; d.paidTo = -Infinity;
   if (sample) {
     d.qx = sample.qx || 0; d.qy = sample.qy || 0; d.qz = sample.qz || 0; d.qw = sample.qw == null ? 1 : sample.qw;
     d.haveQ = 1;
@@ -3660,7 +3833,8 @@ export function windowFeat(d) {
   if (d.acro) {
     const sf = slowFlip(d.hist, d.histN, d.dq);
     f.slowFlip = sf.ok ? sf.dir * sf.turn : 0;
-  } else f.slowFlip = 0;
+    f.cube = cubeOf(d.hist, d.histN) || -1;
+  } else { f.slowFlip = 0; f.cube = 0; }
   // Powerloop: the loop window, then the segment's whole turn the loop's way.
   spanWithin(d.hist, d.histN, 1, LOOP_WIN_S, d.span, d.dq);
   f.loopUp = s.up; f.loopDn = s.dn;
@@ -3729,6 +3903,20 @@ function finishManeuver(d) {
       + '\n  merged ' + mg.segs + ' segments, ' + mg.t.toFixed(2) + ' s (this one alone: ' + (cls.id || 'none') + ')';
     d.lastMerge = mg;
   }
+  // Acro: a segment that is nothing, a Flip or a Roll may hold more than one
+  // trick, flown with no pause between them, or one what came after it hid.
+  let first = null, paidRow = -1;
+  d.lastSplit = null;
+  if (d.acro && (!id || id === 'flip' || id === 'roll') && !(mg && !mg.dir)) {
+    const J = joined(d, Infinity);
+    if (J.length > 1 || (J.length && !id)) {
+      paidRow = J[J.length - 1].row;
+      d.lastSplit = J.map((x) => trickName(x.id, x.dir, 1));
+      first = J.shift();
+      id = first.id; why = first.why; d.lastMerge = null;
+      d.more = J;
+    }
+  }
   // An orbit scores once: a segment cut at the cap that goes on orbiting the
   // same way (the orbit went on to under MERGE_GAP_S before this one began)
   // is the same orbit, and scores nothing. So is one that goes on turning
@@ -3764,7 +3952,9 @@ function finishManeuver(d) {
   }
   d.lastWhy = why;
   d.lastId = id;
-  d.lastDir = d.lastMerge && d.lastMerge.dir ? d.lastMerge.dir : featView(d.feat).flipDir;
+  d.lastDir = first ? first.dir : d.lastMerge && d.lastMerge.dir ? d.lastMerge.dir : featView(d.feat).flipDir;
+  d.piece = first;
+  if (first) d.hitAt = first.at;
   d.lastLoops = 0;
   d.lastPole = (id === 'trippy' && d.feat.orbitPole) || (id === 'orbit' && d.feat.orbit2Pole) ? 1 : 0;
   // Round an object (roundObject): an Orbit or Trippy with none scores nothing.
@@ -3774,11 +3964,17 @@ function finishManeuver(d) {
   d.lastGapBack = 0;
   d.lastSloppy = (d.feat.seg && LOOP_IDS[id]) ? 1 : 0;
   d.lastBump = d.feat.bump ? 1 : 0;
+  // A touch is at a segment's end: the last trick's.
+  if (first && d.more.length && d.lastBump) { d.lastBump = 0; d.more[d.more.length - 1].bump = 1; }
+  d.lastJoined = first && d.more.length ? 1 : 0;
   try { d.recJson = encodeRecJson(d); } catch (e) { d.recJson = ''; }
   resetFeat(d.feat);
   // A scored segment ends the chain; an unscored one leaves it open for
   // MERGE_GAP_S.
-  if (id) d.chainOn = 0; else d.chainGap = 0;
+  // Acro: what was flown after the last of its joined tricks stays, the start
+  // of the next one (a flip stopped on its way round).
+  if (id) d.chainOn = paidRow >= 0 && chainCut(d, paidRow) ? 1 : 0;
+  if (d.chainOn || !id) d.chainGap = 0;
   if (id) {
     lockOut(d);
     // Acro: none after a slow or stalled Flip whose turning has stopped, so
@@ -3824,6 +4020,7 @@ function finishCradle(d) {
   if (d.lastCradleSeg) { try { d.recJson = encodeRecJson(d); } catch (e) { d.recJson = ''; } }
   d.lastCradleRepl = d.held ? d.held.id : '';
   d.held = null;
+  d.more.length = 0; d.lastJoined = 0;
   if (d.lastCradleSeg) resetFeat(d.feat);
   d.chainOn = 0;
   lockOut(d);
@@ -3858,6 +4055,7 @@ function finishLoop(d) {
   }
   d.lastMerge = null;
   d.lastCont = 0;
+  d.lastJoined = 0;
   const h = d.held;
   d.hitAt = v && v.t2 === v.t2 ? v.t2 : d.clock;
   if (h && h.id === 'halfmavvy' && v && v.result === 'maverick') {
@@ -3878,9 +4076,11 @@ function finishLoop(d) {
     // Acro: a trick begun after the pass back under is not the loop's: it stays
     // held, called next unless another loop half flown by now takes it.
     // Nor is one done before a Matty's flip began that flip.
-    const own = d.acro && h && v && (h.from >= v.t2 - 1e-6 || (id === 'matty' && h.at <= v.t1 + SETTLE_S));
+    const apart = (x) => x.from >= v.t2 - 1e-6 || (id === 'matty' && x.at <= v.t1 + SETTLE_S);
+    const own = d.acro && h && v && apart(h);
     d.lastLoopRepl = h && !own ? h.id : '';
     if (!own) d.held = null;
+    if (d.more.length) d.more = v ? d.more.filter(apart) : [];
   }
   if (v) v.closed = d.lastLoopSeg ? v.seq : 0;
   if (d.lastLoopSeg) { try { d.recJson = encodeRecJson(d); } catch (e) { d.recJson = ''; } }
@@ -3951,6 +4151,22 @@ function releaseHeld(d) {
   return h.id;
 }
 
+// The next joined trick, when it can be called: not while another waits for a
+// Cradle or a loop it may be part of too.
+function nextJoined(d) {
+  const x = d.more[0], front = x.id === 'flip' && x.dir > 0 && d.lg.mt.wait > 0;
+  return d.held && !front && (cradleHolds(d.cg) || loopHolds(d.lg)) ? null : takeJoined(d);
+}
+
+// The next of the joined tricks (d.more), called now.
+function takeJoined(d) {
+  const h = d.more.shift();
+  d.hitAt = h.at; d.piece = h; d.lastJoined = 1;
+  d.lastId = h.id; d.lastWhy = h.why; d.lastDir = h.dir; d.lastLoops = 0; d.lastPole = 0; d.lastObj = 0; d.lastGapBack = 0;
+  d.lastSloppy = 0; d.lastBump = h.bump; d.lastMerge = null; d.lastCont = 0;
+  return h.id;
+}
+
 // The next trick already flown and still waiting for its call (pendingCalls),
 // called now, for what is about to clear it: a crash, a respawn, a disarm, the
 // run's end (createTricks payWaiting). A loop's own call replaces the trick
@@ -3960,7 +4176,8 @@ export function takeWaiting(d) {
   flushCalls(d);
   let id;
   if (d.lg.queue.length) { d.lg.last = d.lg.queue.shift().v; id = finishLoop(d); }
-  else { id = releaseHeld(d); }
+  else if (d.held) id = releaseHeld(d);
+  else id = takeJoined(d);
   d.callAt = d.hitAt >= 0 ? d.hitAt : d.clock;
   return id;
 }
@@ -4054,7 +4271,7 @@ export function stepDetector(d, sample, dt) {
     I.yr = dv;
     g.px = px; g.py = py; g.pz = pz; g.have = 1;
     if (armed) cradle = cradleStep(g);
-    else { cradleReset(g, 'disarm'); d.held = null; }
+    else { cradleReset(g, 'disarm'); d.held = null; d.more.length = 0; }
   }
   // The loop gate: the boxes, and this step on them (loopStep), on the same
   // frame and inputs as the Cradle's, with the body's up axis, this step's
@@ -4083,6 +4300,8 @@ export function stepDetector(d, sample, dt) {
   let loopUsed = 0;
 
   let hit = null;
+  d.piece = null;
+  let before = false;
   // The altitude ring: this step's, at the clock before it advances.
   d.altT[d.altI] = d.clock; d.altA[d.altI] = alt;
   d.altI = (d.altI + 1) % ALT_RING;
@@ -4114,14 +4333,23 @@ export function stepDetector(d, sample, dt) {
     const timedOut = d.feat.dur >= MANEUVER_MAX_S
       && (d.feat.dur >= MANEUVER_SUSTAIN_S || !sustained(d));
     const settled = d.quiet >= quietNeed && d.feat.dur >= 0.22;
+    // A flip or a roll flown straight into a Matty is a trick of its own,
+    // called on the step before it (the Matty's call put back for the next).
+    if (loopCall && !cradle && d.acro && d.lg.last.result === 'matty' && d.clock - d.feat.dur < d.lg.last.t2 + 1e-6 && !d.more.length) {
+      d.more = joined(d, d.lg.last.t1 + SETTLE_S);
+      if (d.more.length) d.paidTo = d.more[d.more.length - 1].at;
+    }
+    before = !!loopCall && !cradle && d.more.some((x) => d.lg.last.result === 'matty' && x.at <= d.lg.last.t1 + SETTLE_S);
     if (cradle) hit = finishCradle(d);
+    else if (before) hit = takeJoined(d);
     else if (loopCall) { hit = finishLoop(d); loopUsed = 1; }
     else if (settled || timedOut || (touch && d.feat.dur > 0.2)) {
       hit = finishManeuver(d);
     }
   }
   if (cradle && !hit) hit = finishCradle(d);
-  else if (loopCall && !hit) { hit = finishLoop(d); loopUsed = 1; }
+  else if (loopCall && !hit && !before) { hit = finishLoop(d); loopUsed = 1; }
+  if (!hit && d.more.length) hit = nextJoined(d);
   // Both on one step: the loop's call waits for the next.
   if (loopCall && !loopUsed) loopUnpop(d.lg);
   // A trick finished while a Cradle or a loop is half flown waits for it
@@ -4135,10 +4363,12 @@ export function stepDetector(d, sample, dt) {
   // Acro: a finished Front Flip over an object waits while it can still be a Matty.
   const flip = hit ? hit === 'flip' && d.lastDir > 0 : !!d.held && d.held.id === 'flip' && d.held.dir > 0;
   const holding = cradleHolds(d.cg) || loopHolds(d.lg) || (d.lg.mt.wait > 0 && flip);
-  const from = d.clock - Math.max(d.lastFeat.dur, d.lastMerge ? d.lastMerge.t : 0);
+  const from = d.piece ? d.piece.from : d.clock - Math.max(d.lastFeat.dur, d.lastMerge ? d.lastMerge.t : 0);
   // Acro: a Roll or a Yaw Spin begun after a Powerloop's pass back under is no
   // loop's turning, not the next one's either: called at once.
-  const free = d.acro && (hit === 'roll' || hit === 'yawspin') && d.lg.pend && from >= d.lg.pend.tU2 - 1e-6 && !cradleHolds(d.cg);
+  // Nor is a joined trick done before the loop's pass under.
+  const free = before || (d.piece && d.lg.on && !d.lg.pend && !d.lg.queue.length && d.piece.at <= d.lg.t1 && !(flip && d.lg.mt.wait > 0) && !cradleHolds(d.cg))
+    || d.acro && (hit === 'roll' || hit === 'yawspin') && d.lg.pend && from >= d.lg.pend.tU2 - 1e-6 && !cradleHolds(d.cg);
   // Acro: what is held from before a Powerloop's pass back under is that loop's
   // turning, and goes with its call. A trick after it takes its place (it may
   // be the next loop's turning).
@@ -4150,7 +4380,7 @@ export function stepDetector(d, sample, dt) {
     const prior = mayMatty && !next ? d.held : null;
     const held = {
       id: hit, why: d.lastWhy, dir: d.lastDir, loops: d.lastLoops, pole: d.lastPole, obj: d.lastObj, gapBack: d.lastGapBack,
-      sloppy: d.lastSloppy, bump: d.lastBump, merge: d.lastMerge, cont: d.lastCont, at: d.clock,
+      sloppy: d.lastSloppy, bump: d.lastBump, merge: d.lastMerge, cont: d.lastCont, at: d.piece ? d.piece.at : d.clock,
       from,
     };
     d.held = prior;
@@ -4275,7 +4505,7 @@ export function stepDetector(d, sample, dt) {
 // A call waiting: a Powerloop for its next loop, a call not yet due (a
 // Maverick's wait), a trick held for a loop or a Cradle half flown.
 export function pendingCalls(d) {
-  return !!(d && (d.held || (d.lg && (d.lg.pend || d.lg.queue.length > 0))));
+  return !!(d && (d.held || d.more.length || (d.lg && (d.lg.pend || d.lg.queue.length > 0))));
 }
 
 // The run's time is up: a Powerloop waiting for its next loop is called now
@@ -4427,6 +4657,8 @@ export function createTricks(opts) {
   // The sim clock (s): the steps' dt summed. The combo window runs on it, so
   // a pause, the menu or a slow frame cannot end a combo.
   let simT = 0;
+  // When the last of several joined tricks was called (simT).
+  let joinedAt = -1;
   // The run (RUN_S from takeoff; the page starts it): 'idle', 'running' or
   // 'done'. Its score is what it banked; the result is kept until the next.
   const run = { state: 'idle', t: 0, score: 0, key: '', end: '', result: null, cut: -1 };
@@ -4802,7 +5034,12 @@ export function createTricks(opts) {
     if (got > 0) streak = nextStreak(streak, trickPoints(id, indoor));
     if (bump) streak = Math.max(1, streak * 0.5);
     if (angleRun()) pushPop(angleOldPop(id, got), t, 0);
-    else oldPop(trickName(id, det.lastDir, loops) + (pole ? ' · POLE' : '') + (gapBack ? ' · GAP' : ''), t);
+    else {
+      // Tricks called one step after another: each shows, the next behind it.
+      const name = trickName(id, det.lastDir, loops) + (pole ? ' · POLE' : '') + (gapBack ? ' · GAP' : '');
+      if (simT - joinedAt < 0.1) pushPop(name, t, 0, false); else oldPop(name, t);
+      if (det.lastJoined) joinedAt = simT;
+    }
     if (got > 0) playBlip(audio, muted, 'trick', combo.mul);
     if (got > 0 && angleRun()) aline.noteTrick(simT, id);
     recordBest(store, mapId, combo.points, session);
@@ -5018,7 +5255,7 @@ export function createTricks(opts) {
       // trick held for it.
       cradleReset(det.cg, 'crash');
       loopReset(det.lg, 'crash');
-      det.held = null;
+      det.held = null; det.more.length = 0;
       return bank('crash');
     } catch (e) { return 0; }
   }
