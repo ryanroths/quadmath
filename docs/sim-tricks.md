@@ -56,7 +56,7 @@ Angle, as before.
 | `matty` | Matty Flip | Novice | 200 | 200 | Phase matcher, as the owner flies it: **250–400° of forward pitch over an object** (the object below at or before the top), **climbed into**: the top ≥1 m above the altitude **1.0 s before the maneuver began**, and no lower at the start than then (a climb made inside the flip after a descent does not count). Flown **against the nose** half the time or more (or of the inverted part), ending **upright**. **On Acro** another rule stands in its place: a **front flip over an object, then back under that same object flying backwards**, however slowly, inside **3 s** (below). |
 | `juicyflick` | Juicy Flick | Novice | 200 | 225 | Open-air: pitch **forward** with throttle to inverted, then a prompt **180° roll**. Travel stays forward. |
 | `snapback` | Snapback | Novice | 200 | 225 | Pitch **back** to inverted (half-loop style), then a prompt **180° roll**. Not a completed Powerloop. |
-| `halfmatty` | Half Matty | Intermediate | 350 | 350 | Phase matcher: a Matty's **first 180 ± 45°** of forward pitch, climbing **≥1 m over the object**, ending **inverted** (nose down behind it). On Acro it also counts when it is rolled out of or pitched back out of at once (`halfMattyOut`). |
+| `halfmatty` | Half Matty | Intermediate | 350 | 350 | Phase matcher: a Matty's **first 180 ± 45°** of forward pitch, climbing **≥1 m over the object**, ending **inverted** (nose down behind it). On Acro it also counts when it is rolled out of or pitched back out of at once, with 90° or less of yaw (`halfMattyOut`). |
 | `halfmavvy` | Half Mavvy | Intermediate | 400 | 400 | Phase matcher, as the owner flies it: **forward pitch, a roll of 180 ± 45° between its halves, forward pitch on to upright**: **330–450° of forward pitch net**, a **climb ≥3 m**, the segment **≥2 s**, ending **upright**, **through an object**: under one (an object above, within 2.3 m) for **≥25 %** of the maneuver, and flown **against the nose ≥30 %** of the time after the roll. The pull-up before it may turn 120° back; the pitch may run on through the roll. Without the object it is a Barani. Scores above Maverick, Matty and Barani. |
 | `cubik` | Cubik's Rube | Intermediate | 350 | 450 | 180° roll → 360° flip → 180° roll, same roll direction. Open air. |
 | `rubik` | Rubik's Cube | Intermediate | 325 | 450 | 180° flip → 360° roll → 180° flip, same pitch direction. Open air. |
@@ -468,7 +468,9 @@ again after a rule changes.
   down on the way, with 300° or more of roll one way and 97° or less of
   pitch, inside 4 s. No yaw is asked for. It is called at the pass back under,
   or as the roll comes round up to 0.5 s after it. The pass back under may be
-  up to 6 m below the object: these loops fall 2-5 m. Anything else is a
+  up to 6 m below the object: these loops fall 2-5 m. The path must go round
+  the object, back in from its other side, and the roll must not have been
+  paid already (as a Roll). Anything else is a
   Roll, if it is one: a yaw and a roll in open air used to be a Side Loop.
 - Trippy: **≥360° of yaw** while orbiting a centre (a nearby pole/tree a
   bonus), not yaw-then-roll, not a completed vertical loop, not a
@@ -509,7 +511,9 @@ to any others. A Roll's is at 250°/s or more, a Flip's in 1.5 s, or a
 slow or stalled Flip's rule. Two turns the same way with nothing between
 them are still one trick, and so is a roll one way and then the other.
 
-A flip or a roll flown straight into a Matty is called first, then the Matty.
+A flip or a roll flown straight into a Matty or a Side Loop is called first,
+then the Matty or the Side Loop. Joined tricks that wait for a loop half flown
+are all called when it ends, in the order they were flown.
 A trick that is waiting for its segment to end pops when it does,
 up to about 3 s after it was flown.
 

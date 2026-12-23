@@ -767,3 +767,69 @@ test('Angle keeps its own Matty, by the flip alone; Acro never calls one from a 
   assert.equal(merged(0), 'matty');
   assert.notEqual(merged(1), 'matty');
 });
+
+// A scripted path (m; turns in degrees a second, one stretch after another):
+// [seconds, roll, pitch, yaw, forward m/s, up m/s, sideways m/s].
+function scripted(list, { x = 0, z = 3, cols = null, acro = 1, angleOf = null } = {}) {
+  const dt = 0.004, D = Math.PI / 180, W = 3.5, d = makeDetector(), out = [];
+  let q = [0, 0, 0, 1], y = 0, first = 1;
+  const push = (e) => { if (e && TRICK_BY_ID[e]) out.push(e === 'flip' ? (d.lastDir > 0 ? 'front' : 'back') : e); };
+  for (const [t, r, p, w, vx, vz, vy = 0] of [...list, [5, 0, 0, 0, 2, 0]]) {
+    for (let i = 0; i < Math.round(t / dt); i++) {
+      const o = [r * D, p * D, w * D], n = Math.hypot(...o) * dt, k = n > 0 ? Math.sin(n / 2) / n * dt : 0;
+      const [a, b, c, e] = [o[0] * k, o[1] * k, o[2] * k, Math.cos(n / 2)];
+      q = [q[3] * a + q[0] * e + q[1] * c - q[2] * b, q[3] * b - q[0] * c + q[1] * e + q[2] * a, q[3] * c + q[0] * b - q[1] * a + q[2] * e, q[3] * e - q[0] * a - q[1] * b - q[2] * c];
+      x += vx * dt; y += vy * dt; z += vz * dt;
+      const s = {
+        qx: q[0], qy: q[1], qz: q[2], qw: q[3], ox: o[0], oy: o[1], oz: o[2], wx: -y * W, wy: z * W, wz: -x * W, alt: z, vx, vy, vz,
+        speed: Math.hypot(vx, vy, vz), clearance: 3, contactFlags: 0, armed: true, throttle: 0.4, ws: W, colliders: cols, gaps: null,
+      };
+      if (first) { resetDetector(d, s); d.acro = acro; first = 0; }
+      push(stepDetector(d, s, dt));
+    }
+  }
+  for (let e = takeWaiting(d); e; e = takeWaiting(d)) push(e);
+  return out;
+}
+const slab = (x0, y0, z0, x1, y1, z1) => ({ min: { x: -y1 * 3.5, y: z0 * 3.5, z: -x1 * 3.5 }, max: { x: -y0 * 3.5, y: z1 * 3.5, z: -x0 * 3.5 } });
+
+test('one roll is paid once: a Roll done before the way over the bar is not a Side Loop as well', () => {
+  const way = [[0.5, 0, 0, 0, 2, 0], [0.6, 600, 0, 0, -0.6, 0.6], [0.25, 0, 0, 0, -1, 2], [0.25, 0, 0, 0, 2.6, 3.5], [0.2, 0, 0, 0, -0.5, 0], [0.5, 0, 0, 0, -3, -1], [0.4, 0, 0, 0, 0, -4], [0.5, 0, 0, 0, 3, 0]];
+  assert.deepEqual(scripted(way, { x: 0.2, cols: [slab(1, -3, 3.6, 1.6, 3, 3.8)] }), ['roll']);
+});
+
+test('a roll between two shelves, or out over an edge and back, goes round nothing: a Roll', () => {
+  for (const gap of [0.5, 0.7, 0.9]) {
+    const shelf = (z) => slab(-6, -0.5, z, 6, 0.5, z + 0.05);
+    assert.deepEqual(scripted([[1.5, 0, 0, 0, 5, 0], [0.55, 655, 0, 0, 5, 0], [1.5, 0, 0, 0, 5, 0]], { x: -9, z: 4.3, cols: [shelf(4.3 - gap / 2), shelf(4.3 + gap / 2)] }), ['roll'], gap + ' m');
+  }
+  // Out past the edge of a deck, up, in over it, out and down, back in under.
+  const edge = [[0.4, 0, 0, 0, 2.5, 0], [0.3, 300, 0, 0, 2, 2.4], [0.2, 300, 0, 0, 0, 3.5], [0.2, 300, 0, 0, -4, 0], [0.2, 300, 0, 0, 4, 0], [0.3, 300, 0, 0, 0, -5], [0.4, 0, 0, 0, -3, 0]];
+  assert.ok(!scripted(edge, { x: -1, z: 4.5, cols: [slab(-6, -3, 5, 0, 3, 5.3)] }).includes('sideloop'));
+});
+
+test('a flip flown straight into a Side Loop is paid too, before it', () => {
+  const into = (flip) => [[0.3, 0, 0, 0, 2.5, 0], [0.6, 0, flip, 0, 2.5, 0], [0.04, 0, 0, 0, 2.5, 0], [0.06, 0, -500, 0, 2.5, 0], [0.06, 0, 500, 0, 2.5, 0], [0.3, 300, 0, 0, 1.5, 1.5], [0.3, 300, 0, 0, -0.6, 3], [0.3, 300, 0, 0, -3, 0], [0.3, 300, 0, 0, 0.5, -6], [0.3, 0, 0, 0, 2.5, 0]];
+  const o = { x: -1.55, cols: [slab(1, -3, 3.6, 1.6, 3, 3.8)] };
+  assert.deepEqual(scripted(into(-600), o), ['back', 'sideloop']);
+  assert.deepEqual(scripted(into(600), o), ['front', 'sideloop']);
+  assert.deepEqual(scripted(into(0), o), ['sideloop']);
+});
+
+test('joined tricks waiting for a loop are all paid, in the order flown', () => {
+  const list = [[0.6, 0, 0, 0, 3, 0], [0.15, 0, -400, 0, 3, 0], [0.6, 0, 0, 0, 1, 1.5], [0.6, 0, 600, 0, -2, 0.3], [0.6, 600, 0, 0, -0.5, 0], [0.25, 0, 0, 0, 0.2, 0], [0.6, 0, -600, 0, 0.2, 0], [0.6, -600, 0, 0, 0.2, 0], [4, 0, 0, 0, 0.5, 0]];
+  for (const cols of [[slab(1, -3, 3.6, 2.2, 3, 3.8)], null]) assert.deepEqual(scripted(list, { x: -0.2, cols }), ['front', 'roll', 'back', 'roll']);
+});
+
+test('a whole back flip is no Immelmann, whatever follows it', () => {
+  for (const up of [2, 2.5, 3, 4]) assert.deepEqual(scripted([[0.3, 0, 0, 0, 5, up], [0.5, 0, -720, 0, 5, up], [0.35, 0, 514, 0, 5, 0], [0.35, 514, 0, 0, 5, 0]]), ['back'], up + ' m/s up');
+});
+
+test('Angle flown on a core with no Angle line keeps Angle\'s rules and points (setAngleMode)', () => {
+  const tr = createTricks({ document: null, storage: null, muted: () => true, now: () => 1, runs: true });
+  tr.setActive(true, 'bando');
+  tr.setAngleFlight(false); tr.setAngleMode(true);
+  assert.equal(Math.round(tr._award('yawspin', { dt: 1 })), 75);
+  tr.setAngleMode(false);
+  assert.equal(Math.round(tr._award('roll', { dt: 4 })), 50);
+});

@@ -916,7 +916,11 @@ test('waiting pops are dropped when a run begins or is voided; the pop showing f
   E.clock += 2; E.tr.step(null, 2);
   E.clock += 0.01; E.tr._award('roll', { dt: 0.01 });
   E.clock += 0.01; E.tr._award('flip', { dt: 0.01 });
-  assert.deepEqual(E.tr.popQueue(), [T.trickName('flip', 1, 1)], 'then the one slot, as on main');
+  assert.deepEqual(E.tr.popQueue(), [T.trickName('roll', 1, 1), T.trickName('flip', 1, 1)], 'called one step after another: each shows');
+  E.clock += 2; E.tr.step(null, 2);
+  E.clock += 0.2; E.tr._award('roll', { dt: 0.2 });
+  E.clock += 0.2; E.tr.step(null, 0.2); E.tr._award('flip', { dt: 0.2 });
+  assert.deepEqual(E.tr.popQueue(), [T.trickName('flip', 1, 1)], 'else the one slot, as on main');
 });
 
 // A stand-in document for the HUD (ensureHud): elements by id, the style's text.

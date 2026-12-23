@@ -1127,6 +1127,15 @@ test('Half Matty (Acro): rolled out of or pitched back out of, however short the
   }
 });
 
+test('Half Matty (Acro): a half yaw upside down before the way out is another trick', () => {
+  const half = [{ t: 0.15, thr: 1 }, { t: 0.52, pitch: 6, thr: 0.15 }], o = { z0: 4, vx: 5, maxT: 3, colliders: MATTY_BAR };
+  const out = [{ t: 0.35, roll: 9, thr: 0.3 }, { t: 0.5, pitch: -6, thr: 0.3 }];
+  for (const way of out) {
+    assert.ok(!labels(fly([...half, { t: Math.PI / 8, yaw: 8, thr: 0.1 }, way, { t: 1, thr: 0.6 }], o)).includes('halfmatty'));
+    assert.deepEqual(labels(fly([...half, { t: Math.PI / 24, yaw: 8, thr: 0.1 }, way, { t: 1, thr: 0.6 }], o)), ['halfmatty'], 'a little yaw is');
+  }
+});
+
 test('Immelmann (Acro): a weak one, 0.5 m of climb, is an Immelmann at 250 (275 indoors); out lower than in, a Snapback', () => {
   const angle = (d) => { d.acro = 0; };
   const imm = (thr, low) => [[{ t: 0.1, thr: 0.8 }, { t: 0.21, pitch: -7.5, thr }, { t: 0.21, pitch: -7.5, thr: low }, { t: 0.26, roll: 12, thr: low }, { t: 0.7, thr: 0.8 }], { z0: 5, vx: 8, maxT: 2 }];

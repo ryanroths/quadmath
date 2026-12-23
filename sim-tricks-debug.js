@@ -28,7 +28,7 @@ import {
   GAP_SIDE_K, GAP_MIN_DEPTH_M, GAP_NEAR_M, FRAME_W_M, TRIPPY_POLE_MUL, MAV_GAP_MUL, phaseSpec,
   HIST_W, BH_W, PH_ROWS,
   CRADLE, groupBoxes, simBoxes, cradlePostList, LOOP, SLOW_FLIP, MATTY, SIDE_LOOP,
-} from './sim-tricks.js?v=369d8bd8a513';
+} from './sim-tricks.js?v=1f4d433b19c1';
 
 // classifyFeat's candidate order and specificity bonus (sim-tricks.js
 // CLASS_IDS, SPEC), and the score a pick needs. Barani, Powerloop and
@@ -744,7 +744,12 @@ export function createTrickObserver(det, opts) {
     if (rec.split) rec.reason = rec.split.join(', then ') + (rec.split.length > 1 ? ': flown with no pause between, each called' : ': by its own turning; what was flown before and after it does not count') + '; as one movement: ' + (ex.id || 'nothing');
     if (det.lastCont) rec.reason = 'the orbit before it goes on (one orbit scores once)';
     if (det.lastCradleSeg) rec.reason = 'closed at a Cradle\'s second pass (the cradle record after this one); this one alone: ' + (ex.id || 'nothing');
-    if (det.lastLoopSeg) rec.reason = 'closed at the loop gate\'s call (the loop record after this one); this one alone: ' + (ex.id || 'nothing');
+    const first = det.lastLoopSeg && det.lastBefore && det.lastBefore.length ? det.lastBefore.slice() : null;
+    if (first) rec.before = first;
+    if (det.lastLoopSeg) {
+      rec.reason = (first ? first.join(', then ') + ' called first, then closed at the loop gate\'s call (the loop record before this one)' : 'closed at the loop gate\'s call (the loop record after this one)')
+        + '; this one alone: ' + (ex.id || 'nothing');
+    }
     // Held for a half-flown Cradle (sim-tricks.js cradleHolds): called when
     // it comes to nothing, or replaced by it.
     rec.held = det.held ? 1 : 0;
