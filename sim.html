@@ -2030,7 +2030,7 @@ import {
 import {
   TRICKS_KEY, createTricks, trickLineupText, trickName,
   MEDAL_NAMES, medalRank, nextMedal, geoHash, runBoardKey, medalKey, formatScoreFull,
-} from "./sim-tricks.js?v=30ffcb2630c0";
+} from "./sim-tricks.js?v=b2e7e1028ffa";
 import {
   DAILY_KEY, DAILY_LINE_KEY, BOARD_KEY, SKIN_KEY, SHARE_PREFIX as QM2_PREFIX, DUEL_KIND,
   utcDateId, utcWeekId, dailyTrackFor, weeklyTrackFor, trackFromRetentionId,
@@ -14560,7 +14560,7 @@ window._tricks=tricks;
 // the file is never fetched.
 try{
   if(new URLSearchParams(location.search).get('tricks')==='debug'){
-    import('./sim-tricks-debug.js?v=bea41bf3a67c').then((m)=>{
+    import('./sim-tricks-debug.js?v=6b0f1acaf307').then((m)=>{
       trickDebug=m.createTrickDebug({document,tricks,now:()=>performance.now()*0.001,info:()=>({core:cs.kind,map:currentMap,camDeg:CFG.camDeg})});
       window._trickDebug=trickDebug;
       trickDebug.paint();
@@ -14574,7 +14574,7 @@ try{
 function loadTrickLog(){
   if(trickLogAsked||!tricks||!tricks.debugOn())return;
   trickLogAsked=true;
-  import('./sim-trick-log.js?v=4da26c548f2e').then((m)=>{
+  import('./sim-trick-log.js?v=eaf864d8125f').then((m)=>{
     window._trickLog=m.createTrickLog({document,tricks,
       save:(text,name)=>downloadBlob(new Blob([text],{type:'application/json'}),name),
       info:()=>({phys:PHYS_VER,core:core.kind,quad:droneType})});

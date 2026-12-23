@@ -21,6 +21,7 @@ import {
   runBest, medalFor, RUN_S, LOOP, pendingCalls,
 } from '../sim-tricks.js';
 import { QuadPhysics, PRESETS } from '../quadphysics.js';
+import { createTrickLog } from '../sim-trick-log.js';
 import { mapThrottle3d } from '../sim-3d.js';
 import { rateSetpoint, pilotRatesDefault } from '../sim-rates.js';
 import { createBfCore, emptyState, boxToModule } from '../sim-core-adapter.js';
@@ -2181,6 +2182,42 @@ test('a Powerloop flown and waiting for its next loop is paid before a crash, a 
   };
   for (const how of ['crash', 'respawn', 'disarm', 'end']) assert.equal(cut(how, 'f.city.0a0b0c0d.65.acro.p9.a2'), pts, how);
   assert.equal(cut('crash', 'f.city.0a0b0c0d.65.angle.p9.s1'), 0);
+});
+
+test('a Roll flown after a Powerloop, while that waits for its next loop, is paid too on Acro: in flight, at a crash, and named in the trick log', () => {
+  const flown = (mode, how) => {
+    const tr = createTricks({ document: null, storage: memStore(), muted: () => true, now: () => 1 });
+    tr.setActive(true, 'city');
+    tr.setDebugOn(true);
+    const log = createTrickLog({ document: null, tricks: tr, save: () => {} });
+    assert.equal(tr.beginRun('f.city.0a0b0c0d.65.' + mode + '.p9' + (mode === 'acro' ? '.a2' : '.s1'), { core: 'bf' }), true);
+    const calls = [];
+    let last = null;
+    const step = (s, dt) => { const ev = tr.step(s, dt); if (ev) calls.push(ev); last = s; };
+    // A slow loop (2.8 s: its own turning gets no name), 0.4 s level, a roll.
+    feedLoops({ v: 4, r: 1.8, n: 1, climb: 0.5, tail: 0.4 }, step);
+    const x0 = last.wx, roll = (sec, w) => {
+      for (let i = 0, a = 0; i < sec / 0.004; i++) {
+        a += w * 0.004; dist += 4 * 0.004;
+        step({ ...last, qx: Math.sin(a / 2), qy: 0, qz: 0, qw: Math.cos(a / 2), ox: w, oy: 0, oz: 0, wx: x0 + dist * WS }, 0.004);
+      }
+    };
+    let dist = 0;
+    roll(0.6, TAU / 0.6);
+    roll(0.2, 0);
+    if (how === 'crash') tr.noteCrash();
+    else roll(2.5, 0);
+    tr.endRun('end');
+    return { calls: calls.filter((id) => TRICK_BY_ID[id]), score: tr.runResult().score, log: JSON.parse(log.text()).calls };
+  };
+  const both = scoreTrick('powerloop', 0, 1, 1, { streak: 1 }) + scoreTrick('roll', 0, 1, 1, { streak: 1 });
+  const air = flown('acro', '');
+  assert.deepEqual(air.calls, ['powerloop', 'roll']);
+  assert.ok(air.score >= both, 'both paid: ' + air.score);
+  const crash = flown('acro', 'crash');
+  assert.equal(crash.score, air.score, 'a crash pays the same two');
+  assert.deepEqual(crash.log.filter((c) => c.ev).map((c) => c.ev), ['powerloop+roll']);
+  assert.deepEqual(flown('angle', '').calls, ['powerloop'], 'Angle, as it was');
 });
 
 test('the run\'s time: a Powerloop flown before it, waiting for its next loop, is called at the time and scores in the run; one flown after it is called, scores nothing', () => {

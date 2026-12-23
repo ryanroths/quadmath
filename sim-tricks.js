@@ -1621,16 +1621,45 @@ export function backEnd(H, n) {
   return sum / k;
 }
 
-// A slow or stalled Flip in a history (SLOW_FLIP): the largest turn of pitch
-// inside winS, if it is one. { turn, dir (+1 front), t, inv, roll, yaw } with
-// ok 1 when every limit holds.
+// A slow or stalled Flip in a history (SLOW_FLIP): { turn, dir (+1 front),
+// t, inv, roll, yaw, back } with ok 1 when every limit holds. The largest turn
+// of pitch inside winS is looked at first; if that breaks a limit, each
+// shortest stretch of 300 degrees is, so a second flip, or a roll or a yaw
+// made before or after the flip, does not count against it.
 export function slowFlip(H, n, dq) {
-  const W = HIST_W, S = SLOW_FLIP;
+  const W = HIST_W, S = SLOW_FLIP, MIN = 5.236;
   const sp = spanWithin(H, n, 1, S.winS, {}, dq || null);
-  const up = sp.up >= sp.dn, sg = up ? 1 : -1;
-  const a = up ? sp.upA : sp.dnA, b = up ? sp.upB : sp.dnB;
-  const o = { turn: up ? sp.up : sp.dn, dir: sg, t: up ? sp.upT : sp.dnT, inv: 0, roll: 0, yaw: 0, back: 0, ok: 0 };
-  if (!(o.turn >= 5.236)) return o;
+  const up = sp.up >= sp.dn;
+  const most = slowTurn(H, n, up ? sp.upA : sp.dnA, up ? sp.upB : sp.dnB, up ? 1 : -1);
+  if (most.ok || !(most.turn >= MIN)) return most;
+  const q = dq && dq.length >= n ? dq : new Int32Array(n);
+  let hit = null;
+  for (let sg = 1; sg >= -1; sg -= 2) {
+    // The latest start for each end: a start is done with once an end is found.
+    for (let b = 0, h = 0, t = 0; b < n; b++) {
+      const p = sg * H[b * W + 1];
+      let a = -1;
+      while (t > h && p - sg * H[q[h] * W + 1] >= MIN) a = q[h++];
+      if (a >= 0 && H[b * W] - H[a * W] <= S.winS) {
+        const o = slowTurn(H, n, a, b, sg);
+        if (o.ok) { if (!hit || b < hit.b) { hit = o; hit.b = b; } break; }
+      }
+      while (t > h && sg * H[q[t - 1] * W + 1] >= p) t--;
+      q[t++] = b;
+    }
+  }
+  return hit || most;
+}
+
+// Rows a..b of a history, the pitch turning sg's way, against SLOW_FLIP. The
+// limits hold on to where the quad is upright at both ends: what is done while
+// still upside down is in the stall, whatever the pitch has turned (the
+// owner's Barani shape at Depot 19.2 s: 300 degrees, then the yaw).
+function slowTurn(H, n, a, b, sg) {
+  const W = HIST_W, S = SLOW_FLIP;
+  const o = { turn: sg * (H[b * W + 1] - H[a * W + 1]), dir: sg, t: H[b * W] - H[a * W], inv: 0, roll: 0, yaw: 0, back: 0, ok: 0 };
+  while (a > 0 && H[a * W + 7] < 0) a--;
+  while (b < n - 1 && H[b * W + 7] < 0) b++;
   let top = -Infinity, r0 = Infinity, r1 = -Infinity, y0 = Infinity, y1 = -Infinity;
   for (let r = a; r <= b; r++) {
     const i = r * W, p = sg * H[i + 1], ro = H[i + 2], ya = H[i + 14];
@@ -1642,8 +1671,21 @@ export function slowFlip(H, n, dq) {
     if (r > a && H[i + 7] < 0) o.inv += H[i] - H[i - W];
   }
   o.roll = r1 - r0; o.yaw = y1 - y0;
-  o.ok = o.inv <= S.invMaxS && o.roll <= S.side && o.yaw <= S.side && o.back <= S.back ? 1 : 0;
+  o.ok = o.turn >= 5.236 && o.inv <= S.invMaxS && o.roll <= S.side && o.yaw <= S.side && o.back <= S.back ? 1 : 0;
   return o;
+}
+
+// A flip that stalled to a stop (Acro): the segment ends at the stop, so the
+// flip is in the chain. The slow Flip over the chain, as a merge; null: none.
+function stalledFlip(d) {
+  const S = d.chainSegs;
+  if (!d.acro || S.length < 2) return null;
+  for (let k = S.length - 2; k >= 0; k--) {
+    const a = S[k].row, n = d.chainN - a;
+    const o = slowFlip(d.chain.subarray(a * HIST_W, d.chainN * HIST_W), n, null);
+    if (o.ok) return { id: 'flip', score: 1, k, segs: S.length - k, t: d.chain[(d.chainN - 1) * HIST_W] - d.chain[a * HIST_W], ms: null, gapBack: 0, dir: o.dir, turn: o.turn };
+  }
+  return null;
 }
 
 // ---- Compound tricks across segments ----
@@ -3587,7 +3629,7 @@ function finishManeuver(d) {
   let why = cls.why || '';
   // A compound trick split across segments: the merge's label stands over
   // this segment's own unless that is a matcher trick ranked above it.
-  const mg = d.chainSegs.length > 1 ? mergeFeat(d) : null;
+  const mg = d.chainSegs.length > 1 ? mergeFeat(d) || (id ? null : stalledFlip(d)) : null;
   d.lastMerge = null;
   if (mg && (!id || !PHASE_SPECS[id] || (SPEC[mg.id] || 0) >= (SPEC[id] || 0))) {
     id = mg.id;
@@ -3631,7 +3673,7 @@ function finishManeuver(d) {
   }
   d.lastWhy = why;
   d.lastId = id;
-  d.lastDir = featView(d.feat).flipDir;
+  d.lastDir = d.lastMerge && d.lastMerge.dir ? d.lastMerge.dir : featView(d.feat).flipDir;
   d.lastLoops = 0;
   d.lastPole = (id === 'trippy' && d.feat.orbitPole) || (id === 'orbit' && d.feat.orbit2Pole) ? 1 : 0;
   // Round an object (roundObject): an Orbit or Trippy with none scores nothing.
@@ -3706,8 +3748,8 @@ function finishCradle(d) {
 // for a Powerloop's next loop or a Maverick's gap) flies on, its own. The
 // chain of unscored segments before it ends with it. The verdict notes the
 // segment it closed (closed: its seq, 0 none). A trick held for
-// the loop is replaced by it, but a Half Mavvy, which holds a Maverick's
-// loop and more: it stands, and the Maverick is not called.
+// the loop is replaced by it, but one begun after U2 (Acro) and a Half Mavvy, which holds a Maverick's
+// loop and more: that stands, and the Maverick is not called.
 function finishLoop(d) {
   const v = d.lg.last;
   d.lastCradleSeg = 0;
@@ -3739,8 +3781,11 @@ function finishLoop(d) {
     d.lastLoops = id === 'powerloop' ? Math.max(1, (v && v.loops) || 1) : 0;
     d.lastPole = 0; d.lastObj = 0; d.lastSloppy = 0; d.lastBump = 0;
     d.lastGapBack = id === 'maverick' && v ? loopGapBack(d, v) : 0;
-    d.lastLoopRepl = h ? h.id : '';
-    d.held = null;
+    // Acro: a trick begun after the pass back under is not the loop's. It
+    // stays held, and is called next.
+    const own = d.acro && h && v && h.from >= v.t2 - 1e-6;
+    d.lastLoopRepl = h && !own ? h.id : '';
+    if (!own) d.held = null;
   }
   if (v) v.closed = d.lastLoopSeg ? v.seq : 0;
   if (d.lastLoopSeg) { try { d.recJson = encodeRecJson(d); } catch (e) { d.recJson = ''; } }
@@ -3808,8 +3853,8 @@ function releaseHeld(d) {
 
 // The next trick already flown and still waiting for its call (pendingCalls),
 // called now, for what is about to clear it: a crash, a respawn, a disarm, the
-// run's end (createTricks payWaiting). A loop's own call replaces the held
-// trick, as it does in flight. Null when none is left.
+// run's end (createTricks payWaiting). A loop's own call replaces the trick
+// held for it, as it does in flight. Null when none is left.
 export function takeWaiting(d) {
   if (!pendingCalls(d)) return null;
   flushCalls(d);
@@ -3990,6 +4035,7 @@ export function stepDetector(d, sample, dt) {
     d.held = {
       id: hit, why: d.lastWhy, dir: d.lastDir, loops: d.lastLoops, pole: d.lastPole, obj: d.lastObj, gapBack: d.lastGapBack,
       sloppy: d.lastSloppy, bump: d.lastBump, merge: d.lastMerge, cont: d.lastCont, at: d.clock,
+      from: d.clock - Math.max(d.lastFeat.dur, d.lastMerge ? d.lastMerge.t : 0),
     };
     hit = null;
   } else if (!hit && d.held && !holding) hit = releaseHeld(d);
@@ -4648,9 +4694,10 @@ export function createTricks(opts) {
   // Acro: the tricks flown whose calls still wait (a loop or a Cradle half
   // flown, a Powerloop's next loop) are called before a crash, a respawn, a
   // disarm or the run's early end clears them. The rotation under way is not.
+  let paid = [];
   function payWaiting() {
     if (!active || angleRules()) return;
-    for (let id = takeWaiting(det); id; id = takeWaiting(det)) award(id);
+    for (let id = takeWaiting(det); id; id = takeWaiting(det)) { award(id); paid.push(id); }
   }
 
   // The run. beginRun(key): at takeoff (the page decides), the counts start
@@ -4663,6 +4710,7 @@ export function createTricks(opts) {
   // flying core's kind (the page's core.kind); only an Angle board on the bf
   // core (ANGLE_CORE) flies the Angle line (R5). With none, the old rules.
   function beginRun(key, opts) {
+    paid = [];
     if (run.state !== 'idle') return false;
     // A board key the store would not keep: no run (its best could not be).
     if (key != null && key !== '' && !okKey(String(key))) return false;
@@ -4717,7 +4765,7 @@ export function createTricks(opts) {
   // as they were scored on the Angle rules.
   function voidRun(why) {
     if (run.state !== 'running') return false;
-    if (run.cut >= 0) { finishRun('time'); return false; }
+    if (run.cut >= 0) { payWaiting(); finishRun('time'); return false; }
     if (why === 'mode' && run.angle) { session -= aline.total(); aline.off(); run.angle = false; }
     clearPops();
     run.state = 'idle';
@@ -4982,6 +5030,8 @@ export function createTricks(opts) {
     resetDetector: function (s) { resetDetector(det, s); },
     // The run (see beginRun).
     beginRun,
+    // The ids payWaiting paid since last asked (the trick log's calls).
+    takePaid: () => { const p = paid; paid = []; return p; },
     endRun: (why) => { payWaiting(); return finishRun(why); },
     voidRun,
     runReady,

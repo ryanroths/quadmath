@@ -28,7 +28,7 @@ import {
   GAP_SIDE_K, GAP_MIN_DEPTH_M, GAP_NEAR_M, FRAME_W_M, TRIPPY_POLE_MUL, MAV_GAP_MUL, PHASE_SPECS,
   HIST_W, BH_W, PH_ROWS,
   CRADLE, groupBoxes, simBoxes, cradlePostList, LOOP, SLOW_FLIP,
-} from './sim-tricks.js?v=30ffcb2630c0';
+} from './sim-tricks.js?v=b2e7e1028ffa';
 
 // classifyFeat's candidate order and specificity bonus (sim-tricks.js
 // CLASS_IDS, SPEC), and the score a pick needs. Barani, Powerloop and
@@ -1320,11 +1320,11 @@ export function createTrickObserver(det, opts) {
     if (heldLive && !det.live) {
       // Dropped between ticks: noteCrash (it leaves lastWhy 'crash 0') or a
       // reset (respawn, map or mode change: resetDetector).
-      emitAbort(now(), held, det.lastWhy === 'crash 0' ? 'crash (noteCrash) dropped the open segment' : 'reset (respawn, map or mode change) dropped the open segment');
+      emitAbort(now(), held, det.lastLoopSeg && det.lastLoopSeg !== st.loopSeg ? 'closed at the loop gate\'s call, paid before a crash, a respawn or a disarm' : det.lastWhy === 'crash 0' ? 'crash (noteCrash) dropped the open segment' : 'reset (respawn, map or mode change) dropped the open segment');
       heldLive = 0;
     }
     copyFeat(det.feat, pre);
-    st.live = det.live; st.lockout = det.lockout;
+    st.live = det.live; st.lockout = det.lockout; st.loopSeg = det.lastLoopSeg;
     st.diveOn = det.diveOn; st.diveDrop = det.diveDrop; st.diveCd = det.diveCd;
     st.gapOn = det.gapOn; st.gapCd = det.gapCd;
   }
@@ -1380,7 +1380,7 @@ export function createTrickObserver(det, opts) {
       // lastFeat; anything else that ends a segment inside a step would not.
       finished = lf.n === pre.n + 1 && lf.alt0 === pre.alt0 && lf.h0x === pre.h0x && lf.h0z === pre.h0z;
       if (finished) emitManeuver(t, lf, ev);
-      else emitAbort(t, pre, 'the segment ended inside a step without a finish');
+      else emitAbort(t, pre, det.lastLoopSeg && det.lastLoopSeg !== st.loopSeg ? 'closed at the loop gate\'s call, paid before a disarm' : 'the segment ended inside a step without a finish');
     }
     view.live = det.live;
     view.liveT = det.live ? t - segT0 : 0;

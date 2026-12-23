@@ -8,7 +8,7 @@ import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import {
   makeDetector, resetDetector, stepDetector, createTricks, TRICK_BY_ID, matchSpec, PHASE_SPECS, SLOW_FLIP, BACK_END_S, runBoardKey, slowFlip, HIST_W,
-  LOCKOUT_S, LOCKOUT_ACRO_S, HOLD_ACRO_S,
+  LOCKOUT_S, LOCKOUT_ACRO_S, HOLD_ACRO_S, takeWaiting, mergeFeat,
 } from '../sim-tricks.js';
 import { COLS, sampleAt, unpackF32 } from '../sim-trick-log.js';
 
@@ -57,7 +57,10 @@ test('the owner\'s flights of 2026-12-23: the Matty stays, a flip stalled over t
 
 test('a roll or a yaw spin inside the stall is not a stalled flip: Bando 3.9 s (a Cube to come) and the two Barani shapes', () => {
   for (const n of ['cube-shape', 'barani-shape-depot', 'barani-shape-bando']) {
-    assert.ok(!fly(samples(n)).ids.some((id) => /flip/.test(id)), n + ' is no Flip: ' + fly(samples(n)).ids);
+    // What still waits for its call where the clip ends counts too.
+    const { d, ids } = fly(samples(n)), all = [...ids];
+    for (let id = takeWaiting(d); id; id = takeWaiting(d)) all.push(id);
+    assert.ok(!all.some((id) => /flip/.test(id)), n + ' is no Flip: ' + all);
   }
 });
 
@@ -97,13 +100,57 @@ const stalled = (sec, roll = 0, yaw = 0) => {
   return turns([[half, 0, 500, 0], [sec, roll / sec, 40, yaw / sec], [half, 0, 500, 0]]);
 };
 
-test('the stall\'s cap: upside down 1.2 s at the most; past it, or stopped there, a flip pays nothing', () => {
+test('the stall\'s cap: upside down 1.2 s at the most, creeping over or stopped dead; past it a flip pays nothing', () => {
   assert.equal(SLOW_FLIP.invMaxS, 1.2);
-  // 90 to 270 degrees is upside down: the creep, and 0.2-0.3 s around it.
-  assert.deepEqual(fly(stalled(0.8)).ids, ['front flip'], 'upside down about 1.1 s');
+  // 90 to 270 degrees is upside down: the stall, and 0.2-0.4 s around it.
+  assert.deepEqual(fly(stalled(0.8)).ids, ['front flip'], 'creeping, upside down about 1.1 s');
   assert.deepEqual(fly(stalled(1.1)).ids, [], 'about 1.4 s: half a flip, a flight upside down, the other half');
-  assert.deepEqual(fly(turns([[0.36, 0, 500, 0], [0.8, 0, 0, 0], [0.36, 0, 500, 0]])).ids, [], 'stopped upside down 0.8 s: two halves');
-  assert.deepEqual(fly(turns([[0.36, 0, 500, 0], [1.5, 0, 0, 0], [0.36, 0, 500, 0]])).ids, [], 'stopped 1.5 s');
+  const stop = (sec, sg = 1) => fly(turns([[0.36, 0, sg * 500, 0], [sec, 0, 0, 0], [0.36, 0, sg * 500, 0]]));
+  for (const sec of [0.2, 0.4, 0.5, 0.6, 0.75]) {
+    assert.deepEqual(stop(sec).ids, ['front flip'], 'stopped ' + sec + ' s');
+    assert.deepEqual(stop(sec, -1).ids, ['back flip'], 'stopped ' + sec + ' s');
+  }
+  for (const sec of [0.9, 1, 1.5, 2.5]) assert.deepEqual(stop(sec).ids, [], 'stopped ' + sec + ' s: neither half pays');
+});
+
+test('a flip stopped anywhere on the way round is one Flip', () => {
+  for (const at of [60, 80, 90, 100, 120, 180, 240, 270, 290]) for (const sec of [0.1, 0.2, 0.4]) {
+    const r = fly(turns([[at / 400, 0, 400, 0], [sec, 0, 0, 0], [(360 - at) / 400, 0, 400, 0]]));
+    assert.deepEqual(r.ids, ['front flip'], at + ' degrees, ' + sec + ' s');
+  }
+  assert.deepEqual(fly(turns([[0.225, 0, 400, 0], [0.2, 0, 0, 0], [0.675, 0, 400, 0]]), { acro: 0 }).ids, [], 'Angle, as it was');
+});
+
+test('a stopped flip read from two pieces: named its own way, and never over a trick the second piece is', () => {
+  // 90 degrees back, a stop, 270 more, then 280 forward.
+  assert.deepEqual(fly(turns([[0.225, 0, -400, 0], [0.2, 0, 0, 0], [0.675, 0, -400, 0], [0.05, 0, 0, 0], [0.7, 0, 400, 0]])).ids, ['back flip']);
+  assert.deepEqual(fly(turns([[0.225, 0, 400, 0], [0.2, 0, 0, 0], [0.675, 0, 400, 0], [0.05, 0, 0, 0], [0.72, 500, 0, 0]])).ids, ['rubik']);
+});
+
+test('a yaw made upside down counts against a slow flip, before its 300 degrees too; one made upright does not', () => {
+  const at = (y0) => {
+    const n = 501, H = new Float64Array(n * HIST_W);
+    for (let i = 0; i < n; i++) {
+      const k = i * HIST_W;
+      H[k] = i * 0.004;
+      H[k + 1] = Math.max(0, i - 150) / 350 * 320 * DEG;
+      H[k + 7] = i >= 100 && i < 250 ? -1 : 1;
+      H[k + 14] = Math.min(1, Math.max(0, (i - y0) / 40)) * 90 * DEG;
+    }
+    return slowFlip(H, n).ok;
+  };
+  assert.deepEqual([at(105), at(40)], [0, 1]);
+});
+
+test('what comes before or after a slow flip does not undo it', () => {
+  const f = [1.6, 0, 225, 0], drift = [0.05, 0, 3, 0];
+  for (const x of [[0.3, 0, 3, 300], [0.3, 300, 3, 0]]) {
+    assert.ok(fly(turns([f, drift, x])).ids.includes('front flip'), 'a quarter turn after');
+    assert.ok(fly(turns([x, drift, f])).ids.includes('front flip'), 'a quarter turn before');
+  }
+  for (const rate of [200, 210, 220, 230, 240]) assert.equal(fly(turns([[720 / rate, 0, rate, 0]])).ids[0], 'front flip', 'two turns at ' + rate);
+  // 330 degrees forward, then 200 back, faster: the 1.2 s window reads back.
+  assert.deepEqual(fly(turns([[2.2, 0, 150, 0], [0.5, 0, -400, 0]])).ids, ['front flip'], 'named by its own turn');
 });
 
 test('a slow flip turns one way, inside its window, with no roll or yaw in it', () => {
@@ -244,6 +291,16 @@ test('a trick flown and waiting for its call is paid before a crash, a respawn o
     return tr.runState() === 'done' ? tr.runResult().score : tr.endRun('end').score;
   };
   const flip = score('back-clean', 'acro');
+  // The run's time falls while it waits, then the mode is switched.
+  const late = createTricks({ document: null, storage: null, muted: () => true, now: () => 1, runs: true });
+  late.setActive(true, 'bando');
+  const L = samples('back-then-front-stalled').filter((x) => x.t < 10.2);
+  late.resetDetector(L[0].s);
+  late.beginRun(runBoardKey('bando', '0a0b0c0d', 65, 'acro', 9), { core: 'bf' });
+  late.step(null, 60 - (9.9 - L[0].t));
+  for (const { s, dt } of L) late.step(s, dt);
+  assert.equal(late.voidRun('mode'), false);
+  assert.deepEqual([late.runResult().score, late.runResult().end], [flip, 'time'], 'the mode switched past the run\'s time');
   for (const how of ['crash', 'respawn', 'disarm', 'end']) {
     assert.equal(cut(how, 10.2), flip, how + ' while it waits');
     assert.equal(cut(how, 9.3), 0, how + ' in the middle of it');
@@ -256,7 +313,8 @@ test('a trick flown and waiting for its call is paid before a crash, a respawn o
 // Every clip, and runs of turns, pauses, close passes, touches, crashes and
 // respawns, on an Angle board: the calls (id, seconds) and the run's score.
 // The numbers are main's before the Acro rules (fe53bd0's sim-tricks.js run
-// on this same list), so any Acro rule that leaks into Angle shows here.
+// on this same list), so an Acro rule that leaks into Angle shows here (a merged
+// Matty's end and a waiting trick's pay have tests of their own).
 function angleFlights(T) {
   const rand = ((a) => () => { a = (a * 48271) % 2147483647; return a / 2147483647; })(20261223);
   const out = [];
@@ -349,4 +407,25 @@ test('a Yaw Spin waiting when an Angle run crashes is still lost there, as befor
   };
   assert.equal(crash('angle'), 0);
   assert.ok(crash('acro') > 0);
+});
+
+test('a Matty split at a pause: its end backwards is asked on Acro, not on Angle', () => {
+  const merged = (acro) => {
+    const S = samples('front-stalled-over'), d = makeDetector();
+    d.acro = 0;
+    resetDetector(d, S[0].s);
+    for (const { s, dt } of S) {
+      const live = d.live;
+      stepDetector(d, s, dt);
+      if (live && !d.live && d.lastId === 'matty') break;
+    }
+    assert.equal(d.lastId, 'matty');
+    d.acro = acro;
+    const one = d.chainSegs[d.chainSegs.length - 1];
+    d.chainSegs = [one, { ...one, row: one.row + 40 }];
+    const m = mergeFeat(d);
+    return m && m.id;
+  };
+  assert.equal(merged(0), 'matty');
+  assert.notEqual(merged(1), 'matty');
 });

@@ -183,6 +183,16 @@ export function createTrickLog(opts) {
   // A fault in the log never reaches the flight.
   const was = {};
   const safe = (f) => { try { f(); } catch (e) { /* the flight goes on */ } };
+  // Tricks paid outside the detector's step (createTricks payWaiting: before a
+  // crash, a respawn, a disarm or the run's end).
+  function paidCall(before, ev) {
+    const ids = tricks.takePaid ? tricks.takePaid() : [];
+    if (!ids.length || before !== 'running') return false;
+    const now = tricks.runState(), score = now === 'running' ? tricks.runScore() : now === 'done' ? tricks.runResult().score : lastScore;
+    calls.push({ i: Math.max(0, n - 1), t: Math.round(tricks.runTime() * 1000) / 1000, ev: ids.concat(ev || []).join('+'), pts: Math.round((score - lastScore) * 100) / 100, pop: '', why: 'was waiting: paid before a crash, a respawn, a disarm or the run\'s end' });
+    lastScore = score;
+    return true;
+  }
   function ended(before) {
     const now = tricks.runState();
     if (before === 'running' && now === 'done') finish();
@@ -195,6 +205,7 @@ export function createTrickLog(opts) {
       if (on()) safe(() => { events.push(f === 'resetDetector' ? { i: n, f, s: !!a[0] } : { i: n, f, a }); });
       const r = was[f].apply(tricks, a);
       if (on()) safe(() => {
+        paidCall(before);
         ended(before);
         if (f === 'beginRun' && r) { lastScore = 0; calls = []; paint('', ''); }
       });
@@ -209,7 +220,7 @@ export function createTrickLog(opts) {
     const ev = was.step.call(tricks, s, dt);
     if (rec) safe(() => {
       const score = tricks.runState() === 'running' ? tricks.runScore() : before === 'running' ? tricks.runResult().score : 0;
-      if (before === 'running' && (ev || score !== lastScore)) {
+      if (!paidCall(before, ev) && before === 'running' && (ev || score !== lastScore)) {
         calls.push({ i: n - 1, t: Math.round(tricks.runTime() * 1000) / 1000, ev: ev || '', pts: Math.round((score - lastScore) * 100) / 100, pop: ev ? tricks.popText() : '', why: ev ? String(tricks.lastWhy() || '').split('\n')[0] : '' });
       }
       lastScore = score;

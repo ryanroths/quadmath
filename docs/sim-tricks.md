@@ -133,11 +133,15 @@ Mavvy's after its roll, 0.3).
   for the 1.2 s window, a pitch rotation is still a Flip, for a Flip's
   points, when no other trick took it: **≥300° one way inside 2.5 s**, never
   back by more than 30°, **upside down (up-Z below 0) for 1.2 s of it at the
-  most**, the roll and the yaw each within 60° throughout. The 1.2 s is the
+  most**, the roll and the yaw each within 60°, from upright to upright: what
+  is flown before the flip or after it does not count against it, what is
+  flown while still upside down does. The 1.2 s is the
   stall's cap: the owner's longest was 1.08 s (2026-12-23), and it is the
   whole time a Flip has in its own window. Past it (half a flip, a flight
-  upside down, the other half) it pays nothing. Stopped dead upside down for
-  0.42 s the maneuver ends there, and neither half pays. A roll or a yaw spin
+  upside down, the other half) it pays nothing. A flip that stops dead on the
+  way round ends the maneuver there (0.16 s, upside down 0.42 s); the two
+  pieces are read together (`stalledFlip`, over the merge's chain) by the same
+  limits, so creeping over or stopped, the cap is the same. A roll or a yaw spin
   in the stall is not a stalled Flip.
 - A loop of pitch is a Powerloop only round an object (the loop gate,
   below). In open air it is a Flip when it turns 300° inside 1.2 s, and on
