@@ -1,5 +1,5 @@
 // The Acro trick rules (det.acro, Acro board version 2): what the owner flew
-// on 2026-12-23, moment by moment, through the detector. The clips are the
+// on 2026-12-23 (five runs), moment by moment, through the detector. The clips are the
 // samples the page gave it (tools/cut_trick_clips.mjs). Node only.
 //   node --test tools/test_sim_tricks_acro.mjs
 import test from 'node:test';
@@ -7,13 +7,14 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import {
-  makeDetector, resetDetector, stepDetector, createTricks, TRICK_BY_ID, matchSpec, PHASE_SPECS, SLOW_FLIP, BACK_END_S, runBoardKey, slowFlip, HIST_W,
+  makeDetector, resetDetector, stepDetector, createTricks, TRICK_BY_ID, SLOW_FLIP, MATTY, makeLoopGate, loopStep, loopReset, runBoardKey, slowFlip, HIST_W,
   LOCKOUT_S, LOCKOUT_ACRO_S, HOLD_ACRO_S, takeWaiting, mergeFeat,
 } from '../sim-tricks.js';
 import { COLS, sampleAt, unpackF32 } from '../sim-trick-log.js';
 
 const DEG = Math.PI / 180, WS = 3.5;
-const { clips: CLIPS } = JSON.parse(gunzipSync(readFileSync(new URL('./fixtures/acro-20261223.clips.json.gz', import.meta.url))).toString());
+// The morning's two flights, then the three flown on the first build.
+const CLIPS = ['acro-20261223', 'acro-20261223b'].flatMap((f) => JSON.parse(gunzipSync(readFileSync(new URL('./fixtures/' + f + '.clips.json.gz', import.meta.url))).toString()).clips);
 
 // A clip's samples, on its boxes: [{ s, dt, t }], t the run's seconds.
 function samples(name) {
@@ -217,15 +218,150 @@ test('each limit of a slow flip on its own', () => {
   assert.deepEqual([flip({ back: 25 }).ok, flip({ back: 35 }).ok], [1, 0], 'back 30 degrees');
 });
 
-test('a Matty ends flying backwards: 1 m/s against the nose, level, over the last 0.16 s; a drift is not enough', () => {
-  assert.equal(BACK_END_S, 0.16);
-  const m = { turn: 300 * DEG, t: 1.2, climb: 1.5, up: 0.9, over: 1, under: 0, ag: 0.8, cross: 0, back: 0 };
-  const score = (backEnd) => matchSpec(PHASE_SPECS.matty, { ph: [m], lead: 0, trail: 0 }, { upEnd: 0.9 }, { against: 0.8, invAg: 0.8, backEnd });
-  assert.equal(score(2.4), 1, 'Depot 28.9 s');
-  assert.equal(score(1), 1);
-  assert.equal(score(0.5), 0, '8 cm backwards in 0.16 s');
-  assert.equal(score(-2.1), 0, 'Depot 48.0 s');
-  assert.equal(score(null), 1, 'not measured (Angle): not asked');
+test('the owner\'s Mattys of the second flights: over an object and back under it, each called as it passes back under', () => {
+  const at = (n, o) => fly(samples(n), o).calls.map((c) => c.id + ' ' + c.t.toFixed(1));
+  assert.deepEqual(at('matty-slow-drift'), ['matty 12.0'], 'Depot, through the hatch and slowly back under the deck: was a Front Flip');
+  assert.deepEqual(at('matty-wall'), ['matty 24.8'], 'Depot, over the hanging wall and back under it');
+  assert.deepEqual(at('matty-window'), ['matty 38.8'], 'Bando, out over the floor\'s edge and back in under it');
+  assert.deepEqual(at('matty-slide'), ['matty 5.9'], 'Playground, the slide, straight into the next move');
+  assert.deepEqual(at('matty-bars'), ['matty 17.9'], 'Playground, the bars, 3.4 m under them');
+  assert.deepEqual(at('matty-three'), ['matty 36.9', 'matty 39.8', 'matty 42.5'], 'Playground, three in a row with no pause: three');
+  assert.deepEqual(at('matty-slide-2'), ['matty 49.8']);
+  // Leaves backwards at 3 m/s, over the slide all the way: never under it.
+  assert.deepEqual(at('front-over-slide'), ['front flip 56.4']);
+  assert.deepEqual(at('front-stalled-open'), ['front flip 19.3'], 'Bando, stalled over nothing');
+});
+
+// The gate's inputs along a path of [seconds, x, z, pitch (deg)] corners from
+// the first: the nose along x, forward pitch up. o.roll, o.yaw: turned in it
+// meanwhile (deg); o.touch: a contact at that second; o.reset: a respawn then. The Matty's verdicts and,
+// each step, whether it waits.
+function mattyPath(boxes, pts, o = {}) {
+  const g = makeLoopGate(boxes), dt = 0.004, out = { hits: [], waits: 0, end: 0 };
+  g.acro = 1;
+  let t = 0, P = pts[0][3] * DEG;
+  for (let k = 1; k < pts.length; k++) {
+    const [, x0, z0, p0] = pts[k - 1], [s, x1, z1, p1] = pts[k], n = Math.max(1, Math.round(s / dt));
+    for (let i = 1; i <= n; i++) {
+      const u = i / n; P = (p0 + (p1 - p0) * u) * DEG;
+      Object.assign(g.inp, {
+        t, x: x0 + (x1 - x0) * u, y: 0, z: z0 + (z1 - z0) * u, vx: (x1 - x0) / s, vy: 0, vz: (z1 - z0) / s,
+        fx: Math.cos(P), fy: 0, fz: -Math.sin(P), ux: Math.sin(P), uy: 0, uz: Math.cos(P),
+        dp: (p1 - p0) * DEG / n, dr: k === 2 ? (o.roll || 0) * DEG / n : 0, dy: k === 2 ? (o.yaw || 0) * DEG / n : 0,
+        contact: o.touch != null && Math.abs(t - o.touch) < dt ? 1 : 0, fresh: t === 0 ? 1 : 0,
+      });
+      if (o.reset != null && Math.abs(t - o.reset) < dt / 2) loopReset(g, 'jump');
+      if (loopStep(g) && g.last.result === 'matty') out.hits.push(g.last);
+      out.waits += g.mt.wait * dt; out.end = g.mt.wait;
+      t += dt;
+    }
+  }
+  return out;
+}
+
+test('a Matty: a front flip over an object, then back under that object flying backwards, however slowly, inside 3 s', () => {
+  assert.deepEqual([MATTY.maxS, MATTY.lo, MATTY.hi, MATTY.side, MATTY.reach].map((v) => +v.toFixed(3)), [3, 4.363, 7.854, 1.047, 6]);
+  const BAR = [1.8, -3, 3.9, 2.2, 3, 4.2];
+  // Over the bar turning, down behind it, held, then back under it at 1 m/s
+  // (last over it at 0.44 s; back under it after down + hold + 0.8 s more).
+  const path = ({ turn = 340, down = 0.6, hold = 0.2, back = 1, end = 1 } = {}) => [[0, 0, 5, 0], [0.4, 2, 5, 0.4 * turn], [0.4, 3, 5, turn], [down, 3, 3, 360], [hold, 3, 3, 360], [2 / back, 3 - 2 * end, 3, 360]];
+  const n = (p, o, b = [BAR]) => mattyPath(b, p, o).hits.length;
+  const one = mattyPath([BAR], path()).hits;
+  assert.equal(one.length, 1);
+  assert.ok(Math.abs(one[0].turnDeg - 360) <= 2 && Math.abs(one[0].backMs - 1) < 0.01, JSON.stringify(one[0]));
+  for (const back of [0.6, 0.8, 3, 7]) assert.equal(n(path({ back })), 1, 'backwards at ' + back + ' m/s');
+  assert.equal(n(path({ hold: 1.0 })), 1, '2.8 s after the bar');
+  assert.equal(n(path({ hold: 1.4 })), 0, '3.2 s after the bar');
+  assert.equal(n(path({ end: 0.2 })), 0, 'backwards but never under it');
+  assert.equal(n(path(), {}, [[1.8, -3, 0, 2.2, 3, 4.2]]), 0, 'a solid block');
+  assert.equal(n(path(), {}, []), 0, 'over nothing');
+  assert.equal(n(path(), {}, [BAR].map((b) => [b[0] - 30, ...b.slice(1, 3), b[3] - 30, ...b.slice(4)])), 0);
+  // Under another object than the one flown over: a low bar, the first out of reach.
+  assert.equal(n([[0, 1.7, 10, 0], [0.4, 2, 10, 136], [0.4, 3, 10, 340], [0.6, 3, 1.5, 360], [2, 1, 1.5, 360]], {}, [[1.9, -3, 8.5, 2.2, 3, 8.8], [1.2, -3, 2.2, 1.6, 3, 2.4]]), 0, 'another object');
+  // Back under it the way the nose points: forwards.
+  const ahead = [[0, -1, 5, 0], [0.4, 0.3, 5, 180], [0.3, -0.8, 5, 340], [0.4, -0.8, 3, 360], [0.6, 2, 3, 360]];
+  const LOW = [[0, -3, 3.9, 0.6, 3, 4.2]];
+  assert.equal(n(ahead, {}, LOW), 0, 'under it going forwards');
+  assert.equal(n([...ahead, [0.8, -0.8, 3, 360]], {}, LOW), 0, 'the first pass under decides, not one back after it');
+  // The turn: a front flip, one of them, without a roll or a yaw in it.
+  const turned = (deg) => n([[0, 0, 5, 0], [0.4, 2, 5, deg / 2], [0.4, 3, 5, deg], [0.6, 3, 3, deg], [2, 1, 3, deg]]);
+  assert.deepEqual([240, 300, 360, 410, 720].map(turned), [0, 1, 1, 1, 0], 'forward 250-450 degrees');
+  assert.equal(n([[0, 0, 5, 0], [0.4, 2, 5, -180], [0.4, 3, 5, -360], [0.6, 3, 3, -360], [2, 1, 3, -360]]), 0, 'a back flip');
+  assert.deepEqual([[55, 1], [70, 0]].map(([roll]) => n(path(), { roll })), [1, 0], 'roll 60 degrees');
+  assert.deepEqual([[55, 1], [70, 0]].map(([yaw]) => n(path(), { yaw: -yaw })), [1, 0], 'yaw 60 degrees');
+  // The flip begun just past the object, or done just before it.
+  const late = (gap) => n([[0, 0, 5, 0], [0.4, 2, 5, 0], [gap, 2.5, 5, 0], [0.6, 3.5, 4, 350], [0.3, 3.5, 3, 360], [1.2, 1, 3, 360]]);
+  assert.deepEqual([0.2, 0.8].map(late), [1, 0]);
+  assert.equal(n([[0, -4, 5, 0], [0.6, -2, 5, 360], [0.6, 1, 5, 360], [0.4, 3, 5, 360], [0.4, 3, 3, 360], [1, 1, 3, 360]]), 0, 'flipped before it, over it level');
+  // A touch between.
+  assert.equal(n(path(), { touch: 1.2 }), 0, 'touched on the way');
+  assert.equal(n(path(), { reset: 1.2 }), 0, 'a respawn on the way');
+  // Over it, off it, a flip there, over it again level: not flipped over it.
+  assert.equal(n([[0, 2, 5, 0], [0.1, 1, 5, 0], [0.5, 1, 5, 360], [0.3, 3, 5, 360], [0.4, 3, 3, 360], [0.6, 1, 3, 360]]), 0, 'flipped between two passes over it');
+  // Still on its back or on its nose when it passes under: not yet round.
+  assert.equal(n([[0, 0, 5, 0], [0.4, 2, 5, 136], [0.4, 3, 5, 280], [0.6, 3, 3, 280], [2, 1, 3, 280]]), 0, 'not upright under it');
+});
+
+test('a Front Flip over an object waits for its Matty only while it can still be one', () => {
+  const BAR = [1.8, -3, 3.9, 2.2, 3, 4.2], flip = [[0, 0, 5, 0], [0.4, 2, 5, 170], [0.4, 3, 5, 360]];
+  const on = mattyPath([BAR], [...flip, [2, 9, 5, 360]]);
+  assert.ok(on.waits < 0.1, 'flying on forwards: no wait ' + on.waits.toFixed(2));
+  const drift = mattyPath([BAR], [...flip, [4, 2.8, 5, 360]]);
+  assert.ok(drift.waits > 2.3 && drift.waits < 2.8 && drift.end === 0, 'drifting backwards, never under it: ' + drift.waits.toFixed(2) + ' s, to 3 s after the object');
+  // In flight: the stalled flip over the stairs leaves forwards, and pops as it did.
+  assert.deepEqual(fly(samples('front-stalled-over')).calls, [{ id: 'front flip', t: 48 }]);
+  // Waiting when the quad crashes: paid as the Flip it is.
+  const tr = createTricks({ document: null, storage: null, muted: () => true, now: () => 1, runs: true });
+  tr.setActive(true, 'depot');
+  tr.beginRun(runBoardKey('depot', '0a0b0c0d', 65, 'acro', 9), { core: 'bf' });
+  let held = 0;
+  for (const { s, dt } of samples('matty-slow-drift')) {
+    tr.step(s, dt);
+    const h = tr.detector().held;
+    if (h && h.id === 'flip' && h.dir > 0) { held = 1; break; }
+  }
+  assert.equal(held, 1);
+  tr.noteCrash();
+  assert.equal(tr.lastId(), 'flip');
+  assert.ok(tr.endRun('end').score > 0);
+});
+
+// The same kind of path as the page's samples, round a bar: corners of
+// [seconds, x, z, pitch, roll] (deg).
+function course(pts, b = [1.8, -3, 3.9, 2.2, 3, 4.2]) {
+  const col = [{ min: { x: -b[4] * WS, y: b[2] * WS, z: -b[3] * WS }, max: { x: -b[1] * WS, y: b[5] * WS, z: -b[0] * WS } }];
+  const S = [], dt = 0.004;
+  let t = 0;
+  for (let k = 1; k < pts.length; k++) {
+    const A = pts[k - 1], [s, ...B] = pts[k], n = Math.round(s / dt), at = (i, u) => (A[i + 1] || 0) + ((B[i] || 0) - (A[i + 1] || 0)) * u;
+    const v = [0, 1, 2, 3].map((i) => ((B[i] || 0) - (A[i + 1] || 0)) / s);
+    for (let i = 1; i <= n; i++) {
+      const u = i / n, x = at(0, u), z = at(1, u), P = at(2, u) * DEG / 2, R = at(3, u) * DEG / 2;
+      t += dt;
+      S.push({ t, dt, s: {
+        qx: Math.cos(P) * Math.sin(R), qy: Math.sin(P) * Math.cos(R), qz: -Math.sin(P) * Math.sin(R), qw: Math.cos(P) * Math.cos(R),
+        ox: v[3] * DEG, oy: v[2] * DEG, oz: 0, wx: 0, wy: z * WS, wz: -x * WS, alt: z,
+        vx: v[0], vy: 0, vz: v[1], speed: Math.hypot(v[0], v[1]), clearance: 1, contactFlags: 0, armed: true, throttle: 0.4, ws: WS, colliders: col, gaps: null,
+      } });
+    }
+  }
+  return S;
+}
+
+test('one flip pays once, and a trick done before a Matty is paid too', () => {
+  const up = [[0, -1, 5, 0], [0.8, 1.2, 5, 0], [0.36, 2.1, 5, 180], [0.36, 3, 5, 360]];
+  assert.deepEqual(fly(course([...up, [0.4, 3, 3, 360], [0.8, 0, 3, 360], [0.5, -2, 3, 360]])).ids, ['matty']);
+  // The next flip begun 0.05 s after the pass back under (x 2.2): both pay.
+  assert.deepEqual(fly(course([...up, [0.4, 3, 3, 360], [0.25, 2, 3, 360], [0.6, 0, 3, 720], [0.8, -2, 3, 720]])).ids, ['matty', 'front flip']);
+  // Flown on forwards (the Front Flip is called), then back under it.
+  assert.deepEqual(fly(course([...up, [0.5, 4.5, 5, 360], [0.4, 4.5, 3, 360], [0.8, 0, 3, 360], [0.5, -2, 3, 360]])).ids, ['front flip']);
+  // Under the bar, up and over it with a Roll there, which waits for that
+  // loop; then a Matty over the same bar.
+  const roll = [[0, -1, 3, 0], [0.6, 3, 3, 0], [0.4, 3, 5.2, 0], [0.2, 2, 5.2, 0], [0.72, 1.95, 5.2, 0, 360], [0.3, 1.9, 5.2, 0, 360]];
+  const after = (...p) => { const r = fly(course([...roll, ...p, [1.5, -3, 3, 360, 360]])); assert.deepEqual([...r.ids].sort(), ['matty', 'roll'], JSON.stringify(r.calls)); };
+  after([0.36, 2.1, 5, 180, 360], [0.3, 3, 5, 360, 360], [0.3, 3, 3, 360, 360], [0.8, 0, 3, 360, 360]);
+  // The same, still turning as it passes under.
+  after([0.3, 2.1, 5, 180, 360], [0.2, 3, 5, 270, 360], [0.2, 3, 3, 320, 360], [0.4, 0, 3, 400, 360], [0.2, -1, 3, 360, 360]);
 });
 
 // A run on a board, the clip flown in it: its score.
@@ -351,7 +487,7 @@ test('a trick flown and waiting for its call is paid before a crash, a respawn o
 // respawns, on an Angle board: the calls (id, seconds) and the run's score.
 // The numbers are main's before the Acro rules (fe53bd0's sim-tricks.js run
 // on this same list), so an Acro rule that leaks into Angle shows here (a merged
-// Matty's end and a waiting trick's pay have tests of their own).
+// Matty and a waiting trick's pay have tests of their own).
 function angleFlights(T) {
   const rand = ((a) => () => { a = (a * 48271) % 2147483647; return a / 2147483647; })(20261223);
   const out = [];
@@ -398,6 +534,15 @@ const ANGLE_BEFORE = [
   ['back-then-front-stalled', 'flip 12.9, flip 13.4', 0],
   ['barani-shape-bando', '', 0],
   ['back-slow-bando', '', 0],
+  ['matty-slow-drift', 'flip 11.5', 50],
+  ['matty-wall', '', 0],
+  ['matty-window', '', 0],
+  ['front-stalled-open', '', 0],
+  ['matty-slide', '', 0],
+  ['matty-bars', '', 50],
+  ['matty-three', 'matty 37.9', 0],
+  ['matty-slide-2', '', 0],
+  ['front-over-slide', 'flip 56.4', 54],
   ['turns 0', 'yawspin 5.7, roll 6.8, roll 8.5, yawspin 14.5', 75],
   ['turns 1', 'roll 1.3, flip 2.4, ham 8.9, ham 11.7', 0],
   ['turns 2', 'flip 2.5, roll 3.8', 0],
@@ -446,7 +591,7 @@ test('a Yaw Spin waiting when an Angle run crashes is still lost there, as befor
   assert.ok(crash('acro') > 0);
 });
 
-test('a Matty split at a pause: its end backwards is asked on Acro, not on Angle', () => {
+test('Angle keeps its own Matty, by the flip alone; Acro never calls one from a split segment', () => {
   const merged = (acro) => {
     const S = samples('front-stalled-over'), d = makeDetector();
     d.acro = 0;

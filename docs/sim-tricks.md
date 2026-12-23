@@ -51,7 +51,7 @@ site lists both 150 and 50).
 | `prox` | Proximity | Beginner | 150 | 150 | Wall near-miss at speed. Sim-only spatial; TPW Wall Ride/Tap need a knife-edge roll or tap we do not require. |
 | `powerloop` | Powerloop | Novice | 200 | 200 | **The loop gate** (below): **under an object**, over **the same object**, **upside down** at the top (up-Z ≤ −0.5), and **back under it**, inside **4 s**, with **≥270° of back pitch**, the roll **≤97°** net and **under 90°** of yaw made upside down. The object must be **inside the loop**: a box 2 m to the side, a crate passed over but never under, or open air, is no Powerloop (a loop that fast is a Flip). A loop on round the same object adds a loop: the call waits 1.6 s for the next climb over it, then scores them all at once (**≥2 loops: Double Powerloop**, each loop the Powerloop's points). A touch voids the loop flying. |
 | `sideloop` | Side Loop | Novice | 200 | 225 | 90° **yaw** under the object, then a **roll-driven** vertical loop (roll + some yaw) over inverted, cut, reapply, level under. Carves a loop **sideways**, not a pitch Powerloop. Indoor 225 = TPW Under/Over. |
-| `matty` | Matty Flip | Novice | 200 | 200 | Phase matcher, as the owner flies it: **250–400° of forward pitch over an object** (the object below at or before the top), **climbed into**: the top ≥1 m above the altitude **1.0 s before the maneuver began**, and no lower at the start than then (a climb made inside the flip after a descent does not count). Flown **against the nose** half the time or more (or of the inverted part), ending **upright**. On Acro it must also **end flying backwards**: ≥1 m/s against the nose, level, averaged over the last 0.16 s. |
+| `matty` | Matty Flip | Novice | 200 | 200 | Phase matcher, as the owner flies it: **250–400° of forward pitch over an object** (the object below at or before the top), **climbed into**: the top ≥1 m above the altitude **1.0 s before the maneuver began**, and no lower at the start than then (a climb made inside the flip after a descent does not count). Flown **against the nose** half the time or more (or of the inverted part), ending **upright**. **On Acro** another rule stands in its place: a **front flip over an object, then back under that same object flying backwards**, however slowly, inside **3 s** (below). |
 | `juicyflick` | Juicy Flick | Novice | 200 | 225 | Open-air: pitch **forward** with throttle to inverted, then a prompt **180° roll**. Travel stays forward. |
 | `snapback` | Snapback | Novice | 200 | 225 | Pitch **back** to inverted (half-loop style), then a prompt **180° roll**. Not a completed Powerloop. |
 | `halfmatty` | Half Matty | Intermediate | 350 | 350 | Phase matcher: a Matty's **first 180 ± 45°** of forward pitch, climbing **≥1 m over the object**, ending **inverted** (nose down behind it). |
@@ -162,15 +162,22 @@ These are **not** the same family.
 - Matty: a **forward** flip or loop (nose down) of 250–400° **over an
   object**, climbed into from the second before, against the nose, upright.
   Without the object, or without the climb into it, it is a Flip.
-- On Acro the Matty also ends flying backwards (`backEnd`): the level speed
-  against the nose, averaged over the last 0.16 s of the maneuver, is 1 m/s
-  or more. The maneuver ends 0.16 s after the rotation stops, so that is the
-  flight straight after the flip. A flip stalled over an object coasts on
-  with the nose pointing back while upside down, so it is "against the nose"
-  half the time, but it leaves flying forward: a Flip. (The owner's Depot
-  flight of 2026-12-23: the Matty at 28.9 s left backwards at 2.4 m/s, the
-  flip over the stairs at 48.0 s forwards at 2.1.) Level, so a fall with the
-  nose up is no flight backwards.
+  This is Angle's rule.
+- **On Acro** (`mattyStep`, the owner's ruling of 2026-12-23) a Matty is a
+  front flip over an object that then goes **back under that object**:
+  - 250–450° of forward pitch, the roll and the yaw 60° each at the most,
+    turning over the object or begun within 0.5 s after it;
+  - then, upright, under the same object (its underside 6 m above at the most)
+    with the level velocity **against the nose**. No speed is asked: slow and
+    under is a Matty, fast backwards but never under is a Flip. The first
+    pass under decides; flown forwards, it is a Flip;
+  - within **3 s** of last being over the object. The owner's fourteen Mattys
+    took 0.7–1.9 s; 3 s leaves a slow one half as much again;
+  - no climb is asked. A touch, a respawn or a disarm between voids it.
+
+  It is called at the pass under, not when the rotation ends, so tricks flown
+  straight on from one another each count. Over a solid block, with no way
+  back under, it is a Flip.
 
 Pitch **sign** is the primary split. A loop the gate calls a Powerloop closes
 its segment as that: it never also scores as Matty.
@@ -265,6 +272,8 @@ Mirrors: the same two turns in the other order and the other way up.
   the way round a centre at 90°/s.
 
 ### The loop gate: Barani, Powerloop, Maverick
+
+(On Acro it also calls the Matty: "Powerloop vs Matty Flip" above.)
 
 The owner's rulings of 2026-11-24, on the Tricktionary's definitions: each of
 the three is a **loop round one object**, judged on the path, not on a
@@ -481,7 +490,8 @@ Order of the 180° axis is the split.
 - Maverick: a loop round an object, under it, over it and back under (the
   loop gate). A pull and push round a post, past it on its two sides with
   the nose short of over the top, is a Cradle.
-- Matty: a forward flip over an object, climbed into.
+- Matty: a forward flip over an object (Angle: climbed into; Acro: and back
+  under it).
 
 ### The Cradle
 
@@ -666,11 +676,16 @@ older rule named in each):
   centred to stick moved, are two tricks (Angle: 0.65 s). While the turning
   goes on the 0.45 s holds: a Cradle's closing push is not the start of the
   next Roll, and a spin that touched the floor and turned on is one spin.
-  After a slow or stalled Flip there is no wait.
+  After a slow or stalled Flip, or a Matty whose flip was already over,
+  there is no wait.
 - **Touch.** Only a touch the core reports (the floor, a box or a ramp, with
   the quad within 0.08 m of what is under it) ends or bumps a maneuver.
   Passing within 0.08 m of something does not (Angle: it does). The js core
   reports no touches, so there the 0.08 m still counts.
+- **Waiting for a Matty.** A Front Flip over an object waits for its name
+  while it can still go back under: 3 s from the object at the most, and not
+  once it flies forward faster than 0.5 m/s. A crash, or the run's end, pays
+  it as a Flip.
 - **Waiting.** A finished trick waits for a loop that looks half flown, as the
   loop may replace it, for **1.5 s** at the most while that loop has not got
   over its object and the quad is over 4 m from where it went

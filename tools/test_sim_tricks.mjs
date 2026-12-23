@@ -231,6 +231,8 @@ const gapAt = (x0, x1, y0, y1) => [{ name: 'test gap', axis: 'x', min: { x: x0 *
 // The js core's Matty climbs over this bar, comes down behind it and back
 // under it; its Half Matty stops inverted behind it.
 const MATTY_BAR = barAt(1.8, 2.3, 3.9, 4.6);
+// The fast one comes down closer: a bar it does not clip.
+const MATTY_FAST_BAR = barAt(1.6, 2.1, 3.9, 4.6);
 // The same, for the bf core's (the Air65 climbs higher).
 const BF_MATTY_BAR = barAt(2.0, 2.4, 5.4, 5.9);
 // Barani, Powerloop and Maverick are loops round one object (sim-tricks.js
@@ -292,7 +294,7 @@ const LIBRARY = [
   // Matty: a punch, then a forward loop up over the bar, down behind it and
   // back under it (the bar is where that path goes round).
   { id: 'matty', name: 'matty-std', phases: [{ t: 0.15, thr: 1.0 }, { t: 0.5, pitch: 6, thr: 0.15 }, { t: 0.45, pitch: 6, thr: 0.95 }, { t: 0.8, thr: 0.55 }], opts: { z0: 4, vx: 5, maxT: 2.4, colliders: MATTY_BAR } },
-  { id: 'matty', name: 'matty-fast', phases: [{ t: 0.15, thr: 1.0 }, { t: 0.45, pitch: 6.6, thr: 0.15 }, { t: 0.42, pitch: 6.6, thr: 0.95 }, { t: 0.8, thr: 0.55 }], opts: { z0: 4, vx: 5, maxT: 2.4, colliders: MATTY_BAR } },
+  { id: 'matty', name: 'matty-fast', phases: [{ t: 0.15, thr: 1.0 }, { t: 0.45, pitch: 6.6, thr: 0.15 }, { t: 0.42, pitch: 6.6, thr: 0.95 }, { t: 0.8, thr: 0.55 }], opts: { z0: 4, vx: 5, maxT: 2.4, colliders: MATTY_FAST_BAR } },
   { id: 'matty', name: 'matty-slow', phases: [{ t: 0.15, thr: 1.0 }, { t: 0.55, pitch: 5.5, thr: 0.15 }, { t: 0.5, pitch: 5.5, thr: 0.95 }, { t: 0.8, thr: 0.55 }], opts: { z0: 4, vx: 5, maxT: 2.5, colliders: MATTY_BAR } },
   // Half Matty: the Matty's first half over the bar, held inverted behind it.
   { id: 'halfmatty', name: 'hm-std', phases: [{ t: 0.15, thr: 1.0 }, { t: 0.52, pitch: 6, thr: 0.15 }, { t: 0.9, thr: 0.1 }], opts: { z0: 4, vx: 5, maxT: 2.0, colliders: MATTY_BAR } },
@@ -1502,27 +1504,19 @@ test('bf core, back past a pole nose first is no Cradle: a turnaround by yaw at 
   }
 });
 
-test('bf core, Matty: 250-400 degrees of forward pitch over an object, climbed into from 1 s before, against the nose, upright; no climb before it, or open air, is a Flip', async () => {
+test('bf core, Matty: a front flip over an object and back under it, backwards; over a block it cannot pass under, or in open air, a Flip', async () => {
   const r = await flyBf(BF_MATTY.phases, BF_MATTY.opts);
   assert.deepEqual(r.hits, ['matty'], r.why);
-  const [loop] = r.phases.matty.ms.ph;
-  assert.ok(inDeg(loop.turn, 250, 400) && loop.climb >= 1 && loop.over === 1, phTag(r, 'matty') + ' climb ' + loop.climb.toFixed(2));
-  const v = featView(r.feat);
-  assert.ok(r.feat.upEnd >= 0.5 && Math.max(v.against, v.invAg) >= 0.5, 'upright, against the nose ' + v.against.toFixed(2));
-  // The climb is the punch before the rotation: from 1.0 s before the
-  // segment began (the segment itself climbs too).
-  assert.ok(r.feat.alt1s < r.feat.alt0 - 0.5, 'climbed into it: ' + r.feat.alt1s.toFixed(2) + ' to ' + r.feat.alt0.toFixed(2));
-  // Over a block it cannot pass under: still a Matty (the owner's need not
-  // go under). In open air: a Flip.
+  // Over a block it cannot pass under (Angle's rule still calls that one a
+  // Matty: tools/test_sim_tricks_acro.mjs). In open air: a Flip.
   const solid = await flyBf(BF_MATTY.phases, { ...BF_MATTY.opts, colliders: barAt(2.0, 2.4, 0, 5.9) });
-  assert.deepEqual(solid.hits, ['matty'], 'over a solid block: ' + solid.why);
+  assert.deepEqual(solid.hits, ['flip'], 'over a solid block: ' + solid.why);
   const open = await flyBf(BF_MATTY.phases, { ...BF_MATTY.opts, colliders: null });
   assert.deepEqual(open.hits, ['flip'], 'open air: ' + open.why);
   // No punch: the flip tops out level with its entry, over a block at its
   // top: a Flip.
-  const flat = await flyBf([{ t: 0.3, tS: 0.45 }, { t: 0.5, pitch: 6, tS: 0.05 }, { t: 0.45, pitch: 6, tS: 0.9 }, { t: 0.8, tS: 0.45 }], { ...BF_MATTY.opts, colliders: barAt(1.2, 1.8, 0, 3.0) });
+  const flat = await flyBf([{ t: 0.3, tS: 0.45 }, { t: 0.5, pitch: 6, tS: 0.05 }, { t: 0.45, pitch: 6, tS: 0.9 }, { t: 0.8, tS: 0.45 }], { ...BF_MATTY.opts, colliders: barAt(1.2, 1.8, -9, 3.0) });
   assert.deepEqual(flat.hits, ['flip'], 'no climb before: ' + flat.why);
-  assert.equal(flat.phases.matty.reached, 0);
 });
 
 test('bf core, Half Matty: the Matty\'s first 135-225 degrees climbing 1 m over the bar, inverted behind it; with nothing to go over it is nothing', async () => {

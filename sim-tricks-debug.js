@@ -28,7 +28,7 @@ import {
   GAP_SIDE_K, GAP_MIN_DEPTH_M, GAP_NEAR_M, FRAME_W_M, TRIPPY_POLE_MUL, MAV_GAP_MUL, PHASE_SPECS,
   HIST_W, BH_W, PH_ROWS,
   CRADLE, groupBoxes, simBoxes, cradlePostList, LOOP, SLOW_FLIP,
-} from './sim-tricks.js?v=52218cb5069a';
+} from './sim-tricks.js?v=cc482c741717';
 
 // classifyFeat's candidate order and specificity bonus (sim-tricks.js
 // CLASS_IDS, SPEC), and the score a pick needs. Barani, Powerloop and
@@ -270,8 +270,6 @@ function context(f) {
     'f.orbit2R': f.orbit2R, 'f.orbit2Sweep': f.orbit2Sweep, 'f.orbit2Turn': f.orbit2Turn, 'f.orbit2Spd': f.orbit2Spd,
     'f.orbit2Tail': f.orbit2Tail,
     'f.upEnd': f.upEnd,
-    // The Matty's end (m/s); not measured on Angle, where it is not asked.
-    'v.backEnd': v.backEnd == null ? Infinity : v.backEnd,
     'f.phFlip': f.phFlip, 'f.phSplits': f.phSplits, 'f.phImmel': f.phImmel,
     'f.phMatty': f.phMatty, 'f.phHMatty': f.phHMatty, 'f.phHMavvy': f.phHMavvy,
   };
@@ -363,9 +361,8 @@ function sawOf(f, v, ctx) {
     orbit2R: r3(f.orbit2R), orbit2SweepDeg: degOf(f.orbit2Sweep), orbit2Turn: r3(f.orbit2Turn), orbit2Spd: r3(f.orbit2Spd),
     orbit2Tail: r3(f.orbit2Tail), orbit2Pole: f.orbit2Pole,
     upEnd: r3(f.upEnd),
-    // Acro only: the level speed against the nose at the end (m/s), and a
-    // slow or stalled Flip's turn (deg, + front; 0: none).
-    backEnd: f.backEnd == null ? null : r3(f.backEnd), slowFlipDeg: degOf(f.slowFlip),
+    // Acro only: a slow or stalled Flip's turn (deg, + front; 0: none).
+    slowFlipDeg: degOf(f.slowFlip),
     // The segment's twist: its turn about the body axis nearest the flight
     // path, roll or yaw; and the heading's turn (the yaw's own turn about
     // the vertical while inverted: each step's yaw times the body's up-Z
@@ -436,7 +433,7 @@ function weakest(gates, n) {
 const SEG_SRC = {
   absR: 'absR', absY: 'absY', loopRise: 'v.loopRise', loopRet: 'v.loopRet', loopSweep: 'v.loopSweep',
   drop: 'v.drop', inv: 'v.inv', rollFirst: 'rollFirst', follow: 'v.follow', pathR: 'v.pathR', head: 'v.head', upEnd: 'f.upEnd',
-  pitch: 'f.pitch', dur: 'f.dur', againstNose: 'Math.max(v.against, v.invAg)', under: 'v.under', backEnd: 'v.backEnd',
+  pitch: 'f.pitch', dur: 'f.dur', againstNose: 'Math.max(v.against, v.invAg)', under: 'v.under',
 };
 function phaseMiss(id, val, lp) {
   const spec = PHASE_SPECS[id];

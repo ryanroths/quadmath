@@ -85,10 +85,17 @@ export const ROLL_WIN_S = 1.5;
 // 0.65-1.08 s, 300 degrees in 0.82-1.97 s, roll within 31 degrees; the ones
 // with a roll or a yaw spin inside turned 188-330.
 export const SLOW_FLIP = Object.freeze({ winS: 2.5, invMaxS: 1.2, side: 1.047, back: 0.524 });
-// The Matty's end (Acro only): the mean level speed against the nose over the
-// last BACK_END_S of the trick, m/s (backEnd). The segment closes SETTLE_S
-// after the rotation stops, so this is the flight straight after the flip.
-export const BACK_END_S = 0.16;
+// The Matty on Acro (mattyStep): a front flip over an object, then back under
+// that same object flying backwards, however slowly. deg: the forward turn from
+// its start (the lowest, within slack) to the pass back under; the start is
+// lead or less before the quad was last over the object, and the turn is under way (begun) late or less after.
+// maxS: from last over the object to back under it. The owner's own fourteen
+// (2026-12-23) took 0.7-1.9 s. side: the roll and the yaw in it, each at most.
+// reach: its underside above the quad at the pass, at most (m). fwd: a finished Front Flip waits for the pass unless it
+// flies forward faster than this (m/s).
+export const MATTY = Object.freeze({
+  lo: 4.363, hi: 7.854, lead: 1.5, begun: 0.785, late: 0.5, slack: 0.175, maxS: 3, side: 1.047, reach: 6, fwd: 0.5,
+});
 // Each segment's history, one row of HIST_W per step, for the windows and
 // the phase matcher: t, pitch, roll, the yaw about the vertical (vyaw,
 // below), the horizontal position in metres (x, z), the altitude (m), up-Z,
@@ -885,14 +892,14 @@ export function makeFeat() {
     // The altitude 1.0 s before the segment began (m), for a climb flown
     // before the rotation (the Matty's).
     alt1s: 0,
-    // Acro only (null, 0 on Angle): the Matty's end (backEnd, m/s), and a
-    // slow or stalled Flip (slowFlip: the turn, rad, + front; 0: none).
-    backEnd: null, slowFlip: 0,
+    // Acro only (0 on Angle): a slow or stalled Flip (slowFlip: the turn,
+    // rad, + front; 0: none).
+    slowFlip: 0,
   };
 }
 
 export function resetFeat(f) {
-  f.backEnd = null; f.slowFlip = 0;
+  f.slowFlip = 0;
   f.dur = 0; f.n = 0;
   f.pitch = 0; f.roll = 0; f.yaw = 0;
   f.pathP = 0; f.pathR = 0; f.pathY = 0;
@@ -929,7 +936,7 @@ export function resetFeat(f) {
 export function copyFeat(src, dst) {
   const d = dst || makeFeat();
   d.dur = src.dur; d.n = src.n;
-  d.backEnd = src.backEnd; d.slowFlip = src.slowFlip;
+  d.slowFlip = src.slowFlip;
   d.pitch = src.pitch; d.roll = src.roll; d.yaw = src.yaw;
   d.pathP = src.pathP; d.pathR = src.pathR; d.pathY = src.pathY;
   d.peakP = src.peakP; d.peakR = src.peakR; d.peakY = src.peakY; d.peakRate = src.peakRate;
@@ -1269,12 +1276,11 @@ export const PHASE_SPECS = Object.freeze({
   }),
   // Matty, as the owner flies it: 250-400 degrees of forward pitch over an
   // object, climbed into (1 m from 1.0 s before the maneuver began to the
-  // top), flown against the nose half the time or more, upright at the end,
-  // and flying backwards there, level speed 1 m/s or more against the nose
-  // (backEnd; Acro only): a flip stalled over an object is a Flip.
+  // top), flown against the nose half the time or more, upright at the end.
+  // Angle only: on Acro a Matty goes back under the object (mattyStep).
   matty: Object.freeze({
     ph: [{ ax: 'p', sg: 1, lo: 4.363, hi: 6.981, climb: 1, climbFrom: 'pre', over: 1 }],
-    seg: [['upEnd', '>=', 0.5, 0], ['againstNose', '>=', 0.5, 0], ['backEnd', '>=', 1, 0]],
+    seg: [['upEnd', '>=', 0.5, 0], ['againstNose', '>=', 0.5, 0]],
     merge: 1,
   }),
   // Half Matty: a Matty's first 180 +- 45: over the object, inverted behind it.
@@ -1320,8 +1326,6 @@ function segValue(name, f, v) {
     case 'pitch': return f.pitch;
     case 'dur': return f.dur;
     case 'againstNose': return Math.max(v.against || 0, v.invAg || 0);
-    // Not measured (Angle, a log that predates it): not asked.
-    case 'backEnd': return v.backEnd == null ? Infinity : v.backEnd;
     default: return v[name];
   }
 }
@@ -1600,27 +1604,10 @@ export function phaseFeat(d) {
   const rep = {};
   for (const id in PHASE_SPECS) {
     const r = measureSpec(PHASE_SPECS[id], d.hist, d.histN, f, v, d.dq, ctx);
-    f[PHASE_FIELD[id]] = r.score;
+    f[PHASE_FIELD[id]] = d.acro && id === 'matty' ? 0 : r.score;
     rep[id] = r;
   }
   return rep;
-}
-
-// The mean level speed against the nose over a history's last BACK_END_S
-// (m/s; negative: flying forward). Level, so a fall with the nose up is no
-// flight backwards.
-export function backEnd(H, n) {
-  const W = HIST_W;
-  if (!(n > 0)) return 0;
-  const tEnd = H[(n - 1) * W];
-  let sum = 0, k = 0;
-  for (let r = n - 1; r >= 0; r--) {
-    const o = r * W;
-    if (tEnd - H[o] > BACK_END_S + 1e-9) break;
-    sum -= Math.cos(H[o + 13]) * H[o + 9] + Math.sin(H[o + 13]) * H[o + 12];
-    k++;
-  }
-  return sum / k;
 }
 
 // A slow or stalled Flip in a history (SLOW_FLIP): { turn, dir (+1 front),
@@ -1708,8 +1695,8 @@ function stalledFlip(d) {
 
 // What the phase matcher's segment terms read, from history rows 0..n-1:
 // f: { dur, pitch, upEnd }; v: { pathP, pathR, loopRise, drop, head,
-// against, invAg, backEnd (acro only) }, as the features count them.
-export function rowView(H, n, acro) {
+// against, invAg }, as the features count them.
+export function rowView(H, n) {
   const W = HIST_W, e = (n - 1) * W;
   let pathP = 0, pathR = 0, altMax = H[6], aN = 0, agN = 0, iN = 0, iAg = 0;
   for (let r = 0; r < n; r++) {
@@ -1728,7 +1715,6 @@ export function rowView(H, n, acro) {
       pathP, pathR, loopRise: altMax - H[6], drop: H[6] - H[e + 6],
       head: Math.abs(unwrapDelta(H[13], H[e + 13])),
       against: aN ? agN / aN : 0, invAg: iN ? iAg / iN : 0,
-      backEnd: acro ? backEnd(H, n) : null,
     },
   };
 }
@@ -1743,12 +1729,12 @@ export function mergeFeat(d) {
   for (let k = 0; k < S.length - 1; k++) {
     const a = S[k].row;
     const sub = d.chain.subarray(a * W, n * W), len = n - a;
-    const rv = rowView(sub, len, d.acro);
+    const rv = rowView(sub, len);
     if (rv.f.dur > MANEUVER_MAX_S + 1e-6) continue;
     const ctx = { ux: S[k].ux, uy: S[k].uy, pre: S[k].pre };
     for (const id in PHASE_SPECS) {
       const spec = PHASE_SPECS[id];
-      if (!spec.merge) continue;
+      if (!spec.merge || (d.acro && id === 'matty')) continue;
       const r = measureSpec(spec, sub, len, rv.f, rv.v, null, ctx);
       const sc = r.score + (SPEC[id] || 0) * (r.score > 0.15 ? 1 : 0);
       if (r.score >= 0.42 && sc > bestSc) {
@@ -1873,7 +1859,7 @@ export function featView(f) {
   return {
     absP, absR, absY, head, span, drop, follow, against, inv, close, hEnd, meanDot,
     invFol, invAg, pathP, pathR, pathY, under, over, obj, objOrbit, opp, front, rad,
-    backEnd: f.backEnd, flipSpan, flipDir, rollSpan, rollRate, loopSpan, loopDir, loops, loopRise, loopRet, loopSweep,
+    flipSpan, flipDir, rollSpan, rollRate, loopSpan, loopDir, loops, loopRise, loopRet, loopSweep,
     yawSpan, yawRate, slowSpan, slowRate, invYaw,
   };
 }
@@ -2659,6 +2645,14 @@ export const LOOP = Object.freeze({
 // push and glide. pend: a Powerloop waiting for the next loop; queue: calls
 // due ({ v, due }); the verdicts (lastV the latest, out the latest few,
 // oldest first; seq) and the call taken (last).
+const MT_CAP = 1024, MT_DT = 0.01;
+// The Matty's memory (mattyStep): the turn so far (P pitch, R roll, Y yaw,
+// summed), rows of it MT_DT apart (h: t, P, R, Y), each box flown over (over:
+// the box, from when, to when), base: the turning before it is another trick's,
+// and wait: a pass back under may still come.
+function makeMatty() {
+  return { P: 0, R: 0, Y: 0, h: new Float64Array(MT_CAP * 4), hN: 0, hT: -1, over: [], base: -Infinity, wait: 0 };
+}
 const LG_PUSH = 128;
 const LG_OUT = 32;
 function makeLoop() {
@@ -2681,6 +2675,7 @@ function makeLoop() {
     pull: 0, pushT: -1, pushDeg: 0, glideT: 0, glideN: 0, viewN: 0,
     pend: null, queue: [],
     seq: 0, lastV: null, last: null, out: [],
+    acro: 0, mt: makeMatty(),
   };
 }
 
@@ -2927,6 +2922,7 @@ export function loopReset(g, why) {
   g.pend = null;
   g.on = 0; g.run = 0; g.ancN = 0; g.seenN = 0;
   g.have = 0; g.tPrev = -1;
+  mattyReset(g);
 }
 
 // A trick held for a loop half flown: pulled back LOOP.holdPull since U1 or
@@ -2950,6 +2946,90 @@ export function loopUnpop(g) {
   if (g.last) g.queue.unshift({ v: g.last, due: g.inp.t });
 }
 
+// The Matty's memory cleared (a touch, a jump, a crash, a disarm).
+function mattyReset(g) {
+  const m = g.mt;
+  m.P = 0; m.R = 0; m.Y = 0; m.hN = 0; m.hT = -1; m.over.length = 0; m.base = -Infinity; m.wait = 0;
+}
+
+// The front flip flown over o (a box flown over, from o.from to o.to), as far
+// as it has turned: { ta its start, turn, side the most roll or yaw }, or null.
+function mattyFlip(m, o) {
+  const M = MATTY, H = m.h, t0 = Math.max(m.base, o.to - M.lead);
+  let a = -1;
+  const k0 = Math.max(0, m.hN - MT_CAP);
+  for (let k = k0; k < m.hN; k++) {
+    const i = (k % MT_CAP) * 4;
+    if (H[i] >= t0 && (a < 0 || H[i + 1] < H[(a % MT_CAP) * 4 + 1])) a = k;
+  }
+  if (a < 0) return null;
+  // Its start: the last time within slack of that, so no wobble before it is in it.
+  const p0 = m.h[(a % MT_CAP) * 4 + 1] + M.slack;
+  for (let k = m.hN - 1; k > a; k--) if (H[(k % MT_CAP) * 4 + 1] <= p0) { a = k; break; }
+  const A = (a % MT_CAP) * 4, turn = m.P - (p0 - M.slack);
+  if (turn < M.lo || turn > M.hi) return null;
+  let begun = -1, done = -1, r0 = m.R, r1 = m.R, y0 = m.Y, y1 = m.Y;
+  for (let k = a; k < m.hN; k++) {
+    const i = (k % MT_CAP) * 4, p = H[i + 1] - (p0 - M.slack);
+    if (begun < 0 && p >= M.begun) begun = H[i];
+    if (done < 0 && p >= M.lo) done = H[i];
+    if (H[i + 2] < r0) r0 = H[i + 2]; else if (H[i + 2] > r1) r1 = H[i + 2];
+    if (H[i + 3] < y0) y0 = H[i + 3]; else if (H[i + 3] > y1) y1 = H[i + 3];
+  }
+  // Over the object while it turned, or just before.
+  if (begun > o.to + M.late || (done >= 0 && o.from > done)) return null;
+  const side = Math.max(r1 - r0, y1 - y0);
+  return side <= M.side ? { ta: H[A], turn, side } : null;
+}
+
+// The Matty (Acro): the first pass upright back under an object flown over
+// decides, by the way it is flown. Backwards, after a front flip over that
+// object, is a Matty, called there. Forwards is none, and the object is done with.
+function mattyStep(g, s) {
+  const M = MATTY, B = g.B, m = g.mt;
+  m.wait = 0;
+  if (s.contact) { mattyReset(g); return; }
+  m.P += s.dp; m.R += s.dr; m.Y += s.dy;
+  if (s.t - m.hT >= MT_DT) {
+    const i = (m.hN % MT_CAP) * 4;
+    m.h[i] = s.t; m.h[i + 1] = m.P; m.h[i + 2] = m.R; m.h[i + 3] = m.Y;
+    m.hN++; m.hT = s.t;
+  }
+  for (let k = m.over.length - 1; k >= 0; k--) if (s.t - m.over[k].to > M.maxS) m.over.splice(k, 1);
+  for (let k = 0; k < g.dnN; k++) {
+    const b = g.dn[k], o = m.over.find((x) => x.b === b);
+    if (!o) m.over.push({ b, from: s.t, to: s.t });
+    else { if (s.t - o.to > 0.1) o.from = s.t; o.to = s.t; }
+  }
+  if (!m.over.length || s.uz < LOOP.upright) return;
+  const n = Math.hypot(s.fx, s.fy);
+  const along = n > 1e-6 ? (s.vx * s.fx + s.vy * s.fy) / n : 0;
+  let hit = null, forward = 0;
+  for (let i = 0; i < g.n; i++) {
+    const k = i * 6;
+    if (!(s.x >= B[k] && s.x <= B[k + 3] && s.y >= B[k + 1] && s.y <= B[k + 4] && B[k + 2] > s.z && B[k + 2] - s.z <= M.reach)) continue;
+    for (const o of m.over) {
+      if (o.to >= s.t || (o.b !== i && !sameBoxAt(B, o.b, i))) continue;
+      if (!(along < 0)) { forward = 1; o.gone = 1; continue; }
+      const f = o.gone ? null : mattyFlip(m, o);
+      if (f && (!hit || o.to > hit.o.to)) hit = { o, i, f };
+    }
+  }
+  if (forward) m.over = m.over.filter((o) => !o.gone);
+  if (hit) {
+    const { o, i, f } = hit, D = 180 / Math.PI;
+    if (g.pend) loopFlush(g, s);
+    loopVerdict(g, 'matty', 'a front flip of ' + Math.round(f.turn * D) + '° over the object, back under it backwards at ' + (-along).toFixed(1) + ' m/s, ' + (s.t - o.to).toFixed(2) + ' s after it was last over it', s, {
+      tFrom: r3l(f.ta), tRun: r3l(f.ta), t1: r3l(f.ta), tO: r3l(o.to), obj: [o.b, i],
+      boxes: [...new Set([o.b, i])].map((b) => [b, ...Array.from(B.subarray(b * 6, b * 6 + 6), r3l)]),
+      turnDeg: Math.round(f.turn * D), backMs: r3l(-along), backS: r3l(s.t - o.to), sideDeg: Math.round(f.side * D),
+    });
+    m.base = s.t; m.over.length = 0;
+    return;
+  }
+  if (along < M.fwd) for (const o of m.over) if (mattyFlip(m, o)) { m.wait = 1; break; }
+}
+
 // One step of the loop gate on its inputs (g.inp; sim-core frame, m).
 // Returns 1 when a call is due this step (g.last: its verdict), else 0.
 export function loopStep(g) {
@@ -2958,6 +3038,7 @@ export function loopStep(g) {
   const dt = g.tPrev >= 0 ? s.t - g.tPrev : 0;
   g.tPrev = s.t;
   loopScan(g, s);
+  if (g.acro) mattyStep(g, s);
   const spd = Math.hypot(s.vx, s.vy, s.vz);
   const vd = spd > 0.85 ? (s.vx * s.fx + s.vy * s.fy + s.vz * s.fz) / spd : NaN;
   if (s.contact) {
@@ -3577,8 +3658,7 @@ export function windowFeat(d) {
   if (d.acro) {
     const sf = slowFlip(d.hist, d.histN, d.dq);
     f.slowFlip = sf.ok ? sf.dir * sf.turn : 0;
-    f.backEnd = backEnd(d.hist, d.histN);
-  } else { f.slowFlip = 0; f.backEnd = null; }
+  } else f.slowFlip = 0;
   // Powerloop: the loop window, then the segment's whole turn the loop's way.
   spanWithin(d.hist, d.histN, 1, LOOP_WIN_S, d.span, d.dq);
   f.loopUp = s.up; f.loopDn = s.dn;
@@ -3754,7 +3834,7 @@ function finishCradle(d) {
   return 'cradle';
 }
 
-// The loop gate's call (loopStep: a Barani, a Powerloop or a Maverick). An
+// The loop gate's call (loopStep: a Barani, a Powerloop, a Maverick; on Acro a Matty). An
 // open segment that began before the pass back under (U2) closes here as the
 // call (its rotation was the loop's); one begun after it (a call that waited
 // for a Powerloop's next loop or a Maverick's gap) flies on, its own. The
@@ -3795,7 +3875,8 @@ function finishLoop(d) {
     d.lastGapBack = id === 'maverick' && v ? loopGapBack(d, v) : 0;
     // Acro: a trick begun after the pass back under is not the loop's: it stays
     // held, called next unless another loop half flown by now takes it.
-    const own = d.acro && h && v && h.from >= v.t2 - 1e-6;
+    // Nor is one done before a Matty's flip began that flip.
+    const own = d.acro && h && v && (h.from >= v.t2 - 1e-6 || (id === 'matty' && h.at <= v.t1 + SETTLE_S));
     d.lastLoopRepl = h && !own ? h.id : '';
     if (!own) d.held = null;
   }
@@ -3806,6 +3887,9 @@ function finishLoop(d) {
   // Acro: a segment flying on past the call is not merged with the loop paid.
   if (d.acro) d.chainSegs = d.live ? d.chainSegs.slice(-1) : [];
   lockOut(d);
+  // A Matty whose flip was over before the pass back under: nothing turns on
+  // from it, so the next trick may begin at once.
+  if (d.lastId === 'matty' && !d.lastLoopSeg) d.lockout = 0;
   d.hangGot = 1;
   d.hangT = 0;
   d.diveOn = 0;
@@ -3859,7 +3943,7 @@ function releaseHeld(d) {
   const h = d.held;
   d.held = null;
   d.hitAt = h.at;
-  d.lastId = h.id; d.lastWhy = h.why + '\n  held ' + (d.clock - h.at).toFixed(2) + ' s for a Cradle or a loop that came to nothing';
+  d.lastId = h.id; d.lastWhy = h.why + '\n  held ' + (d.clock - h.at).toFixed(2) + (d.acro ? ' s for a Cradle, a loop or a Matty' : ' s for a Cradle or a loop') + ' that came to nothing';
   d.lastDir = h.dir; d.lastLoops = h.loops; d.lastPole = h.pole; d.lastObj = h.obj; d.lastGapBack = h.gapBack;
   d.lastSloppy = h.sloppy; d.lastBump = h.bump; d.lastMerge = h.merge; d.lastCont = h.cont;
   return h.id;
@@ -3973,10 +4057,11 @@ export function stepDetector(d, sample, dt) {
   // The loop gate: the boxes, and this step on them (loopStep), on the same
   // frame and inputs as the Cradle's, with the body's up axis, this step's
   // turns and the camera (the page's tilt, vertical FOV and aspect). Its
-  // call closes an open segment as the Barani, Powerloop or Maverick.
+  // call closes an open segment as the Barani, Powerloop, Maverick or (Acro) Matty.
   let loopCall = 0;
   {
     const g = d.lg, C = d.cg.inp;
+    g.acro = d.acro;
     loopBoxes(g, sample.colliders || null, ws);
     const I = g.inp;
     if (g.have && Math.hypot(C.x - g.px, C.y - g.py, C.z - g.pz) > 2) loopReset(g, 'jump');
@@ -4045,7 +4130,9 @@ export function stepDetector(d, sample, dt) {
   // HOLD_ACRO_S at the most, and is then given up (what it turned is being paid as the held trick).
   if (d.acro && d.held && d.clock - d.held.at >= HOLD_ACRO_S && loopHalf(d.lg) && !d.lg.over
     && Math.hypot(d.lg.inp.x - d.lg.x1, d.lg.inp.y - d.lg.y1) > HOLD_AWAY_M) loopDrop(d.lg, 'waited ' + HOLD_ACRO_S + ' s');
-  const holding = cradleHolds(d.cg) || loopHolds(d.lg);
+  // Acro: a finished Front Flip over an object waits while it can still be a Matty.
+  const flip = hit ? hit === 'flip' && d.lastDir > 0 : !!d.held && d.held.id === 'flip' && d.held.dir > 0;
+  const holding = cradleHolds(d.cg) || loopHolds(d.lg) || (d.lg.mt.wait > 0 && flip);
   const from = d.clock - Math.max(d.lastFeat.dur, d.lastMerge ? d.lastMerge.t : 0);
   // Acro: a Roll or a Yaw Spin begun after a Powerloop's pass back under is no
   // loop's turning, not the next one's either: called at once.
@@ -4054,13 +4141,19 @@ export function stepDetector(d, sample, dt) {
   // turning, and goes with its call. A trick after it takes its place (it may
   // be the next loop's turning).
   const next = d.acro && d.held && d.lg.pend && d.held.from < d.lg.pend.tU2 - 1e-6;
-  if (hit && hit !== 'cradle' && !loopUsed && (!d.held || next) && holding && !free) {
-    d.held = {
+  // Acro: a Front Flip that may still be a Matty waits behind no other trick:
+  // the one held is called now, and the flip is held.
+  const mayMatty = !!hit && flip && d.lg.mt.wait > 0;
+  if (hit && hit !== 'cradle' && !loopUsed && (!d.held || next || mayMatty) && holding && !free) {
+    const prior = mayMatty && !next ? d.held : null;
+    const held = {
       id: hit, why: d.lastWhy, dir: d.lastDir, loops: d.lastLoops, pole: d.lastPole, obj: d.lastObj, gapBack: d.lastGapBack,
       sloppy: d.lastSloppy, bump: d.lastBump, merge: d.lastMerge, cont: d.lastCont, at: d.clock,
       from,
     };
-    hit = null;
+    d.held = prior;
+    hit = prior ? releaseHeld(d) : null;
+    d.held = held;
   } else if (!hit && d.held && !holding) hit = releaseHeld(d);
 
   d.px = wx; d.py = wy; d.pz = wz;
@@ -4170,6 +4263,8 @@ export function stepDetector(d, sample, dt) {
 
   if (hit) {
     d.callAt = d.hitAt >= 0 ? d.hitAt : d.clock;
+    // What a call paid for is no part of a Matty after it.
+    if (hit !== 'dive' && hit !== 'prox') d.lg.mt.base = Math.max(d.lg.mt.base, d.callAt);
     return hit;
   }
   return end;

@@ -969,8 +969,8 @@ replayed. The moments are in `tools/fixtures/acro-20261223.clips.json.gz`
 
 | Moment | What it was | Before | Now (Acro) |
 |---|---|---|---|
-| Depot 28.9 s | Matty round the catwalk | Matty | Matty (left backwards at 2.4 m/s) |
-| Depot 48.0 s | front flip stalled over the stairs | Matty | Front Flip (left forwards at 2.1 m/s) |
+| Depot 28.9 s | Matty round the catwalk | Matty | Matty (back under it, backwards) |
+| Depot 48.0 s | front flip stalled over the stairs | Matty | Front Flip (left forwards, never under) |
 | Bando 13.4 s | front flip stalled over nothing | Front Flip | Front Flip |
 | Depot 22.1 s | slow back flip, 300° in 1.50 s | nothing | Back Flip |
 | Bando 58.1 s | slow back flip, 300° in 1.97 s | nothing | Back Flip |
@@ -984,3 +984,23 @@ in the 300° that made them Flips.
 The Bando back flip ended at 9.7 s and popped at 12.9: it had waited for a
 loop round a beam it never flew. On Acro it pops at 11.2 s (1.5 s at the
 most). The rest of the two flights' calls stand.
+
+Three more runs were flown on the first build of these rules (Depot, Bando,
+Playground; `acro-20261223b.clips.json.gz`). That build asked a Matty to leave
+at 1 m/s backwards, and judged it when its segment ended. It called nine Mattys
+Front Flips or nothing: a slow one (near 0 m/s as the flip ended), and those
+flown straight into the next trick, whose segment ended on something else. The
+rule is now the pass back under the object, judged there:
+
+| Moment | Object | Logged | Now |
+|---|---|---|---|
+| Depot 12.0 s | the deck, slowly | Front Flip | Matty |
+| Depot 24.8 s | the hanging wall | Front Flip | Matty |
+| Bando 38.8 s | the upper floor's edge | Front Flip | Matty |
+| Playground 5.9, 49.8 s | the slide | Front Flip | Matty |
+| Playground 17.9 s | the monkey bars | Front Flip | Matty |
+| Playground 36.9, 39.8, 42.5 s | the swing frame | two Front Flips | three Mattys |
+| Playground 56.4 s | over the slide, never under | Front Flip | Front Flip |
+| Bando 19.3 s | none | Front Flip | Front Flip |
+
+From last over the object to back under it: 0.72-1.90 s in all fourteen.
