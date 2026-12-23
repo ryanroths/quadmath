@@ -167,7 +167,7 @@ These are **not** the same family.
   front flip over an object that then goes **back under that object**:
   - 250–450° of forward pitch, the roll and the yaw 60° each at the most,
     turning over the object or begun within 0.5 s after it;
-  - then, upright, under the same object (its underside 6 m above at the most)
+  - then, tilted 70° at the most, under the same object (its underside 6 m above at the most)
     with the level velocity **against the nose**. No speed is asked: slow and
     under is a Matty, fast backwards but never under is a Flip. The first
     pass under decides; flown forwards, it is a Flip;

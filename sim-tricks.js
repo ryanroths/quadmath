@@ -91,10 +91,12 @@ export const SLOW_FLIP = Object.freeze({ winS: 2.5, invMaxS: 1.2, side: 1.047, b
 // lead or less before the quad was last over the object, and the turn is under way (begun) late or less after.
 // maxS: from last over the object to back under it. The owner's own fourteen
 // (2026-12-23) took 0.7-1.9 s. side: the roll and the yaw in it, each at most.
-// reach: its underside above the quad at the pass, at most (m). fwd: a finished Front Flip waits for the pass unless it
+// reach: its underside above the quad at the pass, at most (m). up: up-Z at
+// the pass, at least: tilted 70 degrees or less (the owner's at 60.07 degrees
+// was a Matty: Playground, 37.8 s of the third flights). fwd: a finished Front Flip waits for the pass unless it
 // flies forward faster than this (m/s).
 export const MATTY = Object.freeze({
-  lo: 4.363, hi: 7.854, lead: 1.5, begun: 0.785, late: 0.5, slack: 0.175, maxS: 3, side: 1.047, reach: 6, fwd: 0.5,
+  lo: 4.363, hi: 7.854, lead: 1.5, begun: 0.785, late: 0.5, slack: 0.175, maxS: 3, side: 1.047, reach: 6, up: 0.342, fwd: 0.5,
 });
 // Each segment's history, one row of HIST_W per step, for the windows and
 // the phase matcher: t, pitch, roll, the yaw about the vertical (vyaw,
@@ -3001,7 +3003,7 @@ function mattyStep(g, s) {
     if (!o) m.over.push({ b, from: s.t, to: s.t });
     else { if (s.t - o.to > 0.1) o.from = s.t; o.to = s.t; }
   }
-  if (!m.over.length || s.uz < LOOP.upright) return;
+  if (!m.over.length || s.uz < M.up) return;
   const n = Math.hypot(s.fx, s.fy);
   const along = n > 1e-6 ? (s.vx * s.fx + s.vy * s.fy) / n : 0;
   let hit = null, forward = 0;

@@ -1004,3 +1004,10 @@ rule is now the pass back under the object, judged there:
 | Bando 19.3 s | none | Front Flip | Front Flip |
 
 From last over the object to back under it: 0.72-1.90 s in all fourteen.
+
+Three more runs on that build (two Playground, one Bando;
+`acro-20261223c.clips.json.gz`). One Matty, back under the parasol's rim at
+5.6 m/s 0.80 s after it, was tilted 60.07 degrees there and the pass asked for
+60 or less, so it was a Front Flip 2.2 s later. The limit is now 70. A
+Front Flip that stopped 0.86 m short of the rim, one that hit a rail 4 cm short
+and one that hit a wall are none, as before.

@@ -13,8 +13,8 @@ import {
 import { COLS, sampleAt, unpackF32 } from '../sim-trick-log.js';
 
 const DEG = Math.PI / 180, WS = 3.5;
-// The morning's two flights, then the three flown on the first build.
-const CLIPS = ['acro-20261223', 'acro-20261223b'].flatMap((f) => JSON.parse(gunzipSync(readFileSync(new URL('./fixtures/' + f + '.clips.json.gz', import.meta.url))).toString()).clips);
+// The morning's two flights, the three flown on the first build, and those of the second.
+const CLIPS = ['acro-20261223', 'acro-20261223b', 'acro-20261223c'].flatMap((f) => JSON.parse(gunzipSync(readFileSync(new URL('./fixtures/' + f + '.clips.json.gz', import.meta.url))).toString()).clips);
 
 // A clip's samples, on its boxes: [{ s, dt, t }], t the run's seconds.
 function samples(name) {
@@ -232,6 +232,14 @@ test('the owner\'s Mattys of the second flights: over an object and back under i
   assert.deepEqual(at('front-stalled-open'), ['front flip 19.3'], 'Bando, stalled over nothing');
 });
 
+test('the owner\'s Matty of the third flights, tilted 60.07 degrees as it passed under: named there, and what never got under is not', () => {
+  const at = (n, o) => fly(samples(n), o).calls.map((c) => c.id + ' ' + c.t.toFixed(1));
+  assert.deepEqual(at('matty-tilted'), ['matty 37.8'], 'Playground, the parasol: was a Front Flip at 40.0');
+  assert.deepEqual(at('front-short-of-rim'), ['front flip 32.9'], 'Playground, slowly back, 0.86 m short of the rim');
+  assert.ok(!at('matty-into-rail').some((c) => /matty/.test(c)), 'Playground, into the bridge\'s rail 4 cm short of it');
+  assert.ok(!at('matty-into-wall').some((c) => /matty/.test(c)), 'Bando, into the wall under the floor\'s edge');
+});
+
 // The gate's inputs along a path of [seconds, x, z, pitch (deg)] corners from
 // the first: the nose along x, forward pitch up. o.roll, o.yaw: turned in it
 // meanwhile (deg); o.touch: a contact at that second; o.reset: a respawn then. The Matty's verdicts and,
@@ -298,8 +306,9 @@ test('a Matty: a front flip over an object, then back under that object flying b
   assert.equal(n(path(), { reset: 1.2 }), 0, 'a respawn on the way');
   // Over it, off it, a flip there, over it again level: not flipped over it.
   assert.equal(n([[0, 2, 5, 0], [0.1, 1, 5, 0], [0.5, 1, 5, 360], [0.3, 3, 5, 360], [0.4, 3, 3, 360], [0.6, 1, 3, 360]]), 0, 'flipped between two passes over it');
-  // Still on its back or on its nose when it passes under: not yet round.
-  assert.equal(n([[0, 0, 5, 0], [0.4, 2, 5, 136], [0.4, 3, 5, 280], [0.6, 3, 3, 280], [2, 1, 3, 280]]), 0, 'not upright under it');
+  // Still on its back or on its nose when it passes under: not yet round. Tilted 70 degrees at the most.
+  const tilted = (deg) => n([[0, 0, 5, 0], [0.4, 2, 5, 136], [0.4, 3, 5, 360 - deg], [0.6, 3, 3, 360 - deg], [2, 1, 3, 360 - deg]]);
+  assert.deepEqual([50, 60.07, 69, 71, 80].map(tilted), [1, 1, 1, 0, 0], 'tilted 70 degrees');
 });
 
 test('a Front Flip over an object waits for its Matty only while it can still be one', () => {
@@ -545,6 +554,11 @@ const ANGLE_BEFORE = [
   ['matty-three', 'matty 37.9', 0],
   ['matty-slide-2', '', 0],
   ['front-over-slide', 'flip 56.4', 54],
+  ['matty-tilted', '', 0],
+  ['matty-into-rail', '', 0],
+  ['front-short-of-rim', 'matty 32.3', 0],
+  ['matty-into-wall', '', 0],
+  ['matty-tree', '', 0],
   ['turns 0', 'yawspin 5.7, roll 6.8, roll 8.5, yawspin 14.5', 75],
   ['turns 1', 'roll 1.3, flip 2.4, ham 8.9, ham 11.7', 0],
   ['turns 2', 'flip 2.5, roll 3.8', 0],
