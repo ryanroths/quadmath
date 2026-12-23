@@ -27,8 +27,8 @@ import {
   RATE_START, TRICK_BY_ID, mapIsIndoor,
   GAP_SIDE_K, GAP_MIN_DEPTH_M, GAP_NEAR_M, FRAME_W_M, TRIPPY_POLE_MUL, MAV_GAP_MUL, PHASE_SPECS,
   HIST_W, BH_W, PH_ROWS,
-  CRADLE, groupBoxes, simBoxes, cradlePostList, LOOP, SLOW_FLIP, MATTY,
-} from './sim-tricks.js?v=354ec9d62c20';
+  CRADLE, groupBoxes, simBoxes, cradlePostList, LOOP, SLOW_FLIP, MATTY, SIDE_LOOP,
+} from './sim-tricks.js?v=dc7f0fe97b1c';
 
 // classifyFeat's candidate order and specificity bonus (sim-tricks.js
 // CLASS_IDS, SPEC), and the score a pick needs. Barani, Powerloop and
@@ -493,6 +493,8 @@ export function explainFeat(f, lp) {
       ctx.sc[id] = g.f; evals[id] = [g];
       continue;
     }
+    // Nor is a Side Loop a segment's label there: the loop gate calls it.
+    if (f.cube && id === 'sideloop') { ctx.sc[id] = 0; evals[id] = []; continue; }
     ctx.sc[id] = p;
     evals[id] = gates;
   }
@@ -571,7 +573,7 @@ export function explainFeat(f, lp) {
       verdict = 'missed';
       const w = phaseMiss(id, ctx.val, lp) || (f.cube && (id === 'rubik' || id === 'cubik')
         ? ['no full ' + (id === 'rubik' ? 'roll between two half flips' : 'flip between two half rolls') + ' the same way']
-        : weakest(gates, 2).map(gateText));
+        : f.cube && id === 'sideloop' ? ['no roll round an object (the loop gate)'] : weakest(gates, 2).map(gateText));
       reason = 'score ' + total.toFixed(2) + ' < ' + PICK_MIN + (w.length ? ': ' + w.join(' · ') : '');
     } else {
       verdict = 'lost';
@@ -1267,7 +1269,7 @@ export function createTrickObserver(det, opts) {
     rec.result = v.result || null;
     rec.reason = (v.result ? v.result + ': ' : 'no loop trick: ') + (v.why || '');
     rec.gate = v;
-    rec.need = v.result === 'matty' ? MATTY : LOOP;
+    rec.need = v.result === 'matty' ? MATTY : v.result === 'sideloop' ? { ...LOOP, side: SIDE_LOOP } : LOOP;
     rec.cam = { camDeg: r3(I.camDeg), vfov: r3(I.vfov), aspect: r3(I.aspect) };
     const ta = v.tFrom - LOOP_LOG.preS, due = v.t2 + LOOP_LOG.postS;
     rec.inputs = { cols: LG_COLS, rows: lgRows(ta, due), from: r3(ta), to: r3(due) };
@@ -1759,8 +1761,8 @@ export function createTrickDebug(opts) {
   function loopLine(t) {
     const det = tricks.detector(), g = det && det.lg;
     const fresh = lastLoop && t - lastLoop.t < 6;
-    // A Matty just called stays up 2 s: its way back under looks like a next loop.
-    const matty = fresh && lastLoop.result === 'matty' && t - lastLoop.t < 2;
+    // A Matty or a Side Loop just called stays up 2 s: its way back under looks like a next loop.
+    const matty = fresh && (lastLoop.result === 'matty' || lastLoop.result === 'sideloop') && t - lastLoop.t < 2;
     let s;
     if (matty) {
       s = '<span class="ok">fired</span> ' + esc(lastLoop.reason) + '  <span class="d">' + (t - lastLoop.t).toFixed(1) + 's ago</span>';
@@ -1773,7 +1775,7 @@ export function createTrickDebug(opts) {
     } else if (fresh) {
       s = (lastLoop.result ? '<span class="ok">fired</span> ' : '') + esc(lastLoop.reason) + '  <span class="d">' + (t - lastLoop.t).toFixed(1) + 's ago</span>';
     } else {
-      s = '<span class="d">under an object, over it, back under it (≤' + LOOP.maxS + ' s): Barani upside down with 120-225° of yaw, Powerloop upside down, Maverick upright with a fast push at the top' + (det && det.acro ? ', Matty a front flip over it, back under it backwards' : '') + '</span>';
+      s = '<span class="d">under an object, over it, back under it (≤' + LOOP.maxS + ' s): Barani upside down with 120-225° of yaw, Powerloop upside down, Maverick upright with a fast push at the top' + (det && det.acro ? ', Matty a front flip over it, back under it backwards, Side Loop a full roll round it' : '') + '</span>';
     }
     const ok = fresh && !!lastLoop.result;
     return '<span class="' + (ok ? 'ok' : 'no') + '">' + (ok ? '✓' : '✗') + ' ' + pad('Barani/Loop/Mav', 18) + pad('—', 5) + '</span> ' + s;

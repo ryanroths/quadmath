@@ -169,6 +169,7 @@ function flyPilot(phases, opts) {
   const dt = 1 / 60;
   resetDetector(d, qpSample(qp, { thr: 0.5, clearance: o.clearance, colliders: o.colliders }));
   d.lockout = 0;
+  if (o.pre) o.pre(d);
   let t = 0, phaseI = 0, phaseT = 0;
   const maxT = o.maxT || 3.6;
   while (t < maxT) {
@@ -359,9 +360,11 @@ const LIBRARY = [
   // 330 degrees), a half flip out. One Ham, not a Flip.
   { id: 'ham', name: 'ham-flip-yaw-flip', phases: [{ t: 0.3, pitch: -10.5, thr: 0.5 }, { t: 0.8, yaw: 7.2, thr: 0.3 }, { t: 0.26, pitch: -10.5, thr: 0.5 }, { t: 0.7, thr: 0.5 }], opts: { z0: 7, vx: 1, maxT: 2.6 } },
   { id: 'ham', name: 'ham-flip-yaw-flip-front', phases: [{ t: 0.3, pitch: 10.5, thr: 0.5 }, { t: 0.8, yaw: -7.2, thr: 0.3 }, { t: 0.26, pitch: 10.5, thr: 0.5 }, { t: 0.7, thr: 0.5 }], opts: { z0: 7, vx: 1, maxT: 2.6 } },
-  { id: 'sideloop', name: 'sl-std', phases: [{ t: 0.38, yaw: 6.2, thr: 0.55 }, { t: 0.95, roll: 7.0, yaw: 2.4, thr: 0.85 }, { t: 0.32, roll: 6.2, yaw: 1.0, thr: 0.22 }, { t: 0.4, roll: 0, yaw: 0, thr: 0.55 }], opts: { z0: 4.5, vx: 5.5, maxT: 2.8, colliders: OBJ_BAR } },
-  { id: 'sideloop', name: 'sl-fast', phases: [{ t: 0.32, yaw: 7.0, thr: 0.58 }, { t: 0.82, roll: 8.0, yaw: 2.6, thr: 0.88 }, { t: 0.28, roll: 6.5, yaw: 1.1, thr: 0.2 }, { t: 0.4, roll: 0, yaw: 0, thr: 0.55 }], opts: { z0: 4.8, vx: 6.0, maxT: 2.5, colliders: OBJ_BAR } },
-  { id: 'sideloop', name: 'sl-slow', phases: [{ t: 0.48, yaw: 5.4, thr: 0.52 }, { t: 1.1, roll: 6.2, yaw: 2.0, thr: 0.8 }, { t: 0.38, roll: 5.6, yaw: 0.9, thr: 0.24 }, { t: 0.45, roll: 0, yaw: 0, thr: 0.52 }], opts: { z0: 4.2, vx: 5.0, maxT: 3.1, colliders: OBJ_BAR } },
+  // Yawed 90 degrees, then a full roll that goes round nothing: a Roll (the
+  // owner's ruling of 2026-12-23); Angle calls it a Side Loop, as it did.
+  { id: 'roll', angle: 'sideloop', name: 'sl-std', phases: [{ t: 0.38, yaw: 6.2, thr: 0.55 }, { t: 0.95, roll: 7.0, yaw: 2.4, thr: 0.85 }, { t: 0.32, roll: 6.2, yaw: 1.0, thr: 0.22 }, { t: 0.4, roll: 0, yaw: 0, thr: 0.55 }], opts: { z0: 4.5, vx: 5.5, maxT: 2.8, colliders: OBJ_BAR } },
+  { id: 'roll', angle: 'sideloop', name: 'sl-fast', phases: [{ t: 0.32, yaw: 7.0, thr: 0.58 }, { t: 0.82, roll: 8.0, yaw: 2.6, thr: 0.88 }, { t: 0.28, roll: 6.5, yaw: 1.1, thr: 0.2 }, { t: 0.4, roll: 0, yaw: 0, thr: 0.55 }], opts: { z0: 4.8, vx: 6.0, maxT: 2.5, colliders: OBJ_BAR } },
+  { id: 'roll', angle: 'sideloop', name: 'sl-slow', phases: [{ t: 0.48, yaw: 5.4, thr: 0.52 }, { t: 1.1, roll: 6.2, yaw: 2.0, thr: 0.8 }, { t: 0.38, roll: 5.6, yaw: 0.9, thr: 0.24 }, { t: 0.45, roll: 0, yaw: 0, thr: 0.52 }], opts: { z0: 4.2, vx: 5.0, maxT: 3.1, colliders: OBJ_BAR } },
   // No Cradle here: it is two passes round a post (sim-tricks.js CRADLE), read
   // from the positions against the nose and the velocity, and this harness
   // maps positions 90 degrees from the page (qpSample). The Cradles fly on
@@ -410,8 +413,8 @@ const PILOT_LIBRARY = [
   { id: 'yawspin', name: 'pilot-pole-spin-kiss', phases: [{ t: 1.15, yawS: 0.92, thr: 0.5 }, { t: 0.45, yawS: 0, thr: 0.45 }], opts: { ...NEAR_POLE, maxT: 2.1, rates: WHOOP_KISS, seed: 303, noise: 0.04, thrWobble: 0.05 } },
   { id: 'yawspin', name: 'pilot-tree-spin', phases: [{ t: 1.2, yawS: 0.94, thr: 0.5 }, { t: 0.45, yawS: 0, thr: 0.45 }], opts: { ...NEAR_TREE, maxT: 2.2, rates: WHOOP_ACTUAL, seed: 304, noise: 0.04, thrWobble: 0.05 } },
   { id: 'ham', name: 'pilot-ham-actual', phases: [{ t: 1.2, yawS: 0.95, thr: 0.28 }, { t: 0.5, yawS: 0, thr: 0.28 }], opts: { z0: 6, vx: 0.15, maxT: 2.3, threeD: true, quat: { x: 1, y: 0, z: 0, w: 0 }, rates: WHOOP_ACTUAL, seed: 351, noise: 0.03, thrWobble: 0.03 } },
-  { id: 'sideloop', name: 'pilot-side-actual', phases: [{ t: 0.55, yawS: 0.75, thr: 0.55 }, { t: 0.95, rollS: 0.75, yawS: 0.28, thr: 0.84 }, { t: 0.35, rollS: 0.58, yawS: 0.14, thr: 0.22 }, { t: 0.4, rollS: 0.3, thr: 0.68 }, { t: 0.4, rollS: 0, yawS: 0, thr: 0.5 }], opts: { z0: 4.5, vx: 5.0, maxT: 3.4, colliders: OBJ_BAR, rates: WHOOP_ACTUAL, seed: 401, noise: 0.05, thrWobble: 0.07 } },
-  { id: 'sideloop', name: 'pilot-side-kiss', phases: [{ t: 0.38, yawS: 0.72, rollS: 0.08, thr: 0.58 }, { t: 1.05, rollS: 0.70, yawS: 0.38, thr: 0.8 }, { t: 0.35, rollS: 0.35, yawS: 0.1, thr: 0.28 }, { t: 0.4, rollS: 0, yawS: 0, thr: 0.55 }], opts: { z0: 4.8, vx: 5.2, maxT: 3.1, colliders: OBJ_BAR, rates: WHOOP_KISS, seed: 402, noise: 0.06, thrWobble: 0.07 } },
+  { id: 'roll', angle: 'sideloop', name: 'pilot-side-actual', phases: [{ t: 0.55, yawS: 0.75, thr: 0.55 }, { t: 0.95, rollS: 0.75, yawS: 0.28, thr: 0.84 }, { t: 0.35, rollS: 0.58, yawS: 0.14, thr: 0.22 }, { t: 0.4, rollS: 0.3, thr: 0.68 }, { t: 0.4, rollS: 0, yawS: 0, thr: 0.5 }], opts: { z0: 4.5, vx: 5.0, maxT: 3.4, colliders: OBJ_BAR, rates: WHOOP_ACTUAL, seed: 401, noise: 0.05, thrWobble: 0.07 } },
+  { id: 'roll', angle: 'sideloop', name: 'pilot-side-kiss', phases: [{ t: 0.38, yawS: 0.72, rollS: 0.08, thr: 0.58 }, { t: 1.05, rollS: 0.70, yawS: 0.38, thr: 0.8 }, { t: 0.35, rollS: 0.35, yawS: 0.1, thr: 0.28 }, { t: 0.4, rollS: 0, yawS: 0, thr: 0.55 }], opts: { z0: 4.8, vx: 5.2, maxT: 3.1, colliders: OBJ_BAR, rates: WHOOP_KISS, seed: 402, noise: 0.06, thrWobble: 0.07 } },
 ];
 
 test('new storage key only; never writes old ryfly* keys', () => {
@@ -1088,6 +1091,36 @@ test('Ryan lock: Juicy Flick, Roll, Flip, Snapback, Matty stay one-label', () =>
     }
   }
   assert.equal(confuse.length, 0, 'locked tricks regressed:\n' + confuse.join('\n'));
+});
+
+test('a yaw, then a roll round nothing: a Roll on Acro, a Side Loop on Angle as before', () => {
+  const angle = (d) => { d.acro = 0; };
+  for (const [list, f] of [[LIBRARY, fly], [PILOT_LIBRARY, flyPilot]]) {
+    for (const c of list.filter((x) => x.angle)) {
+      assert.deepEqual(labels(f(c.phases, { ...c.opts, pre: angle })), [c.angle], c.name);
+    }
+  }
+});
+
+// Rolls that go round a bar: yaw rad/s for 0.25 s, roll rad/s, forward m/s,
+// throttle, and the bar inside the loop (x, z, m).
+const ROUND = [
+  [6.28, -4.5, 3, 0.85, 0.1, 7.06], [6.28, -5.5, 5, 0.85, 0.8, 6.84], [6.28, -7.5, 5, 0.85, 1.4, 6.61], [6.28, -9, 7, 0.85, 2.3, 6.52],
+  [-6.28, 4.5, 5, 0.85, 0.4, 7.08], [-6.28, 5.5, 7, 0.85, 1.5, 6.84], [-6.28, 7.5, 3, 0.85, 0.5, 6.57], [-6.28, 9, 5, 0.85, 1.6, 6.53],
+];
+
+test('Side Loop (Acro): a full roll under an object, over it and back under it; beside it or without it, a Roll', () => {
+  const bar = (x, z) => [{ min: { x: (x - 0.12) * WS, y: (z - 0.15) * WS, z: -2 * WS }, max: { x: (x + 0.12) * WS, y: (z + 0.15) * WS, z: 2 * WS } }];
+  // Yaw left or right 90 degrees, or none, then roll against the travel.
+  // w rad/s; the bar where the path goes round it (x, z).
+  for (const [yaw, w, vx, thr, x, z] of ROUND) {
+    const T = 2 * Math.PI / Math.abs(w);
+    const ph = [{ t: 0.16, thr: 0.45 }, { t: 0.25, yaw, thr: 0.45 }, { t: T * 0.6, roll: w, thr }, { t: T * 0.4, roll: w, thr: 1 }, { t: 0.9, thr: 0.6 }];
+    const o = { z0: 6, vx, maxT: 0.41 + T + 0.9 }, at = yaw + ' ' + w + ' ' + vx;
+    assert.deepEqual(labels(fly(ph, { ...o, colliders: bar(x, z) })), ['sideloop'], at);
+    assert.deepEqual(labels(fly(ph, { ...o, colliders: bar(x + 4, z) })), ['roll'], at + ', the bar beside it');
+    assert.deepEqual(labels(fly(ph, o)), ['roll'], at + ', no bar');
+  }
 });
 
 test('pilot traces (Actual/KISS, imperfect stick): one label, no Powerloop/Matty steal', () => {

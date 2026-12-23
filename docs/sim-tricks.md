@@ -50,7 +50,7 @@ site lists both 150 and 50).
 | `dive` | Building Dive | Beginner | 100 | 100 | Climb or start high, cut, nose down, fast altitude dump, level near the ground. |
 | `prox` | Proximity | Beginner | 150 | 150 | Wall near-miss at speed. Sim-only spatial; TPW Wall Ride/Tap need a knife-edge roll or tap we do not require. |
 | `powerloop` | Powerloop | Novice | 200 | 200 | **The loop gate** (below): **under an object**, over **the same object**, **upside down** at the top (up-Z ≤ −0.5), and **back under it**, inside **4 s**, with **≥270° of back pitch**, the roll **≤97°** net and **under 90°** of yaw made upside down. The object must be **inside the loop**: a box 2 m to the side, a crate passed over but never under, or open air, is no Powerloop (a loop that fast is a Flip). A loop on round the same object adds a loop: the call waits 1.6 s for the next climb over it, then scores them all at once (**≥2 loops: Double Powerloop**, each loop the Powerloop's points). A touch voids the loop flying. |
-| `sideloop` | Side Loop | Novice | 200 | 225 | 90° **yaw** under the object, then a **roll-driven** vertical loop (roll + some yaw) over inverted, cut, reapply, level under. Carves a loop **sideways**, not a pitch Powerloop. Indoor 225 = TPW Under/Over. |
+| `sideloop` | Side Loop | Novice | 200 | 225 | 90° **yaw** under the object, then a **roll-driven** vertical loop (roll + some yaw) over inverted, cut, reapply, level under. Carves a loop **sideways**, not a pitch Powerloop. On Acro it is called by the loop gate, round an object (below). Indoor 225 = TPW Under/Over. |
 | `matty` | Matty Flip | Novice | 200 | 200 | Phase matcher, as the owner flies it: **250–400° of forward pitch over an object** (the object below at or before the top), **climbed into**: the top ≥1 m above the altitude **1.0 s before the maneuver began**, and no lower at the start than then (a climb made inside the flip after a descent does not count). Flown **against the nose** half the time or more (or of the inverted part), ending **upright**. **On Acro** another rule stands in its place: a **front flip over an object, then back under that same object flying backwards**, however slowly, inside **3 s** (below). |
 | `juicyflick` | Juicy Flick | Novice | 200 | 225 | Open-air: pitch **forward** with throttle to inverted, then a prompt **180° roll**. Travel stays forward. |
 | `snapback` | Snapback | Novice | 200 | 225 | Pitch **back** to inverted (half-loop style), then a prompt **180° roll**. Not a completed Powerloop. |
@@ -460,6 +460,13 @@ again after a rule changes.
   over the top. Novice Jump Rope, same outdoor points as Powerloop.
 - Roll: ~360° roll, little yaw, little altitude span. A Side Loop has
   both yaw and a loop-sized altitude span, so it is not a Roll.
+- **On Acro** (`sideStep`, the owner's ruling of 2026-12-23) a Side Loop goes
+  round an object: level under it, over it, back under the same one, upside
+  down on the way, with 300° or more of roll one way and 97° or less of
+  pitch, inside 4 s. No yaw is asked for. It is called at the pass back under,
+  or as the roll comes round up to 0.5 s after it. The pass back under may be
+  up to 6 m below the object: these loops fall 2-5 m. Anything else is a
+  Roll, if it is one: a yaw and a roll in open air used to be a Side Loop.
 - Trippy: **≥360° of yaw** while orbiting a centre (a nearby pole/tree a
   bonus), not yaw-then-roll, not a completed vertical loop, not a
   coordinated turn.

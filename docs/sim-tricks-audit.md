@@ -1017,6 +1017,10 @@ trunk and branches are 13 boxes: under one branch and over another were
 not one object. The tree is now one. Over the eight flights no other call
 moved.
 
+Side Loops: the owner has flown none round an object yet. The one the
+eight flights logged (Bando 9.3 s, third run) was a half loop with a twisted
+roll out of it, then a hit that tumbled the quad; it is nothing now.
+
 Joined tricks, from the same eight flights (`acro-20261223d.clips.json.gz`):
 
 | Moment | What it was | Before | Now (Acro) |

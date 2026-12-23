@@ -2164,6 +2164,8 @@ export function classifyFeat(f, out) {
     atMost(v.close, 1.15, 0.15),
     Math.max(atLeast(objU, 0.08, 0.08), 0.58),
   );
+  // Acro (f.cube is 0 on Angle only): the loop gate calls it (sideStep).
+  if (f.cube) _sc.sideloop = 0;
   _sc.juicyflick = mul(
     atLeast(f.pitch, 2.0, 0.5),
     inBand(absP, 2.2, 4.6, 0.45),
@@ -2819,9 +2821,10 @@ const MT_CAP = 1024, MT_DT = 0.01;
 // The Matty's memory (mattyStep): the turn so far (P pitch, R roll, Y yaw,
 // summed), rows of it MT_DT apart (h: t, P, R, Y), each box flown over (over:
 // the box, from when, to when), base: the turning before it is another trick's,
-// and wait: a pass back under may still come.
+// and wait: a pass back under may still come. side: the passes level under a
+// box a Side Loop may have begun at (sideStep).
 function makeMatty() {
-  return { P: 0, R: 0, Y: 0, h: new Float64Array(MT_CAP * 4), hN: 0, hT: -1, over: [], base: -Infinity, wait: 0 };
+  return { P: 0, R: 0, Y: 0, h: new Float64Array(MT_CAP * 4), hN: 0, hT: -1, over: [], base: -Infinity, wait: 0, side: [] };
 }
 const LG_PUSH = 128;
 const LG_OUT = 32;
@@ -3182,7 +3185,7 @@ export function loopUnpop(g) {
 // The Matty's memory cleared (a touch, a jump, a crash, a disarm).
 function mattyReset(g) {
   const m = g.mt;
-  m.P = 0; m.R = 0; m.Y = 0; m.hN = 0; m.hT = -1; m.over.length = 0; m.base = -Infinity; m.wait = 0;
+  m.P = 0; m.R = 0; m.Y = 0; m.hN = 0; m.hT = -1; m.over.length = 0; m.base = -Infinity; m.wait = 0; m.side.length = 0;
 }
 
 // The front flip flown over o (a box flown over, from o.from to o.to), as far
@@ -3263,6 +3266,56 @@ function mattyStep(g, s) {
   if (along < M.fwd) for (const o of m.over) if (mattyFlip(m, o)) { m.wait = 1; break; }
 }
 
+// The Side Loop (Acro; the owner's ruling of 2026-12-23): a full roll that
+// takes the quad round an object. Level under it (up-Z LOOP.level, at
+// LOOP.minSpd), over it, back under it, upside down on the way, with
+// SIDE_LOOP.roll of roll one way from the last level step under it and SIDE_LOOP.pitch
+// or less of pitch, inside LOOP.maxS, SIDE_LOOP.reach or less below it at the
+// second pass (these loops fall 2-5 m). Called at the pass back under, or as
+// the roll comes round up to SIDE_LOOP.lateS after it. A roll that goes round
+// nothing is a Roll. No yaw is asked for.
+export const SIDE_LOOP = Object.freeze({ roll: 5.236, pitch: 1.7, back: 0.52, lateS: 0.5, reach: 6 });
+function sideStep(g, s) {
+  const S = SIDE_LOOP, L = LOOP, m = g.mt, u = m.side;
+  if (s.contact) { u.length = 0; return; }
+  for (let j = u.length - 1; j >= 0; j--) {
+    const e = u[j], r = m.R - e.R, p = m.P - e.P;
+    if (s.uz < e.up) e.up = s.uz;
+    if (r > e.hi) e.hi = r; if (r < e.lo) e.lo = r;
+    if (p > e.pHi) e.pHi = p; if (p < e.pLo) e.pLo = p;
+    if (s.z > e.zTop) e.zTop = s.z;
+    if (s.t - e.t > L.maxS || (e.back >= 0 && s.t - e.back > S.lateS) || e.pHi - e.pLo > S.pitch || Math.min(e.hi, -e.lo) > S.back) u.splice(j, 1);
+  }
+  for (const e of u) {
+    if (e.over < 0) { for (let k = 0; k < g.dnN; k++) if (sameObj(g, e.b, g.dn[k])) { e.over = s.t; break; } }
+    else if (e.back < 0 && e.up <= L.inv) {
+      for (let i = 0; i < g.nA; i++) {
+        const k = i * 6, B = g.B;
+        if (s.x >= B[k] && s.x <= B[k + 3] && s.y >= B[k + 1] && s.y <= B[k + 4] && B[k + 2] > s.z && B[k + 2] - s.z <= S.reach && sameObj(g, e.b, i)) { e.back = s.t; e.i = i; break; }
+      }
+    }
+  }
+  const e = u.find((x) => x.back >= 0 && Math.max(x.hi, -x.lo) >= S.roll);
+  if (e) {
+    const D = 180 / Math.PI, r = m.R - e.R;
+    if (g.pend) loopFlush(g, s);
+    loopVerdict(g, 'sideloop', 'under, over and back under the object with ' + Math.round(Math.abs(r) * D) + '° of roll', s, {
+      tFrom: r3l(e.t), tRun: r3l(e.t), t1: r3l(e.t), tO: r3l(e.over), z1: r3l(e.z), zTop: r3l(e.zTop), obj: [e.b, e.i],
+      boxes: [...new Set([e.b, e.i])].map((b) => [b, ...Array.from(g.B.subarray(b * 6, b * 6 + 6), r3l)]),
+      rollDeg: Math.round(r * D), pitchDeg: Math.round((m.P - e.P) * D), upMin: r3l(e.up),
+    });
+    u.length = 0;
+    g.on = 0; g.run = 0;
+  }
+  if (s.uz < L.level || Math.hypot(s.vx, s.vy, s.vz) < L.minSpd) return;
+  for (let k = 0; k < g.upN; k++) {
+    const b = g.up[k];
+    let e = u.find((x) => x.b === b);
+    if (!e) { if (u.length >= L.maxBoxes) continue; u.push(e = { b }); }
+    Object.assign(e, { t: s.t, R: m.R, P: m.P, z: s.z, zTop: s.z, hi: 0, lo: 0, pHi: 0, pLo: 0, up: s.uz, over: -1, back: -1, i: b });
+  }
+}
+
 // One step of the loop gate on its inputs (g.inp; sim-core frame, m).
 // Returns 1 when a call is due this step (g.last: its verdict), else 0.
 export function loopStep(g) {
@@ -3271,7 +3324,7 @@ export function loopStep(g) {
   const dt = g.tPrev >= 0 ? s.t - g.tPrev : 0;
   g.tPrev = s.t;
   loopScan(g, s);
-  if (g.acro) mattyStep(g, s);
+  if (g.acro) { mattyStep(g, s); sideStep(g, s); }
   const spd = Math.hypot(s.vx, s.vy, s.vz);
   const vd = spd > 0.85 ? (s.vx * s.fx + s.vy * s.fy + s.vz * s.fz) / spd : NaN;
   if (s.contact) {
