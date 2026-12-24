@@ -3,9 +3,10 @@
 // Fetched only with Trick debug on (Tune panel, or ?trickdebug=1). It sits
 // round the page's tricks object (sim-tricks.js): every sample the detector
 // is given (4 ms of sim time), and every call the page makes on it, from
-// about 5 s before a run's takeoff to its end. At the run's end a button
-// saves it as a .json file through the browser's download. Nothing is sent
-// anywhere, and no score or call changes.
+// about 5 s before a run's takeoff to its end. Each run that ends is kept in
+// the browser by itself, the last KEEP of them (IndexedDB: about 2 MB a run); a
+// button saves the last one as a .json file through the browser's download, also
+// while the next run flies. Nothing is sent anywhere, and no score or call changes.
 //
 // The file holds what the detector saw, not only what it called, so a run can
 // be flown again through a later detector (tools/replay_trick_log.mjs). The
@@ -23,6 +24,7 @@ export const COLS = Object.freeze([
 const N = COLS.length;
 const PRE = 1250;      // samples kept from before the run (5 s)
 const CAP = 20000;     // samples kept in all (80 s: a run, its close and PRE)
+export const KEEP = 10; // runs kept in the browser
 
 // Float32 values as base64, little endian, and back.
 export function packF32(a) {
@@ -91,15 +93,74 @@ export function replayLog(log, tricks, m, onStep) {
   return tricks.runResult();
 }
 
+// The runs kept in the browser: each one's head, and its samples beside it under
+// the same key (listing the runs reads no samples). idb: window.indexedDB. Every
+// call gives a promise, which fails where the browser keeps nothing.
+export function createRunStore(idb, keep = KEEP) {
+  let opening = null;
+  const wait = (q) => new Promise((ok, no) => { q.onsuccess = () => ok(q.result); q.onerror = () => no(q.error); });
+  function open() {
+    if (opening) return opening;
+    opening = new Promise((ok, no) => {
+      const q = idb.open('quadmath-trick-log', 1);
+      q.onupgradeneeded = () => { q.result.createObjectStore('heads', { autoIncrement: true }); q.result.createObjectStore('data'); };
+      q.onsuccess = () => {
+        const db = q.result;
+        db.onversionchange = () => { db.close(); opening = null; };
+        db.onclose = () => { opening = null; };
+        ok(db);
+      };
+      q.onerror = () => no(q.error);
+    });
+    opening.catch(() => { opening = null; });
+    return opening;
+  }
+  // One run in, the oldest over `keep` out, both or neither.
+  async function add(head, data) {
+    const tx = (await open()).transaction(['heads', 'data'], 'readwrite');
+    const heads = tx.objectStore('heads'), rows = tx.objectStore('data');
+    return new Promise((ok, no) => {
+      let key;
+      tx.oncomplete = () => ok(key);
+      tx.onerror = tx.onabort = () => no(tx.error);
+      heads.add(head).onsuccess = (e) => {
+        key = e.target.result;
+        rows.add(data, key);
+        heads.getAllKeys().onsuccess = (k) => {
+          for (const old of k.target.result.slice(0, -keep)) { heads.delete(old); rows.delete(old); }
+        };
+      };
+    });
+  }
+  // The runs kept, the newest first: [{ key, head }].
+  async function list() {
+    const heads = (await open()).transaction('heads').objectStore('heads');
+    const [keys, all] = await Promise.all([wait(heads.getAllKeys()), wait(heads.getAll())]);
+    return keys.map((key, i) => ({ key, head: all[i] })).reverse();
+  }
+  // One run, { head, data }, or null once it is gone.
+  async function get(key) {
+    const tx = (await open()).transaction(['heads', 'data']);
+    const [head, data] = await Promise.all([wait(tx.objectStore('heads').get(key)), wait(tx.objectStore('data').get(key))]);
+    return head && data ? { head, data } : null;
+  }
+  return { add, list, get };
+}
+
 const CSS = '#trickLogSave{position:fixed;left:50%;top:60px;transform:translateX(-50%);z-index:30;display:none;min-height:44px;'
   + 'padding:8px 16px;border:0;border-radius:6px;cursor:pointer;font-family:\'JetBrains Mono\',ui-monospace,monospace;font-size:12px;'
   + 'letter-spacing:.08em;white-space:nowrap;color:#080612;background:#00f0ff}'
   + '#trickLogSave.on{display:block}'
   + '#trickLogSave.saved{background:#ff2bd6;color:#fff}'
+  + '#trickLogSave.fly{min-height:32px;padding:4px 12px;font-size:11px;opacity:.45}#trickLogSave.fly:hover{opacity:1}'
+  + 'body.land-touch #trickLogSave.fly{display:none}'   // a phone on its side: the trick calls are there
+  + '#trickLogKept{margin:0 0 10px;font-size:12px}#trickLogKept button,#trickLogKept select{width:100%;margin:0 0 6px}'
   + 'body.menu-open #trickLogSave,body.builder-on #trickLogSave,body:has(#panel.open) #trickLogSave{display:none}';
 
-// createTrickLog({ document, tricks, save(text, name), info(), date() }).
+// createTrickLog({ document, tricks, save(text, name), info(), date(), store, row }).
 // save: the page's download. info: more for the header (the core, the quad).
+// store: createRunStore's, or none: then only the last run is held, in memory.
+// row: the Tune panel's Trick debug row; the kept runs go under it.
 export function createTrickLog(opts) {
   const { document: doc, tricks, save } = opts;
   const info = opts.info || (() => ({}));
@@ -107,6 +168,8 @@ export function createTrickLog(opts) {
   let buf = null, spare = null;   // the run being flown; the one before it
   let n = 0, events = [], calls = [], over = false, ws = 0, frameW = 0;
   let last = null, btn = null, lastScore = 0;
+  const store = opts.store || null;
+  let kept = [], keeps = !!store, box = null;   // the runs in the store, the newest first
 
   const on = () => tricks.debugOn();
   // Between runs only the last PRE samples are kept.
@@ -167,21 +230,78 @@ export function createTrickLog(opts) {
     buf = b;
     clear();
     paint('SAVE TRICK LOG · RUN ' + (r ? Math.round(r.score) : 0), 'on');
+    keepRun(last);
+    panel();
+  }
+  // Into the browser's store; the run flies on whatever comes of it.
+  function keepRun(run) {
+    if (!store) return;
+    // As the file would hold it: the store refuses what JSON would only drop.
+    store.add(JSON.parse(JSON.stringify(run.head)), run.data.slice(0, run.head.n * N)).then(() => { keeps = true; return refresh(); }, () => { keeps = false; panel(); });
+  }
+  function refresh() {
+    return store ? store.list().then((l) => { kept = l; panel(); }, () => { keeps = false; panel(); }) : Promise.resolve();
   }
 
-  function fileName() {
-    const h = last.head, two = (v) => String(v).padStart(2, '0'), d = new Date(h.at);
+  // Under the Tune panel's Trick debug row: SAVE LAST RUN, and the older ones.
+  const nameOf = (h) => {
+    const d = new Date(h.at), two = (v) => String(v).padStart(2, '0');
+    return two(d.getMonth() + 1) + '/' + two(d.getDate()) + ' ' + two(d.getHours()) + ':' + two(d.getMinutes()) + ' · ' + h.map + ' ' + (h.mode || '') + ' · ' + (h.result ? Math.round(h.result.score) : 0);
+  };
+  function panel() {
+    if (!opts.row || !doc || !ensure()) return;
+    if (!box) {
+      box = { el: doc.createElement('div'), save: doc.createElement('button'), pick: doc.createElement('select'), note: doc.createElement('div') };
+      box.el.id = 'trickLogKept';
+      box.save.type = 'button';
+      box.save.textContent = 'SAVE LAST RUN';
+      box.save.onclick = () => { blur(box.save); saveNewest(); };
+      box.pick.title = 'Saves the run you pick';
+      box.pick.onchange = () => { const k = Number(box.pick.value); box.pick.value = ''; blur(box.pick); if (k) saveKept(k); };
+      for (const e of [box.save, box.pick, box.note]) box.el.appendChild(e);
+      opts.row.after(box.el);
+    }
+    box.el.style.display = on() ? '' : 'none';
+    box.save.disabled = !last && !kept.length;
+    const opt = (value, text) => { const o = doc.createElement('option'); o.value = value; o.textContent = text; return o; };
+    box.pick.replaceChildren(opt('', 'Save an older run…'), ...kept.map((k) => opt(String(k.key), nameOf(k.head))));
+    box.pick.style.display = kept.length > 1 ? '' : 'none';
+    say(keeps ? kept.length + ' of the last ' + KEEP + ' runs kept in this browser'
+      : 'This browser did not keep the last run: save it before the page closes' + (kept.length ? '. Kept from before: ' + kept.length : ''));
+  }
+  const say = (t) => { if (box) box.note.textContent = t; };
+  const blur = (e) => { try { e.blur(); } catch (x) { /* no focus to drop */ } };
+
+  function fileName(h = last.head) {
+    const two = (v) => String(v).padStart(2, '0'), d = new Date(h.at);
     return 'tricklog-' + h.map + '-' + (h.mode || 'run') + '-' + (h.result ? Math.round(h.result.score) : 0) + '-'
       + d.getFullYear() + two(d.getMonth() + 1) + two(d.getDate()) + '-' + two(d.getHours()) + two(d.getMinutes()) + two(d.getSeconds()) + '.json';
   }
-  function text() {
-    return last ? JSON.stringify({ ...last.head, data: packF32(last.data.subarray(0, last.head.n * N)) }) : '';
+  function text(run = last) {
+    return run ? JSON.stringify({ ...run.head, data: packF32(run.data.subarray(0, run.head.n * N)) }) : '';
+  }
+  function out(run) {
+    try { save(text(run), fileName(run.head)); } catch (e) { say('Save failed'); return false; }
+    say('Saved ' + fileName(run.head));
+    return true;
   }
   function saveLast() {
     if (!last) return false;
-    try { save(text(), fileName()); } catch (e) { paint('SAVE FAILED', 'on'); return false; }
-    paint('SAVED', 'on saved');
-    return true;
+    const fly = tricks.runState() === 'running' ? ' fly' : '';
+    // Taken down (another mode, or saved before), the button stays down.
+    const up = !!btn && btn.className !== '', ok = out(last);
+    if (ok) last.saved = true;
+    if (up) paint(ok ? 'SAVED' : 'SAVE FAILED', (ok ? 'on saved' : 'on') + fly);
+    return ok;
+  }
+  // A run from the store. (Another tab may have flown since and pushed it out.)
+  function saveKept(key) {
+    return store.get(key).then((run) => (run ? out(run) : refresh().then(() => { say('That run is no longer kept'); return false; })), () => { say('Save failed'); return false; });
+  }
+  // The last run: this visit's, else the newest one kept from before.
+  function saveNewest() {
+    if (last) return Promise.resolve(saveLast());
+    return kept.length ? saveKept(kept[0].key) : Promise.resolve(false);
   }
 
   // Round the tricks object's own methods: what they do and return is theirs.
@@ -212,7 +332,12 @@ export function createTrickLog(opts) {
       if (on()) safe(() => {
         paidCall(before);
         ended(before);
-        if (f === 'beginRun' && r) { lastScore = 0; calls = []; paint('', ''); }
+        if (f === 'beginRun' && r) {
+          lastScore = 0; calls = [];
+          // The last run can still be saved while this one flies, unless it has been.
+          if (last && !last.saved) paint('SAVE LAST RUN · ' + (last.head.result ? Math.round(last.head.result.score) : 0), 'on fly');
+          else paint('', '');
+        }
       });
       return r;
     };
@@ -233,12 +358,20 @@ export function createTrickLog(opts) {
     });
     return ev;
   };
-  // Trick debug turned off: the button goes, and the memory with it.
+  // Out of freestyle the button goes; the panel's stays.
+  was.setActive = tricks.setActive;
+  tricks.setActive = function (...a) {
+    const r = was.setActive.apply(tricks, a);
+    if (btn && !tricks.isActive()) paint('', '');
+    return r;
+  };
+  // Trick debug turned off: the button goes, and the memory with it. The runs in the store stay.
   was.setDebugOn = tricks.setDebugOn;
   tricks.setDebugOn = function (v) {
     was.setDebugOn.call(tricks, v);
-    if (!v) { clear(); last = buf = spare = null; paint('', ''); }
+    if (!v) { clear(); last = buf = spare = null; paint('', ''); panel(); } else refresh();
   };
+  const ready = refresh();
 
-  return { save: saveLast, text, fileName: () => (last ? fileName() : ''), ready: () => !!last, samples: () => n };
+  return { save: saveLast, text, fileName: () => (last ? fileName() : ''), ready: () => !!last, samples: () => n, saveNewest, saveKept, kept: () => kept, loaded: ready };
 }

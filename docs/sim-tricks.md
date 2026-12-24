@@ -464,11 +464,15 @@ What counts as a pass:
 ### How to save a run's trick log
 
 1. Freestyle, Tune panel → **Trick debug** on (kept between visits).
-2. Fly a run. At its end a **SAVE TRICK LOG · RUN n** button shows under the
-   run line: one tap saves `tricklog-<map>-<mode>-<score>-<date>-<time>.json`
-   to the browser's download folder (about 2 MB). It stays until the next run
-   begins. Nothing is sent anywhere.
-3. `node tools/replay_trick_log.mjs <file>` flies it again through this tree's
+2. Fly. Every run that ends is kept in this browser by itself, the last 10 of
+   them (IndexedDB, about 2 MB each), also over a reload. A run you void from
+   the menu is not. Nothing is sent anywhere.
+3. To get a run as a file: the **SAVE TRICK LOG · RUN n** button under the run line
+   at a run's end, which stays, smaller, as **SAVE LAST RUN** while the next run
+   flies; or Tune panel, under Trick debug: **SAVE LAST RUN**, and a list of the
+   older ones. It saves `tricklog-<map>-<mode>-<score>-<date>-<time>.json` to
+   the browser's download folder.
+4. `node tools/replay_trick_log.mjs <file>` flies it again through this tree's
    detector and prints the calls in flight beside the calls now; `--attempts`
    adds each attempt that got no name.
 

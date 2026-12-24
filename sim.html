@@ -1709,7 +1709,7 @@ document.addEventListener('click',function(e){
   </select>
   <div class="row"><label>Stick overlay</label><input type="checkbox" id="cbStickOverlay" style="accent-color:var(--orange)" title="Your two sticks as the sim reads them (Mode 2). On for keyboard and touch, off for a radio or gamepad, until you choose. H hides it with the HUD."></div>
   <div class="row"><label>Trick HUD</label><input type="checkbox" id="cbTricksHud" checked style="accent-color:var(--orange)" title="Freestyle combo meter. Hidden in races."></div>
-  <div class="row"><label>Trick debug</label><input type="checkbox" id="cbTrickDebug" style="accent-color:var(--orange)" title="Classifier overlay (Copy last trace), and SAVE TRICK LOG at each freestyle run's end. Also ?trickdebug=1"></div>
+  <div class="row"><label>Trick debug</label><input type="checkbox" id="cbTrickDebug" style="accent-color:var(--orange)" title="Classifier overlay (Copy last trace), and each freestyle run's log: the last 10 are kept in this browser, SAVE LAST RUN downloads one. Also ?trickdebug=1"></div>
 
   <h2>Quality</h2>
   <select id="qualityPanel" class="dev-only">
@@ -14569,14 +14569,17 @@ try{
     }).catch((e)=>console.warn('tricks debug: failed to load',e));
   }
 }catch(e){}
-// Trick debug's run log (sim-trick-log.js): each freestyle run's samples, and
-// SAVE TRICK LOG at its end. Fetched the first time Trick debug is on (kept
+// Trick debug's run log (sim-trick-log.js): each freestyle run's samples, the last
+// 10 runs kept in this browser, and SAVE TRICK LOG at its end. Fetched the first time Trick debug is on (kept
 // in the store), never without it.
 function loadTrickLog(){
   if(trickLogAsked||!tricks||!tricks.debugOn())return;
   trickLogAsked=true;
-  import('./sim-trick-log.js?v=01061e25f3e6').then((m)=>{
-    window._trickLog=m.createTrickLog({document,tricks,
+  import('./sim-trick-log.js?v=89e784f6cb1e').then((m)=>{
+    let idb=null;
+    try{idb=window.indexedDB;}catch(e){} // refused: only the last run is held
+    const dbg=document.getElementById('cbTrickDebug');
+    window._trickLog=m.createTrickLog({document,tricks,store:idb?m.createRunStore(idb):null,row:dbg&&dbg.closest('.row'),
       save:(text,name)=>downloadBlob(new Blob([text],{type:'application/json'}),name),
       info:()=>({phys:PHYS_VER,core:core.kind,quad:droneType})});
   }).catch((e)=>{trickLogAsked=false;console.warn('trick log: failed to load',e);});
@@ -14585,7 +14588,7 @@ loadTrickLog();
 // ?tricklab=1: labelled reps of one trick saved to a file (sim-trick-lab.js),
 // Acro on the bf core. Without the flag the file is never fetched.
 if(new URLSearchParams(location.search).get('tricklab')==='1'){
-  import('./sim-trick-lab.js?v=76f283c1a4e1').then((m)=>{
+  import('./sim-trick-lab.js?v=5804612e497e').then((m)=>{
     window._trickLab=m.createTrickLab({document,window,tricks,
       save:(parts,name)=>downloadBlob(new Blob(parts,{type:'application/json'}),name),
       ready:()=>core.kind!=='bf'?'BETAFLIGHT CORE ONLY':threeD||fsMode()!=='acro'||camMode()==='horizon'?'ACRO ONLY':replayOn||builderOn||!trickSampling()?'FREESTYLE ONLY':'',

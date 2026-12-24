@@ -8,7 +8,7 @@ import { readFileSync } from 'node:fs';
 import { createTricks } from '../sim-tricks.js';
 import { createBfCore, emptyState, WS } from '../sim-core-adapter.js';
 import { SimCore } from '../vendor/sim-core/sim-core.js';
-import { createTrickLog, packF32, unpackF32, replayLog, COLS, LOG_KIND } from '../sim-trick-log.js';
+import { createTrickLog, createRunStore, KEEP, packF32, unpackF32, replayLog, COLS, LOG_KIND } from '../sim-trick-log.js';
 
 const read = (p) => readFileSync(new URL('../' + p, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 const KEY = 'f.rig.deadbeef.65.acro.p9';
@@ -16,7 +16,11 @@ const KEY = 'f.rig.deadbeef.65.acro.p9';
 // A page with the few parts the log's button takes.
 function fakeDoc() {
   const made = [];
-  const el = () => { const e = { className: '', textContent: '', blur() {} }; made.push(e); return e; };
+  const el = () => {
+    const e = { className: '', textContent: '', style: {}, kids: [], blur() {}, appendChild(k) { e.kids.push(k); }, replaceChildren(...k) { e.kids = k; } };
+    made.push(e);
+    return e;
+  };
   return { made, createElement: el, head: { appendChild() {} }, body: { appendChild() {} }, getElementById: () => null };
 }
 const button = (doc) => doc.made.find((e) => e.id === 'trickLogSave');
@@ -181,4 +185,185 @@ test('the page fetches it only with Trick debug on, and saves through its downlo
   assert.match(src, /trickDbgCb\.onchange=\(\)=>\{tricks\.setDebugOn\(!!trickDbgCb\.checked\);loadTrickLog\(\);\};/);
   assert.match(src, /save:\(text,name\)=>downloadBlob\(/);
   assert.match(read('scripts/ci/stamp_asset_cache.py'), /"sim-trick-log\.js",/);
+});
+
+// ---- the runs kept in the browser ----
+
+// As much of IndexedDB as createRunStore uses, one database, its values copied in
+// and out; a transaction that fails puts back what it changed. full: no room.
+function fakeIdb() {
+  const stores = new Map(), later = (f) => setImmediate(f), api = { full: false, stores };
+  const db = {
+    createObjectStore(name, o = {}) { stores.set(name, { auto: !!o.autoIncrement, next: 1, rows: new Map() }); },
+    transaction(names) {
+      const was = [].concat(names).map((n) => [stores.get(n), new Map(stores.get(n).rows)]);
+      const tx = { error: null }; let open = 0, dead = false;
+      const ask = (f) => {
+        const q = {}; open++;
+        later(() => {
+          if (dead) return;
+          try { q.result = f(); } catch (e) {
+            dead = true; q.error = tx.error = e;
+            for (const [s, rows] of was) s.rows = rows;
+            if (q.onerror) q.onerror({ target: q });
+            if (tx.onabort) tx.onabort();
+            return;
+          }
+          if (q.onsuccess) q.onsuccess({ target: q });
+          if (!--open) later(() => { if (!open && tx.oncomplete) tx.oncomplete(); });
+        });
+        return q;
+      };
+      tx.objectStore = (n) => {
+        const s = stores.get(n), keys = () => [...s.rows.keys()].sort((a, b) => a - b);
+        return {
+          add(v, key) { const x = structuredClone(v); return ask(() => { if (api.full && !s.auto) throw new Error('QuotaExceededError'); const k = s.auto ? s.next++ : key; assert.ok(k != null && !s.rows.has(k)); s.rows.set(k, x); return k; }); },
+          delete: (k) => ask(() => { s.rows.delete(k); }),
+          get: (k) => ask(() => structuredClone(s.rows.get(k))),
+          getAll: () => ask(() => keys().map((k) => structuredClone(s.rows.get(k)))),
+          getAllKeys: () => ask(keys),
+        };
+      };
+      return tx;
+    },
+    close() {},
+  };
+  api.open = () => {
+    const q = { result: db };
+    later(() => { if (!stores.size) q.onupgradeneeded({ target: q }); q.onsuccess({ target: q }); });
+    return q;
+  };
+  return api;
+}
+const settle = async () => { for (let i = 0; i < 60; i++) await new Promise((ok) => setImmediate(ok)); };
+const SAMPLE = { qx: 0, qy: 0, qz: 0, qw: 1, ox: 0, oy: 0, oz: 0, wx: 0, wy: 7, wz: 0, vx: 0, vy: 0, vz: 0, alt: 2, speed: 0, clearance: 2, throttle: 0.4, sr: 0, sp: 0, sy: 0, armed: true, contactFlags: null, colliders: null, gaps: null, ws: WS, frameW: 0.08, camDeg: 30, vfov: 90, aspect: 1.7 };
+// Trick debug on a page of its own over the browser's store; run(k): a short run
+// whose samples all have wx = k, begun, flown and ended.
+function page(idb, o = {}) {
+  const tricks = make(o.debug !== false), doc = fakeDoc(), files = [], under = [];
+  let at = o.at || 0;
+  const log = createTrickLog({
+    document: doc, tricks, save: (text, name) => files.push({ L: JSON.parse(text), name }), date: () => new Date(2026, 11, 24, 10, at++, 0),
+    store: idb ? createRunStore(idb) : null, row: { after: (e) => under.push(e) },
+  });
+  const begin = (k) => { tricks.runReady(); tricks.resetDetector(SAMPLE); assert.equal(tricks.beginRun(KEY, { core: 'bf' }), true); for (let i = 0; i < 50; i++) tricks.step({ ...SAMPLE, wx: k }, 0.004); };
+  const run = async (k) => { begin(k); tricks.endRun('end'); await settle(); };
+  const parts = () => ({ box: under[0], save: under[0].kids[0], pick: under[0].kids[1], note: under[0].kids[2].textContent });
+  return { tricks, doc, files, log, begin, run, parts, under };
+}
+const flown = (f) => unpackF32(f.L.data)[(f.L.n - 1) * COLS.length + COLS.indexOf('wx')];
+
+test('every run is kept by itself, the last 10, with no button pressed; over a reload the last and the older ones can be saved', async () => {
+  const idb = fakeIdb(), a = page(idb);
+  await settle();
+  for (let k = 1; k <= 13; k++) await a.run(k);
+  assert.equal(a.files.length, 0, 'nothing downloaded unasked');
+  assert.equal(KEEP, 10);
+  for (const s of ['heads', 'data']) assert.equal(idb.stores.get(s).rows.size, 10, s);
+  assert.match(a.parts().note, /^10 of the last 10 runs kept/);
+
+  const b = page(idb);  // the page loaded again
+  await b.log.loaded;
+  assert.equal(button(b.doc).className, '', 'no button over the view before a run');
+  assert.equal(b.parts().save.disabled, false);
+  b.parts().save.onclick();
+  await settle();
+  assert.equal(flown(b.files[0]), 13, 'the last run');
+  const { pick } = b.parts();
+  assert.equal(pick.kids.length, 11, 'the prompt and ten runs');
+  pick.value = pick.kids[10].value;
+  pick.onchange();
+  await settle();
+  assert.equal(flown(b.files[1]), 4, 'the oldest kept');
+  assert.equal(b.files[1].L.kind, LOG_KIND);
+  assert.notEqual(b.files[0].name, b.files[1].name);
+});
+
+test('SAVE LAST RUN works while the next run flies, and saves the run before it, not the one in the air', async () => {
+  const p = page(fakeIdb()), b = () => button(p.doc);
+  await p.run(1);
+  assert.equal(b().className, 'on');
+  p.begin(2);
+  assert.equal(b().className, 'on fly');
+  assert.match(b().textContent, /^SAVE LAST RUN/);
+  b().onclick();
+  assert.equal(b().className, 'on saved fly');
+  assert.equal(flown(p.files[0]), 1);
+  p.parts().save.onclick();
+  assert.equal(flown(p.files[1]), 1, 'the panel\'s button too');
+  assert.equal(p.tricks.runState(), 'running', 'the run flies on');
+  p.tricks.endRun('end');
+  await settle();
+  b().onclick();
+  assert.equal(flown(p.files[2]), 2);
+  p.begin(3);
+  assert.equal(b().className, '', 'saved already: down');
+  p.tricks.voidRun('menu');
+  await settle();
+  assert.equal(p.log.kept().length, 2, 'a voided run is not kept');
+});
+
+test('the button over the view: down out of freestyle, and not back for a run already saved', async () => {
+  const p = page(fakeIdb()), b = () => button(p.doc);
+  await p.run(1);
+  p.begin(2);
+  p.tricks.voidRun('track');
+  p.tricks.setActive(false, 'rig');
+  assert.equal(b().className, '', 'a race');
+  p.parts().save.onclick();
+  assert.equal(b().className, '', 'saved from the panel: still down');
+  assert.equal(flown(p.files[0]), 1);
+  p.tricks.setActive(true, 'rig');
+  for (const why of ['menu', 'menu']) {
+    p.begin(3);
+    assert.equal(b().className, '', 'saved already');
+    p.tricks.voidRun(why);
+  }
+  await p.run(4);
+  assert.equal(b().className, 'on');
+});
+
+test('a browser with no room or no store: the panel says so, the last run still saves, and the runs kept before stay whole', async () => {
+  const idb = fakeIdb(), p = page(idb);
+  await p.run(1);
+  idb.full = true;
+  await p.run(2);
+  assert.match(p.parts().note, /did not keep the last run/);
+  assert.match(p.parts().note, /Kept from before: 1/);
+  assert.equal(await p.log.saveNewest(), true);
+  assert.equal(flown(p.files[0]), 2);
+  assert.deepEqual([idb.stores.get('heads').rows.size, idb.stores.get('data').rows.size], [1, 1], 'no head without its samples');
+  const dead = { open: () => { const q = {}; setImmediate(() => { q.error = new Error('refused'); q.onerror(); }); return q; } };
+  for (const x of [null, dead, { open() { throw new Error('refused'); } }]) {
+    const n = page(x);
+    await n.run(5);
+    assert.match(n.parts().note, /did not keep the last run/);
+    n.parts().save.onclick();
+    assert.equal(flown(n.files[0]), 5);
+  }
+});
+
+test('Trick debug turned off keeps no run and takes the panel\'s part away; turned on again the kept runs are there', async () => {
+  const idb = fakeIdb(), p = page(idb);
+  await p.run(1);
+  p.tricks.setDebugOn(false);
+  assert.equal(p.parts().box.style.display, 'none');
+  await p.run(2);
+  p.tricks.setDebugOn(true);
+  await settle();
+  assert.equal(p.parts().box.style.display, '');
+  assert.equal(p.log.kept().length, 1);
+  p.parts().save.onclick();
+  await settle();
+  assert.equal(flown(p.files[0]), 1);
+});
+
+test('a run pushed out by another tab since is said to be gone', async () => {
+  const idb = fakeIdb(), a = page(idb), b = page(idb);
+  await a.run(1);
+  const key = a.log.kept()[0].key;
+  for (let k = 2; k <= 12; k++) await b.run(k);
+  assert.equal(await a.log.saveKept(key), false);
+  assert.match(a.parts().note, /no longer kept/);
+  assert.equal(a.log.kept().length, 10);
 });

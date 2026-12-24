@@ -10,7 +10,7 @@
 // run is off (runsOff, read by the page's fsRunTick), so a sitting reaches no
 // run best, medal or board.
 // tools/replay_trick_lab.mjs flies the file through the detector.
-import { COLS, packF32, writeRow } from './sim-trick-log.js?v=01061e25f3e6';
+import { COLS, packF32, writeRow } from './sim-trick-log.js?v=89e784f6cb1e';
 import { TRICK_LIST } from './sim-tricks.js?v=a712fc150e12';
 
 export const LAB_KIND = 'quadmath-trick-lab';
