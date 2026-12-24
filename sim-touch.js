@@ -1153,11 +1153,11 @@ function wizardNext(w, gp) {
 // end), or a button that changed. Compared to the step's start, not the last
 // sample: a radio's slowed switch moves over many samples.
 function wizardMoved(w, gp, map) {
-  const used = occupiedStickAxes(map);
+  const sticks = notSwitchAxes(map);
   const axes = gp.axes || [];
   let best = null, bestD = 0;
-  for (let i = 4; i < axes.length; i++) {
-    if (used.has(i) || w.taken.has('a' + i)) continue;
+  for (let i = 0; i < axes.length; i++) {
+    if (sticks.has(i) || w.taken.has('a' + i)) continue;
     const now = Number(axes[i]);
     const was = Number(w.base.axes[i]);
     if (!Number.isFinite(now) || !Number.isFinite(was) || Math.abs(now) < 0.5) continue;
@@ -1216,6 +1216,16 @@ export function occupiedStickAxes(map) {
   return out;
 }
 
+// The axes never offered or taken as a switch: the map's sticks. ExpressLRS's
+// Bluetooth joystick sends CH5 (arm) on axis 2, between them. A map without
+// all four sticks does not say where the rest are: then 0-3 as well.
+function notSwitchAxes(map) {
+  const out = occupiedStickAxes(map);
+  const all = ['r', 'p', 'y', 't'].every((k) => map && map[k] && Number.isFinite(map[k].i));
+  if (!all) for (let i = 0; i < STICK_AXES; i++) out.add(i);
+  return out;
+}
+
 export function snapshotArmInputs(gp) {
   const axes = gp && gp.axes ? Array.from(gp.axes) : [];
   const buttons = (gp && gp.buttons ? Array.from(gp.buttons) : []).map((b) =>
@@ -1224,11 +1234,11 @@ export function snapshotArmInputs(gp) {
 }
 
 export function listArmCandidates(gp, map) {
-  const used = occupiedStickAxes(map);
+  const sticks = notSwitchAxes(map);
   const axes = [];
   const raw = (gp && gp.axes) || [];
   for (let i = 0; i < raw.length; i++) {
-    if (i < 4 || used.has(i)) continue;
+    if (sticks.has(i)) continue;
     const v = Number(raw[i]);
     axes.push({ kind: 'axis', i, value: Number.isFinite(v) ? v : 0 });
   }
@@ -1243,10 +1253,10 @@ export function listArmCandidates(gp, map) {
 
 export function detectArmSwitch(prev, gp, map) {
   if (!prev || !gp) return null;
-  const used = occupiedStickAxes(map);
+  const sticks = notSwitchAxes(map);
   const axes = gp.axes || [];
   for (let i = 0; i < axes.length; i++) {
-    if (i < 4 || used.has(i)) continue;
+    if (sticks.has(i)) continue;
     const now = Number(axes[i]);
     const was = Number(prev.axes && prev.axes[i]);
     if (!Number.isFinite(now) || !Number.isFinite(was)) continue;
