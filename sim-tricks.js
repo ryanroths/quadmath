@@ -121,16 +121,17 @@ export const HALF_MATTY_540 = Object.freeze({
 // the way it first went. pitch: the net pitch from pass to pass, at most: more
 // is a loop. maxS: pass to pass; reach: the underside above the quad at a pass;
 // up: up-Z at a pass; yaw: from end to end since the pass, at most (more is a
-// lap round it); nose: the cosine of nose to path at a pass. The owner's five (2026-12-23) rolled 353-421 degrees and
+// lap round it); nose: the cosine of nose to path at a pass;
+// away: a Roll waits to be one no farther off than this. The owner's five (2026-12-23) rolled 353-421 degrees and
 // took 2.4-3.3 s; a bad one that dropped short and flew level back, 3.9 s.
-export const MAVVY = Object.freeze({ roll: 5.76, rollHi: 9.42, pitch: 2.62, yaw: 1.047, nose: 0.7, maxS: 3.6, reach: 6, up: 0.342 });
+export const MAVVY = Object.freeze({ roll: 5.76, rollHi: 9.42, pitch: 2.62, yaw: 1.047, nose: 0.7, away: 4, maxS: 3.6, reach: 6, up: 0.342 });
 // The Whiplash on Acro (whipStep): flown at an object nose first (inMs), whipped
 // round it, and out backwards (outMs) right side up (up) with the nose back on
 // it. All inside winS: past it within near, level with it, sweep of its bearing
-// round it, roll (to rollHi: more is a Roll) and turn the same way (yaw net, yawAll from end to end), the
+// round it, roll (to rollHi, and past rollOn no longer rolling: more is a Roll) and turn the same way (yaw net, yawAll from end to end), the
 // nose within eye of it at the end, dist or less away. The owner's five
 // (2026-12-23) swept 110-215 degrees, rolled 117-276 and passed 0.5-1 m off it.
-export const WHIP = Object.freeze({ winS: 1.6, inMs: 1.5, outMs: 1.5, up: 0.7, near: 1.2, sweep: 1.571, roll: 1.745, rollHi: 5.236, yaw: 0.611, yawAll: 1.571, eye: 0.873, dist: 4 });
+export const WHIP = Object.freeze({ winS: 1.6, inMs: 1.5, outMs: 1.5, up: 0.7, near: 1.2, sweep: 1.571, roll: 1.745, rollHi: 5.76, rollOn: 5.236, still: 3.491, yaw: 0.611, yawAll: 1.571, eye: 0.873, dist: 4 });
 // A Segmented Flip or Roll on Acro (segTurn): one whole turn on one axis, held
 // still part way round. deg: the turn, lo to hi, begun and ended right side up,
 // never back by more than back, the other axis and the yaw each within side.
@@ -1953,9 +1954,12 @@ export function flipsAndRolls(H, n) {
 // on its way round is there whole. until: only those done by then (clock).
 function joined(d, until) {
   const W = HIST_W, whole = d.chainOn && d.chainSegs.length > 0;
-  const H = whole ? d.chain : d.hist, n = whole ? d.chainN : d.histN;
+  let H = whole ? d.chain : d.hist, n = whole ? d.chainN : d.histN, r0 = 0;
   if (n < 2) return [];
   const t0 = d.clock - H[(n - 1) * W];
+  // From where a stopped flip called late (finishLoop) ended.
+  while (r0 < n - 1 && t0 + H[r0 * W] < d.latePaid - 1e-6) r0++;
+  if (r0) { H = H.subarray(r0 * W, n * W); n -= r0; }
   const out = [];
   for (const p of flipsAndRolls(H, n)) {
     const from = t0 + H[p.a * W], at = t0 + H[p.b * W];
@@ -1963,7 +1967,7 @@ function joined(d, until) {
     const def = BY_ID[p.id];
     out.push({
       id: p.id, dir: p.dir, from, at, loops: 0, pole: 0, obj: 0, gapBack: 0, sloppy: 0, bump: 0, merge: null, cont: 0, end: at,
-      row: whole ? p.b : -1,
+      row: whole ? p.b + r0 : -1,
       why: trickName(p.id, p.dir, 1) + '  ' + def.tier + '  ' + def.points + '\n  ' + Math.round(p.turn * 180 / PI) + ' degrees, its fastest 300 in ' + p.t.toFixed(2) + ' s',
     });
   }
@@ -3550,8 +3554,12 @@ function mavvyFits(m, e) {
   const S = MAVVY;
   return Math.max(e.hi, -e.lo) <= S.rollHi && Math.abs(m.P - e.P) <= S.pitch && e.y1 - e.y0 <= S.yaw;
 }
-// A Roll just flown may be a Mavvy Roll's.
-function mavvyMay(g) { return g.mt.mav.some((e) => e.over >= 0 && Math.max(e.hi, -e.lo) >= SIDE_LOOP.roll && mavvyFits(g.mt, e)); }
+// A Roll just flown may be a Mavvy Roll's: rolled one way, the object still near.
+function mavvyMay(g) {
+  const B = g.B, s = g.inp;
+  return g.mt.mav.some((e) => e.over >= 0 && Math.max(e.hi, -e.lo) >= SIDE_LOOP.roll && Math.min(e.hi, -e.lo) <= SIDE_LOOP.back
+    && mavvyFits(g.mt, e) && levelTo(B, e.b * 6, s.x, s.y) <= MAVVY.away);
+}
 
 // The Mavvy Roll (MAVVY). m.mav: each box flown under nose first, as it was last
 // under it: the velocity then, the roll since (hi, lo), and over: when it was
@@ -3574,6 +3582,8 @@ function mavvyStep(g, s) {
       && Math.max(x.hi, -x.lo) >= S.roll && mavvyFits(m, x));
     if (e) {
       const D = 180 / Math.PI, roll = Math.max(e.hi, -e.lo);
+      // The gate may have called this same loop a Maverick a moment ago.
+      g.queue = g.queue.filter((q) => !(q.v.result === 'maverick' && q.v.t1 >= e.t - 0.5 && q.v.t2 > e.over));
       if (g.pend) loopFlush(g, s);
       loopVerdict(g, 'mavvyroll', 'under the object, back over it, ' + Math.round(roll * D) + '° of roll, and under it again nose first', s, {
         tFrom: r3l(e.t), tRun: r3l(e.t), t1: r3l(e.t), tO: r3l(e.over), obj: [e.b, i],
@@ -3651,14 +3661,17 @@ function whipStep(g, s) {
   // Its own roll, back to where that began: a roll before it is another trick's.
   let roll = 0, b = n;
   for (const dir of [1, -1]) {
-    let far = 0, f = n;
+    let far = 0, top = 0, f = n;
     for (let k = n - 1; k >= a; k--) {
       const t = dir * (m.R - at(k, 2));
+      if (t > top) top = t;
       if (t - far >= 0.17) { far = t; f = k; }
       if (far >= S.roll && at(f, 0) - at(k, 0) > 0.1) break;
     }
-    if (far > Math.abs(roll)) { roll = dir * far; b = f; }
+    if (top > Math.abs(roll)) { roll = dir * top; b = f; }
   }
+  // Nearly a whole one and still rolling: a Roll on its way round.
+  if (Math.abs(roll) > S.rollOn && n >= k0 + 3 && Math.abs(m.R - at(n - 3, 2)) > S.still * (s.t - at(n - 3, 0))) return;
   const yaw = m.Y - at(a, 3);
   if (into < S.inMs || Math.abs(roll) < S.roll || Math.abs(roll) > S.rollHi || Math.abs(yaw) < S.yaw || roll * yaw < 0 || y1 - y0 < S.yawAll) return;
   let hit = null;
@@ -3784,7 +3797,7 @@ function rewindFrom(g, f, s) {
       break;
     }
   }
-  return box.length ? { f, ux, uy, box, end: s.t + R.maxS, Y: m.Y } : null;
+  return box.length ? { f, ux, uy, box, end: s.t + R.maxS, yaw: 0 } : null;
 }
 // How far a point is from a box, level.
 function levelTo(B, o, x, y) { return Math.hypot(Math.max(B[o] - x, 0, x - B[o + 3]), Math.max(B[o + 1] - y, 0, y - B[o + 4])); }
@@ -3796,6 +3809,7 @@ function rewindStep(g, s) {
   const along = n > 1e-6 ? (s.vx * s.fx + s.vy * s.fy) / n : 0, at = s.x * w.ux + s.y * w.uy;
   // Something else was called since: its turning, not this one's.
   if (m.base > w.f.ta) { g.rew = null; return 1; }
+  const spun = Math.abs(w.yaw += s.dy);
   let hit = null;
   for (const o of w.box) {
     if (at > o.far) o.d = Infinity;
@@ -3814,7 +3828,7 @@ function rewindStep(g, s) {
     return 1;
   }
   // Upside down again, or spun round, is the next trick: this one is called first.
-  if (s.t < w.end && s.uz >= 0 && Math.abs(m.Y - w.Y) <= R.spin && !(along > MATTY.fwd && s.uz >= R.up && s.t > w.end - R.maxS + R.turnS) && !(s.contact && s.uz < R.up)) return 0;
+  if (s.t < w.end && s.uz >= 0 && spun <= R.spin && !(along > MATTY.fwd && s.uz >= R.up && s.t > w.end - R.maxS + R.turnS) && !(s.contact && s.uz < R.up)) return 0;
   rewindEnd(g, s);
   return 1;
 }
@@ -3960,7 +3974,7 @@ export function makeDetector() {
     // (joined: the held trick's fields); the one the call this step is, and
     // whether the last call was one of several (lastSplit: the names of those
     // the last segment held); and up to when (clock) the turning is paid for.
-    more: [], before: [], lastBefore: [], piece: null, lastJoined: 0, lastSplit: null, lastEnd: 0, hitEnd: -1, paidTo: -Infinity,
+    more: [], before: [], lastBefore: [], piece: null, lastJoined: 0, lastSplit: null, lastEnd: 0, hitEnd: -1, paidTo: -Infinity, latePaid: -Infinity,
     // The loop gate (Barani, Powerloop, Maverick round an object: makeLoop),
     // the call that closed the last segment (its seq; 0 when none did), the
     // trick its call replaced, and the authored gaps passed lately (index,
@@ -4110,7 +4124,7 @@ export function resetDetector(d, sample) {
   if (d.lg) loopReset(d.lg, 'reset');
   d.lastLoopSeg = 0;
   d.gapLog = [];
-  d.held = null; d.more.length = 0; d.before = []; d.lastBefore = []; d.piece = null; d.lastJoined = 0; d.paidTo = -Infinity;
+  d.held = null; d.more.length = 0; d.before = []; d.lastBefore = []; d.piece = null; d.lastJoined = 0; d.paidTo = -Infinity; d.latePaid = -Infinity;
   if (sample) {
     d.qx = sample.qx || 0; d.qy = sample.qy || 0; d.qz = sample.qz || 0; d.qw = sample.qw == null ? 1 : sample.qw;
     d.haveQ = 1;
@@ -4534,11 +4548,22 @@ function finishManeuver(d) {
   let first = null, paidRow = -1, left = 0;
   d.lastSplit = null;
   d.lastEnd = d.clock;
-  if (d.acro && (!id || id === 'flip' || id === 'roll') && !(mg && !mg.dir)) {
+  // Part of this segment is a stopped flip already called: only what came after counts.
+  const paid = d.acro && d.latePaid > d.clock - d.lastFeat.dur + 1e-6;
+  if (d.acro && (!id || id === 'flip' || id === 'roll' || (paid && id === 'juicyflick')) && !(mg && !mg.dir)) {
     const J = joined(d, Infinity);
+    if (paid && !J.length) {
+      const H = d.hist, W = HIST_W, n = d.histN, t0 = d.clock - H[(n - 1) * W];
+      let r = 0, lo = 0, hi = 0;
+      while (r < n - 1 && t0 + H[r * W] < d.latePaid) r++;
+      for (let k = r; k < n; k++) { const y = H[k * W + 14] - H[r * W + 14]; if (y < lo) lo = y; if (y > hi) hi = y; }
+      id = Math.max(hi, -lo) >= YAW_SPIN_MIN ? 'yawspin' : '';
+      why = id ? BY_ID[id].name + '  ' + BY_ID[id].tier + '  ' + BY_ID[id].points + '\n  after a stopped flip' : 'nothing after the stopped flip';
+      d.lastMerge = null;
+    }
     // One trick, as named: called once it had settled, but its turning ended here.
     if (J.length === 1 && J[0].id === id) d.lastEnd = J[0].at;
-    if (J.length > 1 || (J.length && !id)) {
+    if (J.length > 1 || (J.length && (!id || paid))) {
       paidRow = J[J.length - 1].row;
       d.lastSplit = J.map((x) => trickName(x.id, x.dir, 1));
       first = J.shift();
@@ -4707,7 +4732,7 @@ function finishLoop(d) {
   d.lastLoopSeg = 0;
   // Acro: a stopped flip called late (it might have been a Rewind) may be
   // called with the next trick under way in the same segment: that goes on.
-  if (d.live && v && v.result === 'segflip' && d.clock - v.t2 > 0.1) d.paidTo = Math.max(d.paidTo, v.t2);
+  if (d.live && v && v.result === 'segflip' && d.clock - v.t2 > 0.1) d.latePaid = d.paidTo = Math.max(d.paidTo, v.t2);
   else if (d.live && (!v || d.clock - d.feat.dur < v.t2 + 1e-6)) {
     windowFeat(d);
     d.lastPhases = phaseFeat(d);

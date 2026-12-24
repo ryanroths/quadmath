@@ -1085,10 +1085,30 @@ test('a trick flown while a held flip waits to be a Rewind: both paid, in the or
   }
 });
 
+test('a held flip called with the next move under way is paid once', () => {
+  const post = [slab(-0.1, -0.7, 0, 0.1, -0.4, 7)];
+  const way = (hold, gap, after) => scripted([[0.4, 0, 0, 0, 3, 0], [0.3, 0, 600, 0, 3, 0], [hold, 0, 0, 0, 0, 0], [0.3033, 0, 600, 0, 0, 0], [gap, 0, 0, 0, 0, 0],
+    ...after.map((r) => [...r, 0, 0]), [3, 0, 0, 0, 0, 0]], { x: -0.9, cols: post });
+  for (const gap of [0.02, 0.1, 0.15]) {
+    for (const [after, then] of [[[[0.4, 0, 0, 500]], []], [[[0.36, 500, 0, 0], [0.36, -500, 0, 0]], []], [[[0.76, 0, 0, 500]], ['yawspin']],
+      [[[0.724, 500, 0, 0]], ['roll']], [[[0.724, 0, -500, 0]], ['back']], [[[0.724, 0, 500, 0]], ['front']]]) {
+      assert.deepEqual(way(0.38, gap, after), ['segflip', ...then], `${gap} s, then ${JSON.stringify(after)}`);
+    }
+  }
+});
+
+test('a Roll that is no Mavvy Roll is paid when the quad has flown away, before the next one', () => {
+  const bar = [slab(-0.3, -3, 3, 0.3, 3, 3.3)];
+  const l = [[0.1, 0, 350, 0, 3, 0], [0.9, 0, 0, 0, 3, 0], [0.1, 0, -350, 0, 0, 4], [0.4, 0, 0, 0, 0, 4], [1 / 3, 0, 0, 0, -3, 0], [0.5, 720, 0, 0, -3, 0]];
+  assert.deepEqual(scripted([...l, [0.3, 0, 0, 0, -3, 0], [0.6, 0, 0, 640, -3, 0], [1, 0, 0, 0, -3, 0]], { x: -2, z: 2.3, cols: bar }), ['roll', 'yawspin']);
+});
+
 test('a Rewind comes back past the object itself; a held flip that could have been a Matty is still Segmented', () => {
   const held = [[0.8, 0, 0, 0, 2, 0], [0.36, 0, 500, 0, 1.2, 0], [0.45, 0, 0, 0, 0.3, 0], [0.36, 0, 500, 0, 0.3, 0]], back = [[0.4, 0, 0, 0, 0, 0], [2, 0, 0, 0, -3, 0]];
   const post = slab(0.8, 0.3, 0, 1.1, 0.6, 5), other = slab(0.8, 3, 0, 1.1, 3.3, 5);
   assert.deepEqual(scripted([...held, ...back], { cols: [post] }), ['rewind']);
+  // A whole turn before it, and a touch right side up before the way back: still one.
+  assert.deepEqual(scripted([[0.72, 0, 0, 500, 0, 0], [0.5, 0, 0, 0, 0, 0], ...held, ...back], { cols: [post], each: (s, t) => { if (t > 3.4 && t < 3.42) s.contactFlags = 1; } }), ['yawspin', 'rewind']);
   for (const m of [2, 6]) assert.deepEqual(scripted([...held, [m / 4, 0, 0, 0, 0, 0, -4], ...back], { cols: [post] }), ['segflip'], m + ' m off to the side');
   assert.deepEqual(scripted([...held, [0.75, 0, 0, 0, 0, 0, 4], ...back], { cols: [post, other] }), ['segflip'], 'past another one');
   assert.deepEqual(scripted([...held, ...back], { z: 2, cols: [slab(0.8, -0.3, 0, 1.4, 0.3, 0.6)] }), ['segflip'], 'over a crate and back over it');
