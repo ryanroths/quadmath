@@ -1126,3 +1126,14 @@ test('a Roll beside a post and half a turn are no Whiplash', () => {
 test('a Ham Spin after a long roll is no 540 Half Matty', () => {
   assert.deepEqual(scripted([[0.4, 0, 0, 0, 4, 0], [0.9, 600, 0, 0, 4, 0], [0.06, 0, 0, 0, 4, 0], [0.6, 0, 0, 600, 4, 0], [0.08, 0, 0, 0, 4, 0], [0.4, 0, 450, 0, 4, 0], [1, 0, 0, 0, 4, 0]]), ['ham']);
 });
+
+// The second sitting's tricks (2026-12-24), scripted in open air.
+const HALF_TURN = [0.36, 0, 500, 0];
+test('turned upside down and held: back the way it came is an invert, on round a Segmented one', () => {
+  for (const sg of [1, -1]) {
+    assert.deepEqual(fly(turns([[0.36, 0, sg * 500, 0], [0.5, 0, 0, 0], [0.36, 0, -sg * 500, 0]])).ids, ['flipinvert']);
+    assert.deepEqual(fly(turns([[0.36, 0, sg * 500, 0], [0.5, 0, 0, 0], [0.36, 0, sg * 500, 0]])).ids, ['segflip']);
+  }
+  assert.deepEqual(fly(turns([HALF_TURN, [0.5, 0, 0, 0], [0.36, 0, -500, 0]]), { acro: 0 }).ids, [], 'Acro only');
+  assert.deepEqual(fly(turns([[0.36, 0, 500, 0], [0.36, 0, -500, 0]])).ids, [], 'not held');
+});

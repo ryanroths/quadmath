@@ -170,7 +170,7 @@ test('a definition shows when the local file is there; without it, or with a bro
   }
 });
 
-test('the pilot\'s own words show for the tricks that wait for reps, with or without the local file', async () => {
+test('the pilot\'s own words show for the tricks of the second sitting, with or without the local file', async () => {
   const text = (t) => t.made.find((e) => e.tagName === 'P').textContent, settle = () => new Promise((r) => setTimeout(r, 0));
   const waiting = ['Flip Invert', 'Roll Invert', 'Open Trippy', 'Knife Edge', 'Inverted Uh-uh'];
   assert.deepEqual(Object.keys(PILOT_WORDS), waiting);
@@ -179,7 +179,7 @@ test('the pilot\'s own words show for the tricks that wait for reps, with or wit
     await settle();
     for (const k of waiting) { t.l.pick(k); assert.equal(text(t), PILOT_WORDS[k]); }
   }
-  for (const k of waiting) assert.ok(!TRICK_LIST.some((x) => x.name === k), k + ' has no detector and no points');
+  for (const k of ['Roll Invert', 'Open Trippy', 'Knife Edge', 'Inverted Uh-uh']) assert.ok(!TRICK_LIST.some((x) => x.name === k), k + ' has no detector and no points');
 });
 
 test('the definitions file stays out of the repo', () => {
@@ -221,4 +221,20 @@ test('with the objects taken away, the reps flown round one are none of them; th
     if (['Stall Matty Rewind', 'Mavvy Roll', 'Whiplash'].includes(c.trick)) assert.ok(!calls.includes(c.trick), c.name + ': ' + calls.join(' + '));
     else assert.deepEqual(calls, [c.trick], c.name);
   }
+});
+
+// The second sitting, 2026-12-24: five good reps of each (the last 8 s), and four
+// bad ones: a Knife Edge a post knocked level, two Inverted Uh-uhs that hit the floor and
+// one whose last swing was short. The older tricks' reps are none of these.
+const SECOND = JSON.parse(gunzipSync(readFileSync(new URL('./fixtures/tricklab-20261224.reps.json.gz', import.meta.url))).toString()).clips;
+const BUILT2 = ['Flip Invert'];
+const boxesOf = (c) => ({ colliders: c.boxes.map((b) => ({ min: xyz(b[0], b[1], b[2]), max: xyz(b[3], b[4], b[5]) })), gaps: null });
+test('the second sitting: each built trick is called on its five good reps alone, and on no bad one', () => {
+  assert.equal(SECOND.filter((c) => c.good).length, 25);
+  for (const c of SECOND) {
+    const calls = callsOf(c, boxesOf(c));
+    if (c.good && BUILT2.includes(c.trick)) assert.deepEqual(calls, [c.trick], c.name);
+    else for (const t of BUILT2) assert.ok(!calls.includes(t), c.name + ': ' + calls.join(' + '));
+  }
+  for (const c of REPS) assert.deepEqual(callsOf(c, boxesOf(c)), [c.trick], c.name);
 });

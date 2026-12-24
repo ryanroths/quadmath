@@ -154,6 +154,18 @@ export const SEG = Object.freeze({
 // the owner's five slid back under along the floor. The five (2026-12-23) passed 0-0.26 m in,
 // 0-0.86 m back, 2.0 s after the flip at most, held 0.29-0.42 s.
 export const REWIND = Object.freeze({ holdS: 0.2, inM: 0.6, backM: 1, leadS: 1.5, maxS: 2.5, turnS: 0.8, backMs: 1.5, tall: 0.5, reach: 3, up: 0.342, spin: 3.4 });
+// A Flip Invert or Roll Invert on Acro (invertStep): turned upside down on one
+// axis, held there, and turned back the way it came, to right side up. in: the
+// turn over, lo to hi; back: how far from where it began it may end; side, yaw:
+// the other axis and the yaw in it, each at most; up, deep: up-Z at its two ends,
+// at least, and upside down, at most. invS upside down at the least, holdS of it
+// under rate. maxS, late, lead: the time upside down, from there to the call, and
+// from its start to there, at most. No object is asked for: none of the owner's ten reps
+// (2026-12-24) was over one. They turned over 107-163 degrees, stayed over 0.59-0.82 s
+// and ended within 31 degrees of where they began.
+export const INVERT = Object.freeze({
+  lo: 1.5, hi: 3.75, back: 0.873, side: 1.047, yaw: 0.785, up: 0.7, deep: -0.5, invS: 0.4, holdS: 0.2, rate: 1.571, maxS: 4, late: 0.6, lead: 0.6,
+});
 // Each segment's history, one row of HIST_W per step, for the windows and
 // the phase matcher: t, pitch, roll, the yaw about the vertical (vyaw,
 // below), the horizontal position in metres (x, z), the altitude (m), up-Z,
@@ -415,6 +427,7 @@ export const TRICK_LIST = Object.freeze([
   Object.freeze({ id: 'snapback', name: 'Snapback', tier: 'Novice', points: 200, pointsIn: 225, type: 'Open Air' }),
   Object.freeze({ id: 'rubik', name: "Rubik's Cube", tier: 'Intermediate', points: 325, pointsIn: 450, type: 'Open Air' }),
   Object.freeze({ id: 'segroll', name: 'Segmented Roll', tier: 'Beginner', points: 75, pointsIn: 100, type: 'Open Air' }),
+  Object.freeze({ id: 'flipinvert', name: 'Flip Invert', tier: 'Beginner', points: 75, pointsIn: 100, type: 'Open Air' }),
   Object.freeze({ id: 'rewind', name: 'Stall Matty Rewind', tier: 'Intermediate', points: 350, pointsIn: 375, type: 'Matty Flips' }),
   Object.freeze({ id: 'halfmatty', name: 'Half Matty', tier: 'Intermediate', points: 350, pointsIn: 350, type: 'Matty Flips' }),
   Object.freeze({ id: 'mavvyroll', name: 'Mavvy Roll', tier: 'Intermediate', points: 400, pointsIn: 425, type: 'Maverick Loops' }),
@@ -3496,7 +3509,7 @@ function mattyStep(g, s) {
 }
 
 // The loop gate's calls that know where their own turning began (v.t1).
-export const OWN_START = Object.freeze({ matty: 1, halfmatty: 1, halfmatty540: 1, sideloop: 1, segflip: 1, segroll: 1, rewind: 1, mavvyroll: 1, whiplash: 1 });
+export const OWN_START = Object.freeze({ matty: 1, halfmatty: 1, halfmatty540: 1, sideloop: 1, segflip: 1, segroll: 1, rewind: 1, mavvyroll: 1, whiplash: 1, flipinvert: 1 });
 // What a Roll already paid may share with a Side Loop's roll, s.
 const SIDE_LEND_S = 0.1;
 // The Side Loop (Acro; the owner's ruling of 2026-12-23): a full roll that
@@ -3838,6 +3851,56 @@ function rewindEnd(g, s) {
   if (f.hold >= SEG.holdS) segCall(g, s, f, 1, 'segflip');
 }
 
+// The last spell upside down in the Matty's rows, back right side up now: a its
+// start (the most upright row up to INVERT.lead before it), i0..i1 upside down; or null.
+function overSpell(m) {
+  const S = INVERT, n = m.hN - 1, k0 = Math.max(0, m.hN - MT_CAP), t = (k) => m.h[(k % MT_CAP) * 4], up = (k) => m.hu[k % MT_CAP];
+  let i1 = n;
+  while (i1 > k0 && up(i1) >= 0 && t(n) - t(i1) <= S.late) i1--;
+  if (up(i1) >= 0 || t(i1) < m.base) return null;
+  let i0 = i1;
+  while (i0 > k0 && up(i0) < 0) i0--;
+  if (up(i0) < 0 || t(i1) - t(i0) > S.maxS || t(i0) < m.base) return null;
+  let a = i0;
+  for (let k = i0; k > k0 && t(i0) - t(k) <= S.lead && t(k) >= m.base; k--) if (up(k) > up(a)) a = k;
+  return up(a) >= 0.5 ? { a, i0, i1, n } : null;
+}
+
+// The inverts (INVERT), called as the quad comes right side up again.
+function invertStep(g, s) {
+  const S = INVERT, m = g.mt;
+  if (s.contact || m.hT !== s.t || s.uz < S.up || s.t - m.overT > S.late || m.half || g.rew) return;
+  const w = overSpell(m);
+  if (!w || w.i1 - w.i0 < 2) return;
+  const at = (k, c) => m.h[(k % MT_CAP) * 4 + c], over = at(w.i1, 0) - at(w.i0, 0);
+  if (over < S.invS) return;
+  // From the start: how far each axis went, either way.
+  const lo = [0, 0, 0, 0], hi = [0, 0, 0, 0];
+  let deep = 1, hold = 0, h = 0;
+  for (let k = w.a; k <= w.n; k++) {
+    for (let c = 1; c < 4; c++) { const v = at(k, c) - at(w.a, c); if (v < lo[c]) lo[c] = v; if (v > hi[c]) hi[c] = v; }
+    deep = Math.min(deep, m.hu[k % MT_CAP]);
+    if (k <= w.i0 || k > w.i1) continue;
+    const dt = at(k, 0) - at(k - 1, 0);
+    h = Math.hypot(at(k, 1) - at(k - 1, 1), at(k, 2) - at(k - 1, 2), at(k, 3) - at(k - 1, 3)) < S.rate * dt ? h + dt : 0;
+    if (h > hold) hold = h;
+  }
+  if (deep > S.deep || hold < S.holdS || hi[3] - lo[3] > S.yaw) return;
+  for (const [c, id] of INVERT_AXES) {
+    const o = 3 - c, dir = hi[c] > -lo[c] ? 1 : -1, turn = Math.max(hi[c], -lo[c]), end = at(w.n, c) - at(w.a, c);
+    if (turn < S.lo || turn > S.hi || Math.min(hi[c], -lo[c]) > S.back || Math.abs(end) > S.back || hi[o] - lo[o] > S.side) continue;
+    const D = 180 / Math.PI;
+    if (g.pend) loopFlush(g, s);
+    loopVerdict(g, id, 'turned ' + Math.round(turn * D) + '° ' + (c === 1 ? (dir > 0 ? 'forwards' : 'backwards') : (dir > 0 ? 'to the right' : 'to the left')) + ', upside down ' + over.toFixed(2) + ' s, and back the way it came', s, {
+      tFrom: r3l(at(w.a, 0)), tRun: r3l(at(w.a, 0)), t1: r3l(at(w.a, 0)), obj: [], boxes: [],
+      turnDeg: Math.round(turn * D), endDeg: Math.round(end * D), overS: r3l(over), holdS: r3l(hold), sideDeg: Math.round((hi[o] - lo[o]) * D),
+    });
+    m.base = s.t; m.invT = m.overT = -Infinity; m.over.length = 0;
+    return;
+  }
+}
+const INVERT_AXES = [[1, 'flipinvert']];
+
 // One step of the loop gate on its inputs (g.inp; sim-core frame, m).
 // Returns 1 when a call is due this step (g.last: its verdict), else 0.
 export function loopStep(g) {
@@ -3847,7 +3910,7 @@ export function loopStep(g) {
   g.tPrev = s.t;
   loopScan(g, s);
   if (!g.acro && g.mt.hN) { mattyReset(g); g.rew = null; }
-  if (g.acro) { mattyStep(g, s); halfMattyStep(g, s); mavvyStep(g, s); sideStep(g, s); whipStep(g, s); segStep(g, s); }
+  if (g.acro) { mattyStep(g, s); halfMattyStep(g, s); mavvyStep(g, s); sideStep(g, s); whipStep(g, s); segStep(g, s); invertStep(g, s); }
   const spd = Math.hypot(s.vx, s.vy, s.vz);
   const vd = spd > 0.85 ? (s.vx * s.fx + s.vy * s.fy + s.vz * s.fz) / spd : NaN;
   if (s.contact) {
@@ -4779,7 +4842,7 @@ function finishLoop(d) {
   lockOut(d);
   // A Matty is called at the pass, often in the middle of the next trick's
   // start: that may begin at once.
-  if (d.lastId === 'matty' || d.lastId === 'halfmatty' || d.lastId === 'halfmatty540' || d.lastId === 'mavvyroll' || d.lastId === 'whiplash' || d.lastId === 'segflip' || d.lastId === 'segroll' || d.lastId === 'rewind') d.lockout = 0;
+  if (OWN_START[d.lastId] && d.lastId !== 'sideloop') d.lockout = 0;
   d.hangGot = 1;
   d.hangT = 0;
   d.diveOn = 0;
