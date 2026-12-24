@@ -181,7 +181,7 @@ export const UHUH = Object.freeze({ lo: 1.745, hi: 3.75, deep: -0.7, invS: 0.7, 
 // side edge above the other, not only the nose down) at
 // spd or faster (m/s), it goes between two boxes gapM apart or less: the free
 // width level and square to its path, at its own height, on one side and on the
-// other within alongM of path. The owner's five (2026-12-24) were 74-107 degrees over in gaps
+// other within alongM of path. The owner's five (2026-12-24) were rolled 83-109 degrees in gaps
 // of 0.24 m (the Depot's rack posts, four) and 0.60 m. One brushed a post: a touch
 // that does not turn it is let pass. keep: the share of its speed it still has at the
 // end, at least (theirs 0.8 or more; one a post knocked level had 0.3).
@@ -4731,7 +4731,8 @@ function finishManeuver(d) {
   let id = cls.id || '';
   let why = cls.why || '';
   // Acro: what a Flip, a Roll or a Yaw Spin is called of a wandering one.
-  if (d.acro && (!id || id === 'flip' || id === 'roll' || id === 'yawspin') && openTrippy(d.feat)) id = 'opentrippy';
+  if (d.acro && (!id || id === 'flip' || id === 'roll' || id === 'yawspin') && openTrippy(d.feat)
+    && !d.feat.orbitPole && !roundObject(d.cols, d.ws, d.hist, d.orbA, d.orbB)) id = 'opentrippy';
   // A compound trick split across segments: the merge's label stands over
   // this segment's own unless that is a matcher trick ranked above it.
   const mg = d.chainSegs.length > 1 && id !== 'opentrippy' ? mergeFeat(d) || (id ? null : stalledFlip(d)) : null;

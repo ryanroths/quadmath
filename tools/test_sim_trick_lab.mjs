@@ -241,3 +241,9 @@ test('the second sitting: each built trick is called on its five good reps alone
 test('a Knife Edge is a trick for its gap: with the objects taken away it is none', () => {
   for (const c of SECOND) if (c.trick === 'Knife Edge') assert.deepEqual(callsOf(c, { colliders: [], gaps: null }), [], c.name);
 });
+
+test('an Open Trippy has no object in it: the wandering one with a pole put inside its circle is none', () => {
+  const c = SECOND.find((r) => r.name === 'Open Trippy 4'), pole = (x, z) => ({ colliders: [{ min: xyz(x - 0.1, 0, z - 0.1), max: xyz(x + 0.1, 100, z + 0.1) }], gaps: null });
+  assert.ok(!callsOf(c, pole(11.4, 6.8)).includes('Open Trippy'));
+  assert.deepEqual(callsOf(c, pole(41.4, 6.8)), ['Open Trippy'], 'a pole well outside it');
+});

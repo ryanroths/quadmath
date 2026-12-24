@@ -588,7 +588,7 @@ test('Ryan bug: normal turn, yaw drift, and carve are not a Trippy Spin', () => 
     [{ t: 0.85, roll: 2.4, yaw: 2.0, pitch: -0.25, thr: 0.6 }, { t: 0.55, roll: 0, yaw: 0, thr: 0.46 }],
     { z0: 4, vx: 6.5, maxT: 1.9 },
   );
-  assert.equal(turn.hits.includes('trippy'), false, 'normal turn trippy why=' + (turn.why || ''));
+  assert.equal(turn.hits.some((h) => h === 'trippy' || h === 'opentrippy'), false, 'normal turn trippy why=' + (turn.why || ''));
   const drift = fly(
     [{ t: 0.7, yaw: 1.4, thr: 0.5 }, { t: 0.55, yaw: 0, thr: 0.46 }],
     { z0: 3.5, vx: 2.2, maxT: 1.7 },
@@ -598,12 +598,12 @@ test('Ryan bug: normal turn, yaw drift, and carve are not a Trippy Spin', () => 
     [{ t: 1.1, roll: 2.6, yaw: 1.8, pitch: -0.2, thr: 0.64 }, { t: 0.55, roll: 0, yaw: 0, thr: 0.46 }],
     { z0: 4.5, vx: 7.5, maxT: 2.2 },
   );
-  assert.equal(carve.hits.includes('trippy'), false, 'carve trippy why=' + (carve.why || ''));
+  assert.equal(carve.hits.some((h) => h === 'trippy' || h === 'opentrippy'), false, 'carve trippy why=' + (carve.why || ''));
   const punch = fly(
     [{ t: 1.1, yaw: 7.2, roll: 1.2, thr: 0.7 }, { t: 0.55, yaw: 0, roll: 0, thr: 0.46 }],
     { z0: 4, vx: 3.5, maxT: 2.1 },
   );
-  assert.equal(punch.hits.includes('trippy'), false, 'open-air yaw punch stole trippy why=' + (punch.why || ''));
+  assert.equal(punch.hits.some((h) => h === 'trippy' || h === 'opentrippy'), false, 'open-air yaw punch stole trippy why=' + (punch.why || ''));
 });
 
 test('Trippy and Orbit, flown: yaw about the vertical while the path orbits; tilted back (the tail to the centre) it is a Trippy, nose down on the centre an Orbit; a spin in place is a Yaw Spin', () => {
@@ -803,7 +803,7 @@ test('Trippy is not: an upright orbit with the nose on the centre or spinning on
   ].map((s) => ({ cx: 0, cz: 0, colliders: [], ...s }));
   for (const spec of upright) {
     const r = flyOrbit(spec);
-    assert.equal(r.hits.includes('trippy'), false, spec.name + ' why=' + (r.why || ''));
+    assert.equal(r.hits.some((h) => h === 'trippy' || h === 'opentrippy'), false, spec.name + ' why=' + (r.why || ''));
     assert.ok(r.feat.orbitTail < TRIPPY_TAIL, spec.name + ' tail ' + r.feat.orbitTail);
     assert.deepEqual(labels(r), ['orbit'], spec.name + ' why=' + (r.why || ''));
   }
@@ -814,7 +814,7 @@ test('Trippy is not: an upright orbit with the nose on the centre or spinning on
   ];
   for (const spec of lock) {
     const r = flyOrbit({ ...spec, look: 'out', frac: 1.2 });
-    assert.equal(r.hits.includes('trippy'), false, spec.name + ' why=' + (r.why || ''));
+    assert.equal(r.hits.some((h) => h === 'trippy' || h === 'opentrippy'), false, spec.name + ' why=' + (r.why || ''));
   }
   // Upside down (the tail term passes), each short of another gate.
   const not = [
@@ -833,7 +833,7 @@ test('Trippy is not: an upright orbit with the nose on the centre or spinning on
   for (const s of not) {
     const spec = { ...s, inverted: true };
     const r = flyOrbit(spec);
-    assert.equal(r.hits.includes('trippy'), false, spec.name + ' why=' + (r.why || ''));
+    assert.equal(r.hits.some((h) => h === 'trippy' || h === 'opentrippy'), false, spec.name + ' why=' + (r.why || ''));
     if (spec.sweep) {
       const sw = r.feat.orbitSweep;
       assert.ok(sw >= spec.sweep[0] && sw < spec.sweep[1], spec.name + ' sweep ' + sw);
@@ -875,40 +875,40 @@ test('false triggers: turns, small yaw, tangent circles, half orbits, open air',
     [{ t: 0.85, roll: 2.4, yaw: 2.0, pitch: -0.25, thr: 0.6 }, { t: 0.55, roll: 0, yaw: 0, thr: 0.46 }],
     { z0: 4, vx: 6.5, maxT: 1.9, colliders: FICUS_COL },
   );
-  assert.equal(turn.hits.includes('trippy'), false, 'turn why=' + (turn.why || ''));
+  assert.equal(turn.hits.some((h) => h === 'trippy' || h === 'opentrippy'), false, 'turn why=' + (turn.why || ''));
   const smallYaw = fly(
     [{ t: 0.7, yaw: 1.4, thr: 0.5 }, { t: 0.55, yaw: 0, thr: 0.46 }],
     { z0: 3.5, vx: 2.2, maxT: 1.7, colliders: FICUS_COL },
   );
-  assert.equal(smallYaw.hits.includes('trippy'), false, 'small yaw why=' + (smallYaw.why || ''));
+  assert.equal(smallYaw.hits.some((h) => h === 'trippy' || h === 'opentrippy'), false, 'small yaw why=' + (smallYaw.why || ''));
   const punch = fly(
     [{ t: 1.1, yaw: 7.2, roll: 1.2, thr: 0.7 }, { t: 0.55, yaw: 0, roll: 0, thr: 0.46 }],
     { z0: 4, vx: 3.5, maxT: 2.1 },
   );
-  assert.equal(punch.hits.includes('trippy'), false, 'open-air punch why=' + (punch.why || ''));
+  assert.equal(punch.hits.some((h) => h === 'trippy' || h === 'opentrippy'), false, 'open-air punch why=' + (punch.why || ''));
   const nearPunch = fly(
     [{ t: 1.1, yaw: 7.2, roll: 1.2, thr: 0.7 }, { t: 0.55, yaw: 0, roll: 0, thr: 0.46 }],
     { z0: 4, vx: 3.5, maxT: 2.1, colliders: FICUS_COL, x0: (YARD_FICUS.x - 6) / WS },
   );
-  assert.equal(nearPunch.hits.includes('trippy'), false, 'forward punch near tree why=' + (nearPunch.why || ''));
+  assert.equal(nearPunch.hits.some((h) => h === 'trippy' || h === 'opentrippy'), false, 'forward punch near tree why=' + (nearPunch.why || ''));
   const tangent = flyOrbit({
     name: 'tangent-ficus', R: 6, speed: 5, cx: YARD_FICUS.x, cz: YARD_FICUS.z,
     colliders: FICUS_COL, look: 'tangent',
   });
-  assert.equal(tangent.hits.includes('trippy'), false, 'tangent circle why=' + (tangent.why || ''));
+  assert.equal(tangent.hits.some((h) => h === 'trippy' || h === 'opentrippy'), false, 'tangent circle why=' + (tangent.why || ''));
   const half = flyOrbit({
     name: 'half-ficus', R: 6, speed: 5, cx: YARD_FICUS.x, cz: YARD_FICUS.z,
     colliders: FICUS_COL, frac: 0.55,
   });
-  assert.equal(half.hits.includes('trippy'), false, 'half orbit why=' + (half.why || ''));
+  assert.equal(half.hits.some((h) => h === 'trippy' || h === 'opentrippy'), false, 'half orbit why=' + (half.why || ''));
   const openCircle = flyOrbit({
     name: 'open-air-circle', R: 6, speed: 5, cx: 0, cz: 0, colliders: [],
   });
-  assert.equal(openCircle.hits.includes('trippy'), false, 'open-air circle why=' + (openCircle.why || ''));
+  assert.equal(openCircle.hits.some((h) => h === 'trippy' || h === 'opentrippy'), false, 'open-air circle why=' + (openCircle.why || ''));
   const huge = flyOrbit({
     name: 'huge-yard', R: 18, speed: 6, cx: YARD_FICUS.x, cz: YARD_FICUS.z, colliders: FICUS_COL,
   });
-  assert.equal(huge.hits.includes('trippy'), false, 'huge circle why=' + (huge.why || ''));
+  assert.equal(huge.hits.some((h) => h === 'trippy' || h === 'opentrippy'), false, 'huge circle why=' + (huge.why || ''));
 });
 
 const INV_ROLL = { x: 1, y: 0, z: 0, w: 0 };
@@ -1953,7 +1953,7 @@ test('bf core in the Rig: a full orbit of the spin pole, upright and spinning on
   // three-quarters of the way round (about 280 deg).
   const part = await orbitFor(2.7);
   assert.equal(part.contacts, 0);
-  assert.equal(part.hits.includes('trippy'), false, 'why ' + part.whys.join(' | '));
+  assert.equal(part.hits.some((h) => h === 'trippy' || h === 'opentrippy'), false, 'why ' + part.whys.join(' | '));
   assert.equal(part.hits.includes('orbit'), false, 'why ' + part.whys.join(' | '));
   assert.ok(featView(part.feat).yawSpan >= 4 * Math.PI, 'the yaw is there');
   assert.ok(part.feat.orbitSweep > Math.PI && part.feat.orbitSweep < 2 * Math.PI, 'short of a full orbit ' + part.feat.orbitSweep);

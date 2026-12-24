@@ -28,7 +28,7 @@ import {
   GAP_SIDE_K, GAP_MIN_DEPTH_M, GAP_NEAR_M, FRAME_W_M, TRIPPY_POLE_MUL, MAV_GAP_MUL, phaseSpec,
   HIST_W, BH_W, PH_ROWS,
   CRADLE, groupBoxes, simBoxes, cradlePostList, LOOP, SLOW_FLIP, MATTY, HALF_MATTY, HALF_MATTY_540, MAVVY, OWN_START, REWIND, SEG as SEGMENTED, SIDE_LOOP, WHIP, INVERT, UHUH, KNIFE,
-} from './sim-tricks.js?v=f1e40f26c3d8';
+} from './sim-tricks.js?v=b41ce132c41b';
 
 // classifyFeat's candidate order and specificity bonus (sim-tricks.js
 // CLASS_IDS, SPEC), and the score a pick needs. Barani, Powerloop and
