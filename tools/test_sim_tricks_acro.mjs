@@ -14,7 +14,7 @@ import { COLS, sampleAt, unpackF32 } from '../sim-trick-log.js';
 
 const DEG = Math.PI / 180, WS = 3.5;
 // The morning's two flights, the three flown on the first build, and those of the second.
-const CLIPS = ['acro-20261223', 'acro-20261223b', 'acro-20261223c', 'acro-20261223d', 'acro-20261223e'].flatMap((f) => JSON.parse(gunzipSync(readFileSync(new URL('./fixtures/' + f + '.clips.json.gz', import.meta.url))).toString()).clips);
+const CLIPS = ['acro-20261223', 'acro-20261223b', 'acro-20261223c', 'acro-20261223d', 'acro-20261223e', 'acro-20261223f'].flatMap((f) => JSON.parse(gunzipSync(readFileSync(new URL('./fixtures/' + f + '.clips.json.gz', import.meta.url))).toString()).clips);
 
 // A clip's samples, on its boxes: [{ s, dt, t }], t the run's seconds.
 function samples(name) {
@@ -715,6 +715,10 @@ const ANGLE_BEFORE = [
   ['half-matty-4', '', 0],
   ['stalled-roll-then-bank', '', 50],
   ['back-over-roof', 'powerloop 36.1', 0],
+  ['cube-paused', '', 0],
+  ['immelmann-short-roll', 'snapback 30.1', 0],
+  ['wall-tumble-flip', 'matty 9.6', 0],
+  ['wall-tumble-juicy', '', 0],
   ['turns 0', 'yawspin 5.7, roll 6.8, roll 8.5, yawspin 14.5', 75],
   ['turns 1', 'roll 1.3, flip 2.4, ham 8.9, ham 11.7', 0],
   ['turns 2', 'flip 2.5, roll 3.8', 0],
@@ -786,11 +790,11 @@ test('Angle keeps its own Matty, by the flip alone; Acro never calls one from a 
 
 // A scripted path (m; turns in degrees a second, one stretch after another):
 // [seconds, roll, pitch, yaw, forward m/s, up m/s, sideways m/s].
-function scripted(list, { x = 0, z = 3, cols = null, acro = 1, angleOf = null, each = null } = {}) {
+function scripted(list, { x = 0, z = 3, cols = null, acro = 1, angleOf = null, each = null, seen = null } = {}) {
   let clock = 0;
   const dt = 0.004, D = Math.PI / 180, W = 3.5, d = makeDetector(), out = [];
   let q = [0, 0, 0, 1], y = 0, first = 1;
-  const push = (e) => { if (e && TRICK_BY_ID[e]) out.push(e === 'flip' ? (d.lastDir > 0 ? 'front' : 'back') : e); };
+  const push = (e) => { if (e && TRICK_BY_ID[e] && seen) seen(d, e); if (e && TRICK_BY_ID[e]) out.push(e === 'flip' ? (d.lastDir > 0 ? 'front' : 'back') : e); };
   for (const [t, r, p, w, vx, vz, vy = 0] of [...list, [5, 0, 0, 0, 2, 0]]) {
     for (let i = 0; i < Math.round(t / dt); i++) {
       const o = [r * D, p * D, w * D], n = Math.hypot(...o) * dt, k = n > 0 ? Math.sin(n / 2) / n * dt : 0;
@@ -878,9 +882,9 @@ test('the Half Matty of the owner\'s correction: half a roll, half a flip forwar
   assert.deepEqual(deck([[0.5, 0, 0, 0, 1, 0], [0.4, 450, 0, 0, 1, 0], [0.1, 0, 0, 0, 1, 0], [0.6, 0, 600, 0, 1, 0], [1, 0, 0, 0, 1, 0]]), ['front']);
   assert.deepEqual(deck([[0.5, 0, 0, 0, 1, 0], [0.4, 450, 0, 0, 1, 0], [0.8, 0, 450, 0, 1, 0], [0.4, 450, 0, 0, 1, 0], [1, 0, 0, 0, 1, 0]]), ['cubik']);
   assert.deepEqual(deck([[0.5, 0, 0, 0, 1, 0], [0.4, 450, 0, 0, 1, 0], [0.4, 0, 450, 0, 1, 0], [1, 0, 0, 0, 1, 0]]), ['halfmatty']);
-  // A touch before the push is over: none (after it, the call is made).
+  // A touch before the push is over: none, nor the flip it was part of (after it, the call is made).
   const push = (deg, at) => scripted([[0.5, 0, 0, 0, 1, 0], [0.4, 450, 0, 0, 1, 0], [deg / 600, 0, 600, 0, 1, 0], [1, 0, 0, 0, 1, 0]], { cols: [slab(-20, -20, 5.5, 20, 20, 5.7)], each: (s, t) => { if (Math.abs(t - at) < 0.003) s.contactFlags = 1; } });
-  assert.deepEqual(push(360, 0.9 + 200 / 600), ['front']);
+  assert.deepEqual(push(360, 0.9 + 200 / 600), []);
   assert.deepEqual(push(180, 1.6), ['halfmatty']);
   // A slow roll and a half stays none however long it then flies backwards under it.
   for (const rate of [120, 200, 240]) assert.deepEqual(deck([[0.5, 0, 0, 0, 1, 0], [540 / rate, rate, 0, 0, 1, 0], [0.4, 0, 450, 0, 1, 0], [3.5, 0, 0, 0, 1, 0]]), [], '540 at ' + rate);
@@ -1260,4 +1264,49 @@ test('a spin that ended on Angle is over: back on Acro in the middle of a new on
     if (stepDetector(d, s, dt) === 'opentrippy') at.push(t);
   }
   assert.equal(at.length, 2, at.join(' '));
+});
+
+// The logs of 2026-12-23's fourth sitting.
+test('a Cube flown with a stop in it is one Cube, on Acro: Bando 55.5 s', () => {
+  const { d, ids, calls } = fly(samples('cube-paused'));
+  assert.deepEqual(ids, ['rubik'], JSON.stringify(calls));
+  assert.equal(d.lastMerge.segs, 2);
+  assert.ok(!fly(samples('cube-paused'), { acro: 0 }).ids.includes('rubik'), 'Angle, as it was');
+});
+
+test('an Immelmann with a half roll of 105 to 135 degrees is a weak one: Depot 25.7 s', () => {
+  // Is the Immelmann called a weak one?
+  const weak = (S) => { const d = makeDetector(); resetDetector(d, S[0].s); for (const { s, dt } of S) if (stepDetector(d, s, dt) === 'immelmann') return d.lastSloppy; return null; };
+  const real = fly(samples('immelmann-short-roll'));
+  assert.ok(real.ids.includes('immelmann') && !real.ids.includes('snapback'), real.ids.join());
+  assert.equal(weak(samples('immelmann-short-roll')), 1);
+  assert.ok(!fly(samples('immelmann-short-roll'), { acro: 0 }).ids.includes('immelmann'), 'Angle, as it was');
+  // Scripted: half a back flip climbing, then the roll.
+  const way = (roll) => {
+    let sloppy = null;
+    const ids = scripted([[0.5, 0, 0, 0, 6, 0], [0.45, 0, -400, 0, 2, 4], [roll / 450, 450, 0, 0, -4, 0], [1, 0, 0, 0, -4, 0]], { seen: (d, id) => { if (id === 'immelmann') sloppy = d.lastSloppy; } });
+    return [ids, sloppy];
+  };
+  for (const [roll, sloppy] of [[180, 0], [150, 0], [140, 0], [130, 1], [125, 1]]) assert.deepEqual(way(roll), [['immelmann'], sloppy], roll + ' degrees');
+  // Out on its side (tilted over 60 degrees) is still a Snapback.
+  assert.deepEqual(way(100)[0], ['snapback'], '100 degrees');
+});
+
+test('a Trippy Spin round a pole pays once however long it is held; a new one pays once the old one has ended', () => {
+  const pole = [{ min: { x: -0.17, y: 0, z: 0.8 * WS - 0.17 }, max: { x: 0.17, y: 20 * WS, z: 0.8 * WS + 0.17 } }];
+  const round = (list) => { const S = circles(list); for (const e of S) e.s.colliders = pole; return fly(S).ids; };
+  for (const sec of [4, 11, 21, 32]) assert.deepEqual(round([[sec, 0, 0, 286, 0.8]]), ['trippy'], sec + ' s');
+  assert.deepEqual(round([[12, 0, 0, 286, 0.8], [0.72, 0, 500, 0]]), ['trippy', 'front flip'], 'a flip out of it');
+  // Slowed under 90 degrees a second: 0.3 s is the same spin, 0.7 s its end.
+  assert.deepEqual(round([[4, 0, 0, 286, 0.8], [0.3, 0, 0, 60, 0.8], [4, 0, 0, 286, 0.8]]), ['trippy'], 'slowed for 0.3 s');
+  assert.deepEqual(round([[4, 0, 0, 286, 0.8], [0.7, 0, 0, 60, 0.8], [4, 0, 0, 286, 0.8]]), ['trippy', 'trippy'], 'slowed for 0.7 s');
+});
+
+test('a hit in the middle of a trick ends it, and the spin it sets off is no trick: Bando 7.6 s and 55.0 s', () => {
+  assert.deepEqual(fly(samples('wall-tumble-flip')).ids, []);
+  assert.deepEqual(fly(samples('wall-tumble-juicy')).ids, []);
+  // Struck 0.1 s into a turn, far above the floor, with a whole flip or roll after it.
+  for (const w of [[0.9, 0, 500, 0], [0.9, 500, 0, 0]]) for (const flag of [1, 2]) assert.deepEqual(fly(near(turns([w]), 0.6, 0.604, 5, flag)).ids, [], 'flag ' + flag);
+  // Steadied (it is upside down there: 0.42 s), the next one counts.
+  assert.deepEqual(fly(near(turns([[0.3, 0, 500, 0], [0.5, 0, 0, 0], [0.72, 0, 500, 0]]), 0.6, 0.604, 5, 2)).ids, ['front flip']);
 });

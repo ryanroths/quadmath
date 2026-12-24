@@ -1426,11 +1426,18 @@ export const PHASE_SPECS = Object.freeze({
     merge: 1,
   }),
 });
-// A trick's phases: Acro's Immelmann may climb only 0.5 m in the pull (a weak
-// one), and still comes out no lower than it went in.
-const IMMEL_ACRO = Object.freeze({
+// A trick's phases: Acro's Immelmann may climb only 0.5 m in the pull, and
+// still comes out no lower than it went in. Its half roll may stop short, at
+// IMMEL_WEAK_ROLL (105 degrees) or more: under 135 it is a weak one, which
+// pays as a sloppy trick does (SLOPPY_MUL).
+export const IMMEL_WEAK_ROLL = 1.8326;
+const IMMEL_FULL = Object.freeze({
   ...PHASE_SPECS.immelmann,
   ph: Object.freeze([Object.freeze({ ...PHASE_SPECS.immelmann.ph[0], climb: 0.5 }), PHASE_SPECS.immelmann.ph[1]]),
+});
+const IMMEL_ACRO = Object.freeze({
+  ...IMMEL_FULL,
+  ph: Object.freeze([IMMEL_FULL.ph[0], Object.freeze({ ...IMMEL_FULL.ph[1], lo: IMMEL_WEAK_ROLL })]),
 });
 export function phaseSpec(id, acro) { return acro && id === 'immelmann' ? IMMEL_ACRO : PHASE_SPECS[id]; }
 
@@ -1830,6 +1837,15 @@ function stalledFlip(d) {
   return { id: 'flip', score: 1, k: 0, segs: S.length, t: d.chain[(d.chainN - 1) * HIST_W] - d.chain[a * HIST_W], ms: null, gapBack: 0, dir: o.dir, turn: o.turn };
 }
 
+// Acro: is the Immelmann just named a weak one, its half roll short of 135
+// degrees? Over the segments it was named from.
+function weakImmelmann(d) {
+  const m = d.lastMerge, a = m ? d.chainSegs[m.k] : null;
+  const H = a ? d.chain.subarray(a.row * HIST_W, d.chainN * HIST_W) : d.hist, n = a ? d.chainN - a.row : d.histN;
+  const rv = rowView(H, n);
+  return !(measureSpec(IMMEL_FULL, H, n, rv.f, rv.v, null, a ? { ux: a.ux, uy: a.uy, pre: a.pre } : null).score > 0);
+}
+
 // ---- Acro: a Cube, and tricks joined with no pause between them ----
 //
 // A Cube is a full turn on one axis between the two halves of a turn on the
@@ -1864,6 +1880,20 @@ export function cubeOf(H, n) {
     }
   }
   return 0;
+}
+
+// A Cube flown with a stop in it (Acro): the segment ends at the stop, so the
+// whole of it is in the chain. As a merge; null: none, or part of it is paid.
+function pausedCube(d) {
+  const S = d.chainSegs, W = HIST_W, end = d.chain[(d.chainN - 1) * W];
+  if (!d.acro || S.length < 2) return null;
+  for (let k = 0; k < S.length - 1; k++) {
+    const a = S[k].row, t = end - d.chain[a * W];
+    if (S[k].cut || t > MANEUVER_MAX_S || Math.max(d.latePaid, d.paidTo) > d.clock - t + 1e-6) continue;
+    const c = cubeOf(d.chain.subarray(a * W, d.chainN * W), d.chainN - a);
+    if (c) return { id: c === 1 ? 'rubik' : 'cubik', score: 1, k, segs: S.length - k, t, ms: null, gapBack: 0 };
+  }
+  return null;
 }
 
 // A Cube's half on column col from row mid, back in time (to -1) or on (1),
@@ -3004,7 +3034,7 @@ const MT_CAP = 1024, MT_DT = 0.01;
 // was last upside down (halfMattyRoll), half: a Half Matty waiting for its push to end, overT: when it was last upside down (segStep). side: the passes level under a
 // box a Side Loop may have begun at (sideStep).
 function makeMatty() {
-  return { P: 0, R: 0, Y: 0, h: new Float64Array(MT_CAP * 4), hu: new Float64Array(MT_CAP), hx: new Float64Array(MT_CAP * 3), ha: new Float64Array(MT_CAP), invT: -Infinity, overT: -Infinity, rewT: NaN, half: null, uh: null, hN: 0, hT: -1, over: [], base: -Infinity, wait: 0, side: [], mav: [] };
+  return { P: 0, R: 0, Y: 0, h: new Float64Array(MT_CAP * 4), hu: new Float64Array(MT_CAP), hx: new Float64Array(MT_CAP * 3), ha: new Float64Array(MT_CAP), invT: -Infinity, overT: -Infinity, rewT: NaN, half: null, uh: null, hN: 0, hT: -1, hurt: -Infinity, over: [], base: -Infinity, wait: 0, side: [], mav: [] };
 }
 const LG_PUSH = 128;
 const LG_OUT = 32;
@@ -3370,7 +3400,7 @@ export function loopUnpop(g) {
 // The Matty's memory cleared (a touch, a jump, a crash, a disarm).
 function mattyReset(g) {
   const m = g.mt;
-  m.P = 0; m.R = 0; m.Y = 0; m.invT = -Infinity; m.overT = -Infinity; m.half = null; m.uh = null; m.hN = 0; m.hT = -1; m.over.length = 0; m.base = -Infinity; m.wait = 0; m.side.length = 0; m.mav.length = 0;
+  m.P = 0; m.R = 0; m.Y = 0; m.invT = -Infinity; m.overT = -Infinity; m.half = null; m.uh = null; m.hN = 0; m.hT = -1; m.hurt = -Infinity; m.over.length = 0; m.base = -Infinity; m.wait = 0; m.side.length = 0; m.mav.length = 0;
 }
 
 // The front flip flown over o (a box flown over, from o.from to o.to), as far
@@ -3473,7 +3503,7 @@ function halfMattyStep(g, s) {
   if (f) m.half = { ...f, b, t: s.t, z: s.z, back: -along, box: Array.from(B.subarray(b * 6, b * 6 + 6), r3l) };
   else if (-along >= HALF_MATTY_540.outMs) {
     const w = halfMattyRoll(m, s.t, HALF_MATTY_540);
-    if (w) m.half = { ...w, b: -1, t: s.t, z: s.z, back: -along, box: null };
+    if (w && w.ta >= m.hurt) m.half = { ...w, b: -1, t: s.t, z: s.z, back: -along, box: null };
   }
 }
 
@@ -3751,7 +3781,7 @@ function whipStep(g, s) {
 function segTurn(m, c, holdS) {
   const S = SEG, H = m.h, n = m.hN - 1, k0 = Math.max(0, m.hN - MT_CAP);
   const at = (k, j) => H[(k % MT_CAP) * 4 + j], up = (k) => m.hu[k % MT_CAP];
-  const from = Math.max(m.base, at(n, 0) - S.maxS);
+  const from = Math.max(m.base, m.hurt, at(n, 0) - S.maxS);
   for (const dir of [1, -1]) {
     // Back to where the turn began: the last row it was furthest from its end.
     let a = n, far = 0;
@@ -3888,15 +3918,15 @@ function rewindEnd(g, s) {
 // The last spell upside down in the Matty's rows, back right side up now: a its
 // start (the most upright row up to INVERT.lead before it), i0..i1 upside down; or null.
 function overSpell(m) {
-  const S = INVERT, n = m.hN - 1, k0 = Math.max(0, m.hN - MT_CAP), t = (k) => m.h[(k % MT_CAP) * 4], up = (k) => m.hu[k % MT_CAP];
+  const S = INVERT, base = Math.max(m.base, m.hurt), n = m.hN - 1, k0 = Math.max(0, m.hN - MT_CAP), t = (k) => m.h[(k % MT_CAP) * 4], up = (k) => m.hu[k % MT_CAP];
   let i1 = n;
   while (i1 > k0 && up(i1) >= 0 && t(n) - t(i1) <= S.late) i1--;
-  if (up(i1) >= 0 || t(i1) < m.base) return null;
+  if (up(i1) >= 0 || t(i1) < base) return null;
   let i0 = i1;
   while (i0 > k0 && up(i0) < 0) i0--;
-  if (up(i0) < 0 || t(i1) - t(i0) > S.maxS || t(i0) < m.base) return null;
+  if (up(i0) < 0 || t(i1) - t(i0) > S.maxS || t(i0) < base) return null;
   let a = i0;
-  for (let k = i0; k > k0 && t(i0) - t(k) <= S.lead && t(k) >= m.base; k--) if (up(k) > up(a)) a = k;
+  for (let k = i0; k > k0 && t(i0) - t(k) <= S.lead && t(k) >= base; k--) if (up(k) > up(a)) a = k;
   return up(a) >= 0.5 ? { a, i0, i1, n } : null;
 }
 
@@ -4043,7 +4073,11 @@ export function loopStep(g) {
   g.tPrev = s.t;
   loopScan(g, s);
   if (!g.acro && g.mt.hN) { mattyReset(g); g.rew = null; g.kn = null; }
-  if (g.acro) { mattyStep(g, s); halfMattyStep(g, s); mavvyStep(g, s); sideStep(g, s); whipStep(g, s); segStep(g, s); invertStep(g, s); uhuhStep(g, s); knifeStep(g, s); }
+  if (g.acro) {
+    // The spin a hit set off (d.tumble) is no part of a trick in open air.
+    if (s.tumble) g.mt.hurt = s.t;
+    mattyStep(g, s); halfMattyStep(g, s); mavvyStep(g, s); sideStep(g, s); whipStep(g, s); segStep(g, s); invertStep(g, s); uhuhStep(g, s); knifeStep(g, s);
+  }
   const spd = Math.hypot(s.vx, s.vy, s.vz);
   const vd = spd > 0.85 ? (s.vx * s.fx + s.vy * s.fy + s.vz * s.fz) / spd : NaN;
   if (s.contact) {
@@ -4232,7 +4266,7 @@ export function makeDetector() {
     // When the last call's trick was flown (the clock): a held trick's or a
     // loop's own time, not the step it was called on.
     callAt: 0, hitAt: -1,
-    lockout: 0, lockQuiet: 0,
+    lockout: 0, lockQuiet: 0, tumble: 0, tumbleQuiet: 0,
     airT: 0, landT: 0, armedPrev: 0, wasAir: 0,
     dbgT: 0,
     dbgLine: '',
@@ -4304,7 +4338,7 @@ export function resetDetector(d, sample) {
   d.chainOn = 0; d.chainN = 0; d.chainSegs = []; d.lastMerge = null;
   d.altN = 0; d.altI = 0;
   d.proxT = 0;
-  d.lockout = 0;
+  d.lockout = 0; d.tumble = 0;
   d.landT = 0;
   d.airT = 0;
   d.wasAir = 0;
@@ -4717,9 +4751,9 @@ export function windowFeat(d) {
 function lockOut(d) { d.lockout = LOCKOUT_S; d.lockQuiet = 0; }
 
 // The spin a Trippy Spin or an Open Trippy was paid for (d.spin): sg its way
-// round, by who paid, last when it last turned at SPIN_END.rate, over once it ended, and the turn since
+// round, last when it last turned at SPIN_END.rate, over once it ended, and the turn since
 // (net, lo, hi). dv: this step's turn about the vertical, all: its whole turn.
-// Once an Open Trippy is paid, what is left of its spin is no part of the next
+// Once it is paid, what is left of its spin is no part of the next
 // trick: while it turns on, and all but only about the vertical, the segment starts again.
 function spinStep(d, dv, all, step) {
   const r = SPIN_END.rate * step, p = d.spin;
@@ -4728,7 +4762,7 @@ function spinStep(d, dv, all, step) {
   if (!p) return;
   if (!p.over && d.clock - p.last < SPIN_END.s && dv * p.sg >= r) {
     p.last = d.clock; p.net = p.lo = p.hi = 0;
-    if (d.live && p.by === 'opentrippy' && dv * p.sg >= 0.8 * all) {
+    if (d.live && dv * p.sg >= 0.8 * all) {
       resetFeat(d.feat);
       d.live = 0; d.quiet = 0; d.chainOn = 0; d.chainSegs = [];
     }
@@ -4743,7 +4777,7 @@ function spinStep(d, dv, all, step) {
 function spinGoesOn(d, id) {
   const p = d.spin;
   if (!p || d.clock - d.lastFeat.dur > p.last) return false;
-  if (id !== 'opentrippy' && (p.by !== 'opentrippy' || !(id === 'trippy' || id === 'orbit' || id === 'yawspin' || id === 'ham'))) return false;
+  if (id !== 'opentrippy' && !(id === 'trippy' || id === 'orbit' || id === 'yawspin' || id === 'ham')) return false;
   return p.hi - p.lo < (id === 'ham' ? 5.236 : TAU);
 }
 
@@ -4771,7 +4805,7 @@ function finishManeuver(d) {
     && !d.feat.orbitPole && !roundObject(d.cols, d.ws, d.hist, d.orbA, d.orbB)) id = 'opentrippy';
   // A compound trick split across segments: the merge's label stands over
   // this segment's own unless that is a matcher trick ranked above it.
-  const mg = d.chainSegs.length > 1 && id !== 'opentrippy' ? mergeFeat(d) || (id ? null : stalledFlip(d)) : null;
+  const mg = d.chainSegs.length > 1 && id !== 'opentrippy' ? mergeFeat(d) || (!id || id === 'flip' || id === 'roll' ? pausedCube(d) : null) || (id ? null : stalledFlip(d)) : null;
   d.lastMerge = null;
   if (mg && (!id || !PHASE_SPECS[id] || (SPEC[mg.id] || 0) >= (SPEC[id] || 0))) {
     id = mg.id;
@@ -4854,7 +4888,7 @@ function finishManeuver(d) {
     why = 'the spin going on: one spin scores once';
   } else if (d.acro && (id === 'opentrippy' || id === 'trippy')) {
     const f = d.lastFeat, sg = (f.yawUp || 0) >= (f.yawDn || 0) ? 1 : -1;
-    d.spin = { sg, by: id, last: d.spinRun[sg > 0 ? 0 : 1], over: 0, net: 0, lo: 0, hi: 0 };
+    d.spin = { sg, last: d.spinRun[sg > 0 ? 0 : 1], over: 0, net: 0, lo: 0, hi: 0 };
   }
   d.lastWhy = why;
   d.lastId = id;
@@ -4869,7 +4903,7 @@ function finishManeuver(d) {
     : id === 'trippy' ? roundObject(d.cols, d.ws, d.hist, d.orbA, d.orbB)
     : id === 'orbit' ? (orbObj >= 0 ? orbObj : roundObject(d.cols, d.ws, d.hist, d.orb2A, d.orb2B)) : 0;
   d.lastGapBack = 0;
-  d.lastSloppy = (d.feat.seg && LOOP_IDS[id]) ? 1 : 0;
+  d.lastSloppy = (d.feat.seg && LOOP_IDS[id]) || (d.acro && id === 'immelmann' && weakImmelmann(d)) ? 1 : 0;
   d.lastBump = d.feat.bump ? 1 : 0;
   // A touch is at a segment's end: the last trick's.
   if (first && left && d.lastBump) { d.lastBump = 0; d.more[d.more.length - 1].bump = 1; }
@@ -5177,10 +5211,10 @@ export function stepDetector(d, sample, dt) {
   const contact = (sample.clearance != null ? sample.clearance : 1) <= 0.08;
   const thr = sample.throttle || 0;
   const rate = Math.hypot(ox, oy, oz);
-  // Acro: a trick is touched only when the core says so. Within 0.08 m of
-  // what is under it and clear of it is a close pass, not a touch. (A core
-  // with no contact flags: the clearance, as on Angle.)
-  const touch = contact && (!d.acro || sample.contactFlags == null || (sample.contactFlags & 7) !== 0);
+  // Acro: a trick is touched when the core says so, and only then: a wall
+  // hit far above the floor is a touch, and within 0.08 m of what is under it
+  // and clear of it is not. (A core with no contact flags: the clearance, as on Angle.)
+  const touch = d.acro && sample.contactFlags != null ? (sample.contactFlags & 7) !== 0 : contact;
   if (d.acro && d.lockout > 0) {
     if (rate < RATE_END) d.lockQuiet = 1;
     if (d.lockQuiet && d.lockout <= LOCKOUT_S - LOCKOUT_ACRO_S + 1e-9) d.lockout = 0;
@@ -5236,6 +5270,7 @@ export function stepDetector(d, sample, dt) {
     I.ux = 2 * (sx * sz + sw * sy); I.uy = 2 * (sy * sz - sw * sx); I.uz = upZ;
     I.dp = dp; I.dr = dr; I.dy = dy;
     I.contact = sample.contactFlags != null ? ((sample.contactFlags & 3) ? 1 : 0) : C.contact;
+    I.tumble = d.tumble;
     I.camDeg = sample.camDeg != null ? sample.camDeg : 30;
     I.vfov = sample.vfov > 0 ? sample.vfov : 90;
     I.aspect = sample.aspect > 0 ? sample.aspect : 16 / 9;
@@ -5255,7 +5290,15 @@ export function stepDetector(d, sample, dt) {
   if (d.altN < ALT_RING) d.altN += 1;
   const rotating = rate >= RATE_START;
   const diving = thr < 0.18 && rate < 1.55 && vz < -3.8;
-  if (armed && !contact && rotating && !d.live && d.lockout <= 0 && !diving && !cradle) {
+  // Acro: the spin a hit sets off is no trick. After one mid-trick none begins
+  // until the quad has steadied, as at a maneuver's end.
+  if (d.tumble) {
+    d.tumbleQuiet = rate < RATE_END && !touch ? d.tumbleQuiet + step : 0;
+    if (d.tumbleQuiet >= (upZ < -0.22 ? SETTLE_INV_S : SETTLE_S) || !armed) d.tumble = 0;
+  }
+  const struck = d.acro && d.live && touch && (sample.contactFlags == null || (sample.contactFlags & 3) !== 0);
+  if (struck) { d.tumble = 1; d.tumbleQuiet = 0; }
+  if (armed && !contact && rotating && !d.live && !d.tumble && d.lockout <= 0 && !diving && !cradle) {
     beginFeat(d, alt, wx, wz, head, speed, thr, upZ, vx, vy, vz);
     chainBegin(d, d.feat, head);
   }
@@ -5302,6 +5345,12 @@ export function stepDetector(d, sample, dt) {
         });
         d.piece = null; d.hitAt = -1; hit = null;
       }
+    }
+    // Acro: a hit ends the trick under way, however short, and what came
+    // before the hit is no part of a trick after it.
+    if (struck) {
+      if (d.live) { resetFeat(d.feat); d.live = 0; d.quiet = 0; }
+      d.chainOn = 0;
     }
   }
   else if (loopCall && !cradle && d.acro) {
