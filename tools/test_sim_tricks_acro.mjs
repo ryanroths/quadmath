@@ -889,17 +889,15 @@ test('the Half Matty of the owner\'s correction: half a roll, half a flip forwar
   none({ roll: 360 }, bar, 'a whole roll');
   none({ pitch: -180 }, bar, 'pulled, not pushed: a Split-S');
   none({ pitch: 360 }, bar, 'a whole flip');
-  // Clear air over it, 1.5 m or more: with less it is a roof's, and a slab as big as a roof is one. Nor one it was under already.
+  // Clear air over it, 1.5 m or more: with less it is a roof's, and a slab as big as a roof is one.
   const under = (above, o = bar) => scripted(way(), { ...o, cols: [...o.cols, slab(-20, -20, 3.8 + above, 20, 20, 4 + above)] });
   assert.deepEqual([under(1.6), under(1.4), under(0.3)].map((c) => c.includes('halfmatty')), [true, false, false]);
   none({}, { ...bar, cols: [slab(1.5, -20, 3.6, 20, 20, 3.8)] }, 'under a roof');
   none({}, { ...bar, cols: [slab(1.5, -20, 3.6, 8, 0, 3.8), slab(8, -20, 3.6, 20, 0, 3.8), slab(1.5, 0, 3.6, 20, 20, 3.8)] }, 'under a roof of three slabs');
-  none({}, { ...bar, cols: [slab(-3, -3, 3.6, 8, 3, 3.8)] }, 'under it all the way');
-  // Begun under a beam, out from under it and back is an approach.
+  // Begun under a beam already: it counts all the same.
   assert.ok(scripted(way(), { ...bar, cols: [slab(0.3, -3, 3.6, 0.6, 3, 3.8), ...bar.cols] }).includes('halfmatty'), 'begun under a beam');
-  // What stands on a roof, or on the deck it never left, is no object of its own.
+  // What stands on a roof is no object of its own.
   none({}, { ...bar, cols: [slab(-20, -20, 3.6, 20, 20, 3.8), slab(1.5, -3, 3.8, 4, 3, 5)] }, 'a crate on the roof');
-  none({}, { ...bar, cols: [slab(-3, -3, 3.6, 8, 3, 3.8), slab(1.5, -3, 3.8, 4, 3, 5)] }, 'a crate on the deck overhead');
   // The Depot's roof truss, 0.96 m of air over it (24.6 s): none.
   assert.deepEqual(fly(samples('half-matty-truss')).ids, []);
   // A crate on it is part of it: the clear air is counted from its top.
@@ -1426,6 +1424,8 @@ test('one spin, one pay, whatever it is called: a better name pays only what it 
   assert.deepEqual(run([[9, 0, 0, 85, 0.8], fast], null), [['yawspin', 'opentrippy'], 250]);
   // Two turns with a stop of a quarter of a second, however it is trimmed in pitch there, are two.
   for (const p of [0, 20]) assert.deepEqual(run([[1.1, 0, 0, 400], [0.25, 0, p, 0], [1.1, 0, 0, 400]], null)[0], ['yawspin', 'yawspin'], p + ' deg/s of pitch');
+  // The first called only once the second is under way.
+  for (const p of [40, 80]) for (const gap of [0.35, 0.45]) assert.deepEqual(run([[6, 0, 0, 286], [gap, 0, p, 0], [2, 0, 0, 286]], null)[0], ['yawspin', 'yawspin'], 'held, ' + p + ' deg/s of pitch for ' + gap + ' s');
   // A fourth Yaw Spin pays nothing; the better trick it goes on to be pays in full, a hit in it halves the streak.
   const tr = createTricks({ document: null, storage: null, muted: () => true, now: () => 1, runs: true });
   tr.setActive(true, 'depot');

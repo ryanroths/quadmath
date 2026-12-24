@@ -212,8 +212,8 @@ its segment as that: it never also scores as Matty.
   correction of 2026-12-23): 135-225° of roll to upside down, then 135-250°
   **forward** at any speed, and out **backwards** under an object (6 m above at
   the most) that stands free: 1.5 m or more of clear air over it (and over what
-  stands on it), not a roof or a floor (200 m² or more), and not one the quad was
-  under all the way from the roll on, nor anything standing on either (`FREE`).
+  stands on it), not a roof or a floor (200 m² or more), nor anything standing on
+  one (`FREE`).
   A rack counts as one object, by its top. It need not have been flown over first.
   The way out is `mattyExit`, in two ways: **over, then under** the same object
   (the Matty), and **approached, then under** a freestanding one (this). The 540

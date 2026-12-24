@@ -101,8 +101,8 @@ export const MATTY = Object.freeze({
 // The Half Matty on Acro (halfMattyRoll; the owner's correction of 2026-12-23,
 // from four flown that day): right side up (up), half a roll to upside down, roll (from where the
 // roll began: the end of a longer roll is not one), then half a flip forwards,
-// pitch, at any speed, and out backwards under a freestanding object it had not been
-// under before (mattyExit, FREE), as a Matty's pass (MATTY up, reach). cross: the pitch in the roll; side: the roll and the yaw
+// pitch, at any speed, and out backwards under a freestanding object
+// (mattyExit, FREE), as a Matty's pass (MATTY up, reach). cross: the pitch in the roll; side: the roll and the yaw
 // after it, each at most. maxS: from the roll's start to the pass. The four
 // rolled 158-196 degrees and had pitched 137-205 forwards at the pass.
 export const HALF_MATTY = Object.freeze({
@@ -3489,7 +3489,7 @@ function halfMattyRoll(m, t, S) {
   // A Ham Spin inside the roll is no 540's.
   if (S === HALF_MATTY_540) for (let k = a; k < c; k++) { const y = at(k, 3); if (y < y0) y0 = y; else if (y > y1) y1 = y; }
   const side = Math.max(r1 - r0, y1 - y0);
-  return p1 - p0 <= S.cross && side <= S.side ? { ta: at(a, 0), c: at(c, 1), roll, pitch, side, k: a } : null;
+  return p1 - p0 <= S.cross && side <= S.side ? { ta: at(a, 0), c: at(c, 1), roll, pitch, side } : null;
 }
 
 // The Half Matty (Acro): it passes under an object upright and backwards, when
@@ -3593,25 +3593,14 @@ function freeAbove(g, i, s) {
   return next - top >= FREE.above && mem.every((j) => slabOf(g, j).m2 < FREE.roof);
 }
 
-// Has the quad been under box i's slab all the way since row k of the Matty's rows (where the
-// trick began)? Then it did not approach it.
-function underAll(g, i, k) {
-  const m = g.mt, B = g.B, mem = slabOf(g, i).mem;
-  for (let r = k; r < m.hN; r++) {
-    const q = (r % MT_CAP) * 3, x = m.hx[q], y = m.hx[q + 1], z = m.hx[q + 2];
-    if (!mem.some((b) => { const o = b * 6; return x >= B[o] && x <= B[o + 3] && y >= B[o + 1] && y <= B[o + 4] && z < B[o + 2]; })) return false;
-  }
-  return true;
-}
-
 // The way out every trick of the Matty family shares: upright (the caller's test), backwards,
 // under an object. A trick is its shape. Which object, two ways:
 // - over, then under (no free): the one the quad was over (m.over); shape(m, o),
 //   what was flown over object o, or null when it was not that trick. The object
 //   flown over last goes first. A pass forwards is no way out, and is done with that object.
-// - approached, then under (free): any freestanding one (freeAbove); shape(m)
-//   with the row it began at (k). The lowest goes first. A roof, or one it was under all
-//   the way, is none, nor is anything above that: what stands on a roof is no way round it.
+// - approached, then under (free): any freestanding one (freeAbove); shape(m).
+//   The lowest goes first. A roof is none, nor is anything above it: what stands on a
+//   roof is no way round it.
 // { o, i, f }: the object flown over, the box overhead and the shape, or null.
 function mattyExit(g, s, along, shape, free) {
   const m = g.mt, B = g.B;
@@ -3622,7 +3611,7 @@ function mattyExit(g, s, along, shape, free) {
     for (let i = 0; i < g.nA; i++) if (underBox(B, i, s, MATTY.reach)) over.push(i);
     if (!over.length || !(f = shape(m))) return null;
     for (const i of over.sort((a, b) => B[a * 6 + 2] - B[b * 6 + 2])) {
-      if (slabOf(g, i).m2 >= FREE.roof || underAll(g, i, f.k)) return null;
+      if (slabOf(g, i).m2 >= FREE.roof) return null;
       if (freeAbove(g, i, s)) return { o: null, i, f };
     }
     return null;
@@ -4364,7 +4353,7 @@ export function makeDetector() {
     bh: new Float64Array(HIST_CAP * BH_W),
     // An orbit scores once: when the last orbit segment ended (clock), and
     // whether the last segment was one going on (not scored again).
-    orbitEnd: -1e9, orbitSg: 0, orbitObj: 0, lastCont: 0, lastSpin: 0, spinNo: 0, spin: null, spinRun: [-Infinity, -Infinity],
+    orbitEnd: -1e9, orbitSg: 0, orbitObj: 0, lastCont: 0, lastSpin: 0, spinNo: 0, yawStop: { t: -Infinity, turn: 0, still: 0 }, spin: null, spinRun: [-Infinity, -Infinity],
     cols: null, ws: 3.5, lastPole: 0,
     // The orbit's rows (windowFeat), and whether it went round an object.
     orbA: 0, orbB: 0, orb2A: 0, orb2B: 0, lastObj: 0,
@@ -4453,7 +4442,7 @@ export function resetDetector(d, sample) {
   d.histN = 0;
   d.susCol = 0;
   d.recJson = '';
-  d.orbitEnd = -1e9; d.orbitSg = 0; d.orbitObj = 0; d.lastCont = 0; d.lastSpin = 0; d.spin = null; d.spinRun[0] = d.spinRun[1] = -Infinity;
+  d.orbitEnd = -1e9; d.orbitSg = 0; d.orbitObj = 0; d.lastCont = 0; d.lastSpin = 0; d.yawStop.t = -Infinity; d.yawStop.turn = d.yawStop.still = 0; d.spin = null; d.spinRun[0] = d.spinRun[1] = -Infinity;
   d.lastSloppy = 0; d.lastBump = 0;
   if (d.cg) cradleReset(d.cg, 'reset');
   d.lastCradleSeg = 0;
@@ -4870,9 +4859,15 @@ function spinStep(d, dv, all, step, upZ) {
   const r = SPIN_END.rate * step, p = d.spin;
   if (dv >= r) d.spinRun[0] = d.clock;
   if (-dv >= r) d.spinRun[1] = d.clock;
+  // When the turn last stopped for as long as a pause between two tricks, and how far it had gone since the stop before.
+  const w = d.yawStop;
+  w.turn += dv;
+  w.still = Math.abs(dv) < RATE_END * step ? w.still + step : 0;
+  const stop = w.still >= (upZ < -0.22 ? SETTLE_INV_S : SETTLE_S);
+  if (stop) { if (Math.abs(w.turn) >= PI) { w.t = d.clock; } w.turn = 0; }
   if (!p) return;
   if (!p.over && d.clock - p.last < SPIN_END.s && dv * p.sg >= (p.top ? r : SPIN_SLOW * step)) {
-    p.still = 0; p.last = d.clock; p.net = p.lo = p.hi = 0;
+    p.last = d.clock; p.net = p.lo = p.hi = 0;
     if (p.top && d.live && dv * p.sg >= 0.8 * all && (upZ < -0.22) === p.inv) {
       resetFeat(d.feat);
       d.live = 0; d.quiet = 0; d.chainOn = 0; d.chainSegs = [];
@@ -4880,8 +4875,7 @@ function spinStep(d, dv, all, step, upZ) {
     return;
   }
   // One not yet a Trippy ends as soon as its turn stops: the next is a trick of its own.
-  p.still = Math.abs(dv) < RATE_END * step ? p.still + step : 0;
-  if (!p.top && p.still >= (upZ < -0.22 ? SETTLE_INV_S : SETTLE_S)) p.last = Math.min(p.last, d.clock - SPIN_END.s);
+  if (!p.top && stop) p.last = Math.min(p.last, d.clock - SPIN_END.s);
   p.net += dv; p.lo = Math.min(p.lo, p.net); p.hi = Math.max(p.hi, p.net);
   if (d.clock - p.last >= SPIN_END.s) p.over = 1;
 }
@@ -5022,8 +5016,8 @@ function finishManeuver(d) {
     } else {
       const sg = id === 'orbit' ? d.orbitSg : (f.yawUp || 0) >= (f.yawDn || 0) ? 1 : -1;
       const no = on ? d.spin.no : ++d.spinNo;
-      // (Called because it had stopped, it is over.)
-      d.spin = { no, pts, top, up: on ? 1 : 0, sg, still: 0, last: top ? d.spinRun[sg > 0 ? 0 : 1] : turning ? d.clock : -Infinity, over: 0, net: 0, lo: 0, hi: 0, inv: f.upEnd < -0.22 };
+      // (Called once it had stopped, it is over: what turns now is the next.)
+      d.spin = { no, pts, top, up: on ? 1 : 0, sg, last: top ? d.spinRun[sg > 0 ? 0 : 1] : turning && d.yawStop.t < d.clock - f.dur ? d.clock : -Infinity, over: 0, net: 0, lo: 0, hi: 0, inv: f.upEnd < -0.22 };
       d.lastSpin = no;
     }
   }
