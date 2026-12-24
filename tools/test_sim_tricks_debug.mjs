@@ -598,11 +598,11 @@ test('observer: the camera terms (rec.cam) over the orbit, logged only', () => {
   const def = camOrbit({ pitch: 50, toCentre: true, info: {} }).cam;
   assert.equal(def.deg, 30); assert.equal(def.degFrom, 'default');
   // Logged only: the same label as the detector's own (the nose on the
-  // centre, upright: an Orbit; the tail to it, or the body inverted: a
-  // Trippy), and the feature copy carries the window.
+  // centre, upright: an Orbit; the tail to it, or the body inverted: an
+  // Open Trippy), and the feature copy carries the window.
   assert.equal(fwd.result, 'orbit');
-  assert.equal(backRec.result, 'trippy');
-  assert.equal(invRec.result, 'trippy');
+  assert.equal(backRec.result, 'opentrippy');
+  assert.equal(invRec.result, 'opentrippy');
   const f = makeFeat();
   assert.equal(f.orbitTa, 0); assert.equal(f.orbitTb, 0);
   // The page gives the overlay its cam tilt.

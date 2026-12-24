@@ -169,22 +169,23 @@ export const INVERT = Object.freeze({
 // The Inverted Uh-uh on Acro (invertStep): half a flip to upside down (lo to hi),
 // invS there at the least and as deep as deep, and yawed one way, the other and back again
 // while over: three swings or more in turn, each swing or more (slack: less than
-// that back is no turn of its own). Then out right side up, on round or back the way it
+// that back is no turn of its own; ham or more is a Ham Spin). Then out right side up, on round or back the way it
 // came (end), rolling side at most. Called stillS after, if nothing was
 // touched. The owner's five (2026-12-24) swung 69-124, 135-184 and 47-74 degrees,
 // upside down 1.1-1.4 s; the third swing of three bad ones was 28, 34 and 34.
-export const UHUH = Object.freeze({ lo: 1.745, hi: 3.75, deep: -0.7, invS: 0.7, swing: 0.698, slack: 0.14, swings: 3, side: 1.047, end: 0.873, stillS: 0.3 });
+export const UHUH = Object.freeze({ lo: 1.745, hi: 3.75, deep: -0.7, invS: 0.7, swing: 0.698, ham: 5.236, slack: 0.14, swings: 3, side: 1.047, end: 0.873, stillS: 0.3 });
 // The Knife Edge on Acro (knifeStep): rolled onto its side to go between two
 // things and rolled back. Tilted from up-Z up to up-Z up again, maxS at most, with
 // the roll back within back of where it was, pitch and yaw side at most, never
-// past deep (that is a Roll Invert). In it, tilted tilt or more (up-Z, 60 degrees) at
+// past deep (that is a Roll Invert). In it, rolled 60 degrees or more (tilt, its cosine; one
+// side edge above the other, not only the nose down) at
 // spd or faster (m/s), it goes between two boxes gapM apart or less: the free
 // width level and square to its path, at its own height, on one side and on the
 // other within alongM of path. The owner's five (2026-12-24) were 74-107 degrees over in gaps
 // of 0.24 m (the Depot's rack posts, four) and 0.60 m. One brushed a post: a touch
 // that does not turn it is let pass. keep: the share of its speed it still has at the
 // end, at least (theirs 0.8 or more; one a post knocked level had 0.3).
-export const KNIFE = Object.freeze({ up: 0.7, tilt: 0.5, deep: -0.75, roll: 0.436, back: 0.873, side: 0.611, maxS: 1.2, gapM: 0.75, spd: 1, alongM: 0.4, keep: 0.6 });
+export const KNIFE = Object.freeze({ up: 0.7, tilt: 0.5, deep: -0.75, roll: 0.436, back: 0.873, side: 0.611, maxS: 1.2, gapM: 0.75, spd: 1, alongM: 0.4, keep: 0.6, edge: 0.7 });
 // Each segment's history, one row of HIST_W per step, for the windows and
 // the phase matcher: t, pitch, roll, the yaw about the vertical (vyaw,
 // below), the horizontal position in metres (x, z), the altitude (m), up-Z,
@@ -3894,11 +3895,11 @@ function overSpell(m) {
   return up(a) >= 0.5 ? { a, i0, i1, n } : null;
 }
 
-// The yaw's swings from row a on, each way in turn (UHUH.slack), rad.
-function yawSwings(m, a) {
+// The yaw's swings from row a to row b, each way in turn (UHUH.slack), rad.
+function yawSwings(m, a, b) {
   const y = (k) => m.h[(k % MT_CAP) * 4 + 3], out = [];
   let from = y(a), top = from, dir = 0;
-  for (let k = a + 1; k < m.hN; k++) {
+  for (let k = a + 1; k <= b; k++) {
     const v = y(k);
     if (!dir) { if (Math.abs(v - from) > UHUH.slack) { dir = Math.sign(v - from); top = v; } }
     else if ((v - top) * dir > 0) top = v;
@@ -3919,7 +3920,7 @@ function uhuhFrom(g, s, w, lo, hi, deep, over) {
   if (deep > U.deep || over < U.invS || flip < U.lo || flip > U.hi || hi[2] - lo[2] > U.side || (end > U.end && Math.abs(end - TAU) > U.end)) return;
   // The longest run of swings big enough.
   let run = [], best = run;
-  for (const v of yawSwings(m, w.a)) { if (Math.abs(v) >= U.swing) { run.push(v); if (run.length > best.length) best = run; } else run = []; }
+  for (const v of yawSwings(m, w.i0, w.i1)) { if (Math.abs(v) >= U.ham) return; if (Math.abs(v) >= U.swing) { run.push(v); if (run.length > best.length) best = run; } else run = []; }
   if (best.length < U.swings) return;
   const D = 180 / Math.PI;
   m.uh = { due: s.t + U.stillS, t2: r3l(s.t), z2: r3l(s.z), ta: r3l(at(w.a, 0)), overS: r3l(over), flipDeg: Math.round(flip * D), swingDeg: best.map((v) => Math.round(v * D)), sideDeg: Math.round((hi[2] - lo[2]) * D) };
@@ -3983,23 +3984,26 @@ function knifeStep(g, s) {
     g.kn = null;
     if (!e || !e.gap) return;
     e.r += s.dr;
-    if (s.t - e.t > S.maxS || Math.abs(e.r) > S.back || Math.max(e.rHi, -e.rLo) < S.roll || e.deep < S.deep || e.pHi - e.pLo > S.side || e.yHi - e.yLo > S.side || e.t < m.base || Math.hypot(s.vx, s.vy) < S.keep * e.v) return;
+    if (s.t - e.t > S.maxS || Math.abs(e.r) > S.back || Math.max(e.rHi, -e.rLo) < S.roll || e.deep < S.deep || e.pHi - e.pLo > S.side || e.yHi - e.yLo > S.side || e.t < Math.max(e.base, m.base) || Math.hypot(s.vx, s.vy) < S.keep * e.v) return;
     const D = 180 / Math.PI, q = e.gap;
     if (g.pend) loopFlush(g, s);
-    loopVerdict(g, 'knifeedge', 'tilted ' + Math.round(q.tilt * D) + '° through a gap ' + q.w.toFixed(2) + ' m wide at ' + q.spd.toFixed(1) + ' m/s, and rolled back', s, {
+    loopVerdict(g, 'knifeedge', 'rolled ' + Math.round(q.tilt * D) + '° through a gap ' + q.w.toFixed(2) + ' m wide at ' + q.spd.toFixed(1) + ' m/s, and rolled back', s, {
       tFrom: r3l(e.t), tRun: r3l(e.t), t1: r3l(e.t), obj: q.b, boxes: q.b.map((b) => [b, ...Array.from(B.subarray(b * 6, b * 6 + 6), r3l)]),
       gapM: r3l(q.w), tiltDeg: Math.round(q.tilt * D), tGap: r3l(q.t), rollBackDeg: Math.round(e.r * D),
     });
     m.base = s.t; m.invT = m.overT = -Infinity; m.over.length = 0;
     return;
   }
-  if (!e) { e = g.kn = { t: s.t, r: 0, p: 0, y: 0, rLo: 0, rHi: 0, pLo: 0, pHi: 0, yLo: 0, yHi: 0, deep: 1, d: 0, x: s.x, y0: s.y, v: Math.hypot(s.vx, s.vy), hit: [null, null], gap: null }; return; }
+  if (!e) { e = g.kn = { t: s.t, r: 0, p: 0, y: 0, rLo: 0, rHi: 0, pLo: 0, pHi: 0, yLo: 0, yHi: 0, deep: 1, d: 0, x: s.x, y0: s.y, v: Math.hypot(s.vx, s.vy), hit: [null, null], gap: null, base: m.base }; return; }
+  e.base = Math.max(e.base, m.base);   // a touch clears m.base
   e.r += s.dr; e.p += s.dp; e.y += s.dy;
   e.rLo = Math.min(e.rLo, e.r); e.rHi = Math.max(e.rHi, e.r); e.pLo = Math.min(e.pLo, e.p); e.pHi = Math.max(e.pHi, e.p); e.yLo = Math.min(e.yLo, e.y); e.yHi = Math.max(e.yHi, e.y);
   e.deep = Math.min(e.deep, s.uz);
   e.d += Math.hypot(s.x - e.x, s.y - e.y0); e.x = s.x; e.y0 = s.y;
   const v = Math.hypot(s.vx, s.vy);
-  if (s.uz > S.tilt) { e.hit[0] = e.hit[1] = null; return; }
+  // Rolled that far (about the nose, however far it is down) and not only tilted.
+  const rz = Math.abs(s.fx * s.uy - s.fy * s.ux), roll = Math.atan2(rz, s.uz);
+  if (rz < S.edge || roll < Math.acos(S.tilt)) { e.hit[0] = e.hit[1] = null; return; }
   if (v < S.spd || s.t - e.t > S.maxS) return;
   const near = [null, null];
   for (let i = 0; i < g.n; i++) {
@@ -4012,7 +4016,7 @@ function knifeStep(g, s) {
   }
   for (const j of [0, 1]) if (near[j]) e.hit[j] = near[j];
   const [a, b] = e.hit;
-  if ((near[0] || near[1]) && a && b && a.b !== b.b && Math.abs(a.d - b.d) <= S.alongM && a.w + b.w <= S.gapM && (!e.gap || a.w + b.w < e.gap.w)) e.gap = { w: a.w + b.w, b: [a.b, b.b], t: s.t, tilt: Math.acos(Math.max(-1, Math.min(1, s.uz))), spd: v };
+  if ((near[0] || near[1]) && a && b && a.b !== b.b && Math.abs(a.d - b.d) <= S.alongM && a.w + b.w <= S.gapM && (!e.gap || a.w + b.w < e.gap.w)) e.gap = { w: a.w + b.w, b: [a.b, b.b], t: s.t, tilt: roll, spd: v };
 }
 // How far it is, level, from a point to the box at o along (ux, uy): Infinity past it.
 function rayTo(B, o, x, y, ux, uy) {
@@ -4932,9 +4936,10 @@ function finishLoop(d) {
   if (d.before.length) d.before = [];
   d.lastCradleSeg = 0;
   d.lastLoopSeg = 0;
-  // Acro: a stopped flip called late (it might have been a Rewind) may be
+  // Acro: a stopped flip called late (it might have been a Rewind), or an
+  // Inverted Uh-uh (its stillS), may be
   // called with the next trick under way in the same segment: that goes on.
-  if (d.live && v && v.result === 'segflip' && d.clock - v.t2 > 0.1) d.latePaid = d.paidTo = Math.max(d.paidTo, v.t2);
+  if (d.live && v && (v.result === 'segflip' || v.result === 'uhuh') && d.clock - v.t2 > 0.1) d.latePaid = d.paidTo = Math.max(d.paidTo, v.t2);
   else if (d.live && (!v || d.clock - d.feat.dur < v.t2 + 1e-6)) {
     windowFeat(d);
     d.lastPhases = phaseFeat(d);
@@ -5586,8 +5591,8 @@ export function createTricks(opts) {
   const run = { state: 'idle', t: 0, score: 0, key: '', end: '', result: null, cut: -1 };
   // Tests only (_pend): a call waiting, as pendingCalls would see one.
   let testPend = false;
-  // A Half Matty whose push is not over yet waits too.
-  function waiting() { return testPend || pendingCalls(det) || !!det.lg.mt.half; }
+  // A Half Matty whose push is not over yet waits too, and an Inverted Uh-uh (stillS).
+  function waiting() { return testPend || pendingCalls(det) || !!det.lg.mt.half || !!det.lg.mt.uh; }
   // The page that runs them (o.runs) shows the run on the HUD's score line in
   // place of the session's: the clock and its score, then LAND TO GO AGAIN,
   // then between runs the board's best and the next medal (runInfo, from the

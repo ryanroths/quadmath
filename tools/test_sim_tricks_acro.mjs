@@ -1165,3 +1165,58 @@ test('a Knife Edge: on its side through a narrow gap; not level or banked, not a
   assert.deepEqual(knife(90, 1), []);
   assert.deepEqual(knife(90, 0.3, { one: true }), []);
 });
+
+// The review of the second sitting's tricks.
+const uhuhTurns = (...yaw) => [HALF_TURN, ...yaw.map((v) => [Math.abs(v) / 400, 0, 0, Math.sign(v) * 400]), HALF_TURN];
+test('a trick flown straight after an Inverted Uh-uh is called too', () => {
+  for (const rest of [0, 0.05, 0.1]) {
+    for (const [next, id] of [[[0.72, 500, 0, 0], 'roll'], [[0.72, 0, 500, 0], 'front flip'], [[0.72, 0, -500, 0], 'back flip']]) {
+      const r = fly(turns([...uhuhTurns(80, -150, 70), ...(rest ? [[rest, 0, 0, 0]] : []), next]));
+      assert.deepEqual(r.ids, ['uhuh', id], id + ' after ' + rest + ' s');
+    }
+  }
+});
+
+test('an Inverted Uh-uh counts the yaw made upside down only, and a full turn in it is a Ham Spin', () => {
+  // Two swings upside down, the third in the last quarter of the flip out.
+  const late = fly(turns([HALF_TURN, [0.375, 0, 0, 400], [0.375, 0, 0, -400], [0.18, 0, 500, 0], [0.18, 0, 500, 280]]));
+  assert.ok(!late.ids.includes('uhuh'), late.ids.join());
+  const ham = fly(turns(uhuhTurns(-45, 360, -45)));
+  assert.deepEqual(ham.ids, ['ham']);
+});
+
+test('an Inverted Uh-uh flown before the run\'s time is paid, though it is called after it', () => {
+  const T = uhuhTurns(80, -150, 70), long = T.reduce((a, x) => a + x[0], 0);
+  for (const [end, score] of [[59.6, 350], [59.85, 350], [60.2, 0]]) {
+    const S = turns([[end - long - 0.5, 0, 0, 0], ...T]);
+    const tr = createTricks({ document: null, storage: null, muted: () => true, now: () => 1, runs: true });
+    tr.setActive(true, 'depot');
+    tr.setAcroFlight(true);
+    assert.ok(tr.beginRun(runBoardKey('depot', 'abc12345', 'whoop', 'acro', 1), { core: 'bf' }));
+    let t = 0;
+    for (const x of S) { tr.step(x.s, x.dt || 0.004); t += x.dt || 0.004; }
+    for (; t < 61.5; t += 0.004) tr.step(S[S.length - 1].s, 0.004);
+    assert.equal(tr.runState(), 'done');
+    assert.equal(tr.runResult().score, score, 'done at ' + end);
+  }
+});
+
+test('a Knife Edge is rolled, not only nose down with a bank; and a touch in it does not pay a Roll\'s turning again', () => {
+  const at = (x, y) => ({ min: { x: (-y - 0.03) * WS, y: 0, z: (-x - 0.03) * WS }, max: { x: (-y + 0.03) * WS, y: 20 * WS, z: (-x + 0.03) * WS } });
+  const through = (list, x, touch) => {
+    const S = turns(list), posts = [at(x, 0.18), at(x, -0.18)];
+    let t = 0;
+    for (const e of S) {
+      e.s.wy = 10 * WS; e.s.colliders = posts;
+      if (touch && t > touch && t < touch + 0.012) { e.s.contact = true; e.s.contactFlags = 2; }
+      t += e.dt || 0.004;
+    }
+    return fly(S).ids;
+  };
+  // Nose down 44 degrees, banked 50 and back: over 60 degrees off level all the same.
+  assert.deepEqual(through([[0.2, 0, 220, 0], [0.12, 417, 0, 0], [0.25, 0, 0, 0], [0.12, -417, 0, 0], [0.2, 0, -220, 0]], 1.9), []);
+  // 435 degrees of roll, called at 1.28 s, held on its side past the posts and back.
+  const over = [[0.62, 700, 0, 0], [0.5, 0, 0, 0], [0.107, -700, 0, 0]];
+  assert.deepEqual(through(over, 3), ['roll']);
+  assert.deepEqual(through(over, 3, 1.5), ['roll']);
+});
