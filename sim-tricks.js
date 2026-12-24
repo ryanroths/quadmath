@@ -387,6 +387,7 @@ export const TRICK_LIST = Object.freeze([
   Object.freeze({ id: 'juicyflick', name: 'Juicy Flick', tier: 'Novice', points: 200, pointsIn: 225, type: 'Open Air' }),
   Object.freeze({ id: 'snapback', name: 'Snapback', tier: 'Novice', points: 200, pointsIn: 225, type: 'Open Air' }),
   Object.freeze({ id: 'rubik', name: "Rubik's Cube", tier: 'Intermediate', points: 325, pointsIn: 450, type: 'Open Air' }),
+  Object.freeze({ id: 'segroll', name: 'Segmented Roll', tier: 'Beginner', points: 75, pointsIn: 100, type: 'Open Air Tricks' }),
   Object.freeze({ id: 'rewind', name: 'Stall Matty Rewind', tier: 'Intermediate', points: 350, pointsIn: 375, type: 'Matty Flips' }),
   Object.freeze({ id: 'halfmatty', name: 'Half Matty', tier: 'Intermediate', points: 350, pointsIn: 350, type: 'Matty Flips' }),
   Object.freeze({ id: 'halfmavvy', name: 'Half Mavvy', tier: 'Intermediate', points: 400, pointsIn: 400, type: 'Maverick Loops' }),
@@ -3457,7 +3458,7 @@ function mattyStep(g, s) {
 }
 
 // The loop gate's calls that know where their own turning began (v.t1).
-export const OWN_START = Object.freeze({ matty: 1, halfmatty: 1, sideloop: 1, segflip: 1, rewind: 1 });
+export const OWN_START = Object.freeze({ matty: 1, halfmatty: 1, sideloop: 1, segflip: 1, segroll: 1, rewind: 1 });
 // What a Roll already paid may share with a Side Loop's roll, s.
 const SIDE_LEND_S = 0.1;
 // The Side Loop (Acro; the owner's ruling of 2026-12-23): a full roll that
@@ -3587,13 +3588,15 @@ function segTurn(m, c, holdS) {
   return null;
 }
 
-// The Segmented Flip (Acro): called at 300 degrees (SEG.lo), right side up. One
+// The Segmented Flip and Roll (Acro): called at 300 degrees (SEG.lo), right side up. One
 // that may still be a Matty, or a loop half flown, is left to that first.
 function segStep(g, s) {
   const S = SEG, m = g.mt;
   if (g.rew && !rewindStep(g, s)) { m.wait = 1; return; }
   if (s.contact || m.hT !== s.t || s.uz < S.up || s.t - m.overT > S.late + MATTY.maxS || m.half) return;
   for (const [c, id] of SEG_AXES) {
+    // A roll on its way round an object is a Side Loop's first.
+    if (c === 2 && sideMay(g)) continue;
     let f = segTurn(m, c, c === 1 ? REWIND.holdS : S.holdS);
     // A front one flown past an object may still go back past it: a Rewind.
     if (f && c === 1 && f.dir > 0 && f.ta !== m.rewT) {
@@ -3606,7 +3609,7 @@ function segStep(g, s) {
     return;
   }
 }
-const SEG_AXES = [[1, 'segflip']];
+const SEG_AXES = [[1, 'segflip'], [2, 'segroll']];
 
 function segCall(g, s, f, c, id) {
   const D = 180 / Math.PI, m = g.mt;
@@ -4609,7 +4612,7 @@ function finishLoop(d) {
   lockOut(d);
   // A Matty is called at the pass, often in the middle of the next trick's
   // start: that may begin at once.
-  if (d.lastId === 'matty' || d.lastId === 'halfmatty' || d.lastId === 'segflip' || d.lastId === 'rewind') d.lockout = 0;
+  if (d.lastId === 'matty' || d.lastId === 'halfmatty' || d.lastId === 'segflip' || d.lastId === 'segroll' || d.lastId === 'rewind') d.lockout = 0;
   d.hangGot = 1;
   d.hangT = 0;
   d.diveOn = 0;

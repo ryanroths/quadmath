@@ -827,7 +827,7 @@ test('a loop round nothing is a Roll, however slow its roll; round an object it 
   assert.deepEqual(fly(samples('loops-round-nothing')).ids, ['roll', 'roll'], 'Depot 31.4 and 35.8 s, 158 and 177 deg/s');
   assert.deepEqual(fly(samples('loops-round-nothing'), { acro: 0 }).ids, []);
   assert.deepEqual(fly(samples('loop-round-beam')).ids, ['sideloop'], 'Depot 8.9 s');
-  assert.deepEqual(fly(samples('stalled-roll-then-bank')).ids, [], 'a stalled roll and the banked turn after it are no loop');
+  assert.deepEqual(fly(samples('stalled-roll-then-bank')).ids, ['segroll'], 'a roll held upside down, then a banked turn: no loop');
   // Out one way, up, over, down and back: 360 degrees at 180 deg/s.
   const loop = (k) => [[0.5, 0, 0, 0, 2, 0], ...[[5, 2], [0, 4], [-7, 0], [0, -4], [4, -2]].map(([y, z]) => [0.4, 180, 0, 0, 2, z * k, y * k]), [0.5, 0, 0, 0, 2, 0]];
   assert.deepEqual(scripted(loop(1)), ['roll']);
@@ -1023,4 +1023,15 @@ test('a Segmented Flip: held still upside down, either way; a Stall Matty Rewind
   assert.deepEqual(at({ hold: 0.28 }, null), ['front'], 'held under 0.36 s: a Flip');
   assert.deepEqual(at({ hold: 0.28, back: 3 }), ['front']);
   assert.deepEqual(at({ hold: 0.05 }), ['front'], 'hardly held, then back past it: a Flip');
+});
+
+test('a Segmented Roll: held still upside down, either way; one round an object is a Side Loop', () => {
+  for (const dir of [1, -1]) {
+    const roll = (hold) => scripted([[0.5, 0, 0, 0, 3, 0], [0.4, dir * 450, 0, 0, 2, 1], [hold, 0, 0, 0, 1, 0], [0.4, dir * 450, 0, 0, 1, -1]]);
+    for (const hold of [0.45, 0.8, 1.5]) assert.deepEqual(roll(hold), ['segroll'], hold + ' s');
+    assert.deepEqual(roll(0.1), ['roll']);
+  }
+  const bar = [slab(-3, -0.3, 4, 3, 0.3, 4.2)];
+  const side = [[0.4, 0, 0, 0, 1, 0], [0.4, 225, 0, 0, 0, 2.5, 3], [0.4, 225, 0, 0, 0, 2.5, -3], [0.5, 0, 0, 0, 0, 0, -0.2], [0.4, 225, 0, 0, 0, -2.5, -3], [0.4, 225, 0, 0, 0, -3, 3]];
+  assert.deepEqual(scripted(side, { x: -1, z: 3, cols: bar }), ['sideloop']);
 });

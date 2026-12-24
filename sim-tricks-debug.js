@@ -28,7 +28,7 @@ import {
   GAP_SIDE_K, GAP_MIN_DEPTH_M, GAP_NEAR_M, FRAME_W_M, TRIPPY_POLE_MUL, MAV_GAP_MUL, phaseSpec,
   HIST_W, BH_W, PH_ROWS,
   CRADLE, groupBoxes, simBoxes, cradlePostList, LOOP, SLOW_FLIP, MATTY, HALF_MATTY, OWN_START, REWIND, SEG as SEGMENTED, SIDE_LOOP,
-} from './sim-tricks.js?v=9276f7e8aad4';
+} from './sim-tricks.js?v=36cf3dd08d03';
 
 // classifyFeat's candidate order and specificity bonus (sim-tricks.js
 // CLASS_IDS, SPEC), and the score a pick needs. Barani, Powerloop and
@@ -1780,7 +1780,7 @@ export function createTrickDebug(opts) {
     } else if (fresh) {
       s = (lastLoop.result ? '<span class="ok">fired</span> ' : '') + esc(lastLoop.reason) + '  <span class="d">' + (t - lastLoop.t).toFixed(1) + 's ago</span>';
     } else {
-      s = '<span class="d">under an object, over it, back under it (≤' + LOOP.maxS + ' s): Barani upside down with 120-225° of yaw, Powerloop upside down, Maverick upright with a fast push at the top' + (det && det.acro ? ', Matty a front flip over it, back under it backwards, Half Matty half a roll and half a flip forwards, out backwards under it, Side Loop a full roll round it; anywhere, Segmented Flip a flip held still upside down (≥' + SEGMENTED.holdS + ' s), Stall Matty Rewind one held past an object, then back past it backwards' : '') + '</span>';
+      s = '<span class="d">under an object, over it, back under it (≤' + LOOP.maxS + ' s): Barani upside down with 120-225° of yaw, Powerloop upside down, Maverick upright with a fast push at the top' + (det && det.acro ? ', Matty a front flip over it, back under it backwards, Half Matty half a roll and half a flip forwards, out backwards under it, Side Loop a full roll round it; anywhere, Segmented Flip or Roll one held still upside down (≥' + SEGMENTED.holdS + ' s), Stall Matty Rewind one held past an object, then back past it backwards' : '') + '</span>';
     }
     const ok = fresh && !!lastLoop.result;
     return '<span class="' + (ok ? 'ok' : 'no') + '">' + (ok ? '✓' : '✗') + ' ' + pad('Barani/Loop/Mav', 18) + pad('—', 5) + '</span> ' + s;

@@ -57,6 +57,7 @@ Angle, as before.
 | `juicyflick` | Juicy Flick | Novice | 200 | 225 | Open-air: pitch **forward** with throttle to inverted, then a prompt **180° roll**. Travel stays forward. |
 | `snapback` | Snapback | Novice | 200 | 225 | Pitch **back** to inverted (half-loop style), then a prompt **180° roll**. Not a completed Powerloop. |
 | `segflip` | Segmented Flip | Beginner | 75 | 100 | **Acro only.** One whole flip, either way, held still upside down part way round (`SEG`): 0.36 s or more under 90°/s, 0.1 s of it under 30°/s, 45° or more of the flip before it and after it, upright at both ends. |
+| `segroll` | Segmented Roll | Beginner | 75 | 100 | **Acro only.** The same as a Segmented Flip, rolling. One flown round an object is a Side Loop. |
 | `rewind` | Stall Matty Rewind | Intermediate | 350 | 375 | **Acro only.** Fly past an object, a front flip held still upside down beyond it, then back past the same object backwards (`REWIND`). |
 | `halfmatty` | Half Matty | Intermediate | 350 | 350 | Phase matcher: a Matty's **first 180 ± 45°** of forward pitch, climbing **≥1 m over the object**, ending **inverted** (nose down behind it). **Angle only.** On Acro it is half a roll, half a flip **forwards** and out **backwards** under an object (`halfMattyStep`). |
 | `halfmavvy` | Half Mavvy | Intermediate | 400 | 400 | Phase matcher, as the owner flies it: **forward pitch, a roll of 180 ± 45° between its halves, forward pitch on to upright**: **330–450° of forward pitch net**, a **climb ≥3 m**, the segment **≥2 s**, ending **upright**, **through an object**: under one (an object above, within 2.3 m) for **≥25 %** of the maneuver, and flown **against the nose ≥30 %** of the time after the roll. The pull-up before it may turn 120° back; the pitch may run on through the roll. Without the object it is a Barani. Scores above Maverick, Matty and Barani. |
@@ -812,7 +813,7 @@ Actual/KISS curves from `sim-rates.js`).
   variants need camera-on-object features we do not have.
 - **Wall Tap / Wall Ride / Ceiling Tap / Perch / Slide / Face Punch** — need
   a judged tap, land, or the pilot's face.
-- **Double Flip / Double Roll / Segmented Roll** — 720° or a stall
+- **Double Flip / Double Roll** — 720°
   mid-trick; our window would split or merge unpredictably.
 - **KWAD objectives, custom building-blocks** — event / calculator, not live
   detection.
