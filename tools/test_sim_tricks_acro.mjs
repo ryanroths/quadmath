@@ -894,7 +894,12 @@ test('the Half Matty of the owner\'s correction: half a roll, half a flip forwar
   assert.deepEqual([under(1.6), under(1.4), under(0.3)].map((c) => c.includes('halfmatty')), [true, false, false]);
   none({}, { ...bar, cols: [slab(1.5, -20, 3.6, 20, 20, 3.8)] }, 'under a roof');
   none({}, { ...bar, cols: [slab(1.5, -20, 3.6, 8, 0, 3.8), slab(8, -20, 3.6, 20, 0, 3.8), slab(1.5, 0, 3.6, 20, 20, 3.8)] }, 'under a roof of three slabs');
-  none({}, { ...bar, cols: [slab(-3, -3, 3.6, 4, 3, 3.8)] }, 'under it from the start');
+  none({}, { ...bar, cols: [slab(-3, -3, 3.6, 8, 3, 3.8)] }, 'under it all the way');
+  // Begun under a beam, out from under it and back is an approach.
+  assert.ok(scripted(way(), { ...bar, cols: [slab(0.3, -3, 3.6, 0.6, 3, 3.8), ...bar.cols] }).includes('halfmatty'), 'begun under a beam');
+  // What stands on a roof, or on the deck it never left, is no object of its own.
+  none({}, { ...bar, cols: [slab(-20, -20, 3.6, 20, 20, 3.8), slab(1.5, -3, 3.8, 4, 3, 5)] }, 'a crate on the roof');
+  none({}, { ...bar, cols: [slab(-3, -3, 3.6, 8, 3, 3.8), slab(1.5, -3, 3.8, 4, 3, 5)] }, 'a crate on the deck overhead');
   // The Depot's roof truss, 0.96 m of air over it (24.6 s): none.
   assert.deepEqual(fly(samples('half-matty-truss')).ids, []);
   // A crate on it is part of it: the clear air is counted from its top.
@@ -1387,6 +1392,9 @@ test('a sudden stop is a hit, though no touch is reported', () => {
   assert.deepEqual(fly(samples('sudden-stop')).ids, []);
   const flip = (drop, w) => scripted([[0.5, 0, 0, 0, 6, 0], [0.5, ...w, 6, 0], [1, ...w, 6, 0], [1.5, 0, 0, 0, 1, 0]], { z: 10, each: (s, t) => { if (t > 0.8) { s.vx = s.speed = 6 - drop; } } });
   for (const w of [[500, 0, 0], [0, 500, 0], [0, 0, 500]]) assert.deepEqual([flip(3.1, w).length, flip(2.9, w).length > 0], [0, true], w.join());
+  // A Matty through it is none either, as with a touch.
+  const way = (stop) => scripted([[0.4, 0, 0, 0, 1, 0], [0.4, 450, 0, 0, 1, 0], [0.1, 0, 0, 0, 1, 0], [0.4, 0, 450, 0, 0.2, 0], [1, 0, 0, 0, 4, 0]], { cols: [slab(1.5, -3, 3.6, 4, 3, 3.8)], each: (s, t) => { if (stop && t > 1.1 && t < 1.112) s.vx -= 3.6; } });
+  assert.deepEqual([way(0), way(1).includes('halfmatty')], [['halfmatty'], false]);
   // Thrown back as fast as it came is a hit as well.
   assert.deepEqual(flip(12, [500, 0, 0]), []);
   // Flying straight when it hits: what it is set turning by is no trick either.
@@ -1413,6 +1421,18 @@ test('one spin, one pay, whatever it is called: a better name pays only what it 
   assert.deepEqual(run([slow, fast], pole), [['yawspin', 'trippy'], 625]);
   assert.deepEqual(run([slow, fast], null), [['yawspin', 'opentrippy'], 250]);
   assert.deepEqual(run([spot, fast], null), [['yawspin', 'opentrippy'], 250]);
+  // Slower than 90 degrees a second it is still one spin.
+  assert.deepEqual(run([[14, 0, 0, 85, 0.8]], null), [['yawspin'], 75]);
+  assert.deepEqual(run([[9, 0, 0, 85, 0.8], fast], null), [['yawspin', 'opentrippy'], 250]);
+  // Two turns with a stop of a quarter of a second, however it is trimmed in pitch there, are two.
+  for (const p of [0, 20]) assert.deepEqual(run([[1.1, 0, 0, 400], [0.25, 0, p, 0], [1.1, 0, 0, 400]], null)[0], ['yawspin', 'yawspin'], p + ' deg/s of pitch');
+  // A fourth Yaw Spin pays nothing; the better trick it goes on to be pays in full, a hit in it halves the streak.
+  const tr = createTricks({ document: null, storage: null, muted: () => true, now: () => 1, runs: true });
+  tr.setActive(true, 'depot');
+  for (let k = 0; k < 3; k++) tr._award('yawspin', { dt: 4 });
+  assert.equal(tr._award('yawspin', { dt: 4, spin: 1 }), 0);
+  assert.ok(tr._award('opentrippy', { dt: 1, spin: 1 }) >= 250);
+  assert.equal(Math.round(tr._award('yawspin', { dt: 4, spin: 2 })), 0);
   // Stopped between them, they are two spins.
   assert.deepEqual(run([spot, [0.6, 0, 0, 0], fast], null)[0], ['yawspin', 'opentrippy']);
   assert.ok(run([spot, [0.6, 0, 0, 0], fast], null)[1] > 250);

@@ -1264,16 +1264,19 @@ test('createTrickDebug on Acro: a Matty is the loop gate\'s line and record, and
   const dbg = createTrickDebug({ document: doc, tricks, now: () => t, info: () => ({ core: 'bf', map: 'depot' }), console: { info: (s) => lines.push(s), warn: (e) => { throw new Error(String(e)); } } });
   const ws = 3.5, dt = 0.004, bar = [{ min: { x: -3 * ws, y: 3.9 * ws, z: -2.2 * ws }, max: { x: 3 * ws, y: 4.2 * ws, z: -1.8 * ws } }];
   const evs = [];
-  let waited = '';
+  let waited = '', v = [2.75, 0];
   // [seconds, x, z, pitch]: a front flip over the bar, down, back under it.
   const P = [[0, -1, 5, 0], [0.8, 1.2, 5, 0], [0.36, 2.1, 5, 180], [0.36, 3, 5, 360], [0.4, 3, 3, 360], [0.8, 0, 3, 360], [1, -2, 3, 360]];
   for (let k = 1; k < P.length; k++) {
     const [, x0, z0, p0] = P[k - 1], [s, x1, z1, p1] = P[k], n = Math.round(s / dt);
     for (let i = 1; i <= n; i++) {
       const u = i / n, a = (p0 + (p1 - p0) * u) * Math.PI / 360, x = x0 + (x1 - x0) * u, z = z0 + (z1 - z0) * u;
+      // A corner is turned over a few samples: a jump of 3 m/s in one is a hit.
+      const dv = [(x1 - x0) / s - v[0], (z1 - z0) / s - v[1]], g = Math.min(1, 2 / (Math.hypot(...dv) || 1));
+      v = [v[0] + dv[0] * g, v[1] + dv[1] * g];
       const smp = {
         qx: 0, qy: Math.sin(a), qz: 0, qw: Math.cos(a), ox: 0, oy: (p1 - p0) * Math.PI / 180 / s, oz: 0, wx: 0, wy: z * ws, wz: -x * ws, alt: z,
-        vx: (x1 - x0) / s, vy: 0, vz: (z1 - z0) / s, speed: Math.hypot(x1 - x0, z1 - z0) / s, clearance: 1, contactFlags: 0, armed: true, throttle: 0.4, ws, colliders: bar, gaps: null,
+        vx: v[0], vy: 0, vz: v[1], speed: Math.hypot(...v), clearance: 1, contactFlags: 0, armed: true, throttle: 0.4, ws, colliders: bar, gaps: null,
       };
       t += dt;
       dbg.before(smp, dt);

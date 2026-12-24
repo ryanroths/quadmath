@@ -213,7 +213,8 @@ its segment as that: it never also scores as Matty.
   **forward** at any speed, and out **backwards** under an object (6 m above at
   the most) that stands free: 1.5 m or more of clear air over it (and over what
   stands on it), not a roof or a floor (200 m² or more), and not one the quad was
-  under when the roll began (`FREE`). It need not have been flown over first.
+  under all the way from the roll on, nor anything standing on either (`FREE`).
+  A rack counts as one object, by its top. It need not have been flown over first.
   The way out is `mattyExit`, in two ways: **over, then under** the same object
   (the Matty), and **approached, then under** a freestanding one (this). The 540
   Half Matty asks for no object, and the Stall Matty Rewind has its own test, past
@@ -791,7 +792,7 @@ older rule named in each):
   steadied (0.16 s, 0.42 s upside down). Right side up, a turn under 120° a
   second is steady, and so is sitting still on something.
   A sudden stop is a hit too, touch or none: 3 m/s or more of the velocity gone in
-  one 4 ms sample (`SLAM`).
+  one 4 ms sample (`SLAM`; on the core that reports touches).
   Passing within 0.08 m of something does not (Angle: it does). The js core
   reports no touches, so there the 0.08 m still counts.
 - **A tree is one object** (`treesOf`): a trunk with three or more thin limbs
