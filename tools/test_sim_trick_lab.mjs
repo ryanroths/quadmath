@@ -193,12 +193,20 @@ test('the page fetches it only with ?tricklab=1, on Acro and the bf core', () =>
 // each). A trick with its detector is called on its own five, by its name
 // alone, and on nobody else's.
 const REPS = JSON.parse(gunzipSync(readFileSync(new URL('./fixtures/tricklab-20261223.reps.json.gz', import.meta.url))).toString()).clips;
-const BUILT = ['Segmented Flip', 'Segmented Roll', 'Stall Matty Rewind', '540 Half Matty', 'Mavvy Roll'];
+const BUILT = ['Segmented Flip', 'Segmented Roll', 'Stall Matty Rewind', '540 Half Matty', 'Mavvy Roll', 'Whiplash'];
 test('each built trick is called on its five good reps, and on no other trick\'s', () => {
   assert.equal(REPS.length, 30);
   for (const c of REPS) {
     const calls = callsOf(c, { colliders: c.boxes.map((b) => ({ min: xyz(b[0], b[1], b[2]), max: xyz(b[3], b[4], b[5]) })), gaps: null });
     if (BUILT.includes(c.trick)) assert.deepEqual(calls, [c.trick], c.name);
     else for (const t of BUILT) assert.ok(!calls.includes(t), c.name + ': ' + calls.join(' + '));
+  }
+});
+
+test('with the objects taken away, the reps flown round one are none of them; the open air ones stay', () => {
+  for (const c of REPS) {
+    const calls = callsOf(c, { colliders: [], gaps: null });
+    if (['Stall Matty Rewind', 'Mavvy Roll', 'Whiplash'].includes(c.trick)) assert.ok(!calls.includes(c.trick), c.name + ': ' + calls.join(' + '));
+    else assert.deepEqual(calls, [c.trick], c.name);
   }
 });

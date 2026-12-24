@@ -434,7 +434,7 @@ test('new storage key only; never writes old ryfly* keys', () => {
 
 test('trick list has the requested maneuvers and frozen point values', () => {
   const ids = TRICK_LIST.map((t) => t.id);
-  for (const id of ['flip', 'roll', 'yawspin', 'powerloop', 'sideloop', 'splits', 'immelmann', 'matty', 'halfmatty', 'segflip', 'segroll', 'rewind', 'halfmatty540', 'mavvyroll', 'maverick', 'halfmavvy', 'trippy', 'ham', 'dive', 'prox', 'cradle', 'juicyflick', 'snapback', 'rubik', 'cubik', 'barani']) {
+  for (const id of ['flip', 'roll', 'yawspin', 'powerloop', 'sideloop', 'splits', 'immelmann', 'matty', 'halfmatty', 'segflip', 'segroll', 'rewind', 'halfmatty540', 'mavvyroll', 'whiplash', 'maverick', 'halfmavvy', 'trippy', 'ham', 'dive', 'prox', 'cradle', 'juicyflick', 'snapback', 'rubik', 'cubik', 'barani']) {
     assert.ok(ids.includes(id), 'missing ' + id);
     assert.ok(TRICK_BY_ID[id].points > 0);
     assert.ok(TRICK_BY_ID[id].name);
@@ -502,7 +502,7 @@ test('docs/sim-tricks.md defines each trick and the confused pairs', () => {
   assert.ok(docs.includes('# QuadMath freestyle trick definitions'));
   assert.ok(docs.includes("Tyrantt's Pro Whooper"));
   assert.ok(docs.includes('prowhooper.com'));
-  for (const id of ['powerloop', 'matty', 'halfmatty', 'segflip', 'segroll', 'rewind', 'halfmatty540', 'mavvyroll', 'maverick', 'halfmavvy', 'immelmann', 'trippy', 'ham', 'sideloop', 'splits', 'juicyflick', 'snapback', 'cradle', 'rubik', 'cubik', 'barani']) {
+  for (const id of ['powerloop', 'matty', 'halfmatty', 'segflip', 'segroll', 'rewind', 'halfmatty540', 'mavvyroll', 'whiplash', 'maverick', 'halfmavvy', 'immelmann', 'trippy', 'ham', 'sideloop', 'splits', 'juicyflick', 'snapback', 'cradle', 'rubik', 'cubik', 'barani']) {
     assert.ok(docs.includes('`' + id + '`'), 'doc missing ' + id);
   }
   // Gap is no trick: no row in the table, and the passes it still tracks.

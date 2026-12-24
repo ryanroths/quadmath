@@ -123,6 +123,13 @@ export const HALF_MATTY_540 = Object.freeze({
 // up: up-Z at a pass. The owner's five (2026-12-23) rolled 353-421 degrees and
 // took 2.4-3.3 s; a bad one that dropped short and flew level back, 3.9 s.
 export const MAVVY = Object.freeze({ roll: 5.76, rollHi: 9.42, pitch: 2.62, maxS: 3.6, reach: 6, up: 0.342 });
+// The Whiplash on Acro (whipStep): flown at an object nose first (inMs), whipped
+// round it, and out backwards (outMs) right side up (up) with the nose back on
+// it. All inside winS: past it within near, level with it, sweep of its bearing
+// round it, roll and turn the same way (yaw net, yawAll from end to end), the
+// nose within eye of it at the end, dist or less away. The owner's five
+// (2026-12-23) swept 110-215 degrees, rolled 117-276 and passed 0.5-1 m off it.
+export const WHIP = Object.freeze({ winS: 1.6, inMs: 1.5, outMs: 1.5, up: 0.7, near: 1.2, sweep: 1.571, roll: 1.745, yaw: 0.611, yawAll: 1.571, eye: 0.873, dist: 4 });
 // A Segmented Flip or Roll on Acro (segTurn): one whole turn on one axis, held
 // still part way round. deg: the turn, lo to hi, begun and ended right side up,
 // never back by more than back, the other axis and the yaw each within side.
@@ -387,6 +394,7 @@ const INDOOR_IDS = Object.freeze({
 export const TRICK_LIST = Object.freeze([
   Object.freeze({ id: 'flip', name: 'Flip', tier: 'Beginner', points: 50, pointsIn: 75, type: 'Open Air' }),
   Object.freeze({ id: 'roll', name: 'Roll', tier: 'Beginner', points: 50, pointsIn: 75, type: 'Open Air' }),
+  Object.freeze({ id: 'whiplash', name: 'Whiplash', tier: 'Intermediate', points: 300, pointsIn: 325, type: 'Pole Dancing' }),
   Object.freeze({ id: 'segflip', name: 'Segmented Flip', tier: 'Beginner', points: 75, pointsIn: 100, type: 'Open Air' }),
   Object.freeze({ id: 'yawspin', name: 'Yaw Spin', tier: 'Beginner', points: 50, pointsIn: 75, type: 'Open Air' }),
   Object.freeze({ id: 'halfmatty540', name: '540 Half Matty', tier: 'Intermediate', points: 450, pointsIn: 475, type: 'Matty Flips' }),
@@ -2943,7 +2951,7 @@ const MT_CAP = 1024, MT_DT = 0.01;
 // was last upside down (halfMattyRoll), half: a Half Matty waiting for its push to end, overT: when it was last upside down (segStep). side: the passes level under a
 // box a Side Loop may have begun at (sideStep).
 function makeMatty() {
-  return { P: 0, R: 0, Y: 0, h: new Float64Array(MT_CAP * 4), hu: new Float64Array(MT_CAP), hx: new Float64Array(MT_CAP * 3), invT: -Infinity, overT: -Infinity, rewT: NaN, half: null, hN: 0, hT: -1, over: [], base: -Infinity, wait: 0, side: [], mav: [] };
+  return { P: 0, R: 0, Y: 0, h: new Float64Array(MT_CAP * 4), hu: new Float64Array(MT_CAP), hx: new Float64Array(MT_CAP * 3), ha: new Float64Array(MT_CAP), invT: -Infinity, overT: -Infinity, rewT: NaN, half: null, hN: 0, hT: -1, over: [], base: -Infinity, wait: 0, side: [], mav: [] };
 }
 const LG_PUSH = 128;
 const LG_OUT = 32;
@@ -3440,6 +3448,7 @@ function mattyStep(g, s) {
     const i = (m.hN % MT_CAP) * 4;
     m.h[i] = s.t; m.h[i + 1] = m.P; m.h[i + 2] = m.R; m.h[i + 3] = m.Y;
     m.hu[m.hN % MT_CAP] = s.uz;
+    m.ha[m.hN % MT_CAP] = (s.vx * s.fx + s.vy * s.fy) / Math.max(1e-6, Math.hypot(s.fx, s.fy));
     m.hx[(m.hN % MT_CAP) * 3] = s.x; m.hx[(m.hN % MT_CAP) * 3 + 1] = s.y; m.hx[(m.hN % MT_CAP) * 3 + 2] = s.z;
     m.hN++; m.hT = s.t;
   }
@@ -3479,7 +3488,7 @@ function mattyStep(g, s) {
 }
 
 // The loop gate's calls that know where their own turning began (v.t1).
-export const OWN_START = Object.freeze({ matty: 1, halfmatty: 1, halfmatty540: 1, sideloop: 1, segflip: 1, segroll: 1, rewind: 1, mavvyroll: 1 });
+export const OWN_START = Object.freeze({ matty: 1, halfmatty: 1, halfmatty540: 1, sideloop: 1, segflip: 1, segroll: 1, rewind: 1, mavvyroll: 1, whiplash: 1 });
 // What a Roll already paid may share with a Side Loop's roll, s.
 const SIDE_LEND_S = 0.1;
 // The Side Loop (Acro; the owner's ruling of 2026-12-23): a full roll that
@@ -3610,6 +3619,49 @@ function sideStep(g, s) {
     if (!e) { if (u.length >= L.maxBoxes) continue; u.push(e = { b }); }
     Object.assign(e, { t: s.t, R: m.R, P: m.P, z: s.z, zTop: s.z, hi: 0, lo: 0, pHi: 0, pLo: 0, up: s.uz, over: -1, back: -1, i: b, hi1: 0, px: NaN, py: NaN, qx: NaN, qy: NaN, o: [b], round: false });
   }
+}
+
+// The Whiplash (WHIP), called as the nose comes back on the object.
+function whipStep(g, s) {
+  const S = WHIP, m = g.mt, B = g.B, n = m.hN - 1, k0 = Math.max(0, m.hN - MT_CAP), lv = Math.hypot(s.fx, s.fy);
+  if (s.contact || m.hT !== s.t || s.uz < S.up || lv < 1e-6 || m.half || g.rew) return;
+  const out = (s.vx * s.fx + s.vy * s.fy) / lv;
+  if (out > -S.outMs) return;
+  const at = (k, c) => m.h[(k % MT_CAP) * 4 + c], x = (k, c) => m.hx[(k % MT_CAP) * 3 + c], from = Math.max(s.t - S.winS, m.base);
+  let a = n, y0 = m.Y, y1 = m.Y, into = -Infinity;
+  while (a > k0 && at(a - 1, 0) >= from) {
+    a--;
+    const y = at(a, 3);
+    if (y < y0) y0 = y; else if (y > y1) y1 = y;
+    into = Math.max(into, m.ha[a % MT_CAP]);
+  }
+  const roll = m.R - at(a, 2), yaw = m.Y - at(a, 3);
+  if (into < S.inMs || Math.abs(roll) < S.roll || Math.abs(yaw) < S.yaw || roll * yaw < 0 || y1 - y0 < S.yawAll) return;
+  let hit = null;
+  for (let i = 0; i < g.nA; i++) {
+    const o = i * 6, cx = (B[o] + B[o + 3]) / 2, cy = (B[o + 1] + B[o + 4]) / 2, dx = cx - s.x, dy = cy - s.y, d = Math.hypot(dx, dy);
+    if (d > S.dist || d < 1e-6 || (dx * s.fx + dy * s.fy) / (d * lv) < Math.cos(S.eye)) continue;
+    let near = Infinity, sweep = 0, p = NaN;
+    for (let k = a; k <= n; k++) {
+      const u = x(k, 0), v = x(k, 1), z = x(k, 2), b = Math.atan2(v - cy, u - cx);
+      if (z >= B[o + 2] && z <= B[o + 5]) near = Math.min(near, levelTo(B, o, u, v));
+      if (p === p) { const w = b - p; sweep += w - TAU * Math.round(w / TAU); }
+      p = b;
+    }
+    // Over it or inside its outline is not round it.
+    if (near > 0 && near <= S.near && Math.abs(sweep) >= S.sweep && (!hit || near < hit.near)) hit = { i, near, sweep };
+  }
+  if (!hit) return;
+  const D = 180 / Math.PI, o = hit.i * 6;
+  // It began where the roll did.
+  let b = a;
+  while (b < n && Math.abs(at(b + 1, 2) - at(a, 2)) < 0.17) b++;
+  if (g.pend) loopFlush(g, s);
+  loopVerdict(g, 'whiplash', Math.round(Math.abs(hit.sweep) * D) + '° round the object, ' + hit.near.toFixed(2) + ' m off it, with ' + Math.round(Math.abs(roll) * D) + '° of roll, out backwards at ' + (-out).toFixed(1) + ' m/s with the nose on it', s, {
+    tFrom: r3l(at(b, 0)), tRun: r3l(at(b, 0)), t1: r3l(at(b, 0)), obj: [hit.i], boxes: [[hit.i, ...Array.from(B.subarray(o, o + 6), r3l)]],
+    rollDeg: Math.round(roll * D), yawDeg: Math.round(yaw * D), sweepDeg: Math.round(hit.sweep * D), nearM: r3l(hit.near), backMs: r3l(-out),
+  });
+  m.base = s.t; m.invT = m.overT = -Infinity; m.over.length = 0; m.side.length = 0; m.mav.length = 0;
 }
 
 // The whole turn flown up to now on column c of the Matty's rows (1 pitch, 2 roll),
@@ -3753,7 +3805,7 @@ export function loopStep(g) {
   g.tPrev = s.t;
   loopScan(g, s);
   if (!g.acro && g.mt.hN) { mattyReset(g); g.rew = null; }
-  if (g.acro) { mattyStep(g, s); halfMattyStep(g, s); sideStep(g, s); mavvyStep(g, s); segStep(g, s); }
+  if (g.acro) { mattyStep(g, s); halfMattyStep(g, s); sideStep(g, s); mavvyStep(g, s); whipStep(g, s); segStep(g, s); }
   const spd = Math.hypot(s.vx, s.vy, s.vz);
   const vd = spd > 0.85 ? (s.vx * s.fx + s.vy * s.fy + s.vz * s.fz) / spd : NaN;
   if (s.contact) {
@@ -4671,7 +4723,7 @@ function finishLoop(d) {
   lockOut(d);
   // A Matty is called at the pass, often in the middle of the next trick's
   // start: that may begin at once.
-  if (d.lastId === 'matty' || d.lastId === 'halfmatty' || d.lastId === 'halfmatty540' || d.lastId === 'mavvyroll' || d.lastId === 'segflip' || d.lastId === 'segroll' || d.lastId === 'rewind') d.lockout = 0;
+  if (d.lastId === 'matty' || d.lastId === 'halfmatty' || d.lastId === 'halfmatty540' || d.lastId === 'mavvyroll' || d.lastId === 'whiplash' || d.lastId === 'segflip' || d.lastId === 'segroll' || d.lastId === 'rewind') d.lockout = 0;
   d.hangGot = 1;
   d.hangT = 0;
   d.diveOn = 0;
