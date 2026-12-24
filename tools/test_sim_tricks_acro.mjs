@@ -101,23 +101,25 @@ const stalled = (sec, roll = 0, yaw = 0) => {
   return turns([[half, 0, 500, 0], [sec, roll / sec, 40, yaw / sec], [half, 0, 500, 0]]);
 };
 
-test('the stall\'s cap: upside down 1.2 s at the most, creeping over or stopped dead; past it a flip pays nothing', () => {
+test('the stall\'s cap: a flip creeping over is upside down 1.2 s at the most; one stopped dead 0.36 s or more is a Segmented Flip, which has no cap', () => {
   assert.equal(SLOW_FLIP.invMaxS, 1.2);
   // 90 to 270 degrees is upside down: the stall, and 0.2-0.4 s around it.
   assert.deepEqual(fly(stalled(0.8)).ids, ['front flip'], 'creeping, upside down about 1.1 s');
   assert.deepEqual(fly(stalled(1.1)).ids, [], 'about 1.4 s: half a flip, a flight upside down, the other half');
   const stop = (sec, sg = 1) => fly(turns([[0.36, 0, sg * 500, 0], [sec, 0, 0, 0], [0.36, 0, sg * 500, 0]]));
-  for (const sec of [0.2, 0.4, 0.5, 0.6, 0.75]) {
+  for (const sec of [0.2, 0.3]) {
     assert.deepEqual(stop(sec).ids, ['front flip'], 'stopped ' + sec + ' s');
     assert.deepEqual(stop(sec, -1).ids, ['back flip'], 'stopped ' + sec + ' s');
   }
-  for (const sec of [0.9, 1, 1.5, 2.5]) assert.deepEqual(stop(sec).ids, [], 'stopped ' + sec + ' s: neither half pays');
+  for (const sec of [0.4, 0.6, 0.9, 1.5, 2.5]) for (const sg of [1, -1]) assert.deepEqual(stop(sec, sg).ids, ['segflip'], 'stopped ' + sec + ' s');
+  assert.deepEqual(fly(turns([[0.36, 0, 500, 0], [0.6, 0, 0, 0], [0.36, 0, 500, 0]]), { acro: 0 }).ids, [], 'Angle has none');
 });
 
-test('a flip stopped anywhere on the way round is one Flip', () => {
+test('a flip stopped anywhere on the way round is one Flip, or one Segmented Flip if held upside down', () => {
   for (const at of [60, 80, 90, 100, 120, 180, 240, 270, 290]) for (const sec of [0.1, 0.2, 0.4]) {
     const r = fly(turns([[at / 400, 0, 400, 0], [sec, 0, 0, 0], [(360 - at) / 400, 0, 400, 0]]));
-    assert.deepEqual(r.ids, ['front flip'], at + ' degrees, ' + sec + ' s');
+    const held = sec === 0.4 && at > 90 && at < 270;
+    assert.deepEqual(r.ids, [held ? 'segflip' : 'front flip'], at + ' degrees, ' + sec + ' s');
   }
   assert.deepEqual(fly(turns([[0.225, 0, 400, 0], [0.2, 0, 0, 0], [0.675, 0, 400, 0]]), { acro: 0 }).ids, [], 'Angle, as it was');
 });
@@ -228,14 +230,16 @@ test('the owner\'s Mattys of the second flights: over an object and back under i
   assert.deepEqual(at('matty-three'), ['matty 36.9', 'matty 39.8', 'matty 42.5'], 'Playground, three in a row with no pause: three');
   assert.deepEqual(at('matty-slide-2'), ['matty 49.8']);
   // Leaves backwards at 3 m/s, over the slide all the way: never under it.
-  assert.deepEqual(at('front-over-slide'), ['front flip 56.4']);
-  assert.deepEqual(at('front-stalled-open'), ['front flip 19.3'], 'Bando, stalled over nothing');
+  // Held 0.3 s past it, so it waits to see if it goes back past it; the clip ends there.
+  const over = fly(samples('front-over-slide'));
+  assert.deepEqual([over.ids, takeWaiting(over.d), over.d.lastDir], [[], 'flip', 1]);
+  assert.deepEqual(at('front-stalled-open'), ['segflip 19.5'], 'Bando, stalled over nothing');
 });
 
 test('the owner\'s Matty of the third flights, tilted 60.07 degrees as it passed under: named there, and what never got under is not', () => {
   const at = (n, o) => fly(samples(n), o).calls.map((c) => c.id + ' ' + c.t.toFixed(1));
   assert.deepEqual(at('matty-tilted'), ['matty 37.8'], 'Playground, the parasol: was a Front Flip at 40.0');
-  assert.deepEqual(at('front-short-of-rim'), ['front flip 32.9'], 'Playground, slowly back, 0.86 m short of the rim');
+  assert.deepEqual(at('front-short-of-rim'), ['segflip 32.9'], 'Playground, slowly back, 0.86 m short of the rim');
   assert.ok(!at('matty-into-rail').some((c) => /matty/.test(c)), 'Playground, into the bridge\'s rail 4 cm short of it');
   assert.ok(!at('matty-into-wall').some((c) => /matty/.test(c)), 'Bando, into the wall under the floor\'s edge');
 });
@@ -627,7 +631,7 @@ test('a slow back flip flown straight into a Matty is paid, and the Matty too', 
   assert.deepEqual(at('matty-slow-drift'), ['back flip 11.2', 'matty 12.0'], 'Depot 8.0 s');
   assert.deepEqual(at('matty-bars'), ['back flip 17.9', 'matty 17.9'], 'Playground 14.0 s');
   const { calls } = fly(samples('front-late-then-roll'));
-  assert.deepEqual(calls.map((c) => c.id), ['front flip', 'roll'], 'Playground 8.0 and 11.0 s: a stalled Front Flip that levelled out late, then a Roll');
+  assert.deepEqual(calls.map((c) => c.id), ['segflip', 'roll'], 'Playground 8.0 and 11.0 s: a stalled Front Flip that levelled out late, then a Roll');
 });
 
 // Every clip, and runs of turns, pauses, close passes, touches, crashes and
@@ -846,7 +850,7 @@ test('a loop Roll takes nothing from what is round it: a Side Loop just over 300
 });
 
 test('the Half Matty of the owner\'s correction: half a roll, half a flip forwards, out backwards under an object', () => {
-  for (const [n, at] of [[1, 5.05], [2, 30.52], [3, 45.07], [4, 53.86]]) {
+  for (const [n, at] of [[1, 5.03], [2, 30.51], [3, 45.07], [4, 53.86]]) {
     const { calls } = fly(samples('half-matty-' + n));
     assert.deepEqual(calls.filter((c) => c.id === 'halfmatty').map((c) => c.t), [at], 'Depot, attempt ' + n);
     assert.ok(!fly(samples('half-matty-' + n), { acro: 0 }).ids.includes('halfmatty'), 'Angle, attempt ' + n);
@@ -950,4 +954,73 @@ test('Angle flown on a core with no Angle line keeps Angle\'s rules and points (
   assert.equal(Math.round(tr._award('yawspin', { dt: 1 })), 75);
   tr.setAngleMode(false);
   assert.equal(Math.round(tr._award('roll', { dt: 4 })), 50);
+});
+
+// Under a wide deck: half a roll, half a flip forwards, out backwards.
+const DECK = { x: 0, z: 3, cols: [slab(-20, -3, 3.9, 20, 3, 4.1)] };
+const HALF_MATTY_WAY = [[0.4, 450, 0, 0, 1, 0], [0.1, 0, 0, 0, 1, 0], [0.4, 0, 500, 0, 1, 0]];
+
+test('a Half Matty and the trick flown straight into or out of it are both paid', () => {
+  for (const rate of [500, 700, 900]) for (const gap of [0, 0.03, 0.1]) {
+    assert.deepEqual(scripted([[0.4, 0, 0, 0, 1, 0], ...HALF_MATTY_WAY, [gap, 0, 0, 0, 1, 0], [380 / rate, 0, 0, rate, 1, 0]], DECK), ['halfmatty', 'yawspin'], rate + ' deg/s after ' + gap + ' s');
+  }
+  for (const gap of [0.152, 0.156, 0.16, 0.164, 0.168, 0.2]) {
+    assert.deepEqual(scripted([[0.4, 0, 0, 0, 1, 0], [0.6, 600, 0, 0, 1, 0], [gap, 0, 0, 0, 1, 0], ...HALF_MATTY_WAY], DECK), ['roll', 'halfmatty'], gap + ' s after a Roll');
+  }
+});
+
+test('a Half Matty back under its object before the run\'s time is paid, though its push ends after it', () => {
+  for (const [lead, score] of [[0.95, 350], [0.9, 350], [0.55, 0]]) {
+    const S = [];
+    scripted([[60 - lead, 0, 0, 0, 0, 0], ...HALF_MATTY_WAY], { ...DECK, each: (s) => S.push({ ...s }) });
+    const tr = createTricks({ document: null, storage: null, muted: () => true, now: () => 1, runs: true });
+    tr.setActive(true, 'depot');
+    tr.setAcroFlight(true);
+    assert.ok(tr.beginRun(runBoardKey('depot', 'abc12345', 'whoop', 'acro', 1), { core: 'bf' }));
+    for (const s of S) tr.step(s, 0.004);
+    assert.equal(tr.runState(), 'done');
+    assert.equal(tr.runResult().score, score, 'begun ' + lead + ' s before the end');
+  }
+});
+
+test('a Half Matty waiting for its push to end is dropped by a switch to Angle', () => {
+  let d = null;
+  const S = [];
+  scripted([[0.4, 0, 0, 0, 1, 0], ...HALF_MATTY_WAY], { ...DECK, each: (s, t) => S.push([{ ...s }, t]) });
+  const calls = [];
+  for (const [s, t] of S) {
+    if (!d) { d = makeDetector(); resetDetector(d, s); }
+    d.acro = t > 1.2 && t < 2.2 ? 0 : 1;
+    const e = stepDetector(d, s, 0.004);
+    if (e && TRICK_BY_ID[e]) calls.push(e);
+  }
+  assert.ok(!calls.includes('halfmatty'), calls.join());
+});
+
+test('a Powerloop is told from a back flip backed out under the bar by its way across the floor', () => {
+  // Round a bar 1 m wide, 4 m up, the last quarter down to it at `up` degrees of nose.
+  const loop = (up, vx, vz) => {
+    let x = -2, z = 3;
+    const l = [], add = (t, p, a, b) => { l.push([t, 0, p, 0, a, b]); x += t * a; z += t * b; }, to = (u, w, t, p) => add(t, p, (u - x) / t, (w - z) / t);
+    add(0.4, 0, 1, 0); to(0.5, 3.1, 0.5, 0);
+    to(2, 4.1, 0.4, -225); to(0.5, 5.6, 0.4, -225); to(-0.9, 4.1, 0.4, -225);
+    to(-0.3, 3.7, 0.2, -(90 + up) / 0.2); add(0.4, 0, vx, vz); add(0.3, up / 0.3, vx, 0);
+    return scripted(l, { x: -2, z: 3, cols: [slab(0, -1, 4, 1, 1, 4.2)] });
+  };
+  for (const [up, vx, vz] of [[0, 3, -1], [30, 2, -1.5], [40, 2, -2], [45, 1.5, -2]]) assert.deepEqual(loop(up, vx, vz), ['powerloop'], 'nose ' + up + ' up, sinking ' + -vz);
+});
+
+test('a Segmented Flip: held still upside down, either way; a Stall Matty Rewind goes back past the object it came by', () => {
+  // By a post 1 m to the side, up, a flip held `hold` s, then `back` m/s.
+  const post = [slab(1.5, 0.3, 0, 1.7, 0.5, 3.5)];
+  const way = ({ hold = 0.5, dir = 1, back = -4 } = {}) => [[1, 0, 0, 0, 3, 0], [0.36, 0, dir * 500, 0, 1, 1], [hold, 0, 0, 0, 0.5, 0], [0.36, 0, dir * 500, 0, 0, -1], [1, 0, 0, 0, back, -0.5]];
+  const at = (o, cols = post) => scripted(way(o), { x: 0, z: 2, cols });
+  assert.deepEqual(at(), ['rewind']);
+  assert.deepEqual(at({ hold: 0.28 }), ['rewind'], 'held a little shorter');
+  assert.deepEqual(at({}, null), ['segflip'], 'past nothing');
+  assert.deepEqual(at({ back: 3 }), ['segflip'], 'flown on, not back');
+  assert.deepEqual(at({ dir: -1 }), ['segflip'], 'a back flip');
+  assert.deepEqual(at({ hold: 0.28 }, null), ['front'], 'held under 0.36 s: a Flip');
+  assert.deepEqual(at({ hold: 0.28, back: 3 }), ['front']);
+  assert.deepEqual(at({ hold: 0.05 }), ['front'], 'hardly held, then back past it: a Flip');
 });

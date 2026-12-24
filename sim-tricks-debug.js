@@ -27,8 +27,8 @@ import {
   RATE_START, TRICK_BY_ID, mapIsIndoor,
   GAP_SIDE_K, GAP_MIN_DEPTH_M, GAP_NEAR_M, FRAME_W_M, TRIPPY_POLE_MUL, MAV_GAP_MUL, phaseSpec,
   HIST_W, BH_W, PH_ROWS,
-  CRADLE, groupBoxes, simBoxes, cradlePostList, LOOP, SLOW_FLIP, MATTY, HALF_MATTY, SIDE_LOOP,
-} from './sim-tricks.js?v=840c4dfa8cee';
+  CRADLE, groupBoxes, simBoxes, cradlePostList, LOOP, SLOW_FLIP, MATTY, HALF_MATTY, OWN_START, REWIND, SEG as SEGMENTED, SIDE_LOOP,
+} from './sim-tricks.js?v=9276f7e8aad4';
 
 // classifyFeat's candidate order and specificity bonus (sim-tricks.js
 // CLASS_IDS, SPEC), and the score a pick needs. Barani, Powerloop and
@@ -1274,7 +1274,7 @@ export function createTrickObserver(det, opts) {
     rec.result = v.result || null;
     rec.reason = (v.result ? v.result + ': ' : 'no loop trick: ') + (v.why || '');
     rec.gate = v;
-    rec.need = v.result === 'matty' ? MATTY : v.result === 'halfmatty' ? { ...MATTY, half: HALF_MATTY } : v.result === 'sideloop' ? { ...LOOP, side: SIDE_LOOP } : LOOP;
+    rec.need = v.result === 'matty' ? MATTY : v.result === 'halfmatty' ? { ...MATTY, half: HALF_MATTY } : v.result === 'sideloop' ? { ...LOOP, side: SIDE_LOOP } : v.result === 'segflip' || v.result === 'segroll' ? SEGMENTED : v.result === 'rewind' ? { ...SEGMENTED, ...REWIND } : LOOP;
     rec.cam = { camDeg: r3(I.camDeg), vfov: r3(I.vfov), aspect: r3(I.aspect) };
     const ta = v.tFrom - LOOP_LOG.preS, due = v.t2 + LOOP_LOG.postS;
     rec.inputs = { cols: LG_COLS, rows: lgRows(ta, due), from: r3(ta), to: r3(due) };
@@ -1767,7 +1767,7 @@ export function createTrickDebug(opts) {
     const det = tricks.detector(), g = det && det.lg;
     const fresh = lastLoop && t - lastLoop.t < 6;
     // A Matty or a Side Loop just called stays up 2 s: its way back under looks like a next loop.
-    const matty = fresh && (lastLoop.result === 'matty' || lastLoop.result === 'halfmatty' || lastLoop.result === 'sideloop') && t - lastLoop.t < 2;
+    const matty = fresh && OWN_START[lastLoop.result] && t - lastLoop.t < 2;
     let s;
     if (matty) {
       s = '<span class="ok">fired</span> ' + esc(lastLoop.reason) + '  <span class="d">' + (t - lastLoop.t).toFixed(1) + 's ago</span>';
@@ -1780,7 +1780,7 @@ export function createTrickDebug(opts) {
     } else if (fresh) {
       s = (lastLoop.result ? '<span class="ok">fired</span> ' : '') + esc(lastLoop.reason) + '  <span class="d">' + (t - lastLoop.t).toFixed(1) + 's ago</span>';
     } else {
-      s = '<span class="d">under an object, over it, back under it (≤' + LOOP.maxS + ' s): Barani upside down with 120-225° of yaw, Powerloop upside down, Maverick upright with a fast push at the top' + (det && det.acro ? ', Matty a front flip over it, back under it backwards, Half Matty half a roll and half a flip forwards, out backwards under it, Side Loop a full roll round it' : '') + '</span>';
+      s = '<span class="d">under an object, over it, back under it (≤' + LOOP.maxS + ' s): Barani upside down with 120-225° of yaw, Powerloop upside down, Maverick upright with a fast push at the top' + (det && det.acro ? ', Matty a front flip over it, back under it backwards, Half Matty half a roll and half a flip forwards, out backwards under it, Side Loop a full roll round it; anywhere, Segmented Flip a flip held still upside down (≥' + SEGMENTED.holdS + ' s), Stall Matty Rewind one held past an object, then back past it backwards' : '') + '</span>';
     }
     const ok = fresh && !!lastLoop.result;
     return '<span class="' + (ok ? 'ok' : 'no') + '">' + (ok ? '✓' : '✗') + ' ' + pad('Barani/Loop/Mav', 18) + pad('—', 5) + '</span> ' + s;

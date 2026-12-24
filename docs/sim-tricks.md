@@ -56,6 +56,8 @@ Angle, as before.
 | `matty` | Matty Flip | Novice | 200 | 200 | Phase matcher, as the owner flies it: **250–400° of forward pitch over an object** (the object below at or before the top), **climbed into**: the top ≥1 m above the altitude **1.0 s before the maneuver began**, and no lower at the start than then (a climb made inside the flip after a descent does not count). Flown **against the nose** half the time or more (or of the inverted part), ending **upright**. **On Acro** another rule stands in its place: a **front flip over an object, then back under that same object flying backwards**, however slowly, inside **3 s** (below). |
 | `juicyflick` | Juicy Flick | Novice | 200 | 225 | Open-air: pitch **forward** with throttle to inverted, then a prompt **180° roll**. Travel stays forward. |
 | `snapback` | Snapback | Novice | 200 | 225 | Pitch **back** to inverted (half-loop style), then a prompt **180° roll**. Not a completed Powerloop. |
+| `segflip` | Segmented Flip | Beginner | 75 | 100 | **Acro only.** One whole flip, either way, held still upside down part way round (`SEG`): 0.36 s or more under 90°/s, 0.1 s of it under 30°/s, 45° or more of the flip before it and after it, upright at both ends. |
+| `rewind` | Stall Matty Rewind | Intermediate | 350 | 375 | **Acro only.** Fly past an object, a front flip held still upside down beyond it, then back past the same object backwards (`REWIND`). |
 | `halfmatty` | Half Matty | Intermediate | 350 | 350 | Phase matcher: a Matty's **first 180 ± 45°** of forward pitch, climbing **≥1 m over the object**, ending **inverted** (nose down behind it). **Angle only.** On Acro it is half a roll, half a flip **forwards** and out **backwards** under an object (`halfMattyStep`). |
 | `halfmavvy` | Half Mavvy | Intermediate | 400 | 400 | Phase matcher, as the owner flies it: **forward pitch, a roll of 180 ± 45° between its halves, forward pitch on to upright**: **330–450° of forward pitch net**, a **climb ≥3 m**, the segment **≥2 s**, ending **upright**, **through an object**: under one (an object above, within 2.3 m) for **≥25 %** of the maneuver, and flown **against the nose ≥30 %** of the time after the roll. The pull-up before it may turn 120° back; the pitch may run on through the roll. Without the object it is a Barani. Scores above Maverick, Matty and Barani. |
 | `cubik` | Cubik's Rube | Intermediate | 350 | 450 | 180° roll → 360° flip → 180° roll, same roll direction. Open air. |
@@ -206,6 +208,18 @@ its segment as that: it never also scores as Matty.
   as the half roll, and with nothing overhead it is not one. Going upside down
   over an object and rolling or pitching back out is not one either: it pays
   what its parts pay (a Juicy Flick, or nothing).
+
+### Segmented Flip vs Flip vs Stall Matty Rewind (Acro)
+
+- The stop makes it: a flip slowed but never held still is a Flip, and a slow
+  Flip's 1.2 s cap upside down does not hold for a Segmented Flip.
+- A front flip held still **past an object** (within 0.6 m of it on the way in)
+  waits up to 2.5 s: back past that object backwards, within 1 m and at 1.5 m/s
+  or more, it is a Stall Matty Rewind, called there. If not, it is a Segmented
+  Flip, or a Flip if it was held under 0.36 s.
+- A touch right side up does not end the wait (one of the owner's five slid back
+  under along the floor); one upside down does.
+- A Matty flown over the object and back under it stays a Matty.
 
 ### Maverick Loop vs Powerloop
 
@@ -798,7 +812,7 @@ Actual/KISS curves from `sim-rates.js`).
   variants need camera-on-object features we do not have.
 - **Wall Tap / Wall Ride / Ceiling Tap / Perch / Slide / Face Punch** — need
   a judged tap, land, or the pilot's face.
-- **Double Flip / Double Roll / Segmented Flip** — 720° or a 0.5 s stall
+- **Double Flip / Double Roll / Segmented Roll** — 720° or a stall
   mid-trick; our window would split or merge unpredictably.
 - **KWAD objectives, custom building-blocks** — event / calculator, not live
   detection.

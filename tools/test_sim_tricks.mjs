@@ -1123,7 +1123,7 @@ test('upside down over an object, then rolled or pitched back out: no Half Matty
     }
     if (hold < 0.4) assert.deepEqual(run('right'), ['juicyflick'], hold + ' s');
     if (hold < 0.5) {
-      assert.deepEqual(run('on'), ['flip'], 'pitched on after ' + hold + ' s, never back under');
+      assert.deepEqual(run('on'), [hold < 0.35 ? 'flip' : 'segflip'], 'pitched on after ' + hold + ' s, never back under');
       assert.deepEqual(run('right', { pre: ON_ANGLE }), ['juicyflick'], 'Angle as before');
     }
   }

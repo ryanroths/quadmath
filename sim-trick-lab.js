@@ -11,7 +11,7 @@
 // run best, medal or board.
 // tools/replay_trick_lab.mjs flies the file through the detector.
 import { COLS, packF32, writeRow } from './sim-trick-log.js?v=01061e25f3e6';
-import { TRICK_LIST } from './sim-tricks.js?v=840c4dfa8cee';
+import { TRICK_LIST } from './sim-tricks.js?v=9276f7e8aad4';
 
 export const LAB_KIND = 'quadmath-trick-lab';
 export const LAB_V = 1;
@@ -21,13 +21,13 @@ const N = COLS.length;
 const CAP = 5000;       // samples in REP_S, at 4 ms
 const MIN = 125;        // half a second: less is a stray press
 
-// Tricks with no detector yet, by the name their detector will call them. Names
+// The tricks flown in here first, by the name their detector calls them. Names
 // and our own words only: the source's definitions are not ours to publish, so
 // they live in an untracked file on the pilot's computer (DEFS_FILE).
 export const NEW_TRICKS = Object.freeze([
   'Segmented Flip',     // a flip held still part way round
   'Segmented Roll',     // a roll held still part way round
-  'Stall Matty Rewind', // a front flip held still above an object, out backwards under it
+  'Stall Matty Rewind', // a front flip held still past an object, then back past it backwards
   'Mavvy Roll',         // a Maverick Loop with a full roll at its top
   '540 Half Matty',     // one and a half rolls, then out backwards as from a Matty
   'Whiplash',           // a turn back at an object, rolling and pitching to level, eyes on it

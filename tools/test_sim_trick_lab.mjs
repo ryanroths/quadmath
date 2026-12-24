@@ -188,3 +188,17 @@ test('the page fetches it only with ?tricklab=1, on Acro and the bf core', () =>
   assert.match(src, /core\.kind!=='bf'\?[^:]*:threeD\|\|fsMode\(\)!=='acro'\|\|camMode\(\)==='horizon'\?'ACRO ONLY'/);
   assert.match(read('scripts/ci/stamp_asset_cache.py'), /"sim-trick-lab\.js",/);
 });
+
+// The owner's thirty good reps of 2026-12-23, five a trick (the last 7 s of
+// each). A trick with its detector is called on its own five, by its name
+// alone, and on nobody else's.
+const REPS = JSON.parse(gunzipSync(readFileSync(new URL('./fixtures/tricklab-20261223.reps.json.gz', import.meta.url))).toString()).clips;
+const BUILT = ['Segmented Flip', 'Stall Matty Rewind'];
+test('each built trick is called on its five good reps, and on no other trick\'s', () => {
+  assert.equal(REPS.length, 30);
+  for (const c of REPS) {
+    const calls = callsOf(c, { colliders: c.boxes.map((b) => ({ min: xyz(b[0], b[1], b[2]), max: xyz(b[3], b[4], b[5]) })), gaps: null });
+    if (BUILT.includes(c.trick)) assert.deepEqual(calls, [c.trick], c.name);
+    else for (const t of BUILT) assert.ok(!calls.includes(t), c.name + ': ' + calls.join(' + '));
+  }
+});
