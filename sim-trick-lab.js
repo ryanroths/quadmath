@@ -11,7 +11,7 @@
 // run best, medal or board.
 // tools/replay_trick_lab.mjs flies the file through the detector.
 import { COLS, packF32, writeRow } from './sim-trick-log.js?v=89e784f6cb1e';
-import { TRICK_LIST } from './sim-tricks.js?v=920327eb99f9';
+import { ACRO_TRICKS } from './sim-tricks.js?v=b617dce45bbe';
 
 export const LAB_KIND = 'quadmath-trick-lab';
 export const LAB_V = 1;
@@ -36,6 +36,14 @@ export const NEW_TRICKS = Object.freeze([
   'Open Trippy',       // a Trippy Spin round no object
   'Knife Edge',        // rolled on its side through a narrow gap, and back
   'Inverted Uh-uh',    // yaw one way, the other and back, upside down
+  // Awaiting reps: no detector yet.
+  'Matty Twister',      // a whole roll straight into a Matty Flip, over and back under one object
+  'Forani',             // a Juicy Flick, half a yaw spin upside down, then a Matty's way out
+  'Anti Matty',         // a Matty with a back flip in place of the front one
+  'Power Matty',        // a Matty with one more front flip first
+  'Jump Rope',          // up one side of an object and down the other, side on to it
+  'Double Dutch',       // a Jump Rope with a whole roll at its top
+  'Eject Roll',         // up in front of an object, nose down at the top, a whole roll in the dive
 ]);
 // The pilot's own words for these, shown where DEFS_FILE has none.
 const INVERT = 'if you are just inverted over an object you roll or flip back.';
@@ -49,7 +57,7 @@ export const PILOT_WORDS = Object.freeze({
 // Every trick to pick from: the new ones, then the detector's.
 export const LAB_TRICKS = Object.freeze([...new Set([
   ...NEW_TRICKS,
-  ...TRICK_LIST.flatMap((t) => (t.id === 'flip' ? ['Front Flip', 'Back Flip'] : [t.name])),
+  ...ACRO_TRICKS.flatMap((t) => (t.id === 'flip' ? ['Front Flip', 'Back Flip'] : [t.name])),
 ])]);
 // { trick name: definition }, gitignored. Without it only the names and
 // PILOT_WORDS show.

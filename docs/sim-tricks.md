@@ -9,7 +9,7 @@ file is not their text, and we do not vendor their JSON.
 The detector does **not** run independent overlapping triggers. It segments a
 rotation into one maneuver, then classifies it as **exactly one** label (most
 specific wins). Atomic Flip / Roll / Yaw Spin only score when the maneuver is
-not a bigger named trick. Spatial tricks (Dive, Proximity) only score when
+not a bigger named trick. Spatial tricks (Proximity, and Angle's Dive) only score when
 no rotation segment is open. The Cradle is the exception: a **path event**,
 two passes round a post, called at the second pass whatever the rotation is
 doing (an open segment closes there as the Cradle; see "The Cradle" below).
@@ -49,7 +49,7 @@ Angle, as before.
 | `splits` | Split-S | Beginner | 100 | 100 | Phase matcher: a **roll of 103–258°**, then a **back pitch of 69–258°** (pull), the path dropping ≥0.35 m, flying with the nose. The old terms' tolerances, so it fires where it did. |
 | `immelmann` | Immelmann | Beginner | 100 (Acro 250) | 100 (Acro 275) | Phase matcher, the Split-S's mirror: **back pitch 180 ± 45° climbing ≥1 m**, then a **roll of 180 ± 45°**, ending **upright**, the **heading reversed** (180 ± 45°), **out higher** than in. On Acro a climb of **0.5 m** is enough: a weak Immelmann is one, not a Snapback. On Acro a roll of **105-135°** that still ends upright makes a weak one too (`IMMEL_WEAK_ROLL`), which pays as a sloppy trick does, ×0.65 (162 / 179; proposed, not ruled yet). |
 | `cradle` | Cradle | Beginner | 150 | 150 | As the owner flies it (2026-11-20): **past a post flying forward** with it on one side (**≤2 m** out), the **nose up ≥25°**, **never over the top** and **not turning round** (**≤55°** about the vertical), then **back past it travelling backwards, against the nose** (**≥115°** off it, **≥1.5 m/s**, not upside down) **on the other side** (**≤3 m** out), within **2.5 s**, both passes beside the post (within its height). Called at the second pass, no wait. A post: a pole, column, tree or post (**≤0.5 m** across, near square, **≥1 m** tall, standing), or a chair or table leg (**≥0.31 m**, on the floor, slender); never a wall, floor or ceiling. A touch (of the post or anything), a crash, a disarm or a respawn between the passes voids it. Both passes round a post make a Cradle however high the nose comes (short of over the top); the Maverick is the open-air move. See "The Cradle" below. |
-| `dive` | Building Dive | Beginner | 100 | 100 | Climb or start high, cut, nose down, fast altitude dump, level near the ground. |
+| `dive` | Building Dive | Beginner | 100 | 100 | **Angle only** (its DIVE). Off Acro since 2026-12-24, and off the picker and the menu's list. Climb or start high, cut, nose down, fast altitude dump, level near the ground. |
 | `prox` | Proximity | Beginner | 150 | 150 | Wall near-miss at speed. Sim-only spatial; TPW Wall Ride/Tap need a knife-edge roll or tap we do not require. |
 | `powerloop` | Powerloop | Novice | 200 | 200 | **The loop gate** (below): **under an object**, over **the same object**, **upside down** at the top (up-Z ≤ −0.5), and **back under it**, inside **4 s**, with **≥270° of back pitch**, the roll **≤97°** net and **under 90°** of yaw made upside down. The object must be **inside the loop**: a box 2 m to the side, a crate passed over but never under, or open air, is no Powerloop (a loop that fast is a Flip). A loop on round the same object adds a loop: the call waits 1.6 s for the next climb over it, then scores them all at once (**≥2 loops: Double Powerloop**, each loop the Powerloop's points). A touch voids the loop flying. |
 | `sideloop` | Side Loop | Novice | 200 | 225 | 90° **yaw** under the object, then a **roll-driven** vertical loop (roll + some yaw) over inverted, cut, reapply, level under. Carves a loop **sideways**, not a pitch Powerloop. On Acro it is called by the loop gate, round an object (below). Indoor 225 = TPW Under/Over. |
@@ -782,7 +782,8 @@ older rule named in each):
   height) ends or bumps a maneuver. A hit on the floor or a box in the middle
   of one ends it, however short, and nothing before the hit joins what comes
   after. The spin the hit sets off is no trick: none begins until the quad has
-  steadied (0.16 s, 0.42 s upside down).
+  steadied (0.16 s, 0.42 s upside down). Right side up, a turn under 120° a
+  second is steady, and so is sitting still on something.
   Passing within 0.08 m of something does not (Angle: it does). The js core
   reports no touches, so there the 0.08 m still counts.
 - **A tree is one object** (`treesOf`): a trunk with three or more thin limbs

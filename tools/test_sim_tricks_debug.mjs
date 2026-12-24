@@ -312,6 +312,7 @@ function qAxis(x, y, z, ang) {
 function run(phases, opts) {
   const o = opts || {};
   const d = makeDetector();
+  if (o.angle) d.acro = 0;
   const recs = [];
   const evs = [];
   let t = 0;
@@ -381,8 +382,11 @@ test('observer: a segment dropped between steps (a reset) is an abort, not a man
   assert.match(ab[0].reason, /reset/);
 });
 
-test('observer: a dive the detector arms and fires is a dive record with its gates', () => {
-  const { recs, evs } = run([{ t: 0.3 }, { t: 1.2, v: [5, 0, -8] }, { t: 0.6, v: [3, 0, 0] }], { pos: { x: 0, y: 0, z: 14 } });
+test('observer: a dive the detector arms and fires on Angle is a dive record with its gates; on Acro there is none', () => {
+  const way = [{ t: 0.3 }, { t: 1.2, v: [5, 0, -8] }, { t: 0.6, v: [3, 0, 0] }];
+  const acro = run(way, { pos: { x: 0, y: 0, z: 14 } });
+  assert.deepEqual([acro.evs, acro.recs.filter((r) => r.type === 'dive')], [[], []]);
+  const { recs, evs } = run(way, { pos: { x: 0, y: 0, z: 14 }, angle: 1 });
   assert.deepEqual(evs, ['dive']);
   const dv = recs.filter((r) => r.type === 'dive');
   assert.equal(dv.length, 1);
@@ -391,7 +395,7 @@ test('observer: a dive the detector arms and fires is a dive record with its gat
 });
 
 test('observer: a slow descent the detector never arms is a dive miss naming the gate', () => {
-  const { recs, evs } = run([{ t: 0.3 }, { t: 1.0, v: [0, 0, -5] }, { t: 0.4 }], { pos: { x: 0, y: 0, z: 12 } });
+  const { recs, evs } = run([{ t: 0.3 }, { t: 1.0, v: [0, 0, -5] }, { t: 0.4 }], { pos: { x: 0, y: 0, z: 12 }, angle: 1 });
   assert.deepEqual(evs, []);
   const dv = recs.filter((r) => r.type === 'dive');
   assert.equal(dv.length, 1);
@@ -458,7 +462,7 @@ function fakeDoc() {
   return doc;
 }
 
-test('createTrickDebug: overlay lists the eight candidates, the Cradle and loop gate lines, then the gap passes (not a trick), and the console gets one JSON line per attempt', () => {
+test('createTrickDebug: overlay lists the seven candidates of Acro (the Dive is on Angle only), the Cradle and loop gate lines, then the gap passes (not a trick), and the console gets one JSON line per attempt', () => {
   const doc = fakeDoc();
   const lines = [];
   const con = { info: (s) => lines.push(s), warn: () => {} };
@@ -498,6 +502,7 @@ test('createTrickDebug: overlay lists the eight candidates, the Cradle and loop 
   assert.equal(dbg.logText().split('\n').length, json.length, 'one line per attempt');
   assert.deepEqual(dbg.logText().split('\n').map((l) => JSON.parse(l).seq), json.map((r) => r.seq));
   for (const id of FOCUS) {
+    if (id === 'dive') { assert.ok(!el.innerHTML.includes('Dive'), 'no Dive on Acro'); continue; }
     const name = { flip: 'Flip', roll: 'Roll', splits: 'Split-S', matty: 'Matty Flip', trippy: 'Trippy Spin', juicyflick: 'Juicy Flick', ham: 'Inverted yaw spin', dive: 'Dive' }[id];
     assert.ok(el.innerHTML.includes(name), 'overlay lists ' + name);
   }

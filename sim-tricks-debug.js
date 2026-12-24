@@ -28,7 +28,7 @@ import {
   GAP_SIDE_K, GAP_MIN_DEPTH_M, GAP_NEAR_M, FRAME_W_M, TRIPPY_POLE_MUL, MAV_GAP_MUL, phaseSpec,
   HIST_W, BH_W, PH_ROWS,
   CRADLE, groupBoxes, simBoxes, cradlePostList, LOOP, SLOW_FLIP, MATTY, HALF_MATTY, HALF_MATTY_540, MAVVY, OWN_START, REWIND, SEG as SEGMENTED, SIDE_LOOP, WHIP, INVERT, UHUH, KNIFE,
-} from './sim-tricks.js?v=920327eb99f9';
+} from './sim-tricks.js?v=b617dce45bbe';
 
 // classifyFeat's candidate order and specificity bonus (sim-tricks.js
 // CLASS_IDS, SPEC), and the score a pick needs. Barani, Powerloop and
@@ -530,7 +530,7 @@ export function explainFeat(f, lp) {
       { feature: 'v.pathY', value: r3(v.pathY), op: '<', need: DIVE_FALLBACK.pathY, ok: v.pathY < DIVE_FALLBACK.pathY },
     ];
     pick.fallback = fb;
-    if (fb.every((x) => x.ok)) finalId = 'dive';
+    if (!f.cube && fb.every((x) => x.ok)) finalId = 'dive';
   } else {
     let id = bestId;
     for (let i = 0; i < OVERRIDES.length; i++) {
@@ -735,7 +735,7 @@ export function createTrickObserver(det, opts) {
     rec.pick = ex.pick;
     rec.candidates = ex.candidates.map((c) => ({ id: c.id, total: c.total, score: c.score, verdict: c.verdict, reason: c.reason, gates: c.gates }));
     const fb = diveFallbackRow(ex);
-    if (fb) rec.candidates.push({ id: 'dive', fallback: true, verdict: fb.verdict, reason: fb.reason });
+    if (fb && !det.acro) rec.candidates.push({ id: 'dive', fallback: true, verdict: fb.verdict, reason: fb.reason });
     if (ex.pre.short) rec.reason = 'too short to classify (n < 4 or dur < 0.12 s)';
     else if (ex.pre.tiny) rec.reason = 'too small: every axis under ~97° turned and ~92° of path, inverted < 35 %';
     else if (!ex.id) rec.reason = 'no candidate reached ' + PICK_MIN + ' (top ' + (ex.pick.topId || '—') + ' ' + ex.pick.top + ')';
@@ -1447,7 +1447,8 @@ export function createTrickObserver(det, opts) {
     // Descents past the detector's diving vz that never armed a dive (not
     // the rest of a descent whose dive was just recorded).
     if (sameDescent && (vz > DIVE.vzCancel || contact)) sameDescent = false;
-    if (!watch && !dive && !sameDescent && !det.diveOn && armed && vz < SEG.divingVz) {
+    if (det.acro) watch = null;
+    else if (!watch && !dive && !sameDescent && !det.diveOn && armed && vz < SEG.divingVz) {
       watch = { t0: t, alt0: alt, altMax: alt, altMin: alt, peakSpeed: speed, minVz: vz, steps: 0, live: 0, cool: 0, both: 0, vzOk: 0, spdOk: 0, altOk: 0 };
     }
     if (watch) {
@@ -1845,7 +1846,7 @@ export function createTrickDebug(opts) {
     const ex = lastEx ? lastEx.ex : null;
     L.push('<span class="d">' + '─'.repeat(6) + (ex ? ' candidates for #' + lastEx.rec.seq + ' ' : ' candidates ') + '─'.repeat(30) + '</span>');
     for (const id of FOCUS) {
-      if (id === 'dive') { L.push(diveLine(t)); continue; }
+      if (id === 'dive') { if (!obs.detector.acro) L.push(diveLine(t)); continue; }
       const c = ex && ex.candidates.find((x) => x.id === id);
       if (c) L.push(candidateLine(c));
       else L.push('<span class="no">· ' + esc(pad(nameOf(id).replace(' (Ham)', ''), 18)) + pad('—', 5) + '</span> <span class="d">no classified maneuver yet</span>');

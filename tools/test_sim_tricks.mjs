@@ -383,9 +383,9 @@ const LIBRARY = [
   { id: 'cubik', name: 'ck-std', phases: [{ t: 0.28, roll: 11, pitch: 0, thr: 0.5 }, { t: 0.85, roll: 0, pitch: 8.4, thr: 0.48 }, { t: 0.28, roll: 11, pitch: 0, thr: 0.5 }, { t: 0.4, pitch: 0, roll: 0, thr: 0.45 }], opts: { z0: 6, vx: 2.5, maxT: 2.4 } },
   { id: 'cubik', name: 'ck-fast', phases: [{ t: 0.24, roll: 12, pitch: 0, thr: 0.52 }, { t: 0.75, roll: 0, pitch: 9.2, thr: 0.5 }, { t: 0.24, roll: 12, pitch: 0, thr: 0.5 }, { t: 0.35, pitch: 0, roll: 0, thr: 0.45 }], opts: { z0: 6.2, vx: 2.8, maxT: 2.2 } },
   { id: 'cubik', name: 'ck-slow', phases: [{ t: 0.34, roll: 9.5, pitch: 0, thr: 0.48 }, { t: 1.0, roll: 0, pitch: 7.2, thr: 0.46 }, { t: 0.34, roll: 9.5, pitch: 0, thr: 0.48 }, { t: 0.4, pitch: 0, roll: 0, thr: 0.44 }], opts: { z0: 5.8, vx: 2.2, maxT: 2.7 } },
-  { id: 'dive', name: 'dive-std', phases: [{ t: 0.85, pitch: 1.2, thr: 0.05 }], opts: { z0: 16, vx: 9, vz: -12, maxT: 1.2, clearance: 10, allowFloor: true } },
-  { id: 'dive', name: 'dive-fast', phases: [{ t: 0.7, pitch: 1.4, thr: 0.04 }], opts: { z0: 18, vx: 8, vz: -13, maxT: 1.1, clearance: 12, allowFloor: true } },
-  { id: 'dive', name: 'dive-steep', phases: [{ t: 0.9, pitch: 1.0, thr: 0.06 }], opts: { z0: 17, vx: 10, vz: -11, maxT: 1.25, clearance: 11, allowFloor: true } },
+  { id: '', angle: 'dive', name: 'dive-std', phases: [{ t: 0.85, pitch: 1.2, thr: 0.05 }], opts: { z0: 16, vx: 9, vz: -12, maxT: 1.2, clearance: 10, allowFloor: true } },
+  { id: '', angle: 'dive', name: 'dive-fast', phases: [{ t: 0.7, pitch: 1.4, thr: 0.04 }], opts: { z0: 18, vx: 8, vz: -13, maxT: 1.1, clearance: 12, allowFloor: true } },
+  { id: '', angle: 'dive', name: 'dive-steep', phases: [{ t: 0.9, pitch: 1.0, thr: 0.06 }], opts: { z0: 17, vx: 10, vz: -11, maxT: 1.25, clearance: 11, allowFloor: true } },
   // Through a gap: not a trick (no label), but the detector tracks the pass
   // (pass: the start of its note) for the phase matcher and the Maverick.
   { id: null, pass: 'through test gap', name: 'gap-std', phases: [{ t: 2.3, pitch: 0, thr: 0.36 }], opts: { z0: 0.9, vx: 8, maxT: 2.3, colliders: GAP_COLS, gaps: GAP_VOLS, clearance: 0.9 } },
@@ -1096,7 +1096,7 @@ test('Ryan lock: Juicy Flick, Roll, Flip, Snapback, Matty stay one-label', () =>
   assert.equal(confuse.length, 0, 'locked tricks regressed:\n' + confuse.join('\n'));
 });
 
-test('a yaw, then a roll round nothing: a Roll on Acro, a Side Loop on Angle as before', () => {
+test('what Angle calls otherwise, as before: a yaw, then a roll round nothing (Acro: a Roll) is a Side Loop, and a dive (Acro: nothing) is one', () => {
   const angle = (d) => { d.acro = 0; };
   for (const [list, f] of [[LIBRARY, fly], [PILOT_LIBRARY, flyPilot]]) {
     for (const c of list.filter((x) => x.angle)) {
@@ -2798,8 +2798,9 @@ test('Proximity and Dive carry no sloppy or bump from the trick before them (a b
   const stale = (d) => { d.lastSloppy = 1; d.lastBump = 1; };
   for (const name of ['prox-std', 'dive-std']) {
     const c = LIBRARY.find((x) => x.name === name);
-    const r = fly(c.phases, { ...c.opts, pre: stale });
-    assert.ok(r.hits.includes(c.id), name + ': ' + r.why);
+    // The dive is Angle's.
+    const r = fly(c.phases, { ...c.opts, pre: (d) => { stale(d); if (c.angle) d.acro = 0; } });
+    assert.ok(r.hits.includes(c.angle || c.id), name + ': ' + r.why);
     assert.equal(r.sloppy, 0, name + ' sloppy');
     assert.equal(r.bump, 0, name + ' bump');
   }

@@ -8,7 +8,7 @@ import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import {
   makeDetector, resetDetector, stepDetector, createTricks, TRICK_BY_ID, SLOW_FLIP, MATTY, makeLoopGate, loopStep, loopReset, runBoardKey, slowFlip, HIST_W,
-  LOCKOUT_S, LOCKOUT_ACRO_S, HOLD_ACRO_S, takeWaiting, mergeFeat, treesOf, simBoxes,
+  LOCKOUT_S, LOCKOUT_ACRO_S, HOLD_ACRO_S, takeWaiting, mergeFeat, treesOf, simBoxes, ACRO_TRICKS, TRICK_LIST, trickPoints, trickLineupText,
 } from '../sim-tricks.js';
 import { COLS, sampleAt, unpackF32 } from '../sim-trick-log.js';
 
@@ -892,7 +892,8 @@ test('the Half Matty of the owner\'s correction: half a roll, half a flip forwar
   assert.ok(!scripted([[0.4, 0, 0, 0, 1, 0], [0.2, 0, 450, 0, 1, 0], [0.4, 450, 0, 0, 1, 0], [0.6, 0, 450, 0, 0.2, 0], [1, 0, 0, 0, 4, 0]], bar).includes('halfmatty'), 'rolled nose down');
 });
 
-test('a back flip over an object, then out backwards under it, is a Back Flip and nothing more', () => {
+// An Anti Matty (the owner's ruling of 2026-12-24), which has no detector until its reps are in.
+test('a back flip over an object, then out backwards under it, is a Back Flip and no Powerloop', () => {
   assert.deepEqual(fly(samples('back-over-roof')).ids, ['back flip'], 'Depot 32-35 s, back under the roof backwards at 4.9 m/s');
   assert.deepEqual(fly(samples('back-over-roof'), { acro: 0 }).ids, ['powerloop'], 'Angle as before');
 });
@@ -1255,6 +1256,11 @@ test('an Open Trippy held past its 10 s: a flip, a roll or a Yaw Spin the other 
     }
   }
 });
+test('a back flip with half a turn made upside down, straight out of a held spin, pays, whichever way it turned', () => {
+  for (const sec of [11, 12, 13.3]) for (const yaw of [450, -450]) {
+    assert.deepEqual(fly(circles([[sec, 0, 0, 286, 0.8], [0.4, 0, -450, 0], [0.4, 0, 0, yaw], [0.4, 0, -450, 0]])).ids, ['opentrippy', 'back flip'], sec + ' s, ' + yaw);
+  }
+});
 test('a spin that ended on Angle is over: back on Acro in the middle of a new one, the new one pays', () => {
   const S = circles([[12, 0, 0, 286, 0.8], [5, 0, 0, 0], [9, 0, 0, 286, 0.8]]);
   const d = makeDetector(), at = [];
@@ -1300,6 +1306,46 @@ test('a Trippy Spin round a pole pays once however long it is held; a new one pa
   // Slowed under 90 degrees a second: 0.3 s is the same spin, 0.7 s its end.
   assert.deepEqual(round([[4, 0, 0, 286, 0.8], [0.3, 0, 0, 60, 0.8], [4, 0, 0, 286, 0.8]]), ['trippy'], 'slowed for 0.3 s');
   assert.deepEqual(round([[4, 0, 0, 286, 0.8], [0.7, 0, 0, 60, 0.8], [4, 0, 0, 286, 0.8]]), ['trippy', 'trippy'], 'slowed for 0.7 s');
+});
+
+test('an Immelmann whose half roll hesitates is named by the whole of it; one left short is a weak one, called before what comes after', () => {
+  const pull = [[0.5, 0, 0, 0, 6, 0], [0.45, 0, -400, 0, 2, 4], [0.45, 0, 0, 0, -4, 0]], still = (t) => [t, 0, 0, 0, -4, 0], roll = (deg) => [deg / 450, 450, 0, 0, -4, 0];
+  const named = (way) => { const got = []; scripted([...pull, ...way], { seen: (d, e) => got.push(e + (d.lastSloppy ? ' weak' : '')) }); return got; };
+  assert.deepEqual(named([roll(180), still(1)]), ['immelmann']);
+  for (const [a, b] of [[120, 30], [130, 50]]) assert.deepEqual(named([roll(a), still(0.2), roll(b), still(1)]), ['immelmann'], a + ' and ' + b);
+  assert.deepEqual(named([roll(120), still(1)]), ['immelmann weak']);
+  for (const t of [0.3, 0.6]) assert.deepEqual(named([roll(120), still(t), [0.72, 0, 500, 0, -2, 0], still(1)]), ['immelmann weak', 'flip'], 'a flip ' + t + ' s after');
+  // Half a roll of 150 after a pull that climbed too little is not a weak one.
+  const low = []; scripted([[0.5, 0, 0, 0, 4, 0], [0.45, 0, -400, 0, 2, 1], [150 / 450, 450, 0, 0, -3, 1], [1, 0, 0, 0, -3, 0]], { seen: (d, e) => low.push(e) });
+  assert.deepEqual(low, ['snapback']);
+});
+
+test('after a hit the next trick counts as soon as the quad is steady: flown on in a turn, or at rest on something', () => {
+  // A 4 ms graze in a turn that goes on, then a roll.
+  const graze = (a, b) => (s, t) => { if (t >= a && t < b) s.contactFlags = 2; };
+  for (const w of [35, 60, 90]) {
+    const got = scripted([[0.5, 0, 0, 0, 2, 0], [0.5, 0, 0, 90, 2, 0], [2, 0, 0, w, 2, 0], [0.72, 500, 0, 0, 2, 0], [1, 0, 0, 0, 2, 0]], { z: 10, each: graze(0.8, 0.804) });
+    assert.equal(got.at(-1), 'roll', w + ' degrees a second');
+  }
+  // Down on a box still turning, two seconds there, and a flip straight off it.
+  const sit = (s, t) => { if (t >= 1.1 && t < 3.1) { s.contactFlags = 2; s.clearance = 0; s.throttle = 0; } };
+  assert.deepEqual(scripted([[0.5, 0, 0, 0, 2, 0], [0.3, 0, 100, 0, 2, 0], [0.3, 0, -100, 0, 1, 0], [2, 0, 0, 0, 0, 0], [0.72, 0, 500, 0, 1, 2], [1, 0, 0, 0, 2, 0]], { z: 10, each: sit }), ['front']);
+  // A hit still ends the trick under way: the rest of a flip is nothing.
+  assert.deepEqual(scripted([[0.5, 0, 0, 0, 2, 0], [0.2, 0, 500, 0, 2, 0], [0.8, 0, 500, 0, 2, 0], [1, 0, 0, 0, 2, 0]], { z: 10, each: graze(0.7, 0.704) }), []);
+  // And the tumble beside a wall is no Proximity.
+  const wall = [slab(-20, 1.3, 0, 60, 1.6, 30)];
+  assert.deepEqual(scripted([[0.5, 0, 0, 0, 9, 0], [0.3, 0, 0, 200, 9, 0, 4], [0.6, 0, 500, 0, 9, 0, -0.3], [1, 0, 500, 0, 9, 0, -5], [1.5, 0, 0, 0, 2, 0]], { z: 10, cols: wall, each: graze(0.79, 0.8) }), []);
+});
+
+test('Acro has no Building Dive: nothing for one, no points, not on the lists of tricks', () => {
+  assert.ok(!ACRO_TRICKS.some((t) => t.id === 'dive'));
+  assert.equal(ACRO_TRICKS.length, TRICK_LIST.length - 1);
+  assert.equal(trickPoints('dive', false, 1), 0);
+  assert.equal(trickPoints('dive', false, 0), 100);
+  assert.ok(!trickLineupText().includes('Dive'));
+  const way = [[0.3, 0, 0, 0, 5, 0], [1.2, 0, 0, 0, 5, -8], [0.6, 0, 0, 0, 3, 0]];
+  assert.deepEqual(scripted(way, { z: 14 }), []);
+  assert.deepEqual(scripted(way, { z: 14, acro: 0 }), ['dive']);
 });
 
 test('a hit in the middle of a trick ends it, and the spin it sets off is no trick: Bando 7.6 s and 55.0 s', () => {

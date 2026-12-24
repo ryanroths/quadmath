@@ -712,10 +712,11 @@ test('a mode switch mid-run (voidRun mode): an Angle run is voided, its waiting 
 });
 
 // A run begun in Acro scores the same after an Angle run voided by a mode
-// switch: 34902. It was 34038 (acrolens/pure.mjs) until Acro's Immelmann went
-// from 100 to 275 indoors (2026-12-23); nothing else in it moved.
+// switch: 34360. It was 34038 (acrolens/pure.mjs) until Acro's Immelmann went
+// from 100 to 275 indoors (2026-12-23), and 34902 until the Building Dive left
+// Acro and this list (2026-12-24).
 test('an Acro run scores the same also after an Angle run voided by a switch to Acro', () => {
-  const ids = ['flip', 'roll', 'yawspin', 'yawspin', 'maverick', 'splits', 'immelmann', 'dive', 'cradle', 'orbit', 'prox', 'powerloop', 'sideloop', 'matty', 'juicyflick', 'snapback', 'halfmatty', 'halfmavvy', 'ham', 'trippy', 'barani', 'flip', 'flip'];
+  const ids = ['flip', 'roll', 'yawspin', 'yawspin', 'maverick', 'splits', 'immelmann', 'cradle', 'orbit', 'prox', 'powerloop', 'sideloop', 'matty', 'juicyflick', 'snapback', 'halfmatty', 'halfmavvy', 'ham', 'trippy', 'barani', 'flip', 'flip'];
   for (const pre of [false, true]) {
     let clock = 1;
     const tr = T.createTricks({ document: null, storage: memStore(), muted: () => true, now: () => clock, runs: true, angle: ANGLE });
@@ -729,8 +730,8 @@ test('an Acro run scores the same also after an Angle run voided by a switch to 
     assert.equal(tr.beginRun(acro, { core: 'bf' }), true);
     for (const [i, id] of ids.entries()) { clock += 0.7; tr._award(id, { dt: 0.7 + (i % 3) * 0.6, pole: i % 4 === 0, obj: 1, face: 'z+0', loops: i % 5 === 0 ? 2 : 0 }); }
     tr.step(null, 60);
-    assert.equal(tr.runResult().score, 34902, pre ? 'after a voided Angle run' : 'pure');
-    assert.equal(tr.runBest(acro), 34902);
+    assert.equal(tr.runResult().score, 34360, pre ? 'after a voided Angle run' : 'pure');
+    assert.equal(tr.runBest(acro), 34360);
   }
 });
 
@@ -745,7 +746,7 @@ function award(mode, core, id, o) {
   return { tr, got, popped: tr.popText() !== before };
 }
 
-test('R1 / R4: on an Angle run (bf) every old trick but the Yaw Spin, Cradle and Dive pays 0 and is not called; Acro and a js-core Angle run keep the old rules', () => {
+test('R1 / R4: on an Angle run (bf) every old trick but the Yaw Spin, Cradle and Dive pays 0 and is not called; Acro (which has no Dive) and a js-core Angle run keep the old rules', () => {
   const want = { flip: 50, roll: 50, segflip: 75, segroll: 75, rewind: 350, halfmatty540: 450, mavvyroll: 400, whiplash: 300, flipinvert: 75, rollinvert: 75, uhuh: 325, knifeedge: 150, opentrippy: 250, yawspin: 50, maverick: 100, splits: 100, immelmann: 100, dive: 100, cradle: 150, orbit: 75, prox: 150, powerloop: 200, sideloop: 200, matty: 200, juicyflick: 200, snapback: 200, rubik: 325, halfmatty: 350, halfmavvy: 400, cubik: 350, ham: 300, trippy: 500, barani: 750 };
   assert.deepEqual(T.TRICK_LIST.map((d) => d.id).sort(), Object.keys(want).sort(), 'every trick checked');
   for (const id of Object.keys(want)) {
@@ -759,7 +760,7 @@ test('R1 / R4: on an Angle run (bf) every old trick but the Yaw Spin, Cradle and
     }
     for (const [mode, core] of [['acro', 'bf'], ['angle', 'js']]) {
       const b = award(mode, core, id);
-      assert.equal(Math.round(b.got), mode === 'acro' && id === 'immelmann' ? 250 : want[id], id + ' on ' + mode + ' ' + core);
+      assert.equal(Math.round(b.got), mode === 'acro' && id === 'immelmann' ? 250 : mode === 'acro' && id === 'dive' ? 0 : want[id], id + ' on ' + mode + ' ' + core);
       assert.equal(b.tr.popText(), T.trickName(id, 1, 1), id + ': the old pop');
     }
   }

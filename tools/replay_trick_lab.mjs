@@ -16,7 +16,7 @@ import { LAB_KIND, LAB_V } from '../sim-trick-lab.js';
 import { mapOf } from './replay_trick_log.mjs';
 
 // Called along the way to a trick, so never a wrong name for one.
-const PASSING = ['Building Dive', 'Proximity'];
+const PASSING = ['Proximity'];
 
 // The names called in a rep, in order; what still waits for its call at the
 // rep's end is called too.

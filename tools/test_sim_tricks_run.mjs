@@ -81,10 +81,6 @@ test('the medal routes score their designed 60 s totals (bronze 200, silver 500,
     ['four alternating Orbit and Cradle chains', byT([...chain(0, 'oyp', 30, 2), ...chain(15, 'cyp', 30, 2, 2)]), 1543],
     ['six alternating Proximity and Yaw Spins in one combo (House, no post)',
       [0, 1, 2, 3, 4, 5].map((k) => (k % 2 ? { e: 'yawspin', t: 10 + k * 1.9 } : { e: 'prox', t: 10 + k * 1.9, face: 'x+' + k })), 1014],
-    ['two Dive chains + Yaw Spin then Proximity (House yard)', [
-      { e: 'dive', t: 5 }, { e: 'yawspin', t: 6.9 }, { e: 'prox', t: 8.84, face: 'x+1' },
-      { e: 'dive', t: 25 }, { e: 'yawspin', t: 26.9 }, { e: 'prox', t: 28.84, face: 'x+2' },
-      { e: 'yawspin', t: 45 }, { e: 'prox', t: 46.94, face: 'x+3' }], 1136],
     ['two Cradle chains + Yaw Spin then Proximity (House, one post)', [...chain(0, 'cyp', 20, 2), ...chain(45, 'yp', 15, 1, 5)], 1231],
   ];
   for (const [name, ev, want] of routes) {
