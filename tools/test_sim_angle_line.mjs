@@ -746,7 +746,7 @@ function award(mode, core, id, o) {
 }
 
 test('R1 / R4: on an Angle run (bf) every old trick but the Yaw Spin, Cradle and Dive pays 0 and is not called; Acro and a js-core Angle run keep the old rules', () => {
-  const want = { flip: 50, roll: 50, segflip: 75, segroll: 75, rewind: 350, yawspin: 50, maverick: 100, splits: 100, immelmann: 100, dive: 100, cradle: 150, orbit: 75, prox: 150, powerloop: 200, sideloop: 200, matty: 200, juicyflick: 200, snapback: 200, rubik: 325, halfmatty: 350, halfmavvy: 400, cubik: 350, ham: 300, trippy: 500, barani: 750 };
+  const want = { flip: 50, roll: 50, segflip: 75, segroll: 75, rewind: 350, halfmatty540: 450, yawspin: 50, maverick: 100, splits: 100, immelmann: 100, dive: 100, cradle: 150, orbit: 75, prox: 150, powerloop: 200, sideloop: 200, matty: 200, juicyflick: 200, snapback: 200, rubik: 325, halfmatty: 350, halfmavvy: 400, cubik: 350, ham: 300, trippy: 500, barani: 750 };
   assert.deepEqual(T.TRICK_LIST.map((d) => d.id).sort(), Object.keys(want).sort(), 'every trick checked');
   for (const id of Object.keys(want)) {
     const a = award('angle', 'bf', id);

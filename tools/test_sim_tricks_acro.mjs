@@ -1035,3 +1035,14 @@ test('a Segmented Roll: held still upside down, either way; one round an object 
   const side = [[0.4, 0, 0, 0, 1, 0], [0.4, 225, 0, 0, 0, 2.5, 3], [0.4, 225, 0, 0, 0, 2.5, -3], [0.5, 0, 0, 0, 0, 0, -0.2], [0.4, 225, 0, 0, 0, -2.5, -3], [0.4, 225, 0, 0, 0, -3, 3]];
   assert.deepEqual(scripted(side, { x: -1, z: 3, cols: bar }), ['sideloop']);
 });
+
+test('a 540 Half Matty: a roll and a half, half a flip forwards, out backwards, over open ground', () => {
+  // The nose points back once it is over: on the way it came is backwards.
+  const way = ({ roll = 540, pitch = 180, out = 4, stop = 0.05, after = [] } = {}) => scripted([[0.5, 0, 0, 0, 3, 0], [Math.abs(roll) / 700, 700 * Math.sign(roll), 0, 0, 2, 1], [stop, 0, 0, 0, 1, 0],
+    [pitch / 500, 0, 500, 0, out / 2, -1], [0.4, 0, 0, 0, out, 0], ...after]);
+  for (const roll of [540, -540, 500, 560]) assert.deepEqual(way({ roll }), ['halfmatty540'], roll + ' degrees');
+  assert.deepEqual(way({ after: [[0.6, 0, 600, 0, 2, 0]] }), ['halfmatty540', 'front'], 'the flip after it is its own');
+  for (const roll of [360, 720, 620]) assert.ok(!way({ roll }).includes('halfmatty540'), roll + ' degrees');
+  assert.ok(!way({ out: -4 }).includes('halfmatty540'), 'never flew backwards');
+  assert.ok(!way({ roll: 180 }).includes('halfmatty540'), 'half a roll');
+});

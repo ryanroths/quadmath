@@ -108,6 +108,13 @@ export const MATTY = Object.freeze({
 export const HALF_MATTY = Object.freeze({
   rollLo: 2.356, rollHi: 3.927, lo: 2.356, hi: 4.363, cross: 0.785, side: 1.047, maxS: 4, still: 1.5, up: 0.5,
 });
+// The 540 Half Matty on Acro: the same with a roll and a half before the flip,
+// and out backwards at outMs or more in open air: no object is asked for. The
+// owner's five (2026-12-23) rolled 513-539 degrees and left at 5-7 m/s; a bad one,
+// tilted 50 degrees as it pushed, 591.
+export const HALF_MATTY_540 = Object.freeze({
+  rollLo: 8.2, rollHi: 9.95, lo: 1.745, hi: 4.363, cross: 0.785, side: 1.047, maxS: 4, still: 1.5, up: 0.5, outMs: 1.5,
+});
 // A Segmented Flip or Roll on Acro (segTurn): one whole turn on one axis, held
 // still part way round. deg: the turn, lo to hi, begun and ended right side up,
 // never back by more than back, the other axis and the yaw each within side.
@@ -374,6 +381,7 @@ export const TRICK_LIST = Object.freeze([
   Object.freeze({ id: 'roll', name: 'Roll', tier: 'Beginner', points: 50, pointsIn: 75, type: 'Open Air' }),
   Object.freeze({ id: 'segflip', name: 'Segmented Flip', tier: 'Beginner', points: 75, pointsIn: 100, type: 'Open Air' }),
   Object.freeze({ id: 'yawspin', name: 'Yaw Spin', tier: 'Beginner', points: 50, pointsIn: 75, type: 'Open Air' }),
+  Object.freeze({ id: 'halfmatty540', name: '540 Half Matty', tier: 'Intermediate', points: 450, pointsIn: 475, type: 'Matty Flips' }),
   Object.freeze({ id: 'maverick', name: 'Maverick Loop', tier: 'Beginner', points: 100, pointsIn: 100, type: 'Maverick Loops' }),
   Object.freeze({ id: 'splits', name: 'Split-S', tier: 'Beginner', points: 100, pointsIn: 100, type: "Split S'" }),
   Object.freeze({ id: 'immelmann', name: 'Immelmann', tier: 'Beginner', points: 100, pointsIn: 100, type: "Split S'" }),
@@ -3328,8 +3336,8 @@ function mattyFlip(m, o) {
 // The half roll and the half flip forwards flown up to now (HALF_MATTY):
 // { ta the roll's start, c the pitch the flip began at, roll, pitch, side }, or null.
 const SEG_SLACK_S = 0.18;
-function halfMattyRoll(m, t) {
-  const S = HALF_MATTY, H = m.h, from = Math.max(m.base, t - S.maxS), k0 = Math.max(0, m.hN - MT_CAP);
+function halfMattyRoll(m, t, S) {
+  const H = m.h, from = Math.max(m.base, t - S.maxS), k0 = Math.max(0, m.hN - MT_CAP);
   const at = (k, c) => H[(k % MT_CAP) * 4 + c], up = (k) => m.hu[k % MT_CAP];
   // Upside down last: rows i0..i1.
   let i1 = m.hN - 1;
@@ -3389,8 +3397,12 @@ function halfMattyStep(g, s) {
     const k = i * 6;
     if (s.x >= B[k] && s.x <= B[k + 3] && s.y >= B[k + 1] && s.y <= B[k + 4] && B[k + 2] > s.z && B[k + 2] - s.z <= M.reach && (b < 0 || B[k + 2] < B[b * 6 + 2])) b = i;
   }
-  const f = b >= 0 ? halfMattyRoll(m, s.t) : null;
+  const f = b >= 0 ? halfMattyRoll(m, s.t, S) : null;
   if (f) m.half = { ...f, b, t: s.t, z: s.z, back: -along, box: Array.from(B.subarray(b * 6, b * 6 + 6), r3l) };
+  else if (-along >= HALF_MATTY_540.outMs) {
+    const w = halfMattyRoll(m, s.t, HALF_MATTY_540);
+    if (w) m.half = { ...w, b: -1, t: s.t, z: s.z, back: -along, box: null };
+  }
 }
 
 // The Half Matty waiting for its push to end, called now, as of its pass.
@@ -3398,8 +3410,8 @@ function halfMattyCall(g, s) {
   const m = g.mt, h = m.half, D = 180 / Math.PI;
   m.half = null;
   if (g.pend) loopFlush(g, s);
-  loopVerdict(g, 'halfmatty', 'a roll of ' + Math.round(h.roll * D) + '° to upside down, ' + Math.round(h.pitch * D) + '° of pitch forwards, out backwards under the object at ' + h.back.toFixed(1) + ' m/s', s, {
-    tFrom: r3l(h.ta), tRun: r3l(h.ta), t1: r3l(h.ta), t2: r3l(h.t), z2: r3l(h.z), obj: [h.b], boxes: [[h.b, ...h.box]],
+  loopVerdict(g, h.b < 0 ? 'halfmatty540' : 'halfmatty', 'a roll of ' + Math.round(h.roll * D) + '° to upside down, ' + Math.round(h.pitch * D) + '° of pitch forwards, out backwards ' + (h.b < 0 ? '' : 'under the object ') + 'at ' + h.back.toFixed(1) + ' m/s', s, {
+    tFrom: r3l(h.ta), tRun: r3l(h.ta), t1: r3l(h.ta), t2: r3l(h.t), z2: r3l(h.z), obj: h.b < 0 ? [] : [h.b], boxes: h.b < 0 ? [] : [[h.b, ...h.box]],
     rollDeg: Math.round(h.roll * D), pitchDeg: Math.round(h.pitch * D), backMs: r3l(h.back), sideDeg: Math.round(h.side * D),
   });
   m.base = s.t; m.invT = -Infinity; m.over.length = 0;
@@ -3458,7 +3470,7 @@ function mattyStep(g, s) {
 }
 
 // The loop gate's calls that know where their own turning began (v.t1).
-export const OWN_START = Object.freeze({ matty: 1, halfmatty: 1, sideloop: 1, segflip: 1, segroll: 1, rewind: 1 });
+export const OWN_START = Object.freeze({ matty: 1, halfmatty: 1, halfmatty540: 1, sideloop: 1, segflip: 1, segroll: 1, rewind: 1 });
 // What a Roll already paid may share with a Side Loop's roll, s.
 const SIDE_LEND_S = 0.1;
 // The Side Loop (Acro; the owner's ruling of 2026-12-23): a full roll that
@@ -4612,7 +4624,7 @@ function finishLoop(d) {
   lockOut(d);
   // A Matty is called at the pass, often in the middle of the next trick's
   // start: that may begin at once.
-  if (d.lastId === 'matty' || d.lastId === 'halfmatty' || d.lastId === 'segflip' || d.lastId === 'segroll' || d.lastId === 'rewind') d.lockout = 0;
+  if (d.lastId === 'matty' || d.lastId === 'halfmatty' || d.lastId === 'halfmatty540' || d.lastId === 'segflip' || d.lastId === 'segroll' || d.lastId === 'rewind') d.lockout = 0;
   d.hangGot = 1;
   d.hangT = 0;
   d.diveOn = 0;

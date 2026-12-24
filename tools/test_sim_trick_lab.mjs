@@ -193,7 +193,7 @@ test('the page fetches it only with ?tricklab=1, on Acro and the bf core', () =>
 // each). A trick with its detector is called on its own five, by its name
 // alone, and on nobody else's.
 const REPS = JSON.parse(gunzipSync(readFileSync(new URL('./fixtures/tricklab-20261223.reps.json.gz', import.meta.url))).toString()).clips;
-const BUILT = ['Segmented Flip', 'Segmented Roll', 'Stall Matty Rewind'];
+const BUILT = ['Segmented Flip', 'Segmented Roll', 'Stall Matty Rewind', '540 Half Matty'];
 test('each built trick is called on its five good reps, and on no other trick\'s', () => {
   assert.equal(REPS.length, 30);
   for (const c of REPS) {
