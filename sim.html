@@ -2030,7 +2030,7 @@ import {
 import {
   TRICKS_KEY, createTricks, trickLineupText, trickName,
   MEDAL_NAMES, medalRank, nextMedal, geoHash, runBoardKey, medalKey, formatScoreFull,
-} from "./sim-tricks.js?v=32f1266efe1f";
+} from "./sim-tricks.js?v=0fd9b5890819";
 import {
   DAILY_KEY, DAILY_LINE_KEY, BOARD_KEY, SKIN_KEY, SHARE_PREFIX as QM2_PREFIX, DUEL_KIND,
   utcDateId, utcWeekId, dailyTrackFor, weeklyTrackFor, trackFromRetentionId,
@@ -14561,7 +14561,7 @@ window._tricks=tricks;
 // the file is never fetched.
 try{
   if(new URLSearchParams(location.search).get('tricks')==='debug'){
-    import('./sim-tricks-debug.js?v=a55fc661045f').then((m)=>{
+    import('./sim-tricks-debug.js?v=4fc353065405').then((m)=>{
       trickDebug=m.createTrickDebug({document,tricks,now:()=>performance.now()*0.001,info:()=>({core:cs.kind,map:currentMap,camDeg:CFG.camDeg})});
       window._trickDebug=trickDebug;
       trickDebug.paint();
@@ -14588,7 +14588,7 @@ loadTrickLog();
 // ?tricklab=1: labelled reps of one trick saved to a file (sim-trick-lab.js),
 // Acro on the bf core. Without the flag the file is never fetched.
 if(new URLSearchParams(location.search).get('tricklab')==='1'){
-  import('./sim-trick-lab.js?v=7d49d5065380').then((m)=>{
+  import('./sim-trick-lab.js?v=5edd04179540').then((m)=>{
     window._trickLab=m.createTrickLab({document,window,tricks,
       save:(parts,name)=>downloadBlob(new Blob(parts,{type:'application/json'}),name),
       ready:()=>core.kind!=='bf'?'BETAFLIGHT CORE ONLY':threeD||fsMode()!=='acro'||camMode()==='horizon'?'ACRO ONLY':replayOn||builderOn||!trickSampling()?'FREESTYLE ONLY':'',

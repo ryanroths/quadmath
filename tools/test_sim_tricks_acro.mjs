@@ -341,9 +341,18 @@ test('a Front Flip over an object waits for its Matty only while it can still be
 
 // The same kind of path as the page's samples, round a bar: corners of
 // [seconds, x, z, pitch, roll] (deg).
+// A corner of a path is turned at 2 m/s a sample at most, as no jump of the velocity is a hit there (SLAM).
+function eased() {
+  let v = null;
+  return (...to) => {
+    const k = v ? Math.min(1, 2 / (Math.hypot(...to.map((x, i) => x - v[i])) || 1)) : 1;
+    v = v ? v.map((x, i) => x + (to[i] - x) * k) : to;
+    return { vx: v[0], vy: v[1], vz: v[2], speed: Math.hypot(...v) };
+  };
+}
 function course(pts, b = [1.8, -3, 3.9, 2.2, 3, 4.2]) {
   const col = [{ min: { x: -b[4] * WS, y: b[2] * WS, z: -b[3] * WS }, max: { x: -b[1] * WS, y: b[5] * WS, z: -b[0] * WS } }];
-  const S = [], dt = 0.004;
+  const S = [], dt = 0.004, ease = eased();
   let t = 0;
   for (let k = 1; k < pts.length; k++) {
     const A = pts[k - 1], [s, ...B] = pts[k], n = Math.round(s / dt), at = (i, u) => (A[i + 1] || 0) + ((B[i] || 0) - (A[i + 1] || 0)) * u;
@@ -354,7 +363,7 @@ function course(pts, b = [1.8, -3, 3.9, 2.2, 3, 4.2]) {
       S.push({ t, dt, s: {
         qx: Math.cos(P) * Math.sin(R), qy: Math.sin(P) * Math.cos(R), qz: -Math.sin(P) * Math.sin(R), qw: Math.cos(P) * Math.cos(R),
         ox: v[3] * DEG, oy: v[2] * DEG, oz: 0, wx: 0, wy: z * WS, wz: -x * WS, alt: z,
-        vx: v[0], vy: 0, vz: v[1], speed: Math.hypot(v[0], v[1]), clearance: 1, contactFlags: 0, armed: true, throttle: 0.4, ws: WS, colliders: col, gaps: null,
+        ...ease(v[0], 0, v[1]), clearance: 1, contactFlags: 0, armed: true, throttle: 0.4, ws: WS, colliders: col, gaps: null,
       } });
     }
   }
@@ -720,6 +729,8 @@ const ANGLE_BEFORE = [
   ['wall-tumble-flip', 'matty 9.6', 0],
   ['wall-tumble-juicy', '', 0],
   ['dive-rep', 'dive 2.9, disarm 4.0, disarm 4.8, land 5.0', 50],
+  ['sudden-stop', 'juicyflick 23.1, disarm 23.8, disarm 25.3, land 25.5', 0],
+  ['half-matty-truss', '', 0],
   ['turns 0', 'yawspin 5.7, roll 6.8, roll 8.5, yawspin 14.5', 75],
   ['turns 1', 'roll 1.3, flip 2.4, ham 8.9, ham 11.7', 0],
   ['turns 2', 'flip 2.5, roll 3.8', 0],
@@ -793,7 +804,7 @@ test('Angle keeps its own Matty, by the flip alone; Acro never calls one from a 
 // [seconds, roll, pitch, yaw, forward m/s, up m/s, sideways m/s].
 function scripted(list, { x = 0, z = 3, cols = null, acro = 1, angleOf = null, each = null, seen = null } = {}) {
   let clock = 0;
-  const dt = 0.004, D = Math.PI / 180, W = 3.5, d = makeDetector(), out = [];
+  const dt = 0.004, D = Math.PI / 180, W = 3.5, d = makeDetector(), out = [], ease = eased();
   let q = [0, 0, 0, 1], y = 0, first = 1;
   const push = (e) => { if (e && TRICK_BY_ID[e] && seen) seen(d, e); if (e && TRICK_BY_ID[e]) out.push(e === 'flip' ? (d.lastDir > 0 ? 'front' : 'back') : e); };
   for (const [t, r, p, w, vx, vz, vy = 0] of [...list, [5, 0, 0, 0, 2, 0]]) {
@@ -803,8 +814,8 @@ function scripted(list, { x = 0, z = 3, cols = null, acro = 1, angleOf = null, e
       q = [q[3] * a + q[0] * e + q[1] * c - q[2] * b, q[3] * b - q[0] * c + q[1] * e + q[2] * a, q[3] * c + q[0] * b - q[1] * a + q[2] * e, q[3] * e - q[0] * a - q[1] * b - q[2] * c];
       x += vx * dt; y += vy * dt; z += vz * dt;
       const s = {
-        qx: q[0], qy: q[1], qz: q[2], qw: q[3], ox: o[0], oy: o[1], oz: o[2], wx: -y * W, wy: z * W, wz: -x * W, alt: z, vx, vy, vz,
-        speed: Math.hypot(vx, vy, vz), clearance: 3, contactFlags: 0, armed: true, throttle: 0.4, ws: W, colliders: cols, gaps: null,
+        qx: q[0], qy: q[1], qz: q[2], qw: q[3], ox: o[0], oy: o[1], oz: o[2], wx: -y * W, wy: z * W, wz: -x * W, alt: z,
+        ...ease(vx, vy, vz), clearance: 3, contactFlags: 0, armed: true, throttle: 0.4, ws: W, colliders: cols, gaps: null,
       };
       clock += dt;
       if (each) each(s, clock);
@@ -878,13 +889,24 @@ test('the Half Matty of the owner\'s correction: half a roll, half a flip forwar
   none({ roll: 360 }, bar, 'a whole roll');
   none({ pitch: -180 }, bar, 'pulled, not pushed: a Split-S');
   none({ pitch: 360 }, bar, 'a whole flip');
-  // Under a deck all the way: called when the push ends, so a whole flip and a Cube keep their names.
-  const deck = (list, z = 5.5) => scripted(list, { cols: [slab(-20, -20, z, 20, 20, z + 0.2)] });
+  // Clear air over it, 1.5 m or more: with less it is a roof's, and a slab as big as a roof is one. Nor one it was under already.
+  const under = (above, o = bar) => scripted(way(), { ...o, cols: [...o.cols, slab(-20, -20, 3.8 + above, 20, 20, 4 + above)] });
+  assert.deepEqual([under(1.6), under(1.4), under(0.3)].map((c) => c.includes('halfmatty')), [true, false, false]);
+  none({}, { ...bar, cols: [slab(1.5, -20, 3.6, 20, 20, 3.8)] }, 'under a roof');
+  none({}, { ...bar, cols: [slab(1.5, -20, 3.6, 8, 0, 3.8), slab(8, -20, 3.6, 20, 0, 3.8), slab(1.5, 0, 3.6, 20, 20, 3.8)] }, 'under a roof of three slabs');
+  none({}, { ...bar, cols: [slab(-3, -3, 3.6, 4, 3, 3.8)] }, 'under it from the start');
+  // The Depot's roof truss, 0.96 m of air over it (24.6 s): none.
+  assert.deepEqual(fly(samples('half-matty-truss')).ids, []);
+  // A crate on it is part of it: the clear air is counted from its top.
+  const crate = slab(1.5, -3, 3.8, 4, 3, 4.6);
+  assert.deepEqual([6.2, 6].map((z) => scripted(way(), { ...bar, cols: [...bar.cols, crate, slab(-20, -20, z, 20, 20, z + 0.2)] }).includes('halfmatty')), [true, false]);
+  // Under a deck, from its edge on: called when the push ends, so a whole flip and a Cube keep their names.
+  const deck = (list, z = 5.5) => scripted(list, { cols: [slab(0.6, -5, z, 15, 5, z + 0.2)] });
   assert.deepEqual(deck([[0.5, 0, 0, 0, 1, 0], [0.4, 450, 0, 0, 1, 0], [0.1, 0, 0, 0, 1, 0], [0.6, 0, 600, 0, 1, 0], [1, 0, 0, 0, 1, 0]]), ['front']);
   assert.deepEqual(deck([[0.5, 0, 0, 0, 1, 0], [0.4, 450, 0, 0, 1, 0], [0.8, 0, 450, 0, 1, 0], [0.4, 450, 0, 0, 1, 0], [1, 0, 0, 0, 1, 0]]), ['cubik']);
   assert.deepEqual(deck([[0.5, 0, 0, 0, 1, 0], [0.4, 450, 0, 0, 1, 0], [0.4, 0, 450, 0, 1, 0], [1, 0, 0, 0, 1, 0]]), ['halfmatty']);
   // A touch before the push is over: none, nor the flip it was part of (after it, the call is made).
-  const push = (deg, at) => scripted([[0.5, 0, 0, 0, 1, 0], [0.4, 450, 0, 0, 1, 0], [deg / 600, 0, 600, 0, 1, 0], [1, 0, 0, 0, 1, 0]], { cols: [slab(-20, -20, 5.5, 20, 20, 5.7)], each: (s, t) => { if (Math.abs(t - at) < 0.003) s.contactFlags = 1; } });
+  const push = (deg, at) => scripted([[0.5, 0, 0, 0, 1, 0], [0.4, 450, 0, 0, 1, 0], [deg / 600, 0, 600, 0, 1, 0], [1, 0, 0, 0, 1, 0]], { cols: [slab(0.6, -5, 5.5, 15, 5, 5.7)], each: (s, t) => { if (Math.abs(t - at) < 0.003) s.contactFlags = 1; } });
   assert.deepEqual(push(360, 0.9 + 200 / 600), []);
   assert.deepEqual(push(180, 1.6), ['halfmatty']);
   // A slow roll and a half stays none however long it then flies backwards under it.
@@ -967,7 +989,7 @@ test('Angle flown on a core with no Angle line keeps Angle\'s rules and points (
 });
 
 // Under a wide deck: half a roll, half a flip forwards, out backwards.
-const DECK = { x: 0, z: 3, cols: [slab(-20, -3, 3.9, 20, 3, 4.1)] };
+const DECK = { x: 0, z: 3, cols: [slab(0.9, -3, 3.9, 20, 3, 4.1)] };
 const HALF_MATTY_WAY = [[0.4, 450, 0, 0, 1, 0], [0.1, 0, 0, 0, 1, 0], [0.4, 0, 500, 0, 1, 0]];
 
 test('a Half Matty and the trick flown straight into or out of it are both paid', () => {
@@ -975,7 +997,7 @@ test('a Half Matty and the trick flown straight into or out of it are both paid'
     assert.deepEqual(scripted([[0.4, 0, 0, 0, 1, 0], ...HALF_MATTY_WAY, [gap, 0, 0, 0, 1, 0], [380 / rate, 0, 0, rate, 1, 0]], DECK), ['halfmatty', 'yawspin'], rate + ' deg/s after ' + gap + ' s');
   }
   for (const gap of [0.152, 0.156, 0.16, 0.164, 0.168, 0.2]) {
-    assert.deepEqual(scripted([[0.4, 0, 0, 0, 1, 0], [0.6, 600, 0, 0, 1, 0], [gap, 0, 0, 0, 1, 0], ...HALF_MATTY_WAY], DECK), ['roll', 'halfmatty'], gap + ' s after a Roll');
+    assert.deepEqual(scripted([[0.4, 0, 0, 0, 1, 0], [0.6, 600, 0, 0, 1, 0], [gap, 0, 0, 0, 1, 0], ...HALF_MATTY_WAY], { ...DECK, x: -0.8 }), ['roll', 'halfmatty'], gap + ' s after a Roll');
   }
 });
 
@@ -1358,4 +1380,40 @@ test('a hit in the middle of a trick ends it, and the spin it sets off is no tri
   for (const w of [[0.9, 0, 500, 0], [0.9, 500, 0, 0]]) for (const flag of [1, 2]) assert.deepEqual(fly(near(turns([w]), 0.6, 0.604, 5, flag)).ids, [], 'flag ' + flag);
   // Steadied (it is upside down there: 0.42 s), the next one counts.
   assert.deepEqual(fly(near(turns([[0.3, 0, 500, 0], [0.5, 0, 0, 0], [0.72, 0, 500, 0]]), 0.6, 0.604, 5, 2)).ids, ['front flip']);
+});
+
+test('a sudden stop is a hit, though no touch is reported', () => {
+  // The Depot, 22.67 s: 5.3 m/s to 1.8 in one sample, no flag. The tumble was a Juicy Flick.
+  assert.deepEqual(fly(samples('sudden-stop')).ids, []);
+  const flip = (drop, w) => scripted([[0.5, 0, 0, 0, 6, 0], [0.5, ...w, 6, 0], [1, ...w, 6, 0], [1.5, 0, 0, 0, 1, 0]], { z: 10, each: (s, t) => { if (t > 0.8) { s.vx = s.speed = 6 - drop; } } });
+  for (const w of [[500, 0, 0], [0, 500, 0], [0, 0, 500]]) assert.deepEqual([flip(3.1, w).length, flip(2.9, w).length > 0], [0, true], w.join());
+  // Thrown back as fast as it came is a hit as well.
+  assert.deepEqual(flip(12, [500, 0, 0]), []);
+  // Flying straight when it hits: what it is set turning by is no trick either.
+  assert.deepEqual(scripted([[0.5, 0, 0, 0, 6, 0], [0.9, 0, 500, 0, 2, 0], [1.5, 0, 0, 0, 2, 0]], { z: 10, each: (s, t) => { if (t > 0.49) s.vx = s.speed = 2; } }), []);
+  // Angle: as it was.
+  assert.ok(scripted([[0.5, 0, 0, 0, 6, 0], [0.72, 0, 500, 0, 6, 0], [1.5, 0, 0, 0, 2, 0]], { z: 10, acro: 0, each: (s, t) => { if (t > 0.8) s.vx = s.speed = 1; } }).length);
+});
+
+test('one spin, one pay, whatever it is called: a better name pays only what it has over the first', () => {
+  const pole = [{ min: { x: -0.17, y: 0, z: 0.8 * WS - 0.17 }, max: { x: 0.17, y: 20 * WS, z: 0.8 * WS + 0.17 } }];
+  const run = (list, cols) => {
+    const tr = createTricks({ document: null, storage: null, muted: () => true, now: () => 1, runs: true });
+    tr.setActive(true, 'depot');
+    tr.setAcroFlight(true);
+    assert.ok(tr.beginRun(runBoardKey('depot', 'abc12345', 'whoop', 'acro', 1), { core: 'bf' }));
+    const got = [];
+    for (const { s, dt } of circles(list)) { s.colliders = cols; const e = tr.step(s, dt || 0.004); if (e && TRICK_BY_ID[e]) got.push(e); }
+    return [got, tr.endRun('end').score];
+  };
+  // Slow, then fast enough for a Trippy Spin: 75 when it is a Yaw Spin (indoors), the rest when it is that.
+  const slow = [9, 0, 0, 100, 0.8], fast = [8, 0, 0, 286, 0.8], spot = [8, 0, 0, 286, 0];
+  assert.deepEqual(run([slow], pole), [['yawspin'], 75]);
+  assert.deepEqual(run([fast], pole)[1], 625, 'round a pole, x1.25');
+  assert.deepEqual(run([slow, fast], pole), [['yawspin', 'trippy'], 625]);
+  assert.deepEqual(run([slow, fast], null), [['yawspin', 'opentrippy'], 250]);
+  assert.deepEqual(run([spot, fast], null), [['yawspin', 'opentrippy'], 250]);
+  // Stopped between them, they are two spins.
+  assert.deepEqual(run([spot, [0.6, 0, 0, 0], fast], null)[0], ['yawspin', 'opentrippy']);
+  assert.ok(run([spot, [0.6, 0, 0, 0], fast], null)[1] > 250);
 });

@@ -101,8 +101,8 @@ export const MATTY = Object.freeze({
 // The Half Matty on Acro (halfMattyRoll; the owner's correction of 2026-12-23,
 // from four flown that day): right side up (up), half a roll to upside down, roll (from where the
 // roll began: the end of a longer roll is not one), then half a flip forwards,
-// pitch, at any speed, and out backwards under an object, as a Matty's pass
-// (MATTY up, reach). cross: the pitch in the roll; side: the roll and the yaw
+// pitch, at any speed, and out backwards under a freestanding object it had not been
+// under before (mattyExit, FREE), as a Matty's pass (MATTY up, reach). cross: the pitch in the roll; side: the roll and the yaw
 // after it, each at most. maxS: from the roll's start to the pass. The four
 // rolled 158-196 degrees and had pitched 137-205 forwards at the pass.
 export const HALF_MATTY = Object.freeze({
@@ -243,7 +243,8 @@ export const TRIPPY_HOLD = 0.8;
 // more: OPEN_TURN of its turning one way, not 0.8 (the owner's five of 2026-12-24:
 // 0.67-1.00, a bad one 0.29).
 export const OPEN_TURN = 0.6;
-// It pays once a spin, however long that is held (the owner's ruling). The spin
+// It pays once a spin, however long that is held, and whatever else that was called first
+// (the owner's rulings: finishManeuver, createTricks spinUp). The spin
 // ends when the turn about the vertical has been slower than rate that way, stopped or
 // reversed, for s: in the owner's reps it dipped under that for 0.34 s at the most.
 // On Acro only (spinStep).
@@ -1446,6 +1447,9 @@ const IMMEL_ACRO = Object.freeze({
 });
 // The spin after a hit is over (Acro, d.tumble) once the quad turns under rate,
 // up-Z above up, for SETTLE_S: a turn flown on after a graze is no tumble.
+// A sudden stop is a hit too, though no touch is reported: this much of its velocity (m/s) lost
+// in one 4 ms sample, 76 g. No quad brakes so (the owner's ruling, 2026-12-24).
+export const SLAM = 3;
 export const TUMBLE = Object.freeze({ rate: 2.1, up: 0.5 });
 export function phaseSpec(id, acro) { return acro && id === 'immelmann' ? IMMEL_ACRO : PHASE_SPECS[id]; }
 
@@ -3143,7 +3147,7 @@ export function loopBoxes(g, cols, ws) {
   g.cols = cols || null; g.colsN = n; g.ws = ws;
   g.col0 = n ? cols[0] : null; g.colL = n ? cols[n - 1] : null;
   g.B = simBoxes(cols, ws, null);
-  g.n = n; g.nA = n; g.tree = null;
+  g.n = n; g.nA = n; g.tree = null; g.slab = null;
   const trees = treesOf(g.B, n);
   if (trees.length) {
     const B = new Float64Array((n + trees.length) * 6);
@@ -3482,7 +3486,8 @@ function halfMattyRoll(m, t, S) {
   // A Ham Spin inside the roll is no 540's.
   if (S === HALF_MATTY_540) for (let k = a; k < c; k++) { const y = at(k, 3); if (y < y0) y0 = y; else if (y > y1) y1 = y; }
   const side = Math.max(r1 - r0, y1 - y0);
-  return p1 - p0 <= S.cross && side <= S.side ? { ta: at(a, 0), c: at(c, 1), roll, pitch, side } : null;
+  const q = (a % MT_CAP) * 3;
+  return p1 - p0 <= S.cross && side <= S.side ? { ta: at(a, 0), c: at(c, 1), roll, pitch, side, x: m.hx[q], y: m.hx[q + 1], z: m.hx[q + 2] } : null;
 }
 
 // The Half Matty (Acro): it passes under an object upright and backwards, when
@@ -3507,13 +3512,11 @@ function halfMattyStep(g, s) {
   // Flown off nose first after it: none.
   if (along > M.fwd) m.invT = -Infinity;
   if (!(along < 0)) return;
-  let b = -1;
-  for (let i = 0; i < g.nA; i++) {
-    if (underBox(B, i, s, M.reach) && (b < 0 || B[i * 6 + 2] < B[b * 6 + 2])) b = i;
-  }
-  const f = b >= 0 ? halfMattyRoll(m, s.t, S) : null;
-  if (f) m.half = { ...f, b, t: s.t, z: s.z, back: -along, box: Array.from(B.subarray(b * 6, b * 6 + 6), r3l) };
-  else if (-along >= HALF_MATTY_540.outMs) {
+  const hit = mattyExit(g, s, along, (w) => halfMattyRoll(w, s.t, S), true);
+  if (hit) {
+    const { f, i: b } = hit;
+    m.half = { ...f, b, t: s.t, z: s.z, back: -along, box: Array.from(B.subarray(b * 6, b * 6 + 6), r3l) };
+  } else if (-along >= HALF_MATTY_540.outMs) {
     const w = halfMattyRoll(m, s.t, HALF_MATTY_540);
     if (w && w.ta >= m.hurt) m.half = { ...w, b: -1, t: s.t, z: s.z, back: -along, box: null };
   }
@@ -3544,20 +3547,82 @@ function underBox(B, i, s, reach) {
   return s.x >= B[k] && s.x <= B[k + 3] && s.y >= B[k + 1] && s.y <= B[k + 4] && B[k + 2] > s.z && B[k + 2] - s.z <= reach;
 }
 
-// The way out every trick of the Matty family shares: back under the same object the
-// quad was over (m.over), upright (the caller's test), backwards. A trick is
-// its shape: shape(m, o), what was flown over object o, or null when it was not that trick.
-// { o, i, f }: the object, the box of it overhead and the shape; the object flown
-// over last goes first. A pass forwards is no way out, and is done with that object.
-function mattyExit(g, s, along, shape) {
-  const m = g.mt;
-  let hit = null, forward = 0;
+// Room to fly over an object, for one the quad did not fly over first
+// (freestanding): above, m of clear air over it; roof, m2: a slab this big is
+// a building's floor, ceiling or roof (the House ceiling 222, the Bando floors 558; the
+// Depot's mezzanine, 155, is an object); near: boxes this close are one.
+export const FREE = Object.freeze({ above: 1.5, roof: 200, near: 0.05 });
+
+// The slab box i is part of: the boxes of its underside and top that touch it, or one another.
+function slabOf(g, i) {
+  const memo = g.slab || (g.slab = []);
+  if (memo[i]) return memo[i];
+  const B = g.B, e = FREE.near, mem = [i];
+  let m2 = 0;
+  for (let q = 0; q < mem.length; q++) {
+    const a = mem[q] * 6;
+    m2 += (B[a + 3] - B[a]) * (B[a + 4] - B[a + 1]);
+    for (let j = 0; j < g.n; j++) {
+      const c = j * 6;
+      if (Math.abs(B[a + 2] - B[c + 2]) <= e && Math.abs(B[a + 5] - B[c + 5]) <= e && B[a] <= B[c + 3] + e && B[c] <= B[a + 3] + e
+        && B[a + 1] <= B[c + 4] + e && B[c + 1] <= B[a + 4] + e && !mem.includes(j)) mem.push(j);
+    }
+  }
+  const out = { mem, m2 };
+  for (const j of mem) memo[j] = out;
+  return out;
+}
+
+// Is box i, overhead, freestanding (FREE)? Where the quad is, the boxes standing on it or on
+// one another are one object with it: clear air over the top one, none of them
+// a roof, and none already over the quad where the trick began (from: x y z).
+function freeAbove(g, i, s, from) {
+  const B = g.B, col = [];
+  let top = B[i * 6 + 5], next = Infinity;
+  for (let j = 0; j < g.n; j++) {
+    const k = j * 6;
+    if (j !== i && s.x >= B[k] && s.x <= B[k + 3] && s.y >= B[k + 1] && s.y <= B[k + 4] && B[k + 5] > top) col.push(j);
+  }
+  const mem = [i];
+  for (const j of col.sort((a, b) => B[a * 6 + 2] - B[b * 6 + 2])) {
+    if (B[j * 6 + 2] > top + FREE.near) { next = B[j * 6 + 2]; break; }
+    mem.push(j);
+    top = Math.max(top, B[j * 6 + 5]);
+  }
+  if (next - top < FREE.above) return false;
+  return mem.every((j) => {
+    const a = slabOf(g, j);
+    return a.m2 < FREE.roof && !a.mem.some((b) => underBox(B, b, from, Infinity));
+  });
+}
+
+// The way out every trick of the Matty family shares: upright (the caller's test), backwards,
+// under an object. A trick is its shape. Which object, two ways:
+// - over, then under (no free): the one the quad was over (m.over); shape(m, o),
+//   what was flown over object o, or null when it was not that trick. The object
+//   flown over last goes first. A pass forwards is no way out, and is done with that object.
+// - approached, then under (free): any freestanding one (freeAbove); shape(m)
+//   with where it began (x, y, z). The lowest goes first.
+// { o, i, f }: the object flown over, the box overhead and the shape, or null.
+function mattyExit(g, s, along, shape, free) {
+  const m = g.mt, B = g.B;
+  let hit = null, forward = 0, f;
+  if (free) {
+    if (!(along < 0)) return null;
+    for (let i = 0; i < g.nA; i++) {
+      if (!underBox(B, i, s, MATTY.reach) || (hit && B[i * 6 + 2] >= B[hit.i * 6 + 2])) continue;
+      if (f === undefined) f = shape(m);
+      if (!f) return null;
+      if (freeAbove(g, i, s, f)) hit = { o: null, i, f };
+    }
+    return hit;
+  }
   for (let i = 0; i < g.nA; i++) {
-    if (!underBox(g.B, i, s, MATTY.reach)) continue;
+    if (!underBox(B, i, s, MATTY.reach)) continue;
     for (const o of m.over) {
       if (o.to >= s.t || !sameObj(g, o.b, i)) continue;
       if (!(along < 0)) { forward = 1; o.gone = 1; continue; }
-      const f = o.gone ? null : shape(m, o);
+      f = o.gone ? null : shape(m, o);
       if (f && (!hit || o.to > hit.o.to)) hit = { o, i, f };
     }
   }
@@ -4289,7 +4354,7 @@ export function makeDetector() {
     bh: new Float64Array(HIST_CAP * BH_W),
     // An orbit scores once: when the last orbit segment ended (clock), and
     // whether the last segment was one going on (not scored again).
-    orbitEnd: -1e9, orbitSg: 0, orbitObj: 0, lastCont: 0, spin: null, spinRun: [-Infinity, -Infinity],
+    orbitEnd: -1e9, orbitSg: 0, orbitObj: 0, lastCont: 0, lastSpin: 0, spinNo: 0, spin: null, spinRun: [-Infinity, -Infinity],
     cols: null, ws: 3.5, lastPole: 0,
     // The orbit's rows (windowFeat), and whether it went round an object.
     orbA: 0, orbB: 0, orb2A: 0, orb2B: 0, lastObj: 0,
@@ -4297,7 +4362,7 @@ export function makeDetector() {
     // When the last call's trick was flown (the clock): a held trick's or a
     // loop's own time, not the step it was called on.
     callAt: 0, hitAt: -1,
-    lockout: 0, lockQuiet: 0, tumble: 0, tumbleQuiet: 0, cut: 0,
+    lockout: 0, lockQuiet: 0, tumble: 0, tumbleQuiet: 0, cut: 0, vel0: [NaN, NaN, NaN],
     airT: 0, landT: 0, armedPrev: 0, wasAir: 0,
     dbgT: 0,
     dbgLine: '',
@@ -4369,7 +4434,7 @@ export function resetDetector(d, sample) {
   d.chainOn = 0; d.chainN = 0; d.chainSegs = []; d.lastMerge = null;
   d.altN = 0; d.altI = 0;
   d.proxT = 0;
-  d.lockout = 0; d.tumble = 0; d.cut = 0;
+  d.lockout = 0; d.tumble = 0; d.cut = 0; d.vel0.fill(NaN);
   d.landT = 0;
   d.airT = 0;
   d.wasAir = 0;
@@ -4378,7 +4443,7 @@ export function resetDetector(d, sample) {
   d.histN = 0;
   d.susCol = 0;
   d.recJson = '';
-  d.orbitEnd = -1e9; d.orbitSg = 0; d.orbitObj = 0; d.lastCont = 0; d.spin = null; d.spinRun[0] = d.spinRun[1] = -Infinity;
+  d.orbitEnd = -1e9; d.orbitSg = 0; d.orbitObj = 0; d.lastCont = 0; d.lastSpin = 0; d.spin = null; d.spinRun[0] = d.spinRun[1] = -Infinity;
   d.lastSloppy = 0; d.lastBump = 0;
   if (d.cg) cradleReset(d.cg, 'reset');
   d.lastCradleSeg = 0;
@@ -4781,10 +4846,14 @@ export function windowFeat(d) {
 // the turning stops, stepDetector).
 function lockOut(d) { d.lockout = LOCKOUT_S; d.lockQuiet = 0; }
 
-// The spin a Trippy Spin or an Open Trippy was paid for (d.spin): sg its way
+// The tricks one spin can be called: it is one trick, whichever (SPIN_IDS).
+const SPIN_IDS = Object.freeze({ yawspin: 1, orbit: 1, ham: 1, opentrippy: 1, trippy: 1 });
+// The spin last called (d.spin): no, its number (the pay follows it: createTricks
+// award), pts, the points of the best name it has had, top once that is an Open Trippy
+// or a Trippy Spin; sg its way
 // round, last when it last turned at SPIN_END.rate, over once it ended, and the turn since
 // (net, lo, hi). dv: this step's turn about the vertical, all: its whole turn.
-// Once it is paid, what is left of its spin is no part of the next
+// Once that is paid, what is left of its spin is no part of the next
 // trick: while it turns on, the same way up, and all but only about the vertical,
 // the segment starts again (a turn made upside down half way through a flip is the flip's).
 function spinStep(d, dv, all, step, upZ) {
@@ -4794,22 +4863,25 @@ function spinStep(d, dv, all, step, upZ) {
   if (!p) return;
   if (!p.over && d.clock - p.last < SPIN_END.s && dv * p.sg >= r) {
     p.last = d.clock; p.net = p.lo = p.hi = 0;
-    if (d.live && dv * p.sg >= 0.8 * all && (upZ < -0.22) === p.inv) {
+    if (p.top && d.live && dv * p.sg >= 0.8 * all && (upZ < -0.22) === p.inv) {
       resetFeat(d.feat);
       d.live = 0; d.quiet = 0; d.chainOn = 0; d.chainSegs = [];
     }
     return;
   }
+  // One not yet a Trippy ends as soon as the quad stops turning: the next is a trick of its own.
+  p.still = all < RATE_END * step ? (p.still || 0) + step : 0;
+  if (!p.top && p.still >= (upZ < -0.22 ? SETTLE_INV_S : SETTLE_S)) p.last = Math.min(p.last, d.clock - SPIN_END.s);
   p.net += dv; p.lo = Math.min(p.lo, p.net); p.hi = Math.max(p.hi, p.net);
   if (d.clock - p.last >= SPIN_END.s) p.over = 1;
 }
 
-// Is this just the paid spin going on? A segment begun before the spin ended, without
+// Is this just the called spin going on? A segment begun before the spin ended, without
 // a whole turn (a Ham Spin's 300 degrees) made since.
 function spinGoesOn(d, id) {
   const p = d.spin;
   if (!p || d.clock - d.lastFeat.dur > p.last) return false;
-  if (id !== 'opentrippy' && !(id === 'trippy' || id === 'orbit' || id === 'yawspin' || id === 'ham')) return false;
+  if (!SPIN_IDS[id]) return false;
   return p.hi - p.lo < (id === 'ham' ? 5.236 : TAU);
 }
 
@@ -4925,12 +4997,24 @@ function finishManeuver(d) {
     const f = d.lastFeat, def = BY_ID[id];
     why = def.name + '  ' + def.tier + '  ' + def.points + '\n  ' + Math.round(featView(f).yawSpan * 180 / PI) + '° round a circle ' + f.orbitR.toFixed(1) + ' m in radius, no object in it';
   }
-  if (d.acro && spinGoesOn(d, id)) {
-    d.lastCont = 1; id = '';
-    why = 'the spin going on: one spin scores once';
-  } else if (d.acro && (id === 'opentrippy' || id === 'trippy')) {
-    const f = d.lastFeat, sg = (f.yawUp || 0) >= (f.yawDn || 0) ? 1 : -1;
-    d.spin = { sg, last: d.spinRun[sg > 0 ? 0 : 1], over: 0, net: 0, lo: 0, hi: 0, inv: f.upEnd < -0.22 };
+  // Acro: a spin is one trick, whatever it is called. Going on, it is called again only as a
+  // better one, and pays what that has over it (lastSpin, award).
+  let goes = 0;
+  d.lastSpin = 0;
+  if (d.acro && !first && SPIN_IDS[id]) {
+    const f = d.lastFeat, on = spinGoesOn(d, id), top = id === 'opentrippy' || id === 'trippy' ? 1 : 0;
+    const none = !top && id === 'orbit' && !d.feat.orbit2Pole && !orbObj;
+    const pts = none ? 0 : trickPoints(id, false, true);
+    if (on && pts <= d.spin.pts) {
+      goes = d.spin.top ? 2 : 1;
+      d.lastCont = 1; id = '';
+      why = 'the spin going on: one spin scores once';
+    } else {
+      const sg = id === 'orbit' ? d.orbitSg : (f.yawUp || 0) >= (f.yawDn || 0) ? 1 : -1;
+      const no = on ? d.spin.no : ++d.spinNo;
+      d.spin = { no, pts, top, up: on ? 1 : 0, sg, last: d.spinRun[sg > 0 ? 0 : 1], over: 0, net: 0, lo: 0, hi: 0, inv: f.upEnd < -0.22 };
+      d.lastSpin = no;
+    }
   }
   d.lastWhy = why;
   d.lastId = id;
@@ -4957,7 +5041,7 @@ function finishManeuver(d) {
   // MERGE_GAP_S.
   // Acro: what was flown after the last of its joined tricks stays, the start
   // of the next one (a flip stopped on its way round).
-  if (id) d.chainOn = paidRow >= 0 && chainCut(d, paidRow) ? 1 : 0;
+  if (id || goes === 1) d.chainOn = paidRow >= 0 && chainCut(d, paidRow) ? 1 : 0;
   // (Not behind a trick already held: it is called at once.)
   const waits = id === 'immelmann' && d.lastSloppy && d.lastMerge && !d.lastBump && !d.held;
   if (waits) d.chainOn = 1;
@@ -4971,7 +5055,7 @@ function finishManeuver(d) {
     d.lastId = '';
     return null;
   }
-  if (id) {
+  if (id || goes === 1) {
     lockOut(d);
     // Acro: nor when a joined trick is paid with the next one's turning under
     // way (a segment cut at the cap).
@@ -4985,7 +5069,7 @@ function finishManeuver(d) {
     d.diveCd = Math.max(d.diveCd, 2.4);
     d.gapOn = 0;
     d.proxT = 0;
-    return id;
+    return id || null;
   }
   return null;
 }
@@ -5183,7 +5267,7 @@ function releaseHeld(d) {
   d.hitAt = h.at; d.hitEnd = h.end;
   d.lastId = h.id; d.lastWhy = h.why + '\n  held ' + (d.clock - h.at).toFixed(2) + (d.acro ? ' s for a Cradle, a loop or a Matty' : ' s for a Cradle or a loop') + ' that came to nothing';
   d.lastDir = h.dir; d.lastLoops = h.loops; d.lastPole = h.pole; d.lastObj = h.obj; d.lastGapBack = h.gapBack;
-  d.lastSloppy = h.sloppy; d.lastBump = h.bump; d.lastMerge = h.merge; d.lastCont = h.cont;
+  d.lastSloppy = h.sloppy; d.lastBump = h.bump; d.lastMerge = h.merge; d.lastCont = h.cont; d.lastSpin = h.spin || 0;
   return h.id;
 }
 
@@ -5204,7 +5288,7 @@ function takeJoined(d) {
   const h = d.more.shift();
   d.hitAt = h.at; d.hitEnd = h.end; d.piece = h; d.lastJoined = 1;
   d.lastId = h.id; d.lastWhy = h.why; d.lastDir = h.dir; d.lastLoops = 0; d.lastPole = 0; d.lastObj = 0; d.lastGapBack = 0;
-  d.lastSloppy = 0; d.lastBump = h.bump; d.lastMerge = null; d.lastCont = 0;
+  d.lastSloppy = 0; d.lastBump = h.bump; d.lastMerge = null; d.lastCont = 0; d.lastSpin = 0;
   return h.id;
 }
 
@@ -5277,7 +5361,11 @@ export function stepDetector(d, sample, dt) {
   // Acro: a trick is touched when the core says so, and only then: a wall
   // hit far above the floor is a touch, and within 0.08 m of what is under it
   // and clear of it is not. (A core with no contact flags: the clearance, as on Angle.)
-  const touch = d.acro && sample.contactFlags != null ? (sample.contactFlags & 7) !== 0 : contact;
+  // Nor does every hit last to a sample: a quad whose velocity jumps by SLAM from one to
+  // the next was stopped, or thrown back, by something.
+  const slam = d.acro && sample.contactFlags != null && Math.hypot(vx - d.vel0[0], vy - d.vel0[1], vz - d.vel0[2]) >= SLAM * Math.max(1, step / 0.004);
+  d.vel0[0] = vx; d.vel0[1] = vy; d.vel0[2] = vz;
+  const touch = slam || (d.acro && sample.contactFlags != null ? (sample.contactFlags & 7) !== 0 : contact);
   if (d.acro && d.lockout > 0) {
     if (rate < RATE_END) d.lockQuiet = 1;
     if (d.lockQuiet && d.lockout <= LOCKOUT_S - LOCKOUT_ACRO_S + 1e-9) d.lockout = 0;
@@ -5360,8 +5448,8 @@ export function stepDetector(d, sample, dt) {
     d.tumbleQuiet = rate < (upZ > TUMBLE.up ? TUMBLE.rate : RATE_END) ? d.tumbleQuiet + step : 0;
     if (d.tumbleQuiet >= (upZ < -0.22 ? SETTLE_INV_S : SETTLE_S) || !armed || !d.acro) d.tumble = 0;
   }
-  const struck = d.acro && d.live && touch && (sample.contactFlags == null || (sample.contactFlags & 3) !== 0);
-  if (struck) { d.tumble = 1; d.tumbleQuiet = 0; }
+  const struck = d.acro && d.live && touch && (slam || sample.contactFlags == null || (sample.contactFlags & 3) !== 0);
+  if (struck || slam) { d.tumble = 1; d.tumbleQuiet = 0; }
   if (armed && !contact && rotating && !d.live && !d.tumble && d.lockout <= 0 && !diving && !cradle) {
     beginFeat(d, alt, wx, wz, head, speed, thr, upZ, vx, vy, vz);
     chainBegin(d, d.feat, head);
@@ -5464,7 +5552,7 @@ export function stepDetector(d, sample, dt) {
     const prior = weakFirst || (mayMatty && !next) ? d.held : null;
     const held = {
       id: hit, why: d.lastWhy, dir: d.lastDir, loops: d.lastLoops, pole: d.lastPole, obj: d.lastObj, gapBack: d.lastGapBack,
-      sloppy: d.lastSloppy, bump: d.lastBump, merge: d.lastMerge, cont: d.lastCont, at: d.piece ? d.piece.at : d.clock,
+      sloppy: d.lastSloppy, bump: d.lastBump, merge: d.lastMerge, cont: d.lastCont, spin: d.lastSpin, at: d.piece ? d.piece.at : d.clock,
       from, end: d.piece ? d.piece.at : d.lastEnd,
     };
     d.held = prior;
@@ -6061,6 +6149,7 @@ export function createTricks(opts) {
     sessionB2b = 0;
     for (const k in sessionCount) delete sessionCount[k];
     for (const k in proxFaces) delete proxFaces[k];
+    spinPay = null;
   }
 
   // Outside a run, once the page has started one (run.state 'done' until it
@@ -6077,6 +6166,31 @@ export function createTricks(opts) {
     if (angleRun()) { pushPop(angleOldPop(id, 0), t, 0); return 0; }
     trickPop(trickName(id, det.lastDir, id === 'powerloop' ? Math.max(1, det.lastLoops || 1) : 1) + (suffix || ''), t);
     return 0;
+  }
+
+  // One spin, one pay (Acro): a spin called again as a better trick (the detector's
+  // lastSpin, its number) pays up to what that would have paid in the first one's place,
+  // and is that trick from then on: in the counts, in the combo. The first call: spinPay.
+  let spinPay = null;
+  function spinUp(id, t, pole, inPts) {
+    const w = spinPay, o = { ...w.o, prior: sessionCount[id] || 0, sloppy: w.o.sloppy || !!det.lastSloppy, bump: w.o.bump || !!det.lastBump, bonus: pole ? TRIPPY_POLE_MUL : 1, indoor: inPts };
+    const got = Math.max(0, scoreTrick(id, o.prior, w.n, w.uniq, o) - w.got);
+    let k = combo.live ? combo.n - 1 : -1;
+    while (k >= 0 && combo.ids[k] !== w.id) k--;
+    if (got > 0 && !combo.live) { combo.n = 1; combo.mul = 1; combo.unique = 1; combo.live = 1; k = 0; }
+    if (k >= 0) { combo.ids[k] = id; combo.unique = uniqueCount(combo.ids, combo.n); }
+    if (got > 0) { combo.points += got; combo.lastAt = simT; }
+    if (sessionCount[w.id] > 0) sessionCount[w.id] -= 1;
+    sessionCount[id] = o.prior + 1;
+    if (sessionLast === w.id || !sessionLast) { sessionLast = id; sessionB2b = 0; }
+    if (got > 0) streak = nextStreak(streak, trickPoints(id, inPts, true) - trickPoints(w.id, inPts, true));
+    spinPay = { ...w, id, o, got: w.got + got };
+    trickPop(trickName(id, det.lastDir, 1) + (pole ? ' · POLE' : ''), t);
+    if (got > 0) playBlip(audio, muted, 'trick', combo.mul);
+    recordBest(store, mapId, combo.points, session);
+    saveStore(store, storage);
+    if (det.lastSloppy || det.lastBump) bank('exec');
+    return got;
   }
 
   function award(id) {
@@ -6125,9 +6239,11 @@ export function createTricks(opts) {
       loopMul = first > 0 ? sum / first : 0;
     }
     const acro = !angleRules(), inPts = mapIsIndoor(mapId, acro);
-    const got = pushCombo(combo, id, simT, {
-      prior, b2b, sloppy, bump, indoor: inPts, acro, streak, bonus: pole ? TRIPPY_POLE_MUL : gapBack ? MAV_GAP_MUL : loopMul,
-    });
+    const spin = acro && SPIN_IDS[id] ? det.lastSpin : 0;
+    if (spin && spinPay && spinPay.no === spin) return spinUp(id, t, pole, inPts);
+    const opts = { prior, b2b, sloppy, bump, indoor: inPts, acro, streak, bonus: pole ? TRIPPY_POLE_MUL : gapBack ? MAV_GAP_MUL : loopMul };
+    const got = pushCombo(combo, id, simT, opts);
+    if (spin) spinPay = { no: spin, id, o: opts, got, n: Math.max(1, combo.n), uniq: Math.max(1, combo.unique) };
     if (face) proxFaces[face] = 1;
     sessionCount[id] = prior + loops;
     if (b2b > 0) sessionB2b += 1;
@@ -6520,7 +6636,7 @@ export function createTricks(opts) {
     },
     simTime: function () { return simT; },
     // Tests only: award a trick as if the detector had just called it (o:
-    // loops, pole, obj, face, sloppy, bump, gapBack), on the sim clock
+    // loops, pole, obj, face, sloppy, bump, gapBack, spin), on the sim clock
     // moved on by o.dt first.
     _award: function (id, o) {
       const a = o || {};
@@ -6533,6 +6649,7 @@ export function createTricks(opts) {
       det.lastSloppy = a.sloppy ? 1 : 0;
       det.lastBump = a.bump ? 1 : 0;
       det.lastGapBack = a.gapBack ? 1 : 0;
+      det.lastSpin = a.spin || 0;
       // late: flown after the run's time (its cut).
       det.callAt = a.late ? (run.cut >= 0 ? run.cut : det.clock) + 1 : det.clock;
       return BY_ID[id] ? award(id) : 0;

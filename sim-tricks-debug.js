@@ -28,7 +28,7 @@ import {
   GAP_SIDE_K, GAP_MIN_DEPTH_M, GAP_NEAR_M, FRAME_W_M, TRIPPY_POLE_MUL, MAV_GAP_MUL, phaseSpec,
   HIST_W, BH_W, PH_ROWS,
   CRADLE, groupBoxes, simBoxes, cradlePostList, LOOP, SLOW_FLIP, MATTY, HALF_MATTY, HALF_MATTY_540, MAVVY, OWN_START, REWIND, SEG as SEGMENTED, SIDE_LOOP, WHIP, INVERT, UHUH, KNIFE,
-} from './sim-tricks.js?v=32f1266efe1f';
+} from './sim-tricks.js?v=0fd9b5890819';
 
 // classifyFeat's candidate order and specificity bonus (sim-tricks.js
 // CLASS_IDS, SPEC), and the score a pick needs. Barani, Powerloop and
@@ -742,6 +742,7 @@ export function createTrickObserver(det, opts) {
     else rec.reason = ex.candidates.find((c) => c.id === ex.id)?.reason || (ex.id === 'dive' ? 'dive fallback' : '');
     if (mg) rec.reason = 'merged with the ' + (mg.segs - 1) + ' segment(s) before (pauses under 0.8 s): ' + mg.id + '; this one alone: ' + (ex.id || 'nothing');
     if (rec.split) rec.reason = rec.split.join(', then ') + (rec.split.length > 1 ? ': flown with no pause between, each called' : ': by its own turning; what was flown before and after it does not count') + '; as one movement: ' + (ex.id || 'nothing');
+    if (det.lastSpin && det.spin && det.spin.up) rec.reason += '; the same spin, called again as a better trick: it pays what that has over the first';
     if (rec.result === 'opentrippy') rec.reason = 'a Trippy Spin round no object; by the old terms: ' + (ex.id || 'nothing');
     if (det.lastCont) rec.reason = det.lastWhy.startsWith('the spin') ? det.lastWhy : 'the orbit before it goes on (one orbit scores once)';
     if (det.lastCradleSeg) rec.reason = 'closed at a Cradle\'s second pass (the cradle record after this one); this one alone: ' + (ex.id || 'nothing');
