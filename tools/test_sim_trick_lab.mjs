@@ -5,7 +5,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
-import { createTricks, TRICK_LIST } from '../sim-tricks.js';
+import { createTricks } from '../sim-tricks.js';
 import { COLS, sampleAt, unpackF32 } from '../sim-trick-log.js';
 import { createTrickLab, DEFS_FILE, LAB_KIND, LAB_TRICKS, NEW_TRICKS, PILOT_WORDS, REP_S } from '../sim-trick-lab.js';
 import { callsOf, scoreboard, verdict } from './replay_trick_lab.mjs';
@@ -179,7 +179,6 @@ test('the pilot\'s own words show for the tricks of the second sitting, with or 
     await settle();
     for (const k of waiting) { t.l.pick(k); assert.equal(text(t), PILOT_WORDS[k]); }
   }
-  for (const k of ['Open Trippy']) assert.ok(!TRICK_LIST.some((x) => x.name === k), k + ' has no detector and no points');
 });
 
 test('the definitions file stays out of the repo', () => {
@@ -227,7 +226,7 @@ test('with the objects taken away, the reps flown round one are none of them; th
 // bad ones: a Knife Edge a post knocked level, two Inverted Uh-uhs that hit the floor and
 // one whose last swing was short. The older tricks' reps are none of these.
 const SECOND = JSON.parse(gunzipSync(readFileSync(new URL('./fixtures/tricklab-20261224.reps.json.gz', import.meta.url))).toString()).clips;
-const BUILT2 = ['Flip Invert', 'Roll Invert', 'Inverted Uh-uh', 'Knife Edge'];
+const BUILT2 = ['Flip Invert', 'Roll Invert', 'Inverted Uh-uh', 'Knife Edge', 'Open Trippy'];
 const boxesOf = (c) => ({ colliders: c.boxes.map((b) => ({ min: xyz(b[0], b[1], b[2]), max: xyz(b[3], b[4], b[5]) })), gaps: null });
 test('the second sitting: each built trick is called on its five good reps alone, and on no bad one', () => {
   assert.equal(SECOND.filter((c) => c.good).length, 25);

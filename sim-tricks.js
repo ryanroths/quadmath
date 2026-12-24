@@ -237,6 +237,11 @@ export const ORBIT_TAIL = 0.3;
 // orbit is measured over all of it.
 export const TRIPPY_RATE = 2.618;
 export const TRIPPY_HOLD = 0.8;
+// The Open Trippy (Acro only, finishManeuver): a Trippy Spin round no object
+// (roundObject), which used to be called and pay nothing. Its path may wander
+// more: OPEN_TURN of its turning one way, not 0.8 (the owner's five of 2026-12-24:
+// 0.67-1.00, a bad one 0.29).
+export const OPEN_TURN = 0.6;
 export const POLE_W_M = 0.5;
 export const POLE_H_M = 1.0;
 export const POLE_NEAR_M = 0.5;
@@ -456,6 +461,7 @@ export const TRICK_LIST = Object.freeze([
   Object.freeze({ id: 'cubik', name: "Cubik's Rube", tier: 'Intermediate', points: 350, pointsIn: 450, type: 'Open Air' }),
   Object.freeze({ id: 'ham', name: 'Ham Spin', tier: 'Intermediate', points: 300, pointsIn: 300, type: 'Open Air' }),
   Object.freeze({ id: 'uhuh', name: 'Inverted Uh-uh', tier: 'Intermediate', points: 325, pointsIn: 350, type: 'Open Air' }),
+  Object.freeze({ id: 'opentrippy', name: 'Open Trippy', tier: 'Intermediate', points: 350, pointsIn: 350, type: 'Open Air' }),
   Object.freeze({ id: 'trippy', name: 'Trippy Spin', tier: 'Intermediate', points: 500, pointsIn: 500, type: 'Pole Dancing' }),
   Object.freeze({ id: 'barani', name: 'Barani', tier: 'Master', points: 750, pointsIn: 800, type: 'Powerloops' }),
 ]);
@@ -4701,6 +4707,13 @@ export function windowFeat(d) {
 // the turning stops, stepDetector).
 function lockOut(d) { d.lockout = LOCKOUT_S; d.lockQuiet = 0; }
 
+// Is the segment a Trippy Spin but for how its path wanders (OPEN_TURN)?
+function openTrippy(f) {
+  const v = featView(f);
+  return v.yawSpan >= TAU && v.yawRate >= TRIPPY_RATE && f.orbitR >= 0.3 && f.orbitSweep >= TAU && f.orbitTurn >= OPEN_TURN
+    && f.orbitSpd >= 1 && f.orbitTail >= TRIPPY_TAIL;
+}
+
 function finishManeuver(d) {
   const turning = d.quiet === 0;
   d.lastCradleSeg = 0;
@@ -4713,9 +4726,11 @@ function finishManeuver(d) {
   const cls = classifyFeat(d.feat, _cls);
   let id = cls.id || '';
   let why = cls.why || '';
+  // Acro: what a Flip, a Roll or a Yaw Spin is called of a wandering one.
+  if (d.acro && (!id || id === 'flip' || id === 'roll' || id === 'yawspin') && openTrippy(d.feat)) id = 'opentrippy';
   // A compound trick split across segments: the merge's label stands over
   // this segment's own unless that is a matcher trick ranked above it.
-  const mg = d.chainSegs.length > 1 ? mergeFeat(d) || (id ? null : stalledFlip(d)) : null;
+  const mg = d.chainSegs.length > 1 && id !== 'opentrippy' ? mergeFeat(d) || (id ? null : stalledFlip(d)) : null;
   d.lastMerge = null;
   if (mg && (!id || !PHASE_SPECS[id] || (SPEC[mg.id] || 0) >= (SPEC[id] || 0))) {
     id = mg.id;
@@ -4786,6 +4801,12 @@ function finishManeuver(d) {
         }
       }
     }
+  }
+  // Acro: a Trippy Spin round no object is an Open Trippy.
+  if (d.acro && id === 'trippy' && !d.feat.orbitPole && !roundObject(d.cols, d.ws, d.hist, d.orbA, d.orbB)) id = 'opentrippy';
+  if (id === 'opentrippy') {
+    const f = d.lastFeat, def = BY_ID[id];
+    why = def.name + '  ' + def.tier + '  ' + def.points + '\n  ' + Math.round(featView(f).yawSpan * 180 / PI) + '° round a circle ' + f.orbitR.toFixed(1) + ' m in radius, no object in it';
   }
   d.lastWhy = why;
   d.lastId = id;

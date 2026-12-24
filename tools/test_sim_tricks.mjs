@@ -338,9 +338,9 @@ const LIBRARY = [
   { id: 'orbit', name: 'orbit-nose-down-fast', phases: [{ t: 0.125, pitch: 7, thr: 0.55 }, { t: 2.5, worldYaw: 6.3, thr: 0.7 }, { t: 0.6, thr: 0.5 }], opts: { z0: 5, vy: -1.86, maxT: 3.7 } },
   { id: 'orbit', name: 'orbit-nose-down-cw', phases: [{ t: 0.14, pitch: 7, thr: 0.55 }, { t: 2.5, worldYaw: -6.0, thr: 0.65 }, { t: 0.6, thr: 0.5 }], opts: { z0: 5, vy: 2.4, maxT: 3.7 } },
   // Trippy: the same tilted back (nose up, the tail toward the centre).
-  { id: 'trippy', name: 'trip-tilted-back', phases: [{ t: 0.125, pitch: -7, thr: 0.55 }, { t: 2.5, worldYaw: 5.8, thr: 0.6 }, { t: 0.6, thr: 0.5 }], opts: { z0: 5, vy: 2.03, maxT: 3.7 } },
-  { id: 'trippy', name: 'trip-tilted-back-fast', phases: [{ t: 0.125, pitch: -7, thr: 0.55 }, { t: 2.5, worldYaw: 6.3, thr: 0.7 }, { t: 0.6, thr: 0.5 }], opts: { z0: 5, vy: 1.86, maxT: 3.7 } },
-  { id: 'trippy', name: 'trip-tilted-back-cw', phases: [{ t: 0.14, pitch: -7, thr: 0.55 }, { t: 2.5, worldYaw: -6.0, thr: 0.65 }, { t: 0.6, thr: 0.5 }], opts: { z0: 5, vy: -2.4, maxT: 3.7 } },
+  { id: 'opentrippy', name: 'trip-tilted-back', phases: [{ t: 0.125, pitch: -7, thr: 0.55 }, { t: 2.5, worldYaw: 5.8, thr: 0.6 }, { t: 0.6, thr: 0.5 }], opts: { z0: 5, vy: 2.03, maxT: 3.7 } },
+  { id: 'opentrippy', name: 'trip-tilted-back-fast', phases: [{ t: 0.125, pitch: -7, thr: 0.55 }, { t: 2.5, worldYaw: 6.3, thr: 0.7 }, { t: 0.6, thr: 0.5 }], opts: { z0: 5, vy: 1.86, maxT: 3.7 } },
+  { id: 'opentrippy', name: 'trip-tilted-back-cw', phases: [{ t: 0.14, pitch: -7, thr: 0.55 }, { t: 2.5, worldYaw: -6.0, thr: 0.65 }, { t: 0.6, thr: 0.5 }], opts: { z0: 5, vy: -2.4, maxT: 3.7 } },
   // The Barani (the Tricktionary's, the owner's ruling): under the bar, a
   // half loop back to upside down over it, a half twist by yaw upside down
   // (the horizon in view: the nose about level, the camera below the
@@ -434,7 +434,7 @@ test('new storage key only; never writes old ryfly* keys', () => {
 
 test('trick list has the requested maneuvers and frozen point values', () => {
   const ids = TRICK_LIST.map((t) => t.id);
-  for (const id of ['flip', 'roll', 'yawspin', 'powerloop', 'sideloop', 'splits', 'immelmann', 'matty', 'halfmatty', 'segflip', 'segroll', 'rewind', 'halfmatty540', 'mavvyroll', 'whiplash', 'flipinvert', 'rollinvert', 'uhuh', 'knifeedge', 'maverick', 'halfmavvy', 'trippy', 'ham', 'dive', 'prox', 'cradle', 'juicyflick', 'snapback', 'rubik', 'cubik', 'barani']) {
+  for (const id of ['flip', 'roll', 'yawspin', 'powerloop', 'sideloop', 'splits', 'immelmann', 'matty', 'halfmatty', 'segflip', 'segroll', 'rewind', 'halfmatty540', 'mavvyroll', 'whiplash', 'flipinvert', 'rollinvert', 'uhuh', 'knifeedge', 'opentrippy', 'maverick', 'halfmavvy', 'trippy', 'ham', 'dive', 'prox', 'cradle', 'juicyflick', 'snapback', 'rubik', 'cubik', 'barani']) {
     assert.ok(ids.includes(id), 'missing ' + id);
     assert.ok(TRICK_BY_ID[id].points > 0);
     assert.ok(TRICK_BY_ID[id].name);
@@ -502,7 +502,7 @@ test('docs/sim-tricks.md defines each trick and the confused pairs', () => {
   assert.ok(docs.includes('# QuadMath freestyle trick definitions'));
   assert.ok(docs.includes("Tyrantt's Pro Whooper"));
   assert.ok(docs.includes('prowhooper.com'));
-  for (const id of ['powerloop', 'matty', 'halfmatty', 'segflip', 'segroll', 'rewind', 'halfmatty540', 'mavvyroll', 'whiplash', 'flipinvert', 'rollinvert', 'uhuh', 'knifeedge', 'maverick', 'halfmavvy', 'immelmann', 'trippy', 'ham', 'sideloop', 'splits', 'juicyflick', 'snapback', 'cradle', 'rubik', 'cubik', 'barani']) {
+  for (const id of ['powerloop', 'matty', 'halfmatty', 'segflip', 'segroll', 'rewind', 'halfmatty540', 'mavvyroll', 'whiplash', 'flipinvert', 'rollinvert', 'uhuh', 'knifeedge', 'opentrippy', 'maverick', 'halfmavvy', 'immelmann', 'trippy', 'ham', 'sideloop', 'splits', 'juicyflick', 'snapback', 'cradle', 'rubik', 'cubik', 'barani']) {
     assert.ok(docs.includes('`' + id + '`'), 'doc missing ' + id);
   }
   // Gap is no trick: no row in the table, and the passes it still tracks.
@@ -610,7 +610,7 @@ test('Trippy and Orbit, flown: yaw about the vertical while the path orbits; til
   // Tilt back, then yaw about the vertical at 5.8 rad/s from the orbit's
   // speed: the thrust swings round and the path circles, the tail inward.
   const trip = fly([{ t: 0.125, pitch: -7, thr: 0.55 }, { t: 2.5, worldYaw: 5.8, thr: 0.6 }, { t: 0.6, thr: 0.5 }], { z0: 5, vy: 2.03, maxT: 3.7 });
-  assert.deepEqual(labels(trip), ['trippy'], 'tilted back why=' + (trip.why || ''));
+  assert.deepEqual(labels(trip), ['opentrippy'], 'tilted back why=' + (trip.why || ''));
   const f = trip.feat, v = trip.view;
   assert.ok(v.yawSpan >= 4 * Math.PI && v.yawRate >= 300 * DEG, 'yaw ' + (v.yawSpan / DEG).toFixed(0) + ' at ' + (v.yawRate / DEG).toFixed(0));
   assert.ok(f.orbitR >= 0.3 && f.orbitR <= 2.5 && f.orbitSpd >= 1 && f.orbitSweep >= Math.PI, 'orbit r ' + f.orbitR.toFixed(2));
@@ -732,8 +732,9 @@ const CITY_TREE_COL = [aabbCyl(CITY_TREE.x, CITY_TREE.z, CITY_TREE.r, CITY_TREE.
 const CITY_POLE_COL = [aabbCyl(CITY_POLE.x, CITY_POLE.z, CITY_POLE.r, CITY_POLE.h)];
 const GARAGE_LAMP_COL = [aabbCyl(-6.2, 8.2, 0.22, 4.4)];
 
-function assertTrippy(r, name) {
-  assert.deepEqual(labels(r), ['trippy'], name + ' why=' + (r.why || '') + ' last=' + r.last);
+// Round a pole a Trippy Spin, round nothing an Open Trippy.
+function assertTrippy(r, name, pole) {
+  assert.deepEqual(labels(r), [pole ? 'trippy' : 'opentrippy'], name + ' why=' + (r.why || '') + ' last=' + r.last);
 }
 
 test('Trippy, scripted: >= 360 deg at >= 150 deg/s on a full orbit of 0.3 m or more at >= 1 m/s, the tail to the centre or the body inverted; a pole at the centre earns the bonus', () => {
@@ -776,7 +777,7 @@ test('Trippy, scripted: >= 360 deg at >= 150 deg/s on a full orbit of 0.3 m or m
   const spins = out.concat(inv);
   for (const spec of spins) {
     const r = flyOrbit(spec);
-    assertTrippy(r, spec.name);
+    assertTrippy(r, spec.name, spec.pole);
     assert.ok(r.feat.orbitSweep >= 2 * Math.PI, spec.name + ' a full orbit ' + r.feat.orbitSweep);
     assert.ok(r.feat.orbitTail >= TRIPPY_TAIL, spec.name + ' tail ' + r.feat.orbitTail);
     if (spec.pole != null) assert.equal(r.pole, spec.pole, spec.name + ' pole bonus');
@@ -1365,7 +1366,7 @@ test('bf core: every trick type, flown on sim-core and sampled every 4 ms, is it
   assert.equal(confuse.length, 0, 'bf core confusion:\n' + confuse.join('\n'));
   // Trippy and Orbit fly on the bf core in the Rig, in the tests below.
   for (const id of new Set(LIBRARY.map((c) => c.id))) {
-    if (id && id !== 'trippy' && id !== 'orbit') assert.ok(flown.has(id), id + ' flown on the bf core');
+    if (id && id !== 'opentrippy' && id !== 'orbit') assert.ok(flown.has(id), id + ' flown on the bf core');
   }
 });
 
@@ -2423,11 +2424,11 @@ test('the run\'s time: a Powerloop flown before it, waiting for its next loop, i
 test('sustained: a Trippy or a Yaw Spin past 4.5 s is one trick while it keeps turning, cut at 10 s; an Orbit scores once however long it goes on', () => {
   const M = WS;
   const long = flyOrbit({ R: 0.8 * M, speed: 2, yawRate: 6, spinT: 7, cx: 0, cz: 0, colliders: [], inverted: true });
-  assert.deepEqual(labels(long), ['trippy'], long.why);
+  assert.deepEqual(labels(long), ['opentrippy'], long.why);
   assert.ok(long.feat.dur > 6.5 && long.feat.dur < MANEUVER_SUSTAIN_S, 'one segment of ' + long.feat.dur + ' s');
   // 14 s of spin: the first 10 s, then the rest.
   const longer = flyOrbit({ R: 0.8 * M, speed: 2, yawRate: 6, spinT: 14, cx: 0, cz: 0, colliders: [], inverted: true });
-  assert.deepEqual(labels(longer), ['trippy', 'trippy'], longer.why);
+  assert.deepEqual(labels(longer), ['opentrippy', 'opentrippy'], longer.why);
   // Upright, the same 14 s is one Orbit: the piece after the 10 s cut goes
   // straight on from it and scores nothing.
   const orb = flyOrbit({ R: 0.8 * M, speed: 2, yawRate: 6, spinT: 14, cx: 0, cz: 0, colliders: [] });
@@ -2762,7 +2763,7 @@ test('roundObject: an Orbit round a post counts, centred or off its fitted centr
   assert.equal(flyOrbit({ R: 1 * M, speed: 2, frac: 1.2, cx: 0, cz: 0, colliders: tall }).obj, 1, 'a box up to the path');
   // The Trippy the same: inverted, open air none, round the post one.
   const tOpen = flyOrbit({ R: 1 * M, speed: 2.5, yawRate: 6.5, spinT: 3.0, cx: 0, cz: 0, colliders: [], inverted: true });
-  assert.deepEqual(labels(tOpen), ['trippy'], tOpen.why);
+  assert.deepEqual(labels(tOpen), ['opentrippy'], tOpen.why);
   assert.equal(tOpen.obj, 0);
   const tPole = flyOrbit({ R: 1 * M, speed: 2.5, yawRate: 6.5, spinT: 3.0, ...P, inverted: true });
   assert.deepEqual(labels(tPole), ['trippy'], tPole.why);

@@ -11,7 +11,7 @@
 // run best, medal or board.
 // tools/replay_trick_lab.mjs flies the file through the detector.
 import { COLS, packF32, writeRow } from './sim-trick-log.js?v=01061e25f3e6';
-import { TRICK_LIST } from './sim-tricks.js?v=3527fab13379';
+import { TRICK_LIST } from './sim-tricks.js?v=8d18505403ab';
 
 export const LAB_KIND = 'quadmath-trick-lab';
 export const LAB_V = 1;
@@ -33,10 +33,9 @@ export const NEW_TRICKS = Object.freeze([
   'Whiplash',           // a turn back at an object, rolling and pitching to level, eyes on it
   'Flip Invert',       // half a flip, held upside down, and back the way it came
   'Roll Invert',       // the same, rolling
+  'Open Trippy',       // a Trippy Spin round no object
   'Knife Edge',        // rolled on its side through a narrow gap, and back
   'Inverted Uh-uh',    // yaw one way, the other and back, upside down
-  // Reps first: no detector and no points yet.
-  'Open Trippy',
 ]);
 // The pilot's own words for these, shown where DEFS_FILE has none.
 const INVERT = 'if you are just inverted over an object you roll or flip back.';
