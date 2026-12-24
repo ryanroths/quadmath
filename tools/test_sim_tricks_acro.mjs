@@ -1050,18 +1050,59 @@ test('a 540 Half Matty: a roll and a half, half a flip forwards, out backwards, 
 
 test('a Mavvy Roll: under an object, back over it with a full roll, and under it again; without the roll it is none', () => {
   // Round a bar, nose first; the way back over it is flown backwards or not.
-  const way = ({ roll = 360, back = true, hang = 0.1, pull = 55 } = {}) => {
+  const way = ({ roll = 360, back = true, hang = 0.1, pull = 55, tilt = 0, yaw = 0, bar = 4 } = {}) => {
     let x = -3, z = 3;
-    const l = [], to = (u, w, t, r = 0, p = 0) => { l.push([t, r / t, p / t, 0, (u - x) / t, (w - z) / t]); x = u; z = w; };
-    to(1.6, 3, 0.9); to(2.4, 4.2, 0.35, 0, -pull); to(1.8, 5.4, 0.35, 0, 2 * pull); to(0.5, 5.9, 0.4, roll / 2); to(-0.8, 5.4, 0.4, roll / 2);
-    if (back) { to(-1.6, 4.2, 0.35); to(-1.2, 3, 0.4, 0, -pull); l.push([hang, 0, 0, 0, 0, 0]); to(2, 2.8, 0.8); } else to(-6, 5, 1.2);
-    return scripted(l, { x: -3, z: 3, cols: [slab(0, -1, 4, 1, 1, 4.2)] });
+    const l = [], to = (u, w, t, r = 0, p = 0, y = 0) => { l.push([t, r / t, p / t, y / t, (u - x) / t, (w - z) / t]); x = u; z = w; };
+    to(-2.4, 3, 0.2, 0, tilt); to(1.6, 3, 0.7); to(2.4, 4.2, 0.35, 0, -pull, yaw); to(1.8, 5.4, 0.35, 0, 2 * pull); to(0.5, 5.9, 0.4, roll / 2); to(-0.8, 5.4, 0.4, roll / 2);
+    if (back) { to(-1.6, 4.2, 0.35, 0, 0, yaw); to(-1.2, 3, 0.4, 0, -pull); l.push([hang, 0, 0, 0, 0, 0]); to(2, 2.8, 0.8); } else to(-6, 5, 1.2);
+    return scripted(l, { x: -3, z: 3, cols: [slab(0, -1, bar, 1, 1, bar + 0.2)] });
   };
   assert.deepEqual(way(), ['mavvyroll']);
+  for (const tilt of [30, 40]) assert.deepEqual(way({ tilt }), ['mavvyroll'], 'in under it nose down ' + tilt);
+  assert.deepEqual(way({ bar: 5.65 }), ['mavvyroll'], 'well below it');
+  assert.ok(!way({ pull: 0, yaw: 180 }).includes('mavvyroll'), 'a lap round it, turned about at each end');
   assert.deepEqual(way({ roll: -380 }), ['mavvyroll']);
-  assert.equal(way({ pull: 0 }).length, 1, 'flown level it is a Side Loop: one loop, one trick');
+  assert.deepEqual(way({ pull: 0 }), ['mavvyroll'], 'one loop, one trick, however gentle the pull');
   assert.deepEqual(way({ back: false }), ['roll'], 'never back under it');
   assert.deepEqual(way({ hang: 2.5 }), ['roll'], 'hung about before it went back under');
   assert.ok(!way({ roll: 0 }).includes('mavvyroll'), 'no roll');
   assert.ok(!way({ roll: 180 }).includes('mavvyroll'), 'half a roll');
+});
+
+test('a trick flown while a held flip waits to be a Rewind: both paid, in the order flown', () => {
+  const post = [slab(0.8, 0.3, 0, 1.1, 0.6, 5)];
+  const way = (hold, gap, turn, v = 0, cols = post) => scripted([[0.8, 0, 0, 0, 2, 0], [0.36, 0, 500, 0, 2, 0], [hold, 0, 0, 0, 1, 0], [0.36, 0, 500, 0, v, 0],
+    [gap, 0, 0, 0, v, 0], ...turn.map((r) => [...r, v, 0]), [2, 0, 0, 0, v, 0]], { cols });
+  const next = { roll: [[0.6, 600, 0, 0]], back: [[0.6, 0, -600, 0]], front: [[0.6, 0, 600, 0]], yawspin: [[0.6, 0, 0, 600]], segroll: [[0.36, 500, 0, 0], [0.45, 0, 0, 0], [0.36, 500, 0, 0]] };
+  for (const [id, turn] of Object.entries(next)) for (const gap of [0.2, 0.4, 0.8]) for (const v of [0, 1]) {
+    assert.deepEqual(way(0.45, gap, turn, v), ['segflip', id], `${id} ${gap} s after, at ${v} m/s`);
+  }
+  for (const id of ['roll', 'back', 'front']) for (const gap of [0.04, 0.1, 0.14]) assert.deepEqual(way(0.45, gap, next[id]), ['segflip', id], id + ' straight after');
+  for (const id of ['roll', 'back', 'yawspin']) assert.deepEqual(way(0.24, 0.4, next[id]), ['front', id], id + ' after one held too short');
+  // A flip or a roll flown straight into a stopped one, in open air.
+  for (const [id, turn] of [['front', [0.6, 0, 600, 0]], ['roll', [0.6, 600, 0, 0]]]) {
+    assert.deepEqual(scripted([[0.5, 0, 0, 0, 1, 0], [...turn, 1, 0], [0.08, 0, 0, 0, 1, 0], [0.36, 0, 500, 0, 1, 0], [0.45, 0, 0, 0, 1, 0], [0.36, 0, 500, 0, 1, 0]]), [id, 'segflip']);
+  }
+});
+
+test('a Rewind comes back past the object itself; a held flip that could have been a Matty is still Segmented', () => {
+  const held = [[0.8, 0, 0, 0, 2, 0], [0.36, 0, 500, 0, 1.2, 0], [0.45, 0, 0, 0, 0.3, 0], [0.36, 0, 500, 0, 0.3, 0]], back = [[0.4, 0, 0, 0, 0, 0], [2, 0, 0, 0, -3, 0]];
+  const post = slab(0.8, 0.3, 0, 1.1, 0.6, 5), other = slab(0.8, 3, 0, 1.1, 3.3, 5);
+  assert.deepEqual(scripted([...held, ...back], { cols: [post] }), ['rewind']);
+  for (const m of [2, 6]) assert.deepEqual(scripted([...held, [m / 4, 0, 0, 0, 0, 0, -4], ...back], { cols: [post] }), ['segflip'], m + ' m off to the side');
+  assert.deepEqual(scripted([...held, [0.75, 0, 0, 0, 0, 0, 4], ...back], { cols: [post, other] }), ['segflip'], 'past another one');
+  assert.deepEqual(scripted([...held, ...back], { z: 2, cols: [slab(0.8, -0.3, 0, 1.4, 0.3, 0.6)] }), ['segflip'], 'over a crate and back over it');
+});
+
+test('a Roll beside a post and half a turn are no Whiplash', () => {
+  const post = [slab(-0.1, 0.5, 0, 0.1, 0.7, 6)], v = 4;
+  const roll = [0.5, 720, 0, 0, v, 0], turn = [0.36, 0, 0, 500, v, 0];
+  for (const gap of [0.04, 0.1, 0.2, 0.3]) for (const w of [[roll, turn], [turn, roll]]) for (const way of [1, -1]) {
+    const l = [[0.4, 0, 0, 0, v, 0], w[0], [gap, 0, 0, 0, v, 0], w[1], [0.6, 0, 0, 0, v, 0]].map((r) => [r[0], r[1], r[2], r[3] * way, ...r.slice(4)]);
+    assert.deepEqual(scripted(l, { x: -3, cols: post }).filter((x) => x !== 'prox'), ['roll'], `gap ${gap}, ${w[0] === roll ? 'roll first' : 'turn first'}`);
+  }
+});
+
+test('a Ham Spin after a long roll is no 540 Half Matty', () => {
+  assert.deepEqual(scripted([[0.4, 0, 0, 0, 4, 0], [0.9, 600, 0, 0, 4, 0], [0.06, 0, 0, 0, 4, 0], [0.6, 0, 0, 600, 4, 0], [0.08, 0, 0, 0, 4, 0], [0.4, 0, 450, 0, 4, 0], [1, 0, 0, 0, 4, 0]]), ['ham']);
 });

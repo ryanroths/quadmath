@@ -57,8 +57,8 @@ Angle, as before.
 | `juicyflick` | Juicy Flick | Novice | 200 | 225 | Open-air: pitch **forward** with throttle to inverted, then a prompt **180° roll**. Travel stays forward. |
 | `snapback` | Snapback | Novice | 200 | 225 | Pitch **back** to inverted (half-loop style), then a prompt **180° roll**. Not a completed Powerloop. |
 | `halfmatty540` | 540 Half Matty | Intermediate | 450 | 475 | **Acro only.** A roll and a half (470-570°) to upside down, then half a flip forwards and out backwards (`HALF_MATTY_540`). No object needed. Points proposed, not ruled yet. |
-| `mavvyroll` | Mavvy Roll | Intermediate | 400 | 425 | **Acro only.** A Maverick Loop with a full roll at its top: nose first under an object, back over it, 330° or more of roll, nose first under it again within 3.6 s (`MAVVY`). Points proposed, not ruled yet. |
-| `whiplash` | Whiplash | Intermediate | 300 | 325 | **Acro only.** Flown at an object nose first, whipped round it with a roll and a turn the same way, and out backwards with the nose back on it, all inside 1.6 s (`WHIP`). Points proposed, not ruled yet. |
+| `mavvyroll` | Mavvy Roll | Intermediate | 400 | 425 | **Acro only.** A Maverick Loop with a full roll at its top: nose first under an object, back over it, 330° or more of roll and no more than 60° of yaw, nose first under it again within 3.6 s (`MAVVY`). Points proposed, not ruled yet. |
+| `whiplash` | Whiplash | Intermediate | 300 | 325 | **Acro only.** Flown at an object nose first, whipped round it with a roll (300° at most: a full one is a Roll) and a turn the same way, and out backwards with the nose back on it, all inside 1.6 s (`WHIP`). Points proposed, not ruled yet. |
 | `segflip` | Segmented Flip | Beginner | 75 | 100 | **Acro only.** One whole flip, either way, held still upside down part way round (`SEG`): 0.36 s or more under 90°/s, 0.1 s of it under 30°/s, 45° or more of the flip before it and after it, upright at both ends. |
 | `segroll` | Segmented Roll | Beginner | 75 | 100 | **Acro only.** The same as a Segmented Flip, rolling. One flown round an object is a Side Loop. |
 | `rewind` | Stall Matty Rewind | Intermediate | 350 | 375 | **Acro only.** Fly past an object, a front flip held still upside down beyond it, then back past the same object backwards (`REWIND`). |
@@ -221,7 +221,8 @@ its segment as that: it never also scores as Matty.
   top, within 0.6 m of it on the way in)
   waits up to 2.5 s: back past that object backwards, within 1 m and at 1.5 m/s
   or more, it is a Stall Matty Rewind, called there. If not, it is a Segmented
-  Flip, or a Flip if it was held under 0.36 s.
+  Flip, or a Flip if it was held under 0.36 s. The next trick ends the wait: the
+  flip is called first.
 - A touch right side up does not end the wait (one of the owner's five slid back
   under along the floor); one upside down does.
 - A Matty flown over the object and back under it stays a Matty.

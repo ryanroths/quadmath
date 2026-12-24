@@ -120,16 +120,17 @@ export const HALF_MATTY_540 = Object.freeze({
 // since (roll to rollHi, one way), then nose first under the same object again,
 // the way it first went. pitch: the net pitch from pass to pass, at most: more
 // is a loop. maxS: pass to pass; reach: the underside above the quad at a pass;
-// up: up-Z at a pass. The owner's five (2026-12-23) rolled 353-421 degrees and
+// up: up-Z at a pass; yaw: from end to end since the pass, at most (more is a
+// lap round it); nose: the cosine of nose to path at a pass. The owner's five (2026-12-23) rolled 353-421 degrees and
 // took 2.4-3.3 s; a bad one that dropped short and flew level back, 3.9 s.
-export const MAVVY = Object.freeze({ roll: 5.76, rollHi: 9.42, pitch: 2.62, maxS: 3.6, reach: 6, up: 0.342 });
+export const MAVVY = Object.freeze({ roll: 5.76, rollHi: 9.42, pitch: 2.62, yaw: 1.047, nose: 0.7, maxS: 3.6, reach: 6, up: 0.342 });
 // The Whiplash on Acro (whipStep): flown at an object nose first (inMs), whipped
 // round it, and out backwards (outMs) right side up (up) with the nose back on
 // it. All inside winS: past it within near, level with it, sweep of its bearing
-// round it, roll and turn the same way (yaw net, yawAll from end to end), the
+// round it, roll (to rollHi: more is a Roll) and turn the same way (yaw net, yawAll from end to end), the
 // nose within eye of it at the end, dist or less away. The owner's five
 // (2026-12-23) swept 110-215 degrees, rolled 117-276 and passed 0.5-1 m off it.
-export const WHIP = Object.freeze({ winS: 1.6, inMs: 1.5, outMs: 1.5, up: 0.7, near: 1.2, sweep: 1.571, roll: 1.745, yaw: 0.611, yawAll: 1.571, eye: 0.873, dist: 4 });
+export const WHIP = Object.freeze({ winS: 1.6, inMs: 1.5, outMs: 1.5, up: 0.7, near: 1.2, sweep: 1.571, roll: 1.745, rollHi: 5.236, yaw: 0.611, yawAll: 1.571, eye: 0.873, dist: 4 });
 // A Segmented Flip or Roll on Acro (segTurn): one whole turn on one axis, held
 // still part way round. deg: the turn, lo to hi, begun and ended right side up,
 // never back by more than back, the other axis and the yaw each within side.
@@ -151,7 +152,7 @@ export const SEG = Object.freeze({
 // least, its underside above the quad at most. A touch right side up (up) does not end it: one of
 // the owner's five slid back under along the floor. The five (2026-12-23) passed 0-0.26 m in,
 // 0-0.86 m back, 2.0 s after the flip at most, held 0.29-0.42 s.
-export const REWIND = Object.freeze({ holdS: 0.2, inM: 0.6, backM: 1, leadS: 1.5, maxS: 2.5, turnS: 0.8, backMs: 1.5, tall: 0.5, reach: 3, up: 0.342 });
+export const REWIND = Object.freeze({ holdS: 0.2, inM: 0.6, backM: 1, leadS: 1.5, maxS: 2.5, turnS: 0.8, backMs: 1.5, tall: 0.5, reach: 3, up: 0.342, spin: 3.4 });
 // Each segment's history, one row of HIST_W per step, for the windows and
 // the phase matcher: t, pitch, roll, the yaw about the vertical (vyaw,
 // below), the horizontal position in metres (x, z), the altitude (m), up-Z,
@@ -3384,6 +3385,8 @@ function halfMattyRoll(m, t, S) {
     if (r < r0) r0 = r; else if (r > r1) r1 = r;
     if (y < y0) y0 = y; else if (y > y1) y1 = y;
   }
+  // A Ham Spin inside the roll is no 540's.
+  if (S === HALF_MATTY_540) for (let k = a; k < c; k++) { const y = at(k, 3); if (y < y0) y0 = y; else if (y > y1) y1 = y; }
   const side = Math.max(r1 - r0, y1 - y0);
   return p1 - p0 <= S.cross && side <= S.side ? { ta: at(a, 0), c: at(c, 1), roll, pitch, side } : null;
 }
@@ -3542,6 +3545,14 @@ function sideMay(g) {
   });
 }
 
+// Not turned too far for a Mavvy Roll since the pass under (e, one of m.mav).
+function mavvyFits(m, e) {
+  const S = MAVVY;
+  return Math.max(e.hi, -e.lo) <= S.rollHi && Math.abs(m.P - e.P) <= S.pitch && e.y1 - e.y0 <= S.yaw;
+}
+// A Roll just flown may be a Mavvy Roll's.
+function mavvyMay(g) { return g.mt.mav.some((e) => e.over >= 0 && Math.max(e.hi, -e.lo) >= SIDE_LOOP.roll && mavvyFits(g.mt, e)); }
+
 // The Mavvy Roll (MAVVY). m.mav: each box flown under nose first, as it was last
 // under it: the velocity then, the roll since (hi, lo), and over: when it was
 // first back over it the other way.
@@ -3551,15 +3562,16 @@ function mavvyStep(g, s) {
   for (let j = u.length - 1; j >= 0; j--) {
     const e = u[j], r = m.R - e.R;
     if (r > e.hi) e.hi = r; if (r < e.lo) e.lo = r;
+    if (m.Y < e.y0) e.y0 = m.Y; if (m.Y > e.y1) e.y1 = m.Y;
     if (s.t - e.t > S.maxS || m.base > e.t) { u.splice(j, 1); continue; }
     if (e.over < 0 && s.vx * e.vx + s.vy * e.vy < 0) for (let k = 0; k < g.dnN; k++) if (sameObj(g, e.b, g.dn[k])) { e.over = s.t; break; }
   }
-  if (s.uz < S.up || !(s.vx * s.fx + s.vy * s.fy > 0)) return;
+  if (s.uz < S.up || !(s.vx * s.fx + s.vy * s.fy > S.nose * Math.hypot(s.vx, s.vy) * Math.hypot(s.fx, s.fy))) return;
   for (let i = 0; i < g.nA; i++) {
     const k = i * 6;
     if (!(s.x >= B[k] && s.x <= B[k + 3] && s.y >= B[k + 1] && s.y <= B[k + 4] && B[k + 2] > s.z && B[k + 2] - s.z <= S.reach)) continue;
     const e = u.find((x) => x.over >= 0 && s.vx * x.vx + s.vy * x.vy > 0 && sameObj(g, x.b, i)
-      && Math.max(x.hi, -x.lo) >= S.roll && Math.max(x.hi, -x.lo) <= S.rollHi && Math.abs(m.P - x.P) <= S.pitch);
+      && Math.max(x.hi, -x.lo) >= S.roll && mavvyFits(m, x));
     if (e) {
       const D = 180 / Math.PI, roll = Math.max(e.hi, -e.lo);
       if (g.pend) loopFlush(g, s);
@@ -3575,7 +3587,7 @@ function mavvyStep(g, s) {
     let o = u.find((x) => x.b === i);
     if (o && o.over >= 0 && s.t - o.over < S.maxS && Math.max(o.hi, -o.lo) >= S.roll) continue;
     if (!o) { if (u.length >= LOOP.maxBoxes) continue; u.push(o = { b: i }); }
-    Object.assign(o, { t: s.t, R: m.R, P: m.P, vx: s.vx, vy: s.vy, hi: 0, lo: 0, over: -1 });
+    Object.assign(o, { t: s.t, R: m.R, P: m.P, vx: s.vx, vy: s.vy, hi: 0, lo: 0, over: -1, y0: m.Y, y1: m.Y });
   }
 }
 
@@ -3636,8 +3648,19 @@ function whipStep(g, s) {
     if (y < y0) y0 = y; else if (y > y1) y1 = y;
     into = Math.max(into, m.ha[a % MT_CAP]);
   }
-  const roll = m.R - at(a, 2), yaw = m.Y - at(a, 3);
-  if (into < S.inMs || Math.abs(roll) < S.roll || Math.abs(yaw) < S.yaw || roll * yaw < 0 || y1 - y0 < S.yawAll) return;
+  // Its own roll, back to where that began: a roll before it is another trick's.
+  let roll = 0, b = n;
+  for (const dir of [1, -1]) {
+    let far = 0, f = n;
+    for (let k = n - 1; k >= a; k--) {
+      const t = dir * (m.R - at(k, 2));
+      if (t - far >= 0.17) { far = t; f = k; }
+      if (far >= S.roll && at(f, 0) - at(k, 0) > 0.1) break;
+    }
+    if (far > Math.abs(roll)) { roll = dir * far; b = f; }
+  }
+  const yaw = m.Y - at(a, 3);
+  if (into < S.inMs || Math.abs(roll) < S.roll || Math.abs(roll) > S.rollHi || Math.abs(yaw) < S.yaw || roll * yaw < 0 || y1 - y0 < S.yawAll) return;
   let hit = null;
   for (let i = 0; i < g.nA; i++) {
     const o = i * 6, cx = (B[o] + B[o + 3]) / 2, cy = (B[o + 1] + B[o + 4]) / 2, dx = cx - s.x, dy = cy - s.y, d = Math.hypot(dx, dy);
@@ -3654,9 +3677,6 @@ function whipStep(g, s) {
   }
   if (!hit) return;
   const D = 180 / Math.PI, o = hit.i * 6;
-  // It began where the roll did.
-  let b = a;
-  while (b < n && Math.abs(at(b + 1, 2) - at(a, 2)) < 0.17) b++;
   if (g.pend) loopFlush(g, s);
   loopVerdict(g, 'whiplash', Math.round(Math.abs(hit.sweep) * D) + '° round the object, ' + hit.near.toFixed(2) + ' m off it, with ' + Math.round(Math.abs(roll) * D) + '° of roll, out backwards at ' + (-out).toFixed(1) + ' m/s with the nose on it', s, {
     tFrom: r3l(at(b, 0)), tRun: r3l(at(b, 0)), t1: r3l(at(b, 0)), obj: [hit.i], boxes: [[hit.i, ...Array.from(B.subarray(o, o + 6), r3l)]],
@@ -3705,6 +3725,9 @@ function segTurn(m, c, holdS) {
 function segStep(g, s) {
   const S = SEG, m = g.mt;
   if (g.rew && !rewindStep(g, s)) { m.wait = 1; return; }
+  // A wait over between two rows goes on to the next, where the turn is looked at.
+  if (m.hT !== s.t && m.waited && !s.contact) m.wait = 1;
+  m.waited = m.wait;
   if (s.contact || m.hT !== s.t || s.uz < S.up || s.t - m.overT > S.late + MATTY.maxS || m.half) return;
   for (const [c, id] of SEG_AXES) {
     // A roll on its way round an object is a Side Loop's first.
@@ -3713,7 +3736,7 @@ function segStep(g, s) {
     // A front one flown past an object may still go back past it: a Rewind.
     if (f && c === 1 && f.dir > 0 && f.ta !== m.rewT) {
       m.rewT = f.ta;
-      if ((g.rew = rewindFrom(g, f, s))) { m.wait = 1; return; }
+      if ((g.rew = rewindFrom(g, f, s))) { m.wait = m.waited = 1; return; }
     }
     if (f && f.hold < S.holdS) f = null;
     if (!f || (c === 1 && f.dir > 0 && m.wait) || (g.on && !g.run && g.over)) continue;
@@ -3753,13 +3776,15 @@ function rewindFrom(g, f, s) {
     const c = (B[o] + B[o + 3]) / 2 * ux + (B[o + 1] + B[o + 4]) / 2 * uy, h = ((B[o + 3] - B[o]) * Math.abs(ux) + (B[o + 4] - B[o + 1]) * Math.abs(uy)) / 2;
     if (at(i) >= c - h || far <= c + h) continue;
     for (let k = i; k <= e; k++) if (x(k, 2) <= B[o + 5] && levelTo(B, o, x(k, 0), x(k, 1)) <= R.inM) {
-      let d = Infinity;
-      for (let r = e; r < n; r++) if (x(r, 2) <= B[o + 5]) d = Math.min(d, levelTo(B, o, x(r, 0), x(r, 1)));
-      box.push({ b, near: c - h, d });
+      // How near it has passed on the way back: since it was furthest past it.
+      let d = Infinity, r = e;
+      for (let q = e; q < n; q++) if (at(q) >= at(r)) r = q;
+      for (; r < n; r++) if (at(r) <= c + h && x(r, 2) <= B[o + 5]) d = Math.min(d, levelTo(B, o, x(r, 0), x(r, 1)));
+      box.push({ b, near: c - h, far: c + h, d });
       break;
     }
   }
-  return box.length ? { f, ux, uy, box, end: s.t + R.maxS } : null;
+  return box.length ? { f, ux, uy, box, end: s.t + R.maxS, Y: m.Y } : null;
 }
 // How far a point is from a box, level.
 function levelTo(B, o, x, y) { return Math.hypot(Math.max(B[o] - x, 0, x - B[o + 3]), Math.max(B[o + 1] - y, 0, y - B[o + 4])); }
@@ -3773,7 +3798,8 @@ function rewindStep(g, s) {
   if (m.base > w.f.ta) { g.rew = null; return 1; }
   let hit = null;
   for (const o of w.box) {
-    if (s.z <= g.B[o.b * 6 + 5]) o.d = Math.min(o.d, levelTo(g.B, o.b * 6, s.x, s.y));
+    if (at > o.far) o.d = Infinity;
+    else if (s.z <= g.B[o.b * 6 + 5]) o.d = Math.min(o.d, levelTo(g.B, o.b * 6, s.x, s.y));
     if (at < o.near && o.d <= R.backM && (!hit || o.d < hit.d)) hit = o;
   }
   if (hit && along <= -R.backMs && s.uz >= R.up) {
@@ -3787,7 +3813,8 @@ function rewindStep(g, s) {
     m.base = s.t; m.invT = m.overT = -Infinity; m.over.length = 0;
     return 1;
   }
-  if (s.t < w.end && !(along > MATTY.fwd && s.uz >= R.up && s.t > w.end - R.maxS + R.turnS) && !(s.contact && s.uz < R.up)) return 0;
+  // Upside down again, or spun round, is the next trick: this one is called first.
+  if (s.t < w.end && s.uz >= 0 && Math.abs(m.Y - w.Y) <= R.spin && !(along > MATTY.fwd && s.uz >= R.up && s.t > w.end - R.maxS + R.turnS) && !(s.contact && s.uz < R.up)) return 0;
   rewindEnd(g, s);
   return 1;
 }
@@ -3806,7 +3833,7 @@ export function loopStep(g) {
   g.tPrev = s.t;
   loopScan(g, s);
   if (!g.acro && g.mt.hN) { mattyReset(g); g.rew = null; }
-  if (g.acro) { mattyStep(g, s); halfMattyStep(g, s); sideStep(g, s); mavvyStep(g, s); whipStep(g, s); segStep(g, s); }
+  if (g.acro) { mattyStep(g, s); halfMattyStep(g, s); mavvyStep(g, s); sideStep(g, s); whipStep(g, s); segStep(g, s); }
   const spd = Math.hypot(s.vx, s.vy, s.vz);
   const vd = spd > 0.85 ? (s.vx * s.fx + s.vy * s.fy + s.vz * s.fz) / spd : NaN;
   if (s.contact) {
@@ -4678,7 +4705,10 @@ function finishLoop(d) {
   if (d.before.length) d.before = [];
   d.lastCradleSeg = 0;
   d.lastLoopSeg = 0;
-  if (d.live && (!v || d.clock - d.feat.dur < v.t2 + 1e-6)) {
+  // Acro: a stopped flip called late (it might have been a Rewind) may be
+  // called with the next trick under way in the same segment: that goes on.
+  if (d.live && v && v.result === 'segflip' && d.clock - v.t2 > 0.1) d.paidTo = Math.max(d.paidTo, v.t2);
+  else if (d.live && (!v || d.clock - d.feat.dur < v.t2 + 1e-6)) {
     windowFeat(d);
     d.lastPhases = phaseFeat(d);
     copyFeat(d.feat, d.lastFeat);
@@ -4789,7 +4819,7 @@ function releaseHeld(d) {
 function nextJoined(d) {
   const x = d.more[0], h = d.held, front = x.id === 'flip' && x.dir > 0 && d.lg.mt.wait > 0;
   if (h && !front) {
-    if (cradleHolds(d.cg) || loopHolds(d.lg) || (h.id === 'roll' && sideMay(d.lg))) return null;
+    if (cradleHolds(d.cg) || loopHolds(d.lg) || (h.id === 'roll' && (sideMay(d.lg) || mavvyMay(d.lg)))) return null;
     // The one held was flown first, and nothing holds it now: it goes first.
     if (h.end <= x.end && !(h.id === 'flip' && h.dir > 0 && d.lg.mt.wait > 0)) return null;
   }
@@ -5017,7 +5047,7 @@ export function stepDetector(d, sample, dt) {
   // Acro: a finished Front Flip over an object waits while it can still be a Matty.
   const flip = hit ? hit === 'flip' && d.lastDir > 0 : !!d.held && d.held.id === 'flip' && d.held.dir > 0;
   // And a finished Roll half round an object while it can still be a Side Loop.
-  const side = d.acro && (hit ? hit === 'roll' : !!d.held && d.held.id === 'roll') && sideMay(d.lg);
+  const side = d.acro && (hit ? hit === 'roll' : !!d.held && d.held.id === 'roll') && (sideMay(d.lg) || mavvyMay(d.lg));
   const holding = cradleHolds(d.cg) || loopHolds(d.lg) || (d.lg.mt.wait > 0 && flip) || side;
   const from = d.piece ? d.piece.from : d.clock - Math.max(d.lastFeat.dur, d.lastMerge ? d.lastMerge.t : 0);
   // Acro: a Roll or a Yaw Spin begun after a Powerloop's pass back under is no
@@ -5156,7 +5186,7 @@ export function stepDetector(d, sample, dt) {
     d.callAt = d.hitAt >= 0 ? d.hitAt : d.clock;
     // What a call paid for is no part of a Matty after it.
     if (hit !== 'dive' && hit !== 'prox') {
-      d.lg.mt.base = Math.max(d.lg.mt.base, d.callAt);
+      d.lg.mt.base = Math.max(d.lg.mt.base, d.acro && (hit === 'flip' || hit === 'roll') && d.hitEnd >= 0 ? Math.min(d.hitEnd, d.callAt) : d.callAt);
       // Nor of a Side Loop: the roll it paid. A Flip or a Yaw Spin pays none.
       const u = d.lg.mt.side, till = hit === 'roll' ? (d.hitEnd >= 0 ? d.hitEnd : d.callAt) - SIDE_LEND_S : d.callAt - SETTLE_S - 0.02;
       if (hit !== 'flip' && hit !== 'yawspin') for (let j = u.length - 1; j >= 0; j--) if (u[j].t < till) u.splice(j, 1);
