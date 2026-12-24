@@ -174,6 +174,17 @@ export const INVERT = Object.freeze({
 // touched. The owner's five (2026-12-24) swung 69-124, 135-184 and 47-74 degrees,
 // upside down 1.1-1.4 s; the third swing of three bad ones was 28, 34 and 34.
 export const UHUH = Object.freeze({ lo: 1.745, hi: 3.75, deep: -0.7, invS: 0.7, swing: 0.698, slack: 0.14, swings: 3, side: 1.047, end: 0.873, stillS: 0.3 });
+// The Knife Edge on Acro (knifeStep): rolled onto its side to go between two
+// things and rolled back. Tilted from up-Z up to up-Z up again, maxS at most, with
+// the roll back within back of where it was, pitch and yaw side at most, never
+// past deep (that is a Roll Invert). In it, tilted tilt or more (up-Z, 60 degrees) at
+// spd or faster (m/s), it goes between two boxes gapM apart or less: the free
+// width level and square to its path, at its own height, on one side and on the
+// other within alongM of path. The owner's five (2026-12-24) were 74-107 degrees over in gaps
+// of 0.24 m (the Depot's rack posts, four) and 0.60 m. One brushed a post: a touch
+// that does not turn it is let pass. keep: the share of its speed it still has at the
+// end, at least (theirs 0.8 or more; one a post knocked level had 0.3).
+export const KNIFE = Object.freeze({ up: 0.7, tilt: 0.5, deep: -0.75, roll: 0.436, back: 0.873, side: 0.611, maxS: 1.2, gapM: 0.75, spd: 1, alongM: 0.4, keep: 0.6 });
 // Each segment's history, one row of HIST_W per step, for the windows and
 // the phase matcher: t, pitch, roll, the yaw about the vertical (vyaw,
 // below), the horizontal position in metres (x, z), the altitude (m), up-Z,
@@ -422,6 +433,7 @@ export const TRICK_LIST = Object.freeze([
   Object.freeze({ id: 'yawspin', name: 'Yaw Spin', tier: 'Beginner', points: 50, pointsIn: 75, type: 'Open Air' }),
   Object.freeze({ id: 'halfmatty540', name: '540 Half Matty', tier: 'Intermediate', points: 450, pointsIn: 475, type: 'Matty Flips' }),
   Object.freeze({ id: 'maverick', name: 'Maverick Loop', tier: 'Beginner', points: 100, pointsIn: 100, type: 'Maverick Loops' }),
+  Object.freeze({ id: 'knifeedge', name: 'Knife Edge', tier: 'Beginner', points: 150, pointsIn: 150, type: 'Wall Tricks' }),
   Object.freeze({ id: 'splits', name: 'Split-S', tier: 'Beginner', points: 100, pointsIn: 100, type: "Split S'" }),
   Object.freeze({ id: 'immelmann', name: 'Immelmann', tier: 'Beginner', points: 100, pointsIn: 100, type: "Split S'" }),
   Object.freeze({ id: 'dive', name: 'Building Dive', tier: 'Beginner', points: 100, pointsIn: 100, type: 'Wall Tricks' }),
@@ -3005,7 +3017,7 @@ function makeLoop() {
     pull: 0, pushT: -1, pushDeg: 0, glideT: 0, glideN: 0, viewN: 0,
     pend: null, queue: [],
     seq: 0, lastV: null, last: null, out: [],
-    acro: 0, mt: makeMatty(), rew: null,
+    acro: 0, mt: makeMatty(), rew: null, kn: null,
   };
 }
 
@@ -3318,7 +3330,7 @@ export function loopReset(g, why) {
   g.pend = null;
   g.on = 0; g.run = 0; g.ancN = 0; g.seenN = 0;
   g.have = 0; g.tPrev = -1;
-  g.rew = null;
+  g.rew = null; g.kn = null;
   mattyReset(g);
 }
 
@@ -3519,7 +3531,7 @@ function mattyStep(g, s) {
 }
 
 // The loop gate's calls that know where their own turning began (v.t1).
-export const OWN_START = Object.freeze({ matty: 1, halfmatty: 1, halfmatty540: 1, sideloop: 1, segflip: 1, segroll: 1, rewind: 1, mavvyroll: 1, whiplash: 1, flipinvert: 1, rollinvert: 1, uhuh: 1 });
+export const OWN_START = Object.freeze({ matty: 1, halfmatty: 1, halfmatty540: 1, sideloop: 1, segflip: 1, segroll: 1, rewind: 1, mavvyroll: 1, whiplash: 1, flipinvert: 1, rollinvert: 1, uhuh: 1, knifeedge: 1 });
 // What a Roll already paid may share with a Side Loop's roll, s.
 const SIDE_LEND_S = 0.1;
 // The Side Loop (Acro; the owner's ruling of 2026-12-23): a full roll that
@@ -3955,16 +3967,68 @@ function invertStep(g, s) {
 }
 const INVERT_AXES = [[1, 'flipinvert'], [2, 'rollinvert']];
 
+// The Knife Edge (KNIFE), called as it is level again. g.kn: the roll, pitch
+// and yaw since it was last level (r, p, y and how far each went), the path (d) and what was last
+// beside it on each side while on its side (hit).
+function knifeStep(g, s) {
+  const S = KNIFE, B = g.B, m = g.mt;
+  let e = g.kn;
+  if (s.uz >= S.up) {
+    g.kn = null;
+    if (!e || !e.gap) return;
+    e.r += s.dr;
+    if (s.t - e.t > S.maxS || Math.abs(e.r) > S.back || Math.max(e.rHi, -e.rLo) < S.roll || e.deep < S.deep || e.pHi - e.pLo > S.side || e.yHi - e.yLo > S.side || e.t < m.base || Math.hypot(s.vx, s.vy) < S.keep * e.v) return;
+    const D = 180 / Math.PI, q = e.gap;
+    if (g.pend) loopFlush(g, s);
+    loopVerdict(g, 'knifeedge', 'tilted ' + Math.round(q.tilt * D) + '° through a gap ' + q.w.toFixed(2) + ' m wide at ' + q.spd.toFixed(1) + ' m/s, and rolled back', s, {
+      tFrom: r3l(e.t), tRun: r3l(e.t), t1: r3l(e.t), obj: q.b, boxes: q.b.map((b) => [b, ...Array.from(B.subarray(b * 6, b * 6 + 6), r3l)]),
+      gapM: r3l(q.w), tiltDeg: Math.round(q.tilt * D), tGap: r3l(q.t), rollBackDeg: Math.round(e.r * D),
+    });
+    m.base = s.t; m.invT = m.overT = -Infinity; m.over.length = 0;
+    return;
+  }
+  if (!e) { e = g.kn = { t: s.t, r: 0, p: 0, y: 0, rLo: 0, rHi: 0, pLo: 0, pHi: 0, yLo: 0, yHi: 0, deep: 1, d: 0, x: s.x, y0: s.y, v: Math.hypot(s.vx, s.vy), hit: [null, null], gap: null }; return; }
+  e.r += s.dr; e.p += s.dp; e.y += s.dy;
+  e.rLo = Math.min(e.rLo, e.r); e.rHi = Math.max(e.rHi, e.r); e.pLo = Math.min(e.pLo, e.p); e.pHi = Math.max(e.pHi, e.p); e.yLo = Math.min(e.yLo, e.y); e.yHi = Math.max(e.yHi, e.y);
+  e.deep = Math.min(e.deep, s.uz);
+  e.d += Math.hypot(s.x - e.x, s.y - e.y0); e.x = s.x; e.y0 = s.y;
+  const v = Math.hypot(s.vx, s.vy);
+  if (s.uz > S.tilt) { e.hit[0] = e.hit[1] = null; return; }
+  if (v < S.spd || s.t - e.t > S.maxS) return;
+  const near = [null, null];
+  for (let i = 0; i < g.n; i++) {
+    const k = i * 6;
+    if (!(B[k + 2] <= s.z && B[k + 5] >= s.z) || levelTo(B, k, s.x, s.y) > S.gapM) continue;
+    for (const j of [0, 1]) {
+      const w = rayTo(B, k, s.x, s.y, (j ? s.vy : -s.vy) / v, (j ? -s.vx : s.vx) / v);
+      if (w <= S.gapM && (!near[j] || w < near[j].w)) near[j] = { w, b: i, d: e.d };
+    }
+  }
+  for (const j of [0, 1]) if (near[j]) e.hit[j] = near[j];
+  const [a, b] = e.hit;
+  if ((near[0] || near[1]) && a && b && a.b !== b.b && Math.abs(a.d - b.d) <= S.alongM && a.w + b.w <= S.gapM && (!e.gap || a.w + b.w < e.gap.w)) e.gap = { w: a.w + b.w, b: [a.b, b.b], t: s.t, tilt: Math.acos(Math.max(-1, Math.min(1, s.uz))), spd: v };
+}
+// How far it is, level, from a point to the box at o along (ux, uy): Infinity past it.
+function rayTo(B, o, x, y, ux, uy) {
+  let a = 0, b = Infinity;
+  for (const [p, u, lo, hi] of [[x, ux, B[o], B[o + 3]], [y, uy, B[o + 1], B[o + 4]]]) {
+    if (Math.abs(u) < 1e-9) { if (p < lo || p > hi) return Infinity; continue; }
+    const c = (lo - p) / u, d = (hi - p) / u;
+    a = Math.max(a, Math.min(c, d)); b = Math.min(b, Math.max(c, d));
+  }
+  return a <= b ? a : Infinity;
+}
+
 // One step of the loop gate on its inputs (g.inp; sim-core frame, m).
 // Returns 1 when a call is due this step (g.last: its verdict), else 0.
 export function loopStep(g) {
   const s = g.inp, L = LOOP;
-  if (s.fresh) { g.rew = null; g.on = 0; g.run = 0; g.pend = null; g.queue.length = 0; g.tPrev = -1; }
+  if (s.fresh) { g.rew = null; g.kn = null; g.on = 0; g.run = 0; g.pend = null; g.queue.length = 0; g.tPrev = -1; }
   const dt = g.tPrev >= 0 ? s.t - g.tPrev : 0;
   g.tPrev = s.t;
   loopScan(g, s);
-  if (!g.acro && g.mt.hN) { mattyReset(g); g.rew = null; }
-  if (g.acro) { mattyStep(g, s); halfMattyStep(g, s); mavvyStep(g, s); sideStep(g, s); whipStep(g, s); segStep(g, s); invertStep(g, s); uhuhStep(g, s); }
+  if (!g.acro && g.mt.hN) { mattyReset(g); g.rew = null; g.kn = null; }
+  if (g.acro) { mattyStep(g, s); halfMattyStep(g, s); mavvyStep(g, s); sideStep(g, s); whipStep(g, s); segStep(g, s); invertStep(g, s); uhuhStep(g, s); knifeStep(g, s); }
   const spd = Math.hypot(s.vx, s.vy, s.vz);
   const vd = spd > 0.85 ? (s.vx * s.fx + s.vy * s.fy + s.vz * s.fz) / spd : NaN;
   if (s.contact) {

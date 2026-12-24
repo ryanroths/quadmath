@@ -27,8 +27,8 @@ import {
   RATE_START, TRICK_BY_ID, mapIsIndoor,
   GAP_SIDE_K, GAP_MIN_DEPTH_M, GAP_NEAR_M, FRAME_W_M, TRIPPY_POLE_MUL, MAV_GAP_MUL, phaseSpec,
   HIST_W, BH_W, PH_ROWS,
-  CRADLE, groupBoxes, simBoxes, cradlePostList, LOOP, SLOW_FLIP, MATTY, HALF_MATTY, HALF_MATTY_540, MAVVY, OWN_START, REWIND, SEG as SEGMENTED, SIDE_LOOP, WHIP, INVERT, UHUH,
-} from './sim-tricks.js?v=d5cc3906e0cf';
+  CRADLE, groupBoxes, simBoxes, cradlePostList, LOOP, SLOW_FLIP, MATTY, HALF_MATTY, HALF_MATTY_540, MAVVY, OWN_START, REWIND, SEG as SEGMENTED, SIDE_LOOP, WHIP, INVERT, UHUH, KNIFE,
+} from './sim-tricks.js?v=3527fab13379';
 
 // classifyFeat's candidate order and specificity bonus (sim-tricks.js
 // CLASS_IDS, SPEC), and the score a pick needs. Barani, Powerloop and
@@ -1274,7 +1274,7 @@ export function createTrickObserver(det, opts) {
     rec.result = v.result || null;
     rec.reason = (v.result ? v.result + ': ' : 'no loop trick: ') + (v.why || '');
     rec.gate = v;
-    rec.need = v.result === 'flipinvert' || v.result === 'rollinvert' ? INVERT : v.result === 'uhuh' ? UHUH : v.result === 'matty' ? MATTY : v.result === 'halfmatty' ? { ...MATTY, half: HALF_MATTY } : v.result === 'halfmatty540' ? { ...MATTY, half: HALF_MATTY_540 } : v.result === 'sideloop' ? { ...LOOP, side: SIDE_LOOP } : v.result === 'whiplash' ? WHIP : v.result === 'mavvyroll' ? MAVVY : v.result === 'segflip' || v.result === 'segroll' ? SEGMENTED : v.result === 'rewind' ? { ...SEGMENTED, ...REWIND } : LOOP;
+    rec.need = v.result === 'flipinvert' || v.result === 'rollinvert' ? INVERT : v.result === 'uhuh' ? UHUH : v.result === 'knifeedge' ? KNIFE : v.result === 'matty' ? MATTY : v.result === 'halfmatty' ? { ...MATTY, half: HALF_MATTY } : v.result === 'halfmatty540' ? { ...MATTY, half: HALF_MATTY_540 } : v.result === 'sideloop' ? { ...LOOP, side: SIDE_LOOP } : v.result === 'whiplash' ? WHIP : v.result === 'mavvyroll' ? MAVVY : v.result === 'segflip' || v.result === 'segroll' ? SEGMENTED : v.result === 'rewind' ? { ...SEGMENTED, ...REWIND } : LOOP;
     rec.cam = { camDeg: r3(I.camDeg), vfov: r3(I.vfov), aspect: r3(I.aspect) };
     const ta = v.tFrom - LOOP_LOG.preS, due = v.t2 + LOOP_LOG.postS;
     rec.inputs = { cols: LG_COLS, rows: lgRows(ta, due), from: r3(ta), to: r3(due) };
@@ -1780,7 +1780,7 @@ export function createTrickDebug(opts) {
     } else if (fresh) {
       s = (lastLoop.result ? '<span class="ok">fired</span> ' : '') + esc(lastLoop.reason) + '  <span class="d">' + (t - lastLoop.t).toFixed(1) + 's ago</span>';
     } else {
-      s = '<span class="d">under an object, over it, back under it (≤' + LOOP.maxS + ' s): Barani upside down with 120-225° of yaw, Powerloop upside down, Maverick upright with a fast push at the top' + (det && det.acro ? ', Matty a front flip over it, back under it backwards, Half Matty half a roll and half a flip forwards, out backwards under it, Side Loop a full roll round it; Whiplash whipped round it and out backwards, nose on it; Mavvy Roll a Maverick Loop with a full roll at its top; anywhere, 540 Half Matty 1½ rolls to upside down, then a flip forwards and out backwards, Segmented Flip or Roll one held still upside down (≥' + SEGMENTED.holdS + ' s), Stall Matty Rewind one held past an object, then back past it backwards, Flip or Roll Invert one held upside down (≥' + INVERT.invS + ' s) and turned back, Inverted Uh-uh yaw one way, the other and back while upside down' : '') + '</span>';
+      s = '<span class="d">under an object, over it, back under it (≤' + LOOP.maxS + ' s): Barani upside down with 120-225° of yaw, Powerloop upside down, Maverick upright with a fast push at the top' + (det && det.acro ? ', Matty a front flip over it, back under it backwards, Half Matty half a roll and half a flip forwards, out backwards under it, Side Loop a full roll round it; Whiplash whipped round it and out backwards, nose on it; Mavvy Roll a Maverick Loop with a full roll at its top; anywhere, 540 Half Matty 1½ rolls to upside down, then a flip forwards and out backwards, Segmented Flip or Roll one held still upside down (≥' + SEGMENTED.holdS + ' s), Stall Matty Rewind one held past an object, then back past it backwards, Flip or Roll Invert one held upside down (≥' + INVERT.invS + ' s) and turned back, Inverted Uh-uh yaw one way, the other and back while upside down, Knife Edge on its side through a gap (≤' + KNIFE.gapM + ' m)' : '') + '</span>';
     }
     const ok = fresh && !!lastLoop.result;
     return '<span class="' + (ok ? 'ok' : 'no') + '">' + (ok ? '✓' : '✗') + ' ' + pad('Barani/Loop/Mav', 18) + pad('—', 5) + '</span> ' + s;

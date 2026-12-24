@@ -1148,3 +1148,20 @@ test('an Inverted Uh-uh swings its yaw three times upside down: two swings are n
   assert.ok(!uh(80, -110, 30).includes('uhuh'));
   assert.deepEqual(uh(360), ['ham']);
 });
+
+// Rolled over and back in 0.5 s, 2 m/s, between two posts w apart (x 1.5 m on).
+const knife = (deg, w, o = {}) => {
+  const S = turns([[0.12, deg / 0.12, 0, 0], [0.25, 0, 0, 0], [0.12, -deg / 0.12, 0, 0]]);
+  const at = (x, y, r = 0.03) => ({ min: { x: (-y - r) * WS, y: 0, z: (-x - r) * WS }, max: { x: (-y + r) * WS, y: 20 * WS, z: (-x + r) * WS } });
+  const cols = o.one ? [at(1.5, 0.1)] : [at(1.5, w / 2 + 0.03), at(1.5, -w / 2 - 0.03)];
+  for (const x of S) { x.s.wy = 10 * WS; x.s.colliders = cols; }
+  return fly(S).ids;
+};
+test('a Knife Edge: on its side through a narrow gap; not level or banked, not a wide gap, not past one post', () => {
+  for (const sg of [1, -1]) assert.deepEqual(knife(sg * 90, 0.3), ['knifeedge']);
+  assert.deepEqual(knife(75, 0.6), ['knifeedge']);
+  assert.deepEqual(knife(50, 0.3), [], 'banked 50 degrees');
+  assert.deepEqual(knife(0, 0.3), []);
+  assert.deepEqual(knife(90, 1), []);
+  assert.deepEqual(knife(90, 0.3, { one: true }), []);
+});
