@@ -1018,6 +1018,7 @@ test('a Segmented Flip: held still upside down, either way; a Stall Matty Rewind
   assert.deepEqual(at(), ['rewind']);
   assert.deepEqual(at({ hold: 0.28 }), ['rewind'], 'held a little shorter');
   assert.deepEqual(at({}, null), ['segflip'], 'past nothing');
+  assert.deepEqual(at({}, [slab(1.5, 0.3, 0, 1.7, 0.5, 1.2)]), ['segflip'], 'over the top of a low post');
   assert.deepEqual(at({ back: 3 }), ['segflip'], 'flown on, not back');
   assert.deepEqual(at({ dir: -1 }), ['segflip'], 'a back flip');
   assert.deepEqual(at({ hold: 0.28 }, null), ['front'], 'held under 0.36 s: a Flip');
@@ -1042,7 +1043,7 @@ test('a 540 Half Matty: a roll and a half, half a flip forwards, out backwards, 
     [pitch / 500, 0, 500, 0, out / 2, -1], [0.4, 0, 0, 0, out, 0], ...after]);
   for (const roll of [540, -540, 500, 560]) assert.deepEqual(way({ roll }), ['halfmatty540'], roll + ' degrees');
   assert.deepEqual(way({ after: [[0.6, 0, 600, 0, 2, 0]] }), ['halfmatty540', 'front'], 'the flip after it is its own');
-  for (const roll of [360, 720, 620]) assert.ok(!way({ roll }).includes('halfmatty540'), roll + ' degrees');
+  for (const roll of [360, 720, 591]) assert.ok(!way({ roll }).includes('halfmatty540'), roll + ' degrees');
   assert.ok(!way({ out: -4 }).includes('halfmatty540'), 'never flew backwards');
   assert.ok(!way({ roll: 180 }).includes('halfmatty540'), 'half a roll');
 });

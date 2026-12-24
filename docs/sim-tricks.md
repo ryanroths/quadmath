@@ -217,7 +217,8 @@ its segment as that: it never also scores as Matty.
 
 - The stop makes it: a flip slowed but never held still is a Flip, and a slow
   Flip's 1.2 s cap upside down does not hold for a Segmented Flip.
-- A front flip held still **past an object** (within 0.6 m of it on the way in)
+- A front flip held still **past an object** (beside or under it, not over its
+  top, within 0.6 m of it on the way in)
   waits up to 2.5 s: back past that object backwards, within 1 m and at 1.5 m/s
   or more, it is a Stall Matty Rewind, called there. If not, it is a Segmented
   Flip, or a Flip if it was held under 0.36 s.

@@ -143,7 +143,8 @@ export const SEG = Object.freeze({
 });
 // A Stall Matty Rewind on Acro (rewindFrom, rewindStep): fly past an object, a
 // front flip held still upside down beyond it (SEG, but holdS at the least), and
-// back past the same object backwards. inM, backM: how near it passes, level,
+// back past the same object backwards: beside it or under it both times, never
+// over its top. inM, backM: how near it passes, level,
 // going in and coming back, at most. leadS: the pass in to the flip; maxS: the
 // flip's end to the pass back; turnS: how long it may still fly on nose first
 // before it comes back; backMs: its speed back past, at least (theirs 2.3-6.4). tall, reach: the object's top above the floor at
@@ -3751,9 +3752,9 @@ function rewindFrom(g, f, s) {
     if (B[o + 5] < R.tall || B[o + 2] > x(a, 2) + R.reach) continue;
     const c = (B[o] + B[o + 3]) / 2 * ux + (B[o + 1] + B[o + 4]) / 2 * uy, h = ((B[o + 3] - B[o]) * Math.abs(ux) + (B[o + 4] - B[o + 1]) * Math.abs(uy)) / 2;
     if (at(i) >= c - h || far <= c + h) continue;
-    for (let k = i; k <= e; k++) if (levelTo(B, o, x(k, 0), x(k, 1)) <= R.inM) {
+    for (let k = i; k <= e; k++) if (x(k, 2) <= B[o + 5] && levelTo(B, o, x(k, 0), x(k, 1)) <= R.inM) {
       let d = Infinity;
-      for (let r = e; r < n; r++) d = Math.min(d, levelTo(B, o, x(r, 0), x(r, 1)));
+      for (let r = e; r < n; r++) if (x(r, 2) <= B[o + 5]) d = Math.min(d, levelTo(B, o, x(r, 0), x(r, 1)));
       box.push({ b, near: c - h, d });
       break;
     }
@@ -3772,7 +3773,7 @@ function rewindStep(g, s) {
   if (m.base > w.f.ta) { g.rew = null; return 1; }
   let hit = null;
   for (const o of w.box) {
-    o.d = Math.min(o.d, levelTo(g.B, o.b * 6, s.x, s.y));
+    if (s.z <= g.B[o.b * 6 + 5]) o.d = Math.min(o.d, levelTo(g.B, o.b * 6, s.x, s.y));
     if (at < o.near && o.d <= R.backM && (!hit || o.d < hit.d)) hit = o;
   }
   if (hit && along <= -R.backMs && s.uz >= R.up) {
