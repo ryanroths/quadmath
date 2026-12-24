@@ -1133,6 +1133,8 @@ test('turned upside down and held: back the way it came is an invert, on round a
   for (const sg of [1, -1]) {
     assert.deepEqual(fly(turns([[0.36, 0, sg * 500, 0], [0.5, 0, 0, 0], [0.36, 0, -sg * 500, 0]])).ids, ['flipinvert']);
     assert.deepEqual(fly(turns([[0.36, 0, sg * 500, 0], [0.5, 0, 0, 0], [0.36, 0, sg * 500, 0]])).ids, ['segflip']);
+    assert.deepEqual(fly(turns([[0.36, sg * 500, 0, 0], [0.5, 0, 0, 0], [0.36, -sg * 500, 0, 0]])).ids, ['rollinvert']);
+    assert.deepEqual(fly(turns([[0.36, sg * 500, 0, 0], [0.5, 0, 0, 0], [0.36, sg * 500, 0, 0]])).ids, ['segroll']);
   }
   assert.deepEqual(fly(turns([HALF_TURN, [0.5, 0, 0, 0], [0.36, 0, -500, 0]]), { acro: 0 }).ids, [], 'Acro only');
   assert.deepEqual(fly(turns([[0.36, 0, 500, 0], [0.36, 0, -500, 0]])).ids, [], 'not held');

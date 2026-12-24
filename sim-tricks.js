@@ -428,6 +428,7 @@ export const TRICK_LIST = Object.freeze([
   Object.freeze({ id: 'rubik', name: "Rubik's Cube", tier: 'Intermediate', points: 325, pointsIn: 450, type: 'Open Air' }),
   Object.freeze({ id: 'segroll', name: 'Segmented Roll', tier: 'Beginner', points: 75, pointsIn: 100, type: 'Open Air' }),
   Object.freeze({ id: 'flipinvert', name: 'Flip Invert', tier: 'Beginner', points: 75, pointsIn: 100, type: 'Open Air' }),
+  Object.freeze({ id: 'rollinvert', name: 'Roll Invert', tier: 'Beginner', points: 75, pointsIn: 100, type: 'Open Air' }),
   Object.freeze({ id: 'rewind', name: 'Stall Matty Rewind', tier: 'Intermediate', points: 350, pointsIn: 375, type: 'Matty Flips' }),
   Object.freeze({ id: 'halfmatty', name: 'Half Matty', tier: 'Intermediate', points: 350, pointsIn: 350, type: 'Matty Flips' }),
   Object.freeze({ id: 'mavvyroll', name: 'Mavvy Roll', tier: 'Intermediate', points: 400, pointsIn: 425, type: 'Maverick Loops' }),
@@ -3509,7 +3510,7 @@ function mattyStep(g, s) {
 }
 
 // The loop gate's calls that know where their own turning began (v.t1).
-export const OWN_START = Object.freeze({ matty: 1, halfmatty: 1, halfmatty540: 1, sideloop: 1, segflip: 1, segroll: 1, rewind: 1, mavvyroll: 1, whiplash: 1, flipinvert: 1 });
+export const OWN_START = Object.freeze({ matty: 1, halfmatty: 1, halfmatty540: 1, sideloop: 1, segflip: 1, segroll: 1, rewind: 1, mavvyroll: 1, whiplash: 1, flipinvert: 1, rollinvert: 1 });
 // What a Roll already paid may share with a Side Loop's roll, s.
 const SIDE_LEND_S = 0.1;
 // The Side Loop (Acro; the owner's ruling of 2026-12-23): a full roll that
@@ -3899,7 +3900,7 @@ function invertStep(g, s) {
     return;
   }
 }
-const INVERT_AXES = [[1, 'flipinvert']];
+const INVERT_AXES = [[1, 'flipinvert'], [2, 'rollinvert']];
 
 // One step of the loop gate on its inputs (g.inp; sim-core frame, m).
 // Returns 1 when a call is due this step (g.last: its verdict), else 0.
