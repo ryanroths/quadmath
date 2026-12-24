@@ -719,6 +719,7 @@ const ANGLE_BEFORE = [
   ['immelmann-short-roll', 'snapback 30.1', 0],
   ['wall-tumble-flip', 'matty 9.6', 0],
   ['wall-tumble-juicy', '', 0],
+  ['dive-rep', 'dive 2.9, disarm 4.0, disarm 4.8, land 5.0', 50],
   ['turns 0', 'yawspin 5.7, roll 6.8, roll 8.5, yawspin 14.5', 75],
   ['turns 1', 'roll 1.3, flip 2.4, ham 8.9, ham 11.7', 0],
   ['turns 2', 'flip 2.5, roll 3.8', 0],
@@ -1339,13 +1340,15 @@ test('after a hit the next trick counts as soon as the quad is steady: flown on 
 
 test('Acro has no Building Dive: nothing for one, no points, not on the lists of tricks', () => {
   assert.ok(!ACRO_TRICKS.some((t) => t.id === 'dive'));
-  assert.equal(ACRO_TRICKS.length, TRICK_LIST.length - 1);
+  assert.equal(ACRO_TRICKS.length, 32);
   assert.equal(trickPoints('dive', false, 1), 0);
   assert.equal(trickPoints('dive', false, 0), 100);
   assert.ok(!trickLineupText().includes('Dive'));
   const way = [[0.3, 0, 0, 0, 5, 0], [1.2, 0, 0, 0, 5, -8], [0.6, 0, 0, 0, 3, 0]];
   assert.deepEqual(scripted(way, { z: 14 }), []);
   assert.deepEqual(scripted(way, { z: 14, acro: 0 }), ['dive']);
+  // The one Acro call in the owner's logs and reps: a bad Inverted Uh-uh that fell, 3 s in.
+  assert.deepEqual(fly(samples('dive-rep')).ids, []);
 });
 
 test('a hit in the middle of a trick ends it, and the spin it sets off is no trick: Bando 7.6 s and 55.0 s', () => {

@@ -4958,7 +4958,8 @@ function finishManeuver(d) {
   // Acro: what was flown after the last of its joined tricks stays, the start
   // of the next one (a flip stopped on its way round).
   if (id) d.chainOn = paidRow >= 0 && chainCut(d, paidRow) ? 1 : 0;
-  const waits = id === 'immelmann' && d.lastSloppy && d.lastMerge && !d.lastBump;
+  // (Not behind a trick already held: it is called at once.)
+  const waits = id === 'immelmann' && d.lastSloppy && d.lastMerge && !d.lastBump && !d.held;
   if (waits) d.chainOn = 1;
   if (d.chainOn || !id) d.chainGap = 0;
   if (waits) {
