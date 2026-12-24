@@ -1046,3 +1046,21 @@ test('a 540 Half Matty: a roll and a half, half a flip forwards, out backwards, 
   assert.ok(!way({ out: -4 }).includes('halfmatty540'), 'never flew backwards');
   assert.ok(!way({ roll: 180 }).includes('halfmatty540'), 'half a roll');
 });
+
+test('a Mavvy Roll: under an object, back over it with a full roll, and under it again; without the roll it is none', () => {
+  // Round a bar, nose first; the way back over it is flown backwards or not.
+  const way = ({ roll = 360, back = true, hang = 0.1, pull = 55 } = {}) => {
+    let x = -3, z = 3;
+    const l = [], to = (u, w, t, r = 0, p = 0) => { l.push([t, r / t, p / t, 0, (u - x) / t, (w - z) / t]); x = u; z = w; };
+    to(1.6, 3, 0.9); to(2.4, 4.2, 0.35, 0, -pull); to(1.8, 5.4, 0.35, 0, 2 * pull); to(0.5, 5.9, 0.4, roll / 2); to(-0.8, 5.4, 0.4, roll / 2);
+    if (back) { to(-1.6, 4.2, 0.35); to(-1.2, 3, 0.4, 0, -pull); l.push([hang, 0, 0, 0, 0, 0]); to(2, 2.8, 0.8); } else to(-6, 5, 1.2);
+    return scripted(l, { x: -3, z: 3, cols: [slab(0, -1, 4, 1, 1, 4.2)] });
+  };
+  assert.deepEqual(way(), ['mavvyroll']);
+  assert.deepEqual(way({ roll: -380 }), ['mavvyroll']);
+  assert.equal(way({ pull: 0 }).length, 1, 'flown level it is a Side Loop: one loop, one trick');
+  assert.deepEqual(way({ back: false }), ['roll'], 'never back under it');
+  assert.deepEqual(way({ hang: 2.5 }), ['roll'], 'hung about before it went back under');
+  assert.ok(!way({ roll: 0 }).includes('mavvyroll'), 'no roll');
+  assert.ok(!way({ roll: 180 }).includes('mavvyroll'), 'half a roll');
+});
