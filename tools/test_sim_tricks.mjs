@@ -2426,9 +2426,9 @@ test('sustained: a Trippy or a Yaw Spin past 4.5 s is one trick while it keeps t
   const long = flyOrbit({ R: 0.8 * M, speed: 2, yawRate: 6, spinT: 7, cx: 0, cz: 0, colliders: [], inverted: true });
   assert.deepEqual(labels(long), ['opentrippy'], long.why);
   assert.ok(long.feat.dur > 6.5 && long.feat.dur < MANEUVER_SUSTAIN_S, 'one segment of ' + long.feat.dur + ' s');
-  // 14 s of spin: the first 10 s, then the rest.
+  // 14 s of spin: the first 10 s are paid, the rest is the same spin (below).
   const longer = flyOrbit({ R: 0.8 * M, speed: 2, yawRate: 6, spinT: 14, cx: 0, cz: 0, colliders: [], inverted: true });
-  assert.deepEqual(labels(longer), ['opentrippy', 'opentrippy'], longer.why);
+  assert.deepEqual(labels(longer), ['opentrippy'], longer.why);
   // Upright, the same 14 s is one Orbit: the piece after the 10 s cut goes
   // straight on from it and scores nothing.
   const orb = flyOrbit({ R: 0.8 * M, speed: 2, yawRate: 6, spinT: 14, cx: 0, cz: 0, colliders: [] });
@@ -2450,6 +2450,21 @@ test('sustained: a Trippy or a Yaw Spin past 4.5 s is one trick while it keeps t
   const spin = fly([{ t: 6, yaw: 5, thr: 0.5 }, { t: 0.8, yaw: 0, thr: 0.5 }], { z0: 6, maxT: 7.2 });
   assert.deepEqual(labels(spin), ['yawspin'], spin.why);
   assert.ok(spin.feat.dur > MANEUVER_MAX_S, 'one segment of ' + spin.feat.dur + ' s');
+});
+
+test('an Open Trippy pays once a spin, however long: a new one needs the turn to stop or reverse for 0.5 s first', () => {
+  // The tail in, 286 deg/s; rateAt slows, stops or reverses the turn.
+  const O = (spinT, rateAt, more) => labels(flyOrbit({ R: 0.8 * WS, speed: 4, look: 'out', frac: spinT * 5 / TAU, maxT: spinT + 0.8, rateAt, cx: 0, cz: 0, colliders: [], ...more }));
+  for (const sec of [3, 9, 14, 21, 32]) assert.deepEqual(O(sec), ['opentrippy'], sec + ' s of one spin');
+  const gap = (from, len, k) => (t) => (t >= from && t < from + len ? k : 1);
+  for (const from of [4, 9.9, 12]) {
+    assert.deepEqual(O(18, gap(from, 0.35, 0)), ['opentrippy'], 'stopped 0.35 s at ' + from);
+    assert.deepEqual(O(18, gap(from, 1.5, 0.2)), ['opentrippy', 'opentrippy'], 'at 57 deg/s for 1.5 s at ' + from);
+  }
+  assert.deepEqual(O(8, gap(4, 0.7, 0)), ['opentrippy', 'opentrippy'], 'stopped 0.7 s');
+  assert.deepEqual(O(8, (t) => (t < 4 ? 1 : -1)), ['opentrippy', 'opentrippy'], 'reversed');
+  // Slower than a Trippy Spin after the first 10 s, still the same spin: no Yaw Spin or Orbit of its own.
+  assert.deepEqual(O(20, (t) => (t < 11 ? 1 : 0.45)), ['opentrippy']);
 });
 
 test('scanClearance finds overhead decks and side walls without allocating', () => {

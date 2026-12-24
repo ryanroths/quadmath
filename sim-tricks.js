@@ -243,6 +243,11 @@ export const TRIPPY_HOLD = 0.8;
 // more: OPEN_TURN of its turning one way, not 0.8 (the owner's five of 2026-12-24:
 // 0.67-1.00, a bad one 0.29).
 export const OPEN_TURN = 0.6;
+// It pays once a spin, however long that is held (the owner's ruling). The spin
+// ends when the turn about the vertical has been slower than rate that way, stopped or
+// reversed, for s: in the owner's reps it dipped under that for 0.34 s at the most.
+// On Acro only (spinStep).
+export const SPIN_END = Object.freeze({ rate: Math.PI / 2, s: 0.5 });
 export const POLE_W_M = 0.5;
 export const POLE_H_M = 1.0;
 export const POLE_NEAR_M = 0.5;
@@ -461,8 +466,8 @@ export const TRICK_LIST = Object.freeze([
   Object.freeze({ id: 'halfmavvy', name: 'Half Mavvy', tier: 'Intermediate', points: 400, pointsIn: 400, type: 'Maverick Loops' }),
   Object.freeze({ id: 'cubik', name: "Cubik's Rube", tier: 'Intermediate', points: 350, pointsIn: 450, type: 'Open Air' }),
   Object.freeze({ id: 'ham', name: 'Ham Spin', tier: 'Intermediate', points: 300, pointsIn: 300, type: 'Open Air' }),
-  Object.freeze({ id: 'uhuh', name: 'Inverted Uh-uh', tier: 'Intermediate', points: 325, pointsIn: 350, type: 'Open Air' }),
-  Object.freeze({ id: 'opentrippy', name: 'Open Trippy', tier: 'Intermediate', points: 350, pointsIn: 350, type: 'Open Air' }),
+  Object.freeze({ id: 'uhuh', name: 'Inverted Uh-uh', tier: 'Intermediate', points: 325, pointsIn: 475, type: 'Open Air' }),
+  Object.freeze({ id: 'opentrippy', name: 'Open Trippy', tier: 'Intermediate', points: 250, pointsIn: 250, type: 'Open Air' }),
   Object.freeze({ id: 'trippy', name: 'Trippy Spin', tier: 'Intermediate', points: 500, pointsIn: 500, type: 'Pole Dancing' }),
   Object.freeze({ id: 'barani', name: 'Barani', tier: 'Master', points: 750, pointsIn: 800, type: 'Powerloops' }),
 ]);
@@ -4219,7 +4224,7 @@ export function makeDetector() {
     bh: new Float64Array(HIST_CAP * BH_W),
     // An orbit scores once: when the last orbit segment ended (clock), and
     // whether the last segment was one going on (not scored again).
-    orbitEnd: -1e9, orbitSg: 0, orbitObj: 0, lastCont: 0,
+    orbitEnd: -1e9, orbitSg: 0, orbitObj: 0, lastCont: 0, spin: null, spinRun: [-Infinity, -Infinity],
     cols: null, ws: 3.5, lastPole: 0,
     // The orbit's rows (windowFeat), and whether it went round an object.
     orbA: 0, orbB: 0, orb2A: 0, orb2B: 0, lastObj: 0,
@@ -4308,7 +4313,7 @@ export function resetDetector(d, sample) {
   d.histN = 0;
   d.susCol = 0;
   d.recJson = '';
-  d.orbitEnd = -1e9; d.orbitSg = 0; d.orbitObj = 0; d.lastCont = 0;
+  d.orbitEnd = -1e9; d.orbitSg = 0; d.orbitObj = 0; d.lastCont = 0; d.spin = null; d.spinRun[0] = d.spinRun[1] = -Infinity;
   d.lastSloppy = 0; d.lastBump = 0;
   if (d.cg) cradleReset(d.cg, 'reset');
   d.lastCradleSeg = 0;
@@ -4711,6 +4716,28 @@ export function windowFeat(d) {
 // the turning stops, stepDetector).
 function lockOut(d) { d.lockout = LOCKOUT_S; d.lockQuiet = 0; }
 
+// The spin a Trippy Spin or an Open Trippy was paid for (d.spin): sg its way
+// round, by who paid, last when it last turned at SPIN_END.rate, over once it ended, and the turn since
+// (net, lo, hi). dv: this step's turn about the vertical.
+function spinStep(d, dv, step) {
+  const r = SPIN_END.rate * step, p = d.spin;
+  if (dv >= r) d.spinRun[0] = d.clock;
+  if (-dv >= r) d.spinRun[1] = d.clock;
+  if (!p) return;
+  if (!p.over && dv * p.sg >= r) { p.last = d.clock; p.net = p.lo = p.hi = 0; return; }
+  p.net += dv; p.lo = Math.min(p.lo, p.net); p.hi = Math.max(p.hi, p.net);
+  if (d.clock - p.last >= SPIN_END.s) p.over = 1;
+}
+
+// Is this just the paid spin going on? A segment begun before the spin ended, without
+// a whole turn (a Ham Spin's 300 degrees) made since.
+function spinGoesOn(d, id) {
+  const p = d.spin;
+  if (!p || d.clock - d.lastFeat.dur > p.last) return false;
+  if (id !== 'opentrippy' && (p.by !== 'opentrippy' || !(id === 'trippy' || id === 'orbit' || id === 'yawspin' || id === 'ham'))) return false;
+  return p.hi - p.lo < (id === 'ham' ? 5.236 : TAU);
+}
+
 // Is the segment a Trippy Spin but for how its path wanders (OPEN_TURN)?
 function openTrippy(f) {
   const v = featView(f);
@@ -4812,6 +4839,13 @@ function finishManeuver(d) {
   if (id === 'opentrippy') {
     const f = d.lastFeat, def = BY_ID[id];
     why = def.name + '  ' + def.tier + '  ' + def.points + '\n  ' + Math.round(featView(f).yawSpan * 180 / PI) + '° round a circle ' + f.orbitR.toFixed(1) + ' m in radius, no object in it';
+  }
+  if (d.acro && spinGoesOn(d, id)) {
+    d.lastCont = 1; id = '';
+    why = 'the spin going on: one spin scores once';
+  } else if (d.acro && (id === 'opentrippy' || id === 'trippy')) {
+    const f = d.lastFeat, sg = (f.yawUp || 0) >= (f.yawDn || 0) ? 1 : -1;
+    d.spin = { sg, by: id, last: d.spinRun[sg > 0 ? 0 : 1], over: 0, net: 0, lo: 0, hi: 0 };
   }
   d.lastWhy = why;
   d.lastId = id;
@@ -5202,6 +5236,7 @@ export function stepDetector(d, sample, dt) {
   }
   let loopUsed = 0;
 
+  if (!armed) d.spin = null; else if (d.acro) spinStep(d, dv, step);
   let hit = null;
   d.piece = null;
   let before = '';

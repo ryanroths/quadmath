@@ -551,7 +551,11 @@ test('the Bando pays outdoor points on Acro; Angle\'s Bando, and every other map
     assert.equal(tr.beginRun(runBoardKey(map, '0a0b0c0d', core === 'js' ? 85 : 65, mode, 9), { core }), true);
     return Math.round(tr._award(id, { dt: 1, obj: 1 }));
   };
-  const want = { flip: [50, 75], roll: [50, 75], yawspin: [50, 75], sideloop: [200, 225], juicyflick: [200, 225], snapback: [200, 225], rubik: [325, 450], cubik: [350, 450], orbit: [75, 100], barani: [750, 800] };
+  const want = { flip: [50, 75], roll: [50, 75], yawspin: [50, 75], sideloop: [200, 225], juicyflick: [200, 225], snapback: [200, 225], rubik: [325, 450], cubik: [350, 450], orbit: [75, 100], barani: [750, 800] }, acroOnly = { flipinvert: [75, 100], rollinvert: [75, 100], knifeedge: [150, 150], uhuh: [325, 475], opentrippy: [250, 250] };
+  for (const id of Object.keys(acroOnly)) {
+    assert.equal(pay('bando', 'acro', 'bf', id), acroOnly[id][0], id + ' outdoors');
+    assert.equal(pay('depot', 'acro', 'bf', id), acroOnly[id][1], id + ' indoors');
+  }
   for (const id of Object.keys(want)) {
     assert.equal(pay('bando', 'acro', 'bf', id), want[id][0], id + ' at the Bando on Acro');
     assert.equal(pay('bando', 'angle', 'js', id), want[id][1], id + ' at the Bando on Angle');
@@ -1187,7 +1191,7 @@ test('an Inverted Uh-uh counts the yaw made upside down only, and a full turn in
 
 test('an Inverted Uh-uh flown before the run\'s time is paid, though it is called after it', () => {
   const T = uhuhTurns(80, -150, 70), long = T.reduce((a, x) => a + x[0], 0);
-  for (const [end, score] of [[59.6, 350], [59.85, 350], [60.2, 0]]) {
+  for (const [end, score] of [[59.6, 475], [59.85, 475], [60.2, 0]]) {
     const S = turns([[end - long - 0.5, 0, 0, 0], ...T]);
     const tr = createTricks({ document: null, storage: null, muted: () => true, now: () => 1, runs: true });
     tr.setActive(true, 'depot');
