@@ -1139,3 +1139,12 @@ test('turned upside down and held: back the way it came is an invert, on round a
   assert.deepEqual(fly(turns([HALF_TURN, [0.5, 0, 0, 0], [0.36, 0, -500, 0]]), { acro: 0 }).ids, [], 'Acro only');
   assert.deepEqual(fly(turns([[0.36, 0, 500, 0], [0.36, 0, -500, 0]])).ids, [], 'not held');
 });
+
+test('an Inverted Uh-uh swings its yaw three times upside down: two swings are none, one way round is a Ham Spin', () => {
+  const uh = (...yaw) => fly(turns([HALF_TURN, ...yaw.map((v) => [Math.abs(v) / 400, 0, 0, Math.sign(v) * 400]), [0.36, 0, 500, 0]])).ids;
+  assert.deepEqual(uh(80, -150, 70), ['uhuh']);
+  assert.deepEqual(uh(-80, 150, -70), ['uhuh']);
+  assert.ok(!uh(150, -150).includes('uhuh'));
+  assert.ok(!uh(80, -110, 30).includes('uhuh'));
+  assert.deepEqual(uh(360), ['ham']);
+});

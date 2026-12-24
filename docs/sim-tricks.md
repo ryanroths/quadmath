@@ -63,6 +63,7 @@ Angle, as before.
 | `segroll` | Segmented Roll | Beginner | 75 | 100 | **Acro only.** The same as a Segmented Flip, rolling. One flown round an object is a Side Loop. |
 | `flipinvert` | Flip Invert | Beginner | 75 | 100 | **Acro only.** Half a flip, either way, held upside down 0.4 s or more, and flipped **back the way it came** (`INVERT`): it ends within 50° of where it began. No object needed. Points proposed, not ruled yet. |
 | `rollinvert` | Roll Invert | Beginner | 75 | 100 | **Acro only.** The same as a Flip Invert, rolling. Rolled on round it is a Roll or a Segmented Roll. Points proposed, not ruled yet. |
+| `uhuh` | Inverted Uh-uh | Intermediate | 325 | 350 | **Acro only.** Half a flip to upside down, the yaw swung **one way, the other and back again**, 40° or more each, and out right side up, on round or back (`UHUH`). Nothing touched for 0.3 s after. A Ham Spin's yaw goes one way. Points proposed, not ruled yet. |
 | `rewind` | Stall Matty Rewind | Intermediate | 350 | 375 | **Acro only.** Fly past an object, a front flip held still upside down beyond it, then back past the same object backwards (`REWIND`). |
 | `halfmatty` | Half Matty | Intermediate | 350 | 350 | Phase matcher: a Matty's **first 180 ± 45°** of forward pitch, climbing **≥1 m over the object**, ending **inverted** (nose down behind it). **Angle only.** On Acro it is half a roll, half a flip **forwards** and out **backwards** under an object (`halfMattyStep`). |
 | `halfmavvy` | Half Mavvy | Intermediate | 400 | 400 | Phase matcher, as the owner flies it: **forward pitch, a roll of 180 ± 45° between its halves, forward pitch on to upright**: **330–450° of forward pitch net**, a **climb ≥3 m**, the segment **≥2 s**, ending **upright**, **through an object**: under one (an object above, within 2.3 m) for **≥25 %** of the maneuver, and flown **against the nose ≥30 %** of the time after the roll. The pull-up before it may turn 120° back; the pitch may run on through the roll. Without the object it is a Barani. Scores above Maverick, Matty and Barani. |
@@ -815,7 +816,7 @@ Actual/KISS curves from `sim-rates.js`).
   would double-count or steal Matty.
 - **Orbits / Jump Rope / Cinnamon / Trippy Switch / Pole Dance** — need
   sustained object tracking and multi-orbit counts; false-positive on carve.
-- **Open Trippy / Knife Edge / Inverted Uh-uh** —
+- **Open Trippy / Knife Edge** —
   in Trick Lab, waiting for reps: no detector, no points.
 - **Inverted Yaw Tracking** — extra inverted-yaw flavors beyond
   Ham Spin. Ham covers the inverted yaw (≥300°, flipped into and out of or

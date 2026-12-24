@@ -166,6 +166,14 @@ export const REWIND = Object.freeze({ holdS: 0.2, inM: 0.6, backM: 1, leadS: 1.5
 export const INVERT = Object.freeze({
   lo: 1.5, hi: 3.75, back: 0.873, side: 1.047, yaw: 0.785, up: 0.7, deep: -0.5, invS: 0.4, holdS: 0.2, rate: 1.571, maxS: 4, late: 0.6, lead: 0.6,
 });
+// The Inverted Uh-uh on Acro (invertStep): half a flip to upside down (lo to hi),
+// invS there at the least and as deep as deep, and yawed one way, the other and back again
+// while over: three swings or more in turn, each swing or more (slack: less than
+// that back is no turn of its own). Then out right side up, on round or back the way it
+// came (end), rolling side at most. Called stillS after, if nothing was
+// touched. The owner's five (2026-12-24) swung 69-124, 135-184 and 47-74 degrees,
+// upside down 1.1-1.4 s; the third swing of three bad ones was 28, 34 and 34.
+export const UHUH = Object.freeze({ lo: 1.745, hi: 3.75, deep: -0.7, invS: 0.7, swing: 0.698, slack: 0.14, swings: 3, side: 1.047, end: 0.873, stillS: 0.3 });
 // Each segment's history, one row of HIST_W per step, for the windows and
 // the phase matcher: t, pitch, roll, the yaw about the vertical (vyaw,
 // below), the horizontal position in metres (x, z), the altitude (m), up-Z,
@@ -435,6 +443,7 @@ export const TRICK_LIST = Object.freeze([
   Object.freeze({ id: 'halfmavvy', name: 'Half Mavvy', tier: 'Intermediate', points: 400, pointsIn: 400, type: 'Maverick Loops' }),
   Object.freeze({ id: 'cubik', name: "Cubik's Rube", tier: 'Intermediate', points: 350, pointsIn: 450, type: 'Open Air' }),
   Object.freeze({ id: 'ham', name: 'Ham Spin', tier: 'Intermediate', points: 300, pointsIn: 300, type: 'Open Air' }),
+  Object.freeze({ id: 'uhuh', name: 'Inverted Uh-uh', tier: 'Intermediate', points: 325, pointsIn: 350, type: 'Open Air' }),
   Object.freeze({ id: 'trippy', name: 'Trippy Spin', tier: 'Intermediate', points: 500, pointsIn: 500, type: 'Pole Dancing' }),
   Object.freeze({ id: 'barani', name: 'Barani', tier: 'Master', points: 750, pointsIn: 800, type: 'Powerloops' }),
 ]);
@@ -2971,7 +2980,7 @@ const MT_CAP = 1024, MT_DT = 0.01;
 // was last upside down (halfMattyRoll), half: a Half Matty waiting for its push to end, overT: when it was last upside down (segStep). side: the passes level under a
 // box a Side Loop may have begun at (sideStep).
 function makeMatty() {
-  return { P: 0, R: 0, Y: 0, h: new Float64Array(MT_CAP * 4), hu: new Float64Array(MT_CAP), hx: new Float64Array(MT_CAP * 3), ha: new Float64Array(MT_CAP), invT: -Infinity, overT: -Infinity, rewT: NaN, half: null, hN: 0, hT: -1, over: [], base: -Infinity, wait: 0, side: [], mav: [] };
+  return { P: 0, R: 0, Y: 0, h: new Float64Array(MT_CAP * 4), hu: new Float64Array(MT_CAP), hx: new Float64Array(MT_CAP * 3), ha: new Float64Array(MT_CAP), invT: -Infinity, overT: -Infinity, rewT: NaN, half: null, uh: null, hN: 0, hT: -1, over: [], base: -Infinity, wait: 0, side: [], mav: [] };
 }
 const LG_PUSH = 128;
 const LG_OUT = 32;
@@ -3316,7 +3325,7 @@ export function loopReset(g, why) {
 // A trick held for a loop half flown: pulled back LOOP.holdPull since U1 or
 // over the object, a Powerloop waiting for its next loop, or a call due.
 export function loopHolds(g) {
-  return !!g.pend || g.queue.length > 0 || (g.on && !g.run && (g.over || -g.pMin >= LOOP.holdPull));
+  return !!g.pend || g.queue.length > 0 || !!g.mt.uh || (g.on && !g.run && (g.over || -g.pMin >= LOOP.holdPull));
 }
 
 // Only a loop half flown holds it: no Powerloop waiting, no call due.
@@ -3337,7 +3346,7 @@ export function loopUnpop(g) {
 // The Matty's memory cleared (a touch, a jump, a crash, a disarm).
 function mattyReset(g) {
   const m = g.mt;
-  m.P = 0; m.R = 0; m.Y = 0; m.invT = -Infinity; m.overT = -Infinity; m.half = null; m.hN = 0; m.hT = -1; m.over.length = 0; m.base = -Infinity; m.wait = 0; m.side.length = 0; m.mav.length = 0;
+  m.P = 0; m.R = 0; m.Y = 0; m.invT = -Infinity; m.overT = -Infinity; m.half = null; m.uh = null; m.hN = 0; m.hT = -1; m.over.length = 0; m.base = -Infinity; m.wait = 0; m.side.length = 0; m.mav.length = 0;
 }
 
 // The front flip flown over o (a box flown over, from o.from to o.to), as far
@@ -3510,7 +3519,7 @@ function mattyStep(g, s) {
 }
 
 // The loop gate's calls that know where their own turning began (v.t1).
-export const OWN_START = Object.freeze({ matty: 1, halfmatty: 1, halfmatty540: 1, sideloop: 1, segflip: 1, segroll: 1, rewind: 1, mavvyroll: 1, whiplash: 1, flipinvert: 1, rollinvert: 1 });
+export const OWN_START = Object.freeze({ matty: 1, halfmatty: 1, halfmatty540: 1, sideloop: 1, segflip: 1, segroll: 1, rewind: 1, mavvyroll: 1, whiplash: 1, flipinvert: 1, rollinvert: 1, uhuh: 1 });
 // What a Roll already paid may share with a Side Loop's roll, s.
 const SIDE_LEND_S = 0.1;
 // The Side Loop (Acro; the owner's ruling of 2026-12-23): a full roll that
@@ -3867,10 +3876,53 @@ function overSpell(m) {
   return up(a) >= 0.5 ? { a, i0, i1, n } : null;
 }
 
+// The yaw's swings from row a on, each way in turn (UHUH.slack), rad.
+function yawSwings(m, a) {
+  const y = (k) => m.h[(k % MT_CAP) * 4 + 3], out = [];
+  let from = y(a), top = from, dir = 0;
+  for (let k = a + 1; k < m.hN; k++) {
+    const v = y(k);
+    if (!dir) { if (Math.abs(v - from) > UHUH.slack) { dir = Math.sign(v - from); top = v; } }
+    else if ((v - top) * dir > 0) top = v;
+    else if ((top - v) * dir > UHUH.slack) { out.push(top - from); from = top; top = v; dir = -dir; }
+  }
+  if (dir) out.push(top - from);
+  return out;
+}
+
+// An Inverted Uh-uh (UHUH) just come right side up: it waits out its stillS
+// (m.uh). A touch, a crash or a disarm before then: none.
+function uhuhFrom(g, s, w, lo, hi, deep, over) {
+  const U = UHUH, m = g.mt, at = (k, c) => m.h[(k % MT_CAP) * 4 + c], end = Math.abs(at(w.n, 1) - at(w.a, 1));
+  // The half flip in: the pitch as it was at its deepest.
+  let d = w.i0;
+  for (let k = w.i0; k <= w.i1; k++) if (m.hu[k % MT_CAP] < m.hu[d % MT_CAP]) d = k;
+  const flip = Math.abs(at(d, 1) - at(w.a, 1));
+  if (deep > U.deep || over < U.invS || flip < U.lo || flip > U.hi || hi[2] - lo[2] > U.side || (end > U.end && Math.abs(end - TAU) > U.end)) return;
+  // The longest run of swings big enough.
+  let run = [], best = run;
+  for (const v of yawSwings(m, w.a)) { if (Math.abs(v) >= U.swing) { run.push(v); if (run.length > best.length) best = run; } else run = []; }
+  if (best.length < U.swings) return;
+  const D = 180 / Math.PI;
+  m.uh = { due: s.t + U.stillS, t2: r3l(s.t), z2: r3l(s.z), ta: r3l(at(w.a, 0)), overS: r3l(over), flipDeg: Math.round(flip * D), swingDeg: best.map((v) => Math.round(v * D)), sideDeg: Math.round((hi[2] - lo[2]) * D) };
+}
+function uhuhStep(g, s) {
+  const m = g.mt, u = m.uh;
+  if (!u) return;
+  if (m.base > u.ta) { m.uh = null; return; }
+  if (s.t < u.due) return;
+  m.uh = null;
+  if (g.pend) loopFlush(g, s);
+  loopVerdict(g, 'uhuh', 'half a flip to upside down, yaw ' + u.swingDeg.map((v) => Math.abs(v) + '° ' + (v > 0 ? 'left' : 'right')).join(', ') + ', and out right side up', s, {
+    tFrom: u.ta, tRun: u.ta, t1: u.ta, t2: u.t2, z2: u.z2, obj: [], boxes: [], overS: u.overS, flipDeg: u.flipDeg, swingDeg: u.swingDeg, sideDeg: u.sideDeg,
+  });
+  m.base = u.t2; m.over.length = 0;
+}
+
 // The inverts (INVERT), called as the quad comes right side up again.
 function invertStep(g, s) {
   const S = INVERT, m = g.mt;
-  if (s.contact || m.hT !== s.t || s.uz < S.up || s.t - m.overT > S.late || m.half || g.rew) return;
+  if (s.contact || m.hT !== s.t || s.uz < S.up || s.t - m.overT > S.late || m.half || m.uh || g.rew) return;
   const w = overSpell(m);
   if (!w || w.i1 - w.i0 < 2) return;
   const at = (k, c) => m.h[(k % MT_CAP) * 4 + c], over = at(w.i1, 0) - at(w.i0, 0);
@@ -3886,7 +3938,8 @@ function invertStep(g, s) {
     h = Math.hypot(at(k, 1) - at(k - 1, 1), at(k, 2) - at(k - 1, 2), at(k, 3) - at(k - 1, 3)) < S.rate * dt ? h + dt : 0;
     if (h > hold) hold = h;
   }
-  if (deep > S.deep || hold < S.holdS || hi[3] - lo[3] > S.yaw) return;
+  if (hi[3] - lo[3] > S.yaw) { uhuhFrom(g, s, w, lo, hi, deep, over); return; }
+  if (deep > S.deep || hold < S.holdS) return;
   for (const [c, id] of INVERT_AXES) {
     const o = 3 - c, dir = hi[c] > -lo[c] ? 1 : -1, turn = Math.max(hi[c], -lo[c]), end = at(w.n, c) - at(w.a, c);
     if (turn < S.lo || turn > S.hi || Math.min(hi[c], -lo[c]) > S.back || Math.abs(end) > S.back || hi[o] - lo[o] > S.side) continue;
@@ -3911,7 +3964,7 @@ export function loopStep(g) {
   g.tPrev = s.t;
   loopScan(g, s);
   if (!g.acro && g.mt.hN) { mattyReset(g); g.rew = null; }
-  if (g.acro) { mattyStep(g, s); halfMattyStep(g, s); mavvyStep(g, s); sideStep(g, s); whipStep(g, s); segStep(g, s); invertStep(g, s); }
+  if (g.acro) { mattyStep(g, s); halfMattyStep(g, s); mavvyStep(g, s); sideStep(g, s); whipStep(g, s); segStep(g, s); invertStep(g, s); uhuhStep(g, s); }
   const spd = Math.hypot(s.vx, s.vy, s.vz);
   const vd = spd > 0.85 ? (s.vx * s.fx + s.vy * s.fy + s.vz * s.fz) / spd : NaN;
   if (s.contact) {
