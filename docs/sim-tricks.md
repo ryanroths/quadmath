@@ -475,7 +475,8 @@ again after a rule changes.
 1. Open the sim with `?tricklab=1`, Freestyle, Acro, on the Betaflight core.
 2. Pick a trick in the box on the right. The trick's definition
    shows under it when `trick-lab-definitions.local.json` (`{ "name": "text" }`)
-   is beside `sim.html`; without it, the name only. That file is gitignored: the
+   is beside `sim.html`; without it, the name only, or the pilot's own words
+   for a trick that waits for reps (`PILOT_WORDS`). That file is gitignored: the
    Tricktionary's wording is never committed or served from the site.
 3. Fly it, then press **Y** for a good rep or **X** for a bad one. A rep is the
    flight since the last press or respawn, its last 20 s at the most, so X also
@@ -811,10 +812,11 @@ Actual/KISS curves from `sim-rates.js`).
   would double-count or steal Matty.
 - **Orbits / Jump Rope / Cinnamon / Trippy Switch / Pole Dance** — need
   sustained object tracking and multi-orbit counts; false-positive on carve.
-- **Inverted Yaw Tracking / Uh-uh** — extra inverted-yaw flavors beyond
+- **Flip Invert / Roll Invert / Open Trippy / Knife Edge / Inverted Uh-uh** —
+  in Trick Lab, waiting for reps: no detector, no points.
+- **Inverted Yaw Tracking** — extra inverted-yaw flavors beyond
   Ham Spin. Ham covers the inverted yaw (≥300°, flipped into and out of or
-  not); tracking / uh-uh
-  variants need camera-on-object features we do not have.
+  not); tracking needs camera-on-object features we do not have.
 - **Wall Tap / Wall Ride / Ceiling Tap / Perch / Slide / Face Punch** — need
   a judged tap, land, or the pilot's face.
 - **Double Flip / Double Roll** — 720°

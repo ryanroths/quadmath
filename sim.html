@@ -14585,7 +14585,7 @@ loadTrickLog();
 // ?tricklab=1: labelled reps of one trick saved to a file (sim-trick-lab.js),
 // Acro on the bf core. Without the flag the file is never fetched.
 if(new URLSearchParams(location.search).get('tricklab')==='1'){
-  import('./sim-trick-lab.js?v=ce596c8b2577').then((m)=>{
+  import('./sim-trick-lab.js?v=da036b73fd8f').then((m)=>{
     window._trickLab=m.createTrickLab({document,window,tricks,
       save:(parts,name)=>downloadBlob(new Blob(parts,{type:'application/json'}),name),
       ready:()=>core.kind!=='bf'?'BETAFLIGHT CORE ONLY':threeD||fsMode()!=='acro'||camMode()==='horizon'?'ACRO ONLY':replayOn||builderOn||!trickSampling()?'FREESTYLE ONLY':'',

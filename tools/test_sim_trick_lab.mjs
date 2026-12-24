@@ -5,9 +5,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
-import { createTricks } from '../sim-tricks.js';
+import { createTricks, TRICK_LIST } from '../sim-tricks.js';
 import { COLS, sampleAt, unpackF32 } from '../sim-trick-log.js';
-import { createTrickLab, DEFS_FILE, LAB_KIND, LAB_TRICKS, NEW_TRICKS, REP_S } from '../sim-trick-lab.js';
+import { createTrickLab, DEFS_FILE, LAB_KIND, LAB_TRICKS, NEW_TRICKS, PILOT_WORDS, REP_S } from '../sim-trick-lab.js';
 import { callsOf, scoreboard, verdict } from './replay_trick_lab.mjs';
 
 const read = (p) => readFileSync(new URL('../' + p, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
@@ -170,13 +170,25 @@ test('a definition shows when the local file is there; without it, or with a bro
   }
 });
 
+test('the pilot\'s own words show for the tricks that wait for reps, with or without the local file', async () => {
+  const text = (t) => t.made.find((e) => e.tagName === 'P').textContent, settle = () => new Promise((r) => setTimeout(r, 0));
+  const waiting = ['Flip Invert', 'Roll Invert', 'Open Trippy', 'Knife Edge', 'Inverted Uh-uh'];
+  assert.deepEqual(Object.keys(PILOT_WORDS), waiting);
+  for (const load of [undefined, () => Promise.resolve({ 'Mavvy Roll': 'x' })]) {
+    const t = lab({ load });
+    await settle();
+    for (const k of waiting) { t.l.pick(k); assert.equal(text(t), PILOT_WORDS[k]); }
+  }
+  for (const k of waiting) assert.ok(!TRICK_LIST.some((x) => x.name === k), k + ' has no detector and no points');
+});
+
 test('the definitions file stays out of the repo', () => {
   assert.ok(read('.gitignore').split('\n').includes(DEFS_FILE));
   assert.ok(!read('scripts/ci/stamp_asset_cache.py').includes(DEFS_FILE));
 });
 
 test('every new trick is in the list, each trick once', () => {
-  for (const k of ['Segmented Flip', 'Segmented Roll', 'Stall Matty Rewind', 'Mavvy Roll', '540 Half Matty', 'Whiplash', 'Flip Invert', 'Roll Invert']) assert.ok(NEW_TRICKS.includes(k) && LAB_TRICKS.includes(k), k);
+  for (const k of ['Segmented Flip', 'Segmented Roll', 'Stall Matty Rewind', 'Mavvy Roll', '540 Half Matty', 'Whiplash', 'Flip Invert', 'Roll Invert', 'Open Trippy', 'Knife Edge', 'Inverted Uh-uh']) assert.ok(NEW_TRICKS.includes(k) && LAB_TRICKS.includes(k), k);
   assert.equal(new Set(LAB_TRICKS).size, LAB_TRICKS.length);
   for (const k of ['Front Flip', 'Back Flip', 'Matty Flip']) assert.ok(LAB_TRICKS.includes(k));
 });

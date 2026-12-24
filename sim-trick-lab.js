@@ -21,8 +21,8 @@ const N = COLS.length;
 const CAP = 5000;       // samples in REP_S, at 4 ms
 const MIN = 125;        // half a second: less is a stray press
 
-// The tricks flown in here first, by the name their detector calls them. Names
-// and our own words only: the source's definitions are not ours to publish, so
+// The tricks flown in here first, by the name their detector calls them (the
+// source's spelling). Names and our own or the pilot's words only: the source's definitions are not ours to publish, so
 // they live in an untracked file on the pilot's computer (DEFS_FILE).
 export const NEW_TRICKS = Object.freeze([
   'Segmented Flip',     // a flip held still part way round
@@ -31,15 +31,29 @@ export const NEW_TRICKS = Object.freeze([
   'Mavvy Roll',         // a Maverick Loop with a full roll at its top
   '540 Half Matty',     // one and a half rolls, then out backwards as from a Matty
   'Whiplash',           // a turn back at an object, rolling and pitching to level, eyes on it
-  'Flip Invert',        // no definition yet: reps first
-  'Roll Invert',        // no definition yet: reps first
+  // Reps first: no detector and no points yet.
+  'Flip Invert',
+  'Roll Invert',
+  'Open Trippy',
+  'Knife Edge',
+  'Inverted Uh-uh',
 ]);
+// The pilot's own words for these, shown where DEFS_FILE has none.
+const INVERT = 'if you are just inverted over an object you roll or flip back.';
+export const PILOT_WORDS = Object.freeze({
+  'Flip Invert': INVERT,
+  'Roll Invert': INVERT,
+  'Open Trippy': 'same as a trippy spin, but no object and can be a very tight spin looking up.',
+  'Knife Edge': 'kind of like a roll invert, but you only go about 45 degrees to fit through something skinny, poles, tree limbs.',
+  'Inverted Uh-uh': 'like a ham spin but you use yaw to spin a few degrees left, right and left, then back to right side up.',
+});
 // Every trick to pick from: the new ones, then the detector's.
 export const LAB_TRICKS = Object.freeze([...new Set([
   ...NEW_TRICKS,
   ...TRICK_LIST.flatMap((t) => (t.id === 'flip' ? ['Front Flip', 'Back Flip'] : [t.name])),
 ])]);
-// { trick name: definition }, gitignored. Without it only the names show.
+// { trick name: definition }, gitignored. Without it only the names and
+// PILOT_WORDS show.
 export const DEFS_FILE = 'trick-lab-definitions.local.json';
 
 const CSS = '#trickLab{position:fixed;right:16px;top:120px;z-index:6;width:270px;padding:10px 12px;border-radius:8px;color:#fff;'
@@ -80,7 +94,7 @@ export function createTrickLab(opts) {
   const count = (name) => reps.reduce((a, r) => a + (r.good && r.trick === name ? 1 : 0), 0);
   function paint(said) {
     if (!ui.box) return;
-    ui.text.textContent = typeof defs[trick] === 'string' ? defs[trick] : '';
+    ui.text.textContent = typeof defs[trick] === 'string' ? defs[trick] : PILOT_WORDS[trick] || '';
     ui.count.textContent = count(trick) + ' / ' + REP_TARGET;
     ui.save.textContent = 'SAVE ALL (' + reps.length + ')';
     if (said !== undefined) ui.said.textContent = said;
