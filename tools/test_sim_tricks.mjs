@@ -2463,6 +2463,10 @@ test('an Open Trippy pays once a spin, however long: a new one needs the turn to
   }
   assert.deepEqual(O(8, gap(4, 0.7, 0)), ['opentrippy', 'opentrippy'], 'stopped 0.7 s');
   assert.deepEqual(O(8, (t) => (t < 4 ? 1 : -1)), ['opentrippy', 'opentrippy'], 'reversed');
+  // Held past the 10 s, then straight round the other way: two spins, two pays.
+  for (const sec of [12, 12.4, 13, 13.6]) for (const back of [4, 6, 8, 12]) {
+    assert.deepEqual(O(sec + back, (t) => (t < sec ? 1 : -1)), ['opentrippy', 'opentrippy'], sec + ' s, then ' + back + ' s back');
+  }
   // Slower than a Trippy Spin after the first 10 s, still the same spin: no Yaw Spin or Orbit of its own.
   assert.deepEqual(O(20, (t) => (t < 11 ? 1 : 0.45)), ['opentrippy']);
 });

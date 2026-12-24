@@ -1224,3 +1224,40 @@ test('a Knife Edge is rolled, not only nose down with a bank; and a touch in it 
   assert.deepEqual(through(over, 3), ['roll']);
   assert.deepEqual(through(over, 3, 1.5), ['roll']);
 });
+
+// phases as turns(), of [seconds, roll, pitch, yaw, radius]: with a radius, it goes round a
+// circle of that many metres as it yaws, tail in.
+function circles(phases) {
+  const S = turns(phases.map((p) => p.slice(0, 4)));
+  let i = 125, x = 0, y = 0, a = 0;
+  for (const e of S.slice(0, i)) { e.s.vx = e.s.speed = 0; e.s.wz = 0; }
+  for (const [sec, , , yaw, R = 0] of [...phases, [1, 0, 0, 0]]) {
+    for (let k = Math.round(sec / 0.004); k > 0; k--, i++) {
+      const w = yaw * DEG, s = S[i].s;
+      a += w * 0.004;
+      s.vx = -Math.sin(a) * w * R; s.vy = Math.cos(a) * w * R; s.speed = Math.abs(w * R);
+      x += s.vx * 0.004; y += s.vy * 0.004;
+      s.wx = -y * WS; s.wz = -x * WS;
+    }
+  }
+  return S;
+}
+test('an Open Trippy held past its 10 s: a flip, a roll or a Yaw Spin the other way straight out of it pays, and the spin does not again', () => {
+  for (const sec of [11, 12, 12.4, 13, 14, 21]) {
+    const spin = [sec, 0, 0, 286, 0.8];
+    assert.deepEqual(fly(circles([spin])).ids, ['opentrippy'], sec + ' s');
+    for (const [p, id] of [[[0.72, 0, 500, 0], 'front flip'], [[0.72, 0, -500, 0], 'back flip'], [[0.72, 500, 0, 0], 'roll'], [[1, 0, 0, -400], 'yawspin']]) {
+      assert.deepEqual(fly(circles([spin, p])).ids, ['opentrippy', id], sec + ' s, then ' + id);
+    }
+  }
+});
+test('a spin that ended on Angle is over: back on Acro in the middle of a new one, the new one pays', () => {
+  const S = circles([[12, 0, 0, 286, 0.8], [5, 0, 0, 0], [9, 0, 0, 286, 0.8]]);
+  const d = makeDetector(), at = [];
+  resetDetector(d, S[0].s);
+  for (const { s, dt, t } of S) {
+    d.acro = t > 12.6 && t < 17.8 ? 0 : 1;
+    if (stepDetector(d, s, dt) === 'opentrippy') at.push(t);
+  }
+  assert.equal(at.length, 2, at.join(' '));
+});

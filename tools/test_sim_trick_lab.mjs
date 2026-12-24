@@ -247,3 +247,13 @@ test('an Open Trippy has no object in it: the wandering one with a pole put insi
   assert.ok(!callsOf(c, pole(11.4, 6.8)).includes('Open Trippy'));
   assert.deepEqual(callsOf(c, pole(41.4, 6.8)), ['Open Trippy'], 'a pole well outside it');
 });
+
+// The Half Matty, flown 2026-12-24: five good reps, and the bad one that was the same
+// moves with nothing over it but the roof. The last good one has a Flip Invert after it.
+const HALF = JSON.parse(gunzipSync(readFileSync(new URL('./fixtures/tricklab-20261224b.reps.json.gz', import.meta.url))).toString()).clips;
+test('the Half Matty: called on its five good reps, not on the one with nothing over it, and on no other trick\'s', () => {
+  assert.equal(HALF.filter((c) => c.good).length, 5);
+  for (const c of HALF) assert.deepEqual(callsOf(c, boxesOf(c)), !c.good ? [] : c.name === 'Half Matty 6' ? ['Half Matty', 'Flip Invert'] : ['Half Matty'], c.name);
+  for (const c of [...REPS, ...SECOND]) assert.ok(!callsOf(c, boxesOf(c)).includes('Half Matty'), c.name);
+  for (const c of HALF) assert.ok(!callsOf(c, { colliders: [], gaps: null }).includes('Half Matty'), c.name + ', no object');
+});

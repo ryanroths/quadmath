@@ -4718,13 +4718,22 @@ function lockOut(d) { d.lockout = LOCKOUT_S; d.lockQuiet = 0; }
 
 // The spin a Trippy Spin or an Open Trippy was paid for (d.spin): sg its way
 // round, by who paid, last when it last turned at SPIN_END.rate, over once it ended, and the turn since
-// (net, lo, hi). dv: this step's turn about the vertical.
-function spinStep(d, dv, step) {
+// (net, lo, hi). dv: this step's turn about the vertical, all: its whole turn.
+// Once an Open Trippy is paid, what is left of its spin is no part of the next
+// trick: while it turns on, and all but only about the vertical, the segment starts again.
+function spinStep(d, dv, all, step) {
   const r = SPIN_END.rate * step, p = d.spin;
   if (dv >= r) d.spinRun[0] = d.clock;
   if (-dv >= r) d.spinRun[1] = d.clock;
   if (!p) return;
-  if (!p.over && dv * p.sg >= r) { p.last = d.clock; p.net = p.lo = p.hi = 0; return; }
+  if (!p.over && d.clock - p.last < SPIN_END.s && dv * p.sg >= r) {
+    p.last = d.clock; p.net = p.lo = p.hi = 0;
+    if (d.live && p.by === 'opentrippy' && dv * p.sg >= 0.8 * all) {
+      resetFeat(d.feat);
+      d.live = 0; d.quiet = 0; d.chainOn = 0; d.chainSegs = [];
+    }
+    return;
+  }
   p.net += dv; p.lo = Math.min(p.lo, p.net); p.hi = Math.max(p.hi, p.net);
   if (d.clock - p.last >= SPIN_END.s) p.over = 1;
 }
@@ -5236,7 +5245,7 @@ export function stepDetector(d, sample, dt) {
   }
   let loopUsed = 0;
 
-  if (!armed) d.spin = null; else if (d.acro) spinStep(d, dv, step);
+  if (!armed || !d.acro) d.spin = null; else spinStep(d, dv, Math.hypot(dr, dp, dy), step);
   let hit = null;
   d.piece = null;
   let before = '';
