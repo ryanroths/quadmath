@@ -13,6 +13,8 @@
 //     not offered.
 //   - A device nothing names, shaped like a radio: "Looks like a radio" with
 //     the preset picker one tap away, and the calibration's axis list.
+//   - An ELRS Bluetooth joystick with no calibration: it flies and arms
+//     nothing, on either core, and says to calibrate, with a button.
 //   - That keyboard interface alone: it is taken at first, and passed over
 //     once the keyboard flies (W) and its sticks still have not moved.
 // The node parts (sim-touch.js) are in tools/test_sim_radio.mjs.
@@ -26,7 +28,7 @@ import { readFileSync, existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { dirname, join, extname } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
-import { GP_ID_KEY, AXIS_MAP_PREFIX, RADIO_PRESET_PREFIX, RADIO_CLASSIC_MSG, sanitizeId } from '../sim-touch.js';
+import { GP_ID_KEY, AXIS_MAP_PREFIX, RADIO_PRESET_PREFIX, RADIO_CLASSIC_MSG, SWITCHES_PREFIX, sanitizeId } from '../sim-touch.js';
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 const EDGETX = 'Unknown Gamepad (Vendor: 1209 Product: 4f54)';
@@ -443,6 +445,71 @@ test('radio detection and device picking in Chrome: USB id, headset, Classic mes
         });
       }
     });
+
+    for (const core of ['bf', 'js']) {
+      await t.test(`an ELRS Bluetooth joystick not calibrated (${core} core): nothing flies or arms, "calibrate first" with a button; calibrated, it arms`, async () => {
+        const ELRS = 'ELRS Joystick', sid = sanitizeId(ELRS);
+        // An earlier version's guess and an arm switch on CH5 (axis 2) saved: neither is a calibration.
+        const seed = { pads: [pad(ELRS, [0, 0, -1, -1, -1, 0, -1, -1], { buttons: 8 })],
+          storage: { [RADIO_PRESET_PREFIX + sid]: 'aetr', [SWITCHES_PREFIX + sid]: JSON.stringify({ on: true, arm: { i: 2, sign: 1 } }) } };
+        await pass((core === 'js' ? 'core=js&' : '') + 'map=rig', seed, core, async ({ js }) => {
+          let r = await js(`
+            const ax = window.__pads[0].axes, S = window._sim;
+            await U.until(() => U.info().includes('calibrate first'), 6000);
+            await U.until(() => !U.$('hudArmCal').hidden, 6000);
+            const out = { info: U.info(), hint: U.$('hudArmHint').textContent, cal: !U.$('hudArmCal').hidden, moved: 0, armed: false };
+            const watch = async (ms) => { const t0 = performance.now(); while (performance.now() - t0 < ms) { const k = U.axis(); out.moved = Math.max(out.moved, Math.abs(k.r), Math.abs(k.p), Math.abs(k.y), k.t); out.armed = out.armed || !!S.coreArmed() || !!S.coreState().armed; await U.wait(8); } };
+            for (let i = 0; i < 8; i++) { const was = ax[i]; ax[i] = 1; await watch(250); ax[i] = was; await watch(150); }
+            await watch(1500);
+            ax[4] = 1; await watch(600); ax[4] = -1;           // the throttle, down a second and up
+            const n = U.toasts.length;
+            out.tryArm = S.tryArm(); await watch(400);
+            out.said = U.toasts.slice(n).join('|') || U.$('toast').textContent; out.toastBtn = !!U.$('toastRecalib');
+            U.$('btnArmDetect').click(); ax[4] = 1; await watch(300); ax[4] = -1;
+            out.arm = JSON.parse(localStorage.getItem(${JSON.stringify(SWITCHES_PREFIX + sid)})).arm;
+            U.$('hudArmCal').click();
+            out.open = U.$('calib').classList.contains('show'); out.step = U.$('calibStep').textContent;
+            return JSON.stringify(out);`);
+          console.log(`ELRS, not calibrated, ${core}: ` + JSON.stringify(r));
+          assert.match(r.info, /ELRS Bluetooth: calibrate first/);
+          assert.equal(r.hint, 'ELRS Bluetooth: calibrate first');
+          assert.equal(r.cal, true, 'Calibrate beside it');
+          assert.equal(r.toastBtn, true, 'with Calibrate in the toast');
+          assert.equal(r.moved, 0, 'no axis moves a stick');
+          assert.equal(r.armed, false, 'nothing arms');
+          assert.equal(r.tryArm, false);
+          assert.match(r.said, /calibrate first/, 'an arm asked says why');
+          assert.deepEqual(r.arm, { i: 2, sign: 1 }, 'FLIP A SWITCH takes nothing: the axis may be a stick');
+          assert.equal(r.open, true, 'the button opens calibration');
+          assert.match(r.step, /CENTER ALL STICKS/);
+          // Calibrated with the throttle left mid at CENTER, then armed on CH5.
+          r = await js(`
+            const ax = window.__pads[0].axes, step = (re) => U.until(() => re.test(U.$('calibStep').textContent), 6000);
+            const go = async (i, to) => { const from = ax[i]; for (let k = 1; k <= 25; k++) { ax[i] = from + (to - from) * k / 25; await U.wait(12); } };
+            U.$('calibCancel').click(); ax[4] = 0; await U.wait(100); U.$('btnCalib').click();
+            const steps = [];
+            steps.push(await step(/^ROLL/)); await go(0, 1); steps.push(await step(/^PITCH/)); await go(0, 0);
+            await go(1, 1); steps.push(await step(/^YAW/)); await go(1, 0);
+            await go(5, 1); steps.push(await step(/FULL UP/)); await go(5, 0);
+            await go(4, 1); steps.push(await step(/FULL DOWN/)); await go(4, -1);
+            steps.push(await U.until(() => !U.$('calib').classList.contains('show'), 6000));
+            return JSON.stringify({ steps, map: JSON.parse(localStorage.getItem(${JSON.stringify(AXIS_MAP_PREFIX + sid)})), info: U.info() });`);
+          console.log(`ELRS, calibrated, ${core}: ` + JSON.stringify(r));
+          assert.deepEqual(r.steps, [true, true, true, true, true, true]);
+          assert.deepEqual([r.map.r.i, r.map.p.i, r.map.y.i, r.map.t], [0, 1, 5, { i: 4, max: 1, min: -1 }]);
+          assert.match(r.info, /custom calibration active/);
+          r = await js(`
+            const ax = window.__pads[0].axes, S = window._sim;
+            await U.wait(1500);
+            const cal = !U.$('hudArmCal').hidden;
+            ax[2] = 1; const on = await U.until(() => S.coreState().armed, 12000);
+            ax[2] = -1; const off = await U.until(() => !S.coreState().armed, 6000);
+            return JSON.stringify({ cal, on, off });`);
+          console.log(`ELRS, armed, ${core}: ` + JSON.stringify(r));
+          assert.deepEqual(r, { cal: false, on: true, off: true });
+        });
+      });
+    }
 
     await t.test('a keyboard gamepad interface alone: taken at first, passed over once the keyboard flies and it has not moved', async () => {
       await pass('core=js&map=rig', { pads: [pad(KB_PAD, [0, 0, 0, 0], { buttons: 8 })] }, 'js', async ({ js, key }) => {

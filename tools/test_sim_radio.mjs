@@ -20,7 +20,7 @@ import {
   isEdgeTxUsb, isEdgeTxRadio, looksLikeRadio, classifyPad, usablePad, provenPad, rankPads, forgetDevice,
   createPadTracker, EDGETX_CLASSIC_MIN_AXES,
   radioIssuePad, RADIO_CLASSIC_MSG, RADIO_PRESETS, PAD_STALE_MS,
-  calibAxisChoices, calibPickAxis,
+  calibAxisChoices, calibPickAxis, needsCalibration,
 } from '../sim-touch.js';
 import { bfRatesDefaultId } from '../sim-rates.js';
 import { QuadPhysics, PRESETS } from '../quadphysics.js';
@@ -1221,6 +1221,90 @@ test('calibration: what it cannot pick up, the pilot picks from the axis list', 
   assert.equal(done.done, true);
   assert.ok(simSrc.includes('<div id="calibPick"></div>'));
   assert.ok(simSrc.includes('const out=calibPickAxis(calib,gp,Number(b.dataset.ax));'));
+});
+
+// ---- ELRS Bluetooth: calibrated first, and calibrated right ----
+// The whole calibration at the page's 4 ms polls, the throttle at thr0 at
+// CENTER. Each stick moves at 2.5 a second.
+function calibrateAt4ms(id, map, thr0) {
+  const axes = elrsRest(map);
+  axes[map.t.i] = thr0;
+  const gp = { id, index: 0, mapping: '', axes, buttons: [] };
+  const c = createCalibState();
+  const hold = (s) => { for (let t = 0; t < s && c.step < CAL_STEPS.length; t += 0.004) stepCalib(c, gp, 0.004); };
+  const move = (i, to) => {
+    while (axes[i] !== to && c.step < CAL_STEPS.length) {
+      axes[i] = Math.abs(to - axes[i]) <= 0.01 ? to : axes[i] + 0.01 * Math.sign(to - axes[i]);
+      stepCalib(c, gp, 0.004);
+    }
+  };
+  hold(1.2);
+  for (const k of ['r', 'p', 'y']) { move(map[k].i, 1); hold(0.8); move(map[k].i, 0); hold(0.3); }
+  move(map.t.i, 1); hold(0.5);
+  const atTop = CAL_STEPS[c.step] && CAL_STEPS[c.step].key;
+  move(map.t.i, -1); hold(0.5);
+  return { c, atTop };
+}
+
+for (const { name, map } of ELRS_LAYOUTS) {
+  for (const [who, id] of [['ELRS Joystick', 'ELRS Joystick'], ['a pad nothing names', 'Bluetooth Pad (Vendor: e502 Product: abcd)']]) {
+    for (const [where, thr0] of [['low', -1], ['mid', 0]]) {
+      test(`calibration, ${who}, ${name}, throttle ${where} at CENTER: the whole travel, -1 to 1`, () => {
+        const { c, atTop } = calibrateAt4ms(id, map, thr0);
+        assert.equal(atTop, 'tlo', 'full up taken');
+        assert.equal(c.step, CAL_STEPS.length, 'finished');
+        assert.deepEqual(c.result.t, { i: map.t.i, min: -1, max: 1 });
+        for (const k of ['r', 'p', 'y']) assert.deepEqual(c.result[k], { i: map[k].i, sign: 1 }, k);
+        assert.equal(c.result.n, 8);
+      });
+    }
+  }
+}
+
+test('calibration, a pad nothing names: FULL DOWN tapped with the throttle low is its low, not the mid-stick CENTER', () => {
+  const axes = [0, 0, -1, -1, 0, 0, -1, -1];   // the throttle on ax4, mid
+  const gp = { id: 'Bluetooth Pad (Vendor: e502 Product: abcd)', index: 0, mapping: '', axes, buttons: [] };
+  const c = createCalibState();
+  for (let i = 0; i < 300; i++) stepCalib(c, gp, 0.004);
+  for (const i of [0, 1, 5]) calibPickAxis(c, gp, i);
+  axes[4] = 1;
+  calibPickAxis(c, gp, 4);
+  assert.equal(CAL_STEPS[c.step].key, 'tlo');
+  axes[4] = -1;
+  assert.equal(calibPickAxis(c, gp, 4).done, true);
+  assert.deepEqual(c.result.t, { i: 4, max: 1, min: -1 });
+});
+
+test('ELRS by name: a radio at any stick position, and never flown before it is calibrated', () => {
+  // Every axis centred: nothing in its shape says radio.
+  const gp = elrsPad([0, 0, 0, 0, 0, 0, 0, 0]);
+  assert.deepEqual([classifyPad(gp).how, classifyPad(gp).radio, classifyPad(gp).edgetx, classifyPad(gp).issue], ['name', true, false, null]);
+  assert.equal(radioShortName(gp), 'ELRS');
+  assert.equal(needsCalibration(gp, null), true);
+  assert.equal(needsCalibration(gp, ELRS_LAYOUTS[0].map), false);
+  assert.equal(needsCalibration(tx16sPad(), null), false, 'an EdgeTX radio flies its default map');
+
+  for (const { name, map } of ELRS_LAYOUTS) {
+    for (const preset of [null, 'aetr', 'radiomaster']) {   // a guess saved by an earlier version is not a calibration
+      const store = memStore(preset ? { [RADIO_PRESET_PREFIX + sanitizeId('ELRS Joystick')]: preset } : {});
+      let axes = elrsRest(map);
+      const router = createRadioRouter({ storage: store, getGamepads: () => [elrsPad(axes)] });
+      router.pick();
+      assert.equal(router.radioPreset, preset || 'auto', `${name}: no preset guessed`);
+      for (let i = 0; i < 8; i++) {
+        axes = withAxis(elrsRest(map), i, 1);
+        const out = router.readStick();
+        assert.equal(out.needsCalibration, true);
+        assert.deepEqual(out.stick, { r: 0, p: 0, y: 0, t: 0 }, `${name}, preset ${preset}: axis ${i} moves nothing`);
+      }
+      // Calibrated: it flies, now and the next time it is plugged in.
+      saveAxisMap('ELRS Joystick', map, store);
+      const again = createRadioRouter({ storage: store, getGamepads: () => [elrsPad(axes)] });
+      again.pick();
+      axes = withAxis(elrsRest(map), map.t.i, 1);
+      assert.equal(again.readStick().stick.t, 1);
+    }
+  }
 });
 
 // ---- Review fixes (each failed on 8dc4113) ----

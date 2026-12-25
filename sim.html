@@ -1942,7 +1942,7 @@ import {
   stepBattery, resolveDuctHit, jsContact, jsSupportZ, stepPropwash, indoorDraft, combineDisturbance,
   emptyWake, tagGhost, ghostSamples, washLevelFromStr, washStrFromLevel,
 } from "./sim-whoop.js?v=87ad278f4a37";
-import {createLooks,decorateGate,pulseGate,QUALITY_KEY,CROSSHAIR_KEY,loadCrosshairOn,saveCrosshairOn} from "./sim-looks.js?v=1fe7a6973908";
+import {createLooks,decorateGate,pulseGate,QUALITY_KEY,CROSSHAIR_KEY,loadCrosshairOn,saveCrosshairOn} from "./sim-looks.js?v=b7f78fe048c2";
 import {
   VIBES, vibeFor, resolveMapLighting, restyleCity, restyleLandmarks, decorateVibeGate, pulseCityGate, tickCityArt,
   decorateRigGate, pulseRigGate,
@@ -1971,11 +1971,12 @@ import {
   radioIssuePad, createIssueNotice, RADIO_CLASSIC_MSG, calibAxisChoices, calibPickAxis,
   calibView, CALIB_NO_DATA_MSG,
   loadAutoArm, saveAutoArm,
+  needsCalibration, isElrsPad, ELRS_CALIBRATE_MSG,
   hasArmSwitch, listArmCandidates, detectArmSwitch, snapshotArmInputs,
   armSwitchValue, stepArmSwitch,
   loadRadioSwitches, saveRadioSwitches, switchesAxisMap, auxNumberOfAxis,
   createSwitchWizard, stepSwitchWizard, skipSwitchWizard, switchWizardResult,
-} from "./sim-touch.js?v=0e952115ff3e";
+} from "./sim-touch.js?v=fdade88506ec";
 import {
   FROZEN_CITY, MAPS, MISS_PENALTY_MS, CUSTOM_TRACKS_KEY, SELECTED_TRACK_KEY,
   cityTrackJson, normalizeTrack, lapLengthMetres, startPad, detectPassOrMiss, quadHalfWidth,
@@ -5852,6 +5853,13 @@ try{localStorage.removeItem('ryflyAxisMap');localStorage.removeItem('ryflyRadioP
 function saveMap(){saveAxisMap(gpName,axisMap);}
 let radioPreset='auto'; // per-device — loaded by loadDeviceProfile() when a controller is selected
 function presetMap(){return RADIO_PRESETS[radioPreset].map;}
+// An ELRS Bluetooth joystick with no calibration: which axis is the throttle
+// is not known (sim-touch.js needsCalibration), so it flies nothing and arms
+// nothing (readInput, tryArm), and says so with Calibrate offered.
+function padNeedsCal(){return gpConnected&&needsCalibration({id:gpName},axisMap);}
+function toastCalFirst(){
+  toast(ELRS_CALIBRATE_MSG+'<br><button type="button" id="toastRecalib">Calibrate</button>',{html:true,ms:9000,cls:'radio-msg'});
+}
 function liveAxisMap(gp){
   return switchesAxisMap(effectiveAxisMap(axisMap,radioPreset,gp,padTakenForRadio()),gpConnected?radioSwitches:null);
 }
@@ -5997,6 +6005,7 @@ function startSwitchWizard(){
   const pads=navigator.getGamepads&&navigator.getGamepads();
   const gp=gpIndex>=0&&pads?pads[gpIndex]:null;
   if(!gp||calib){toast('PLUG A RADIO');syncEasyControls();return;}
+  if(padNeedsCal()){toastCalFirst();syncEasyControls();return;}
   clearCalibPick();
   enableTouchLayer(false);
   if(feel&&feel.hideFirstRun)feel.hideFirstRun();
@@ -6070,7 +6079,8 @@ presetSel.onchange=()=>{
   // broken wizard run must not survive Auto-detect.
   axisMap=null;
   clearRadioCalibration(id);
-  toast(radioPreset==='auto'?'RADIO: AUTO-DETECT':'PRESET SET');
+  if(padNeedsCal())toastCalFirst();
+  else toast(radioPreset==='auto'?'RADIO: AUTO-DETECT':'PRESET SET');
   updateRadioInfo();
 };
 
@@ -6750,7 +6760,7 @@ function loadDeviceProfile(id,gp){
   // No saved calib: known radios (TX16S / EdgeTX / RadioMaster / Jumper / FrSky)
   // get Mode 2 AETR with full ±1 throttle. Wizard stays optional. The kind
   // decided for the session (padKinds), never the live axes.
-  if(!axisMap && gp && padKinds.get(id)){
+  if(!axisMap && gp && padKinds.get(id) && !isElrsPad(gp)){
     const guessed=presetGuess(gp,true);
     if(guessed!=='pad' && (radioPreset==='auto' || !(RADIO_PRESETS[radioPreset]&&RADIO_PRESETS[radioPreset].map))){
       radioPreset=guessed;
@@ -6847,7 +6857,8 @@ function setInputChoice(kind){
     padsAside.clear();
     if(feel)feel.saveInputChoice('radio');
     if(!gpConnected&&listPads().length)pickGamepad();
-    if(gpConnected)toast((padIsRadio(activePad()||{id:gpName})?'RADIO':'GAMEPAD')+' — FLYING');
+    if(padNeedsCal())toastCalFirst();
+    else if(gpConnected)toast((padIsRadio(activePad()||{id:gpName})?'RADIO':'GAMEPAD')+' — FLYING');
     else{bootTouchLayer();toast('PLUG IN A RADIO OR GAMEPAD, THEN MOVE A STICK',{ms:2600});armRadioHelp();}
   }
   followInputMode();
@@ -6899,9 +6910,9 @@ function selectPad(gp,remember,quiet){
   enableTouchLayer(false);    // radio wins; empty Chrome polls must not mix touch
   followInputMode();
   updateRadioInfo();
-  if(padTakenForRadio()){
+  if(padTakenForRadio()||padNeedsCal()){
     flyWithRadio();
-    announcePlugAndFly(gp);
+    if(padNeedsCal())toastCalFirst();else announcePlugAndFly(gp);
     if(changed)holdBegins('CONTROLLER CHANGED');
     return;
   }
@@ -7106,10 +7117,11 @@ function fillArmSwitchUI(gp,map){
     sel.innerHTML=html;
     sel.dataset.sig=sig;
   }
-  if(sel)sel.value=armSwitchKey(arm);
+  if(sel){sel.value=armSwitchKey(arm);sel.disabled=padNeedsCal();} // uncalibrated ELRS: any axis may be a stick
   if(inv){inv.checked=!!(arm&&arm.sign===-1);inv.disabled=!has;}
   if(live){
     if(!gpConnected)live.textContent='plug a radio to map an arm switch';
+    else if(padNeedsCal())live.textContent=ELRS_CALIBRATE_MSG;
     else if(armDetecting)live.textContent='listening — flip a switch (aux, not a stick)';
     else if(!has&&easyMode()&&radioSwitches&&radioSwitches.arm)live.textContent='Easy mode: throttle arms, your arm switch disarms';
     else if(!has)live.textContent=autoArmOn?'no arm switch — throttle down 1 s, then up to fly':'no arm switch — Space to arm';
@@ -7127,7 +7139,8 @@ function updateRadioInfo(){
   const warn=radioIssue.id?'<br><span class="radio-warn">'+escapeHtml(RADIO_CLASSIC_MSG)+'</span>':'';
   if(!gpConnected){el.innerHTML='no gamepad detected. TX16S: plug USB, pick Joystick on radio popup, wiggle a stick.'+warn;fillArmSwitchUI(null,null);return;}
   el.innerHTML='<b>'+gpNameHtml()+'</b><br>'+
-    (axisMap?'custom calibration active':
+    (padNeedsCal()?'<span class="radio-warn">'+ELRS_CALIBRATE_MSG+'</span>':
+     axisMap?'custom calibration active':
      presetMap()?'preset: '+RADIO_PRESETS[radioPreset].label:
      'default map ('+(padIsRadio({id:gpName})?'EdgeTX AETR':'spring pad')+')')+warn;
   fillArmSwitchUI(null,liveMap);
@@ -7213,6 +7226,16 @@ function readInput(dt){
       stick.t=threeD?0.5:0;
       if(qp.armed)qp.disarm();
       if(core.kind==='bf')core.setArm(false);
+      return;
+    }
+    if(padNeedsCal()){
+      // Not flown: the sticks centred, the throttle at rest, its switches not
+      // sent, and the safety gate shut (armed on another input, it disarms)
+      // until it is calibrated.
+      stick.r=stick.p=stick.y=0;stick.aux=null;
+      stick.t=threeD?0.5:0;
+      padPre.r=padPre.p=padPre.y=0;padPre.t=stick.t;
+      liveMap=null;armGate=true;armGateWhy=null;thrWatch={};thrStuck=false;
       return;
     }
     const map=liveAxisMap(gp);
@@ -7564,6 +7587,7 @@ function tryArm(opts){
   if(document.body.classList.contains('menu-open')){toast('CLOSE THE MENU TO ARM');return false;}
   // Nor under Tune held over touch sticks (tuneHolds), for the same reason.
   if(tuneHolds()){toast('CLOSE TUNE TO ARM');return false;}
+  if(padNeedsCal()){toastCalFirst();return false;}
   firstFlightAttempt=true;
   if(easySwOff&&easyMode()){swOffToast();return false;}
   if(armGate&&padLive){toast('STICKS NOT SAFE');return false;}
@@ -9736,6 +9760,7 @@ document.getElementById('cbArmInvert').onchange=e=>{
 };
 document.getElementById('btnArmDetect').onclick=()=>{
   if(!gpConnected){toast('PLUG A RADIO');return;}
+  if(padNeedsCal()){toastCalFirst();return;}
   armDetecting=true;
   armDetectPrev=null;
   toast('FLIP A SWITCH');
@@ -14196,6 +14221,7 @@ function syncArmStall(){
 }
 function armHelpNow(){
   armCalOffer=false;
+  if(padNeedsCal()&&!cs.armed&&!calib&&!switchWiz){armCalOffer=true;return ELRS_CALIBRATE_MSG;}
   if(armStall&&armStall.radio)return armStallText(armStall);
   if(bfRadio())return 'Arm on the radio (AUX'+(pilotAux('arm')||'?')+')';
   const kind=stickInputKind();
