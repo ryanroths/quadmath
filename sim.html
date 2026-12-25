@@ -1115,6 +1115,8 @@
   body.land-touch.land-free:not(.land-col) #hudArmSlot,body.land-touch.land-res:not(.land-col) #hudArmSlot{top:60px;bottom:auto;align-items:flex-start}
   body.land-touch:not(.land-col):has(#toast[style*="opacity: 1"]) #hudArmSlot{visibility:hidden}
   body.land-touch.land-toast-wide:has(#toast[style*="opacity: 1"]) #hudArmSlot{visibility:hidden}
+  /* They are back the moment the toast ends, so it goes at once there: no fade over them. */
+  body.land-touch:not(.land-col) #toast,body.land-touch.land-toast-wide #toast{transition:none}
   body.land-touch:not(.land-col):not(.land-free):not(.land-res):has(#firstFlight.show) #hudArmSlot{visibility:hidden}
   body.land-touch:has(#packHint.tap:not([hidden])) #hudArmSlot{visibility:hidden}
   body.land-touch #packHint{top:auto;left:50%;right:auto;bottom:var(--land-over-bc);transform:translateX(-50%);
