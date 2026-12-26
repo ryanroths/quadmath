@@ -1,0 +1,23 @@
+# QuadMath
+
+> QuadMath (quadmath.com) is a free site for tiny whoop FPV pilots: a browser whoop simulator, a whoop build calculator, bench data, a Betaflight tune database, a blackbox tool, and guides. Built by RyFly, an FPV whoop freestyle pilot from Mesa, Arizona.
+
+## Whoop simulator facts
+
+- Free, runs in the browser (WebGL). No download, no account.
+- Quads: 65mm, 75mm, and 85mm tiny whoops.
+- The 65mm and 75mm run Betaflight 4.5 compiled to WebAssembly. The 85mm flies the sim's classic physics model.
+- Paste a Betaflight CLI dump or diff to fly your own rates.
+- Flight modes: acro, horizon, and angle.
+- Maps: the Rig, House, Warehouse, Bando, and Playground. The Playground needs the 65mm or 75mm.
+- Controls: EdgeTX radio in USB joystick mode, gamepad, keyboard, or touch sticks.
+
+## Pages
+
+- [Home and build calculator](https://quadmath.com/)
+- [Whoop simulator](https://quadmath.com/sim.html)
+- [Guides](https://quadmath.com/guides.html)
+- [Tune database](https://quadmath.com/tune-database.html)
+- [Bench data](https://quadmath.com/bench.html)
+- [Blackbox tool](https://quadmath.com/blackbox.html)
+- [Gear](https://quadmath.com/gear.html)
