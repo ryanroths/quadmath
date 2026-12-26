@@ -436,13 +436,17 @@ const PORT = String.raw`(() => {
   // A text of an element whole in view: on screen, under no piece, and what
   // is drawn at its centre is the element (pointer events on for the test:
   // the HUD takes none). Returns [what is wrong or null, its box].
-  function textIn(sel, needle) {
+  function textIn(sel, want) {
     const el = document.querySelector(sel);
     if (!L.shown(el)) return [sel + ' not shown', null];
     const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
-    let n = null;
-    while (w.nextNode()) if (w.currentNode.nodeValue.includes(needle)) { n = w.currentNode; break; }
-    if (!n) return [sel + ' has no "' + needle + '": ' + el.textContent, null];
+    let n = null, needle = want.re ? null : want;
+    while (w.nextNode()) {
+      const v = w.currentNode.nodeValue;
+      if (want.re) needle = (v.match(new RegExp(want.re)) || [null])[0];
+      if (needle && v.includes(needle)) { n = w.currentNode; break; }
+    }
+    if (!n) return [sel + ' has no "' + (want.re || want) + '": ' + el.textContent, null];
     const r = document.createRange();
     const i = n.nodeValue.indexOf(needle);
     r.setStart(n, i); r.setEnd(n, i + needle.length);
@@ -487,16 +491,20 @@ test('upright on the touch sticks, a phone at 360x677 (Ryan\'s S25+), 375x667, 3
     // scale-in (140 ms).
     const placed = async () => { await P.frames(3); await sleep(350); await P.frames(2); };
     const at = async (W, H) => { await P.resize(W, H); await placed(); };
+    // One look is one call into the page: its boxes, its texts and its state
+    // are of the same moment, so no clock ticks and no call runs out between
+    // them. A text that changes by itself (the run's clock) is asked for by its
+    // form, { re }, not by what an earlier call read.
     const look = async (what, o, texts) => {
-      const c = await ev(`window.__pt.check(${JSON.stringify(o || {})})`);
+      const { c, found, state } = await ev(`({ c: window.__pt.check(${JSON.stringify(o || {})}), found: ${JSON.stringify(texts)}.map(([sel, want]) => window.__pt.textIn(sel, want)), state: window.__pt.state() })`);
       for (const e of c.bad) fails.push(what + ': ' + e);
       const boxes = {};
-      for (const [sel, needle] of texts) {
-        const [e, b] = await ev(`window.__pt.textIn(${JSON.stringify(sel)}, ${JSON.stringify(needle)})`);
+      texts.forEach(([, want], i) => {
+        const [e, b] = found[i];
         if (e) fails.push(what + ': ' + e);
-        boxes[needle] = b;
-      }
-      t.diagnostic(what + ' ' + JSON.stringify({ state: await st(), pieces: c.P, texts: boxes }));
+        boxes[want.re || want] = b;
+      });
+      t.diagnostic(what + ' ' + JSON.stringify({ state, pieces: c.P, texts: boxes }));
       return c.P;
     };
     // A call put up by js, read within its 1.05 s (POP_S): a slow runner's
@@ -543,9 +551,7 @@ test('upright on the touch sticks, a phone at 360x677 (Ryan\'s S25+), 375x667, 3
       await at(W, H);
       let s = await st();
       assert.equal(s.run, 'running', W + 'x' + H + ': the run still flies ' + JSON.stringify(s));
-      const clock = (s.line.match(/^\d:\d\d · [\d,]+$/) || [null])[0];
-      if (!clock) fails.push(`${W}x${H}: the run line reads ${s.line}`);
-      await look(`the run ${W}x${H}`, { need: ['trickScore'] }, clock ? [['#trickScore', clock]] : []);
+      await look(`the run ${W}x${H}`, { need: ['trickScore'] }, [['#trickScore', { re: '^\\d:\\d\\d · [\\d,]+$' }]]);
       for (const [pop, pts] of [['DOUBLE GAP +120', '+120'], ['POLE ORBIT +200', '+200'], ['TRIPLE GAP +160', '+160']]) {
         await callUp(`window._tricks._pop(${JSON.stringify(pop)}, 1.6)`);
         s = await st();
