@@ -93,12 +93,16 @@ const FAKE_PADS = String.raw`(() => {
   // window.__emptyFor = { fn, n }: the next n calls made from a page function
   // named fn get an empty poll (all slots null), as Chrome sometimes gives
   // with the devices still plugged in.
+  // window.__readsBy = { fn, n }: n counts the polls that gave the devices to
+  // a page function named fn. A page behind on a slow machine drops polls.
   Object.defineProperty(Navigator.prototype, 'getGamepads', {
     configurable: true,
     value() {
       try { sessionStorage.setItem(KEY, JSON.stringify(pads)); } catch (e) { /* ignore */ }
       const e = window.__emptyFor;
       if (e && e.n > 0 && String(new Error().stack).includes(e.fn)) { e.n--; return [null, null, null, null]; }
+      const c = window.__readsBy;
+      if (c && String(new Error().stack).includes(c.fn)) c.n++;
       return [make(pads[0], 0), make(pads[1], 1), make(pads[2], 2), make(pads[3], 3)];
     },
   });
@@ -485,7 +489,19 @@ test('radio detection and device picking in Chrome: USB id, headset, Classic mes
           // Calibrated with the throttle left mid at CENTER, then armed on CH5.
           r = await js(`
             const ax = window.__pads[0].axes, step = (re) => U.until(() => re.test(U.$('calibStep').textContent), 6000);
-            const go = async (i, to) => { const from = ax[i]; for (let k = 1; k <= 25; k++) { ax[i] = from + (to - from) * k / 25; await U.wait(12); } };
+            // A stick on its way: every point stays until the page's input has
+            // read it, however far behind it runs. An axis past 3 is taken for
+            // the throttle only once it is seen passing through (sweptOver).
+            const reads = window.__readsBy = { fn: 'readInput', n: 0 };
+            const go = async (i, to) => {
+              const from = ax[i];
+              for (let k = 1; k <= 25; k++) {
+                const n = reads.n, t0 = performance.now();
+                ax[i] = from + (to - from) * k / 25;
+                do { await U.wait(12); } while (reads.n === n && performance.now() - t0 < 5000);
+                if (reads.n === n) throw new Error('axis ' + i + ' not read for 5 s');
+              }
+            };
             U.$('calibCancel').click(); ax[4] = 0; await U.wait(100); U.$('btnCalib').click();
             const steps = [];
             steps.push(await step(/^ROLL/)); await go(0, 1); steps.push(await step(/^PITCH/)); await go(0, 0);
@@ -493,6 +509,7 @@ test('radio detection and device picking in Chrome: USB id, headset, Classic mes
             await go(5, 1); steps.push(await step(/FULL UP/)); await go(5, 0);
             await go(4, 1); steps.push(await step(/FULL DOWN/)); await go(4, -1);
             steps.push(await U.until(() => !U.$('calib').classList.contains('show'), 6000));
+            window.__readsBy = null;
             return JSON.stringify({ steps, map: JSON.parse(localStorage.getItem(${JSON.stringify(AXIS_MAP_PREFIX + sid)})), info: U.info() });`);
           console.log(`ELRS, calibrated, ${core}: ` + JSON.stringify(r));
           assert.deepEqual(r.steps, [true, true, true, true, true, true]);
