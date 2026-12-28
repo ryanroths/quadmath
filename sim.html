@@ -921,6 +921,8 @@
      there (the card's backdrop has them), so they do not look live. A click
      off the card nudges its first button (sim-feel.js). */
   body.prompt-open #startMenu .menu-card{opacity:.35;filter:grayscale(.7)}
+  #feelPrompt button.feel-look{border-color:transparent;background:none;color:var(--dim)}
+  #feelPrompt button.feel-look:hover{color:var(--txt)}
   #feelPrompt button.nudge{animation:feelNudge .45s ease-in-out 2}
   @keyframes feelNudge{0%,100%{transform:none}50%{transform:scale(1.06)}}
   @media (prefers-reduced-motion:reduce){#feelPrompt button.nudge{animation:none;outline:2px solid currentColor;outline-offset:2px}}
@@ -2171,7 +2173,7 @@ import {createFeel,applyRatePreset,RATE_PRESETS,loadFloatiness,saveFloatiness,FL
   loadFirstFlight,saveFirstFlight,stepFirstFlight,firstFlightInput,FIRST_FLIGHT_TEXT,FIRST_FLIGHT_KEYS_IMG,FIRST_FLIGHT_KEYS_ALT,FIRST_FLIGHT_PACK_TEXT,
   loadStickOverlay,saveStickOverlay,stickOverlayOn,createStickOverlay,STICK_OVERLAY_PHONE,
   SPEED_UNITS,SPEED_UNITS_KEY,loadSpeedUnits,saveSpeedUnits,speedUnitsOn,speedText,
-  legendHtml,keysCardHtml,SAFARI_RADIO_LINE} from "./sim-feel.js?v=6095b37aeb1b";
+  legendHtml,keysCardHtml,SAFARI_RADIO_LINE} from "./sim-feel.js?v=61b15daa0e5e";
 import {LOOK,lookVfov,yawBlurPx,lookShadowProxy,lookEnableKtx2} from "./sim-look.js?v=80d078d46f9c";
 import {
   RATE_TYPES, RATE_TYPE_LABELS, RATE_FIELDS, RATE_SLIDER_RANGES,
@@ -14702,6 +14704,8 @@ feel=createFeel({
     setFlightMode(defaultFlightMode(),false);toast('TOUCH STICKS — THROTTLE UP TO FLY');enableTouchLayer(true);
     afterFirstRunCard('touch');
   },
+  // The launch menu, nothing flown: an early click kept for the card is dropped.
+  onLook(){menuEarlyPending=null;firstVisitCard=false;},
   onToggleAcro(){setFlightMode(toggleAcro(qp.flightMode||flightMode));},
   onToggleThreeD(){setThreeD(!threeD);},
   onTryLap(){
