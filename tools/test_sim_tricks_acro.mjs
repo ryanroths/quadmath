@@ -13,8 +13,8 @@ import {
 import { COLS, sampleAt, unpackF32 } from '../sim-trick-log.js';
 
 const DEG = Math.PI / 180, WS = 3.5;
-// The morning's two flights, the three flown on the first build, and those of the second.
-const CLIPS = ['acro-20261223', 'acro-20261223b', 'acro-20261223c', 'acro-20261223d', 'acro-20261223e', 'acro-20261223f'].flatMap((f) => JSON.parse(gunzipSync(readFileSync(new URL('./fixtures/' + f + '.clips.json.gz', import.meta.url))).toString()).clips);
+// The morning's two flights, the three flown on the first build, those of the second, and the reps of 2026-12-28.
+const CLIPS = ['acro-20261223', 'acro-20261223b', 'acro-20261223c', 'acro-20261223d', 'acro-20261223e', 'acro-20261223f', 'acro-20261228'].flatMap((f) => JSON.parse(gunzipSync(readFileSync(new URL('./fixtures/' + f + '.clips.json.gz', import.meta.url))).toString()).clips);
 
 // A clip's samples, on its boxes: [{ s, dt, t }], t the run's seconds.
 function samples(name) {
@@ -560,7 +560,7 @@ test('the Bando pays outdoor points on Acro; Angle\'s Bando, and every other map
     assert.equal(tr.beginRun(runBoardKey(map, '0a0b0c0d', core === 'js' ? 85 : 65, mode, 9), { core }), true);
     return Math.round(tr._award(id, { dt: 1, obj: 1 }));
   };
-  const want = { flip: [50, 75], roll: [50, 75], yawspin: [50, 75], sideloop: [200, 225], juicyflick: [200, 225], snapback: [200, 225], rubik: [325, 450], cubik: [350, 450], orbit: [75, 100], barani: [750, 800] }, acroOnly = { flipinvert: [75, 100], rollinvert: [75, 100], knifeedge: [150, 150], uhuh: [325, 475], opentrippy: [250, 250] };
+  const want = { flip: [50, 75], roll: [50, 75], yawspin: [50, 75], sideloop: [200, 225], juicyflick: [200, 225], snapback: [200, 225], rubik: [325, 450], cubik: [350, 450], orbit: [75, 100], barani: [750, 800] }, acroOnly = { flipinvert: [75, 100], rollinvert: [75, 100], knifeedge: [150, 150], uhuh: [325, 475], opentrippy: [250, 250], antimatty: [250, 275] };
   for (const id of Object.keys(acroOnly)) {
     assert.equal(pay('bando', 'acro', 'bf', id), acroOnly[id][0], id + ' outdoors');
     assert.equal(pay('depot', 'acro', 'bf', id), acroOnly[id][1], id + ' indoors');
@@ -731,6 +731,41 @@ const ANGLE_BEFORE = [
   ['dive-rep', 'dive 2.9, disarm 4.0, disarm 4.8, land 5.0', 50],
   ['sudden-stop', 'juicyflick 23.1, disarm 23.8, disarm 25.3, land 25.5', 0],
   ['half-matty-truss', '', 0],
+  ['Matty Twister 1', 'rubik 5.1', 0],
+  ['Matty Twister 1 (bad)', 'rubik 5.2', 0],
+  ['Matty Twister 2', 'rubik 15.2', 0],
+  ['Matty Twister 2 (bad)', '', 0],
+  ['Matty Twister 3', 'rubik 6.7', 0],
+  ['Matty Twister 4', 'rubik 10.4', 0],
+  ['Matty Twister 3 (bad)', '', 0],
+  ['Matty Twister 5', 'cubik 8.3', 0],
+  ['Forani 1', 'flip 17.7', 0],
+  ['Forani 2', 'flip 4.6', 0],
+  ['Forani 3', 'flip 8.0', 0],
+  ['Forani 1 (bad)', '', 0],
+  ['Forani 4', 'flip 6.9', 0],
+  ['Forani 5', '', 0],
+  ['Anti Matty 1', 'flip 14.2', 0],
+  ['Anti Matty 2', 'flip 7.3', 0],
+  ['Anti Matty 3', 'flip 5.3', 0],
+  ['Anti Matty 4', 'flip 4.7', 0],
+  ['Anti Matty 1 (bad)', 'flip 4.7', 0],
+  ['Anti Matty 5', 'flip 8.2', 0],
+  ['Jump Rope 1 (bad)', '', 0],
+  ['Jump Rope 1', '', 0],
+  ['Jump Rope 2', '', 0],
+  ['Jump Rope 2 (bad)', '', 0],
+  ['Jump Rope 3', '', 0],
+  ['Jump Rope 3 (bad)', '', 0],
+  ['Jump Rope 4', '', 0],
+  ['Jump Rope 5', '', 0],
+  ['Eject Roll 1', '', 0],
+  ['Eject Roll 1 (bad)', '', 0],
+  ['Eject Roll 2', 'roll 7.7', 0],
+  ['Eject Roll 2 (bad)', 'disarm 10.5', 0],
+  ['Eject Roll 3', '', 0],
+  ['Eject Roll 4', '', 0],
+  ['Eject Roll 5', 'roll 6.7', 0],
   ['turns 0', 'yawspin 5.7, roll 6.8, roll 8.5, yawspin 14.5', 75],
   ['turns 1', 'roll 1.3, flip 2.4, ham 8.9, ham 11.7', 0],
   ['turns 2', 'flip 2.5, roll 3.8', 0],
@@ -918,9 +953,13 @@ test('the Half Matty of the owner\'s correction: half a roll, half a flip forwar
   assert.ok(!scripted([[0.4, 0, 0, 0, 1, 0], [0.2, 0, 450, 0, 1, 0], [0.4, 450, 0, 0, 1, 0], [0.6, 0, 450, 0, 0.2, 0], [1, 0, 0, 0, 4, 0]], bar).includes('halfmatty'), 'rolled nose down');
 });
 
-// An Anti Matty (the owner's ruling of 2026-12-24), which has no detector until its reps are in.
-test('a back flip over an object, then out backwards under it, is a Back Flip and no Powerloop', () => {
-  assert.deepEqual(fly(samples('back-over-roof')).ids, ['back flip'], 'Depot 32-35 s, back under the roof backwards at 4.9 m/s');
+// The owner's reps of a trick, 2026-12-28: what each is called, in order.
+const reps = (trick, n, bad) => Array.from({ length: n }, (_, i) => fly(samples(trick + ' ' + (i + 1) + (bad ? ' (bad)' : ''))).ids);
+
+test('a back flip over an object, then out backwards under it, is an Anti Matty and no Powerloop', () => {
+  assert.deepEqual(reps('Anti Matty', 5), [['antimatty'], ['back flip'], ['antimatty'], ['antimatty'], ['antimatty']], 'the second touched the floor before it was back under');
+  assert.deepEqual(reps('Anti Matty', 1, true), [['back flip']], 'hit the floor on the way');
+  assert.deepEqual(fly(samples('back-over-roof')).ids, ['antimatty'], 'Depot 32-35 s, back under the roof backwards at 4.9 m/s');
   assert.deepEqual(fly(samples('back-over-roof'), { acro: 0 }).ids, ['powerloop'], 'Angle as before');
 });
 
@@ -1365,7 +1404,7 @@ test('after a hit the next trick counts as soon as the quad is steady: flown on 
 
 test('Acro has no Building Dive: nothing for one, no points, not on the lists of tricks', () => {
   assert.ok(!ACRO_TRICKS.some((t) => t.id === 'dive'));
-  assert.equal(ACRO_TRICKS.length, 32);
+  assert.equal(ACRO_TRICKS.length, 33);
   assert.equal(trickPoints('dive', false, 1), 0);
   assert.equal(trickPoints('dive', false, 0), 100);
   assert.ok(!trickLineupText().includes('Dive'));

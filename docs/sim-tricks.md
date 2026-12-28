@@ -67,6 +67,7 @@ Angle, as before.
 | `knifeedge` | Knife Edge | Beginner | 150 | 150 | **Acro only.** Rolled 60° or more onto its side (nose down with a bank is not enough) **through a gap 0.75 m wide or less** between two things, and rolled back, within 1.2 s (`KNIFE`). The gap is the free width level, square to the path, at the quad's height. |
 | `opentrippy` | Open Trippy | Intermediate | 250 | 250 | **Acro only.** A Trippy Spin with **no object** in it (`OPEN_TURN`: its path may wander more). It used to be called a Trippy Spin and pay nothing. **One spin pays once**, however long it is held: it ends when the turn has been under 90°/s that way (stopped or reversed) for 0.5 s (`SPIN_END`). The Trippy Spin's rule too. Points provisional. |
 | `rewind` | Stall Matty Rewind | Intermediate | 350 | 375 | **Acro only.** Fly past an object, a front flip held still upside down beyond it, then back past the same object backwards (`REWIND`). |
+| `antimatty` | Anti Matty | Intermediate | 250 | 275 | **Acro only.** A Back Flip **over an object**, leaned 15–50° back past level as it comes round (`ANTI`), then back **under the same object backwards** within 3.5 s (`mattyExit`). Called 0.2 s after the pass, if it did not crash. A touch on the way: a Back Flip. |
 | `halfmatty` | Half Matty | Intermediate | 350 | 350 | Phase matcher: a Matty's **first 180 ± 45°** of forward pitch, climbing **≥1 m over the object**, ending **inverted** (nose down behind it). **Angle only.** On Acro it is half a roll, half a flip **forwards** and out **backwards** under a freestanding object: **1.5 m or more of clear air over it**, never a roof (`halfMattyStep`). |
 | `halfmavvy` | Half Mavvy | Intermediate | 400 | 400 | Phase matcher, as the owner flies it: **forward pitch, a roll of 180 ± 45° between its halves, forward pitch on to upright**: **330–450° of forward pitch net**, a **climb ≥3 m**, the segment **≥2 s**, ending **upright**, **through an object**: under one (an object above, within 2.3 m) for **≥25 %** of the maneuver, and flown **against the nose ≥30 %** of the time after the roll. The pull-up before it may turn 120° back; the pitch may run on through the roll. Without the object it is a Barani. Scores above Maverick, Matty and Barani. |
 | `cubik` | Cubik's Rube | Intermediate | 350 | 450 | 180° roll → 360° flip → 180° roll, same roll direction. Open air. |
@@ -833,8 +834,7 @@ Actual/KISS curves from `sim-rates.js`).
 - **Power Swap / True Barani** — queued with the Tricktionary audit (a
   failed Barani horizon check, or a roll at the top, scores nothing today).
 - **Mavvelmann** — a Maverick into an Immelmann; not defined yet.
-- **Anti Matty / Power Matty / Matty Roll / …** — extra flips on a Matty;
-  would double-count or steal Matty.
+- **Power Matty / Matty Roll / …** — extra flips on a Matty; no reps flown yet.
 - **Orbits / Jump Rope / Cinnamon / Trippy Switch / Pole Dance** — need
   sustained object tracking and multi-orbit counts; false-positive on carve.
 - **Inverted Yaw Tracking** — extra inverted-yaw flavors beyond

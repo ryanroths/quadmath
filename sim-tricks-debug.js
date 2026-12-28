@@ -27,8 +27,8 @@ import {
   RATE_START, TRICK_BY_ID, mapIsIndoor,
   GAP_SIDE_K, GAP_MIN_DEPTH_M, GAP_NEAR_M, FRAME_W_M, TRIPPY_POLE_MUL, MAV_GAP_MUL, phaseSpec,
   HIST_W, BH_W, PH_ROWS,
-  CRADLE, groupBoxes, simBoxes, cradlePostList, LOOP, SLOW_FLIP, MATTY, HALF_MATTY, HALF_MATTY_540, MAVVY, OWN_START, REWIND, SEG as SEGMENTED, SIDE_LOOP, WHIP, INVERT, UHUH, KNIFE,
-} from './sim-tricks.js?v=f0feba8ae8ec';
+  CRADLE, groupBoxes, simBoxes, cradlePostList, LOOP, SLOW_FLIP, MATTY, WAY, ANTI, HALF_MATTY, HALF_MATTY_540, MAVVY, OWN_START, REWIND, SEG as SEGMENTED, SIDE_LOOP, WHIP, INVERT, UHUH, KNIFE,
+} from './sim-tricks.js?v=9109f2ccb6e8';
 
 // classifyFeat's candidate order and specificity bonus (sim-tricks.js
 // CLASS_IDS, SPEC), and the score a pick needs. Barani, Powerloop and
@@ -756,7 +756,7 @@ export function createTrickObserver(det, opts) {
     // it comes to nothing, or replaced by it.
     rec.held = det.held ? 1 : 0;
     if (det.held) {
-      rec.reason += det.acro && det.lg.mt.wait ? '; held: it may still pass back under the object, a Matty (replaced by it, or called when it does not)'
+      rec.reason += det.acro && (det.lg.mt.wait || det.lg.mt.keep < Infinity) ? '; held: it may still pass back under the object, a Matty or its kin (replaced by it, or called when it does not)'
         : '; held: a Cradle round a post or a loop round an object is half flown (replaced by it, or called when it comes to nothing)';
     }
     rec._explain = ex;
@@ -1276,7 +1276,7 @@ export function createTrickObserver(det, opts) {
     rec.result = v.result || null;
     rec.reason = (v.result ? v.result + ': ' : 'no loop trick: ') + (v.why || '');
     rec.gate = v;
-    rec.need = v.result === 'flipinvert' || v.result === 'rollinvert' ? INVERT : v.result === 'uhuh' ? UHUH : v.result === 'knifeedge' ? KNIFE : v.result === 'matty' ? MATTY : v.result === 'halfmatty' ? { ...MATTY, half: HALF_MATTY } : v.result === 'halfmatty540' ? { ...MATTY, half: HALF_MATTY_540 } : v.result === 'sideloop' ? { ...LOOP, side: SIDE_LOOP } : v.result === 'whiplash' ? WHIP : v.result === 'mavvyroll' ? MAVVY : v.result === 'segflip' || v.result === 'segroll' ? SEGMENTED : v.result === 'rewind' ? { ...SEGMENTED, ...REWIND } : LOOP;
+    rec.need = v.result === 'flipinvert' || v.result === 'rollinvert' ? INVERT : v.result === 'uhuh' ? UHUH : v.result === 'knifeedge' ? KNIFE : v.result === 'matty' ? MATTY : v.result === 'antimatty' ? { ...MATTY, ...WAY, ...ANTI } : v.result === 'halfmatty' ? { ...MATTY, half: HALF_MATTY } : v.result === 'halfmatty540' ? { ...MATTY, half: HALF_MATTY_540 } : v.result === 'sideloop' ? { ...LOOP, side: SIDE_LOOP } : v.result === 'whiplash' ? WHIP : v.result === 'mavvyroll' ? MAVVY : v.result === 'segflip' || v.result === 'segroll' ? SEGMENTED : v.result === 'rewind' ? { ...SEGMENTED, ...REWIND } : LOOP;
     rec.cam = { camDeg: r3(I.camDeg), vfov: r3(I.vfov), aspect: r3(I.aspect) };
     const ta = v.tFrom - LOOP_LOG.preS, due = v.t2 + LOOP_LOG.postS;
     rec.inputs = { cols: LG_COLS, rows: lgRows(ta, due), from: r3(ta), to: r3(due) };
@@ -1776,6 +1776,8 @@ export function createTrickDebug(opts) {
       s = '<span class="ok">fired</span> ' + esc(lastLoop.reason) + '  <span class="d">' + (t - lastLoop.t).toFixed(1) + 's ago</span>';
     } else if (g && det.acro && g.mt.wait) {
       s = '<span class="near">front flip over an object</span>: a Matty if it passes back under it, backwards (≤' + MATTY.maxS + ' s)';
+    } else if (g && det.acro && g.mt.keep < Infinity) {
+      s = '<span class="near">' + esc(TRICK_BY_ID[g.mt.keepW.id].name) + '</span>: if it passes back under the object, backwards at ' + WAY.outMs + ' m/s or more';
     } else if (g && g.on && !g.run) {
       s = '<span class="near">under</span> box ' + g.anc[0] + '  ' + (g.inp.t - g.t1).toFixed(1) + '/' + LOOP.maxS + ' s  over it ' + mark(g.over)
         + '  up-Z min ' + g.upMin.toFixed(2) + '  yaw upside down ' + Math.round(g.yawV * 180 / Math.PI) + '°'
