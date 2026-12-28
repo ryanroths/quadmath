@@ -27,8 +27,8 @@ import {
   RATE_START, TRICK_BY_ID, mapIsIndoor,
   GAP_SIDE_K, GAP_MIN_DEPTH_M, GAP_NEAR_M, FRAME_W_M, TRIPPY_POLE_MUL, MAV_GAP_MUL, phaseSpec,
   HIST_W, BH_W, PH_ROWS,
-  CRADLE, groupBoxes, simBoxes, cradlePostList, LOOP, SLOW_FLIP, MATTY, WAY, ANTI, DIVE_ROLL, EJECT, HALF_MATTY, HALF_MATTY_540, MAVVY, OWN_START, REWIND, SEG as SEGMENTED, SIDE_LOOP, WHIP, INVERT, UHUH, KNIFE,
-} from './sim-tricks.js?v=c2672144814c';
+  CRADLE, groupBoxes, simBoxes, cradlePostList, LOOP, SLOW_FLIP, MATTY, WAY, ANTI, DIVE_ROLL, TWIST, EJECT, HALF_MATTY, HALF_MATTY_540, MAVVY, OWN_START, REWIND, SEG as SEGMENTED, SIDE_LOOP, WHIP, INVERT, UHUH, KNIFE,
+} from './sim-tricks.js?v=5785f0cf0807';
 
 // classifyFeat's candidate order and specificity bonus (sim-tricks.js
 // CLASS_IDS, SPEC), and the score a pick needs. Barani, Powerloop and
@@ -1276,7 +1276,7 @@ export function createTrickObserver(det, opts) {
     rec.result = v.result || null;
     rec.reason = (v.result ? v.result + ': ' : 'no loop trick: ') + (v.why || '');
     rec.gate = v;
-    rec.need = v.result === 'flipinvert' || v.result === 'rollinvert' ? INVERT : v.result === 'uhuh' ? UHUH : v.result === 'knifeedge' ? KNIFE : v.result === 'matty' ? MATTY : v.result === 'antimatty' ? { ...MATTY, ...WAY, ...ANTI } : v.result === 'ejectroll' ? { ...DIVE_ROLL, ...EJECT } : v.result === 'halfmatty' ? { ...MATTY, half: HALF_MATTY } : v.result === 'halfmatty540' ? { ...MATTY, half: HALF_MATTY_540 } : v.result === 'sideloop' ? { ...LOOP, side: SIDE_LOOP } : v.result === 'whiplash' ? WHIP : v.result === 'mavvyroll' ? MAVVY : v.result === 'segflip' || v.result === 'segroll' ? SEGMENTED : v.result === 'rewind' ? { ...SEGMENTED, ...REWIND } : LOOP;
+    rec.need = v.result === 'flipinvert' || v.result === 'rollinvert' ? INVERT : v.result === 'uhuh' ? UHUH : v.result === 'knifeedge' ? KNIFE : v.result === 'matty' ? MATTY : v.result === 'antimatty' ? { ...MATTY, ...WAY, ...ANTI } : v.result === 'mattytwister' ? { ...WAY, ...DIVE_ROLL, ...TWIST } : v.result === 'ejectroll' ? { ...DIVE_ROLL, ...EJECT } : v.result === 'halfmatty' ? { ...MATTY, half: HALF_MATTY } : v.result === 'halfmatty540' ? { ...MATTY, half: HALF_MATTY_540 } : v.result === 'sideloop' ? { ...LOOP, side: SIDE_LOOP } : v.result === 'whiplash' ? WHIP : v.result === 'mavvyroll' ? MAVVY : v.result === 'segflip' || v.result === 'segroll' ? SEGMENTED : v.result === 'rewind' ? { ...SEGMENTED, ...REWIND } : LOOP;
     rec.cam = { camDeg: r3(I.camDeg), vfov: r3(I.vfov), aspect: r3(I.aspect) };
     const ta = v.tFrom - LOOP_LOG.preS, due = v.t2 + LOOP_LOG.postS;
     rec.inputs = { cols: LG_COLS, rows: lgRows(ta, due), from: r3(ta), to: r3(due) };
