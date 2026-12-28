@@ -1089,6 +1089,24 @@ test('what is flown just before or after a Power Matty or a Double Dutch keeps i
   assert.deepEqual(scripted(loop, { ...bar, x: 2.15, each: (s, t) => { if (Math.abs(t - 2.2) < 0.003) s.contactFlags = 1; } }), ['sideloop']);
 });
 
+test('a trick held for a Power Matty or a Double Dutch that never comes is paid as it was, in its order', () => {
+  const o = { z: 4.6, cols: [slab(1, -3, 3.6, 1.6, 3, 3.8)] }, up = [0.5, 0, 0, 0, 2.6, 0];
+  // One pay per spin: a touch as the way out is waited on.
+  for (const at of [2.13, 2.16, 2.22]) assert.deepEqual(scripted([up, [1.2, 0, 600, 0, 0.4, -1.8], [0.35, 0, 0, 0, -1, 0], [0.8, 0, 0, 0, -3.5, 0]], { ...o, each: (s, t) => { if (Math.abs(t - at) < 0.006) s.contactFlags = 1; } }).length, 1, 'touched at ' + at);
+  // Out too slowly for a Power Matty: a Front Flip, then a Matty.
+  for (const rest of [0.03, 0.05, 0.08]) for (const v of [-0.8, -1.4]) assert.deepEqual(scripted([up, [0.6, 0, 600, 0, 0.7, -0.9], [rest, 0, 0, 0, 0.1, 0], [0.6, 0, 600, 0, 0.3, -1.3], [1.2, 0, 0, 0, v, 0], [0.6, 0, 0, 0, -2, 0]], o), ['front', 'matty'], rest + ' s between them, out at ' + v);
+  // A Front Flip well before a Power Matty is not part of it.
+  assert.deepEqual(scripted([[0.7, 0, 0, 0, -2.3, 4], [0.64, 0, 600, 0, 2, 0], [0.4, 0, 0, 0, 0, -4], [0.6, 0, 0, 0, -2, 3], [0.3, 0, 0, 0, 4, 0], [0.3, 0, 700, 0, 0, -3], [0.5, 0, 750, 0, 0, -2], [0.5, 0, 230, 0, -4, 0]], { x: 3.15, z: 2.2, cols: [slab(2, -3, 3.6, 2.44, 3, 4)] }), ['front', 'powermatty']);
+  const bar = { cols: [slab(2, -3, 3.6, 2.3, 3, 3.8)] }, rope = [[0.3, 0, 0, 0, 2, 0], [0.225, 0, 0, 400, 1, 0], [0.1, 300, 0, 0, 1.5, 2], [0.25, 0, 0, 0, 4, 3.5]];
+  assert.deepEqual(scripted([...rope, [0.743, -700, 0, 0, 2.8, -0.5], [0.5, 0, 0, 0, 0.3, -1.4], [0.6, 600, 0, 0, 0.5, -0.4], [1, 0, 0, 0, 0.5, 0.2]], bar), ['roll', 'roll'], 'no invert of the two');
+  assert.deepEqual(scripted([...rope, [520 / 700, -700, 0, 0, 2.8, -0.5], [0.45, 0, 0, 0, 1, -1.5], [0.3, 600, 0, 0, 0.5, 0], [0.8, 0, 0, 0, 1, 0]], bar), ['roll'], 'held upside down, then rolled back');
+  // The older ways out leave nothing begun: the next two keep their order.
+  assert.deepEqual(scripted([up, [0.3, 0, 600, 0, 2.6, 0], [1 / 3, 0, 0, 600, 2.6, -2], [0.3, 0, 600, 0, 2.6, -3], [0.4, 0, 0, 0, 3.5, 0], [0.6, 0, -600, 0, 2, -0.5], [0.4, 0, 0, 0, 2, 0], [0.65, 600, 0, 0, 2, 0], [1, 0, 0, 0, 2, 0]], { z: 5.8, cols: [slab(5.2, -3, 4.6, 5.5, 3, 4.8)] }), ['forani', 'back', 'roll']);
+  // A finished Side Loop survives a slam as it does a touch.
+  const loop = [[0.15, 0, 0, 0, 0.2, 0], [0.225, 0, 0, 400, -1.5, 0], [0.09, 300, 0, 0, -2, 1], [0.25, 0, 0, 0, 0, 3.5], [0.15, 0, 0, 0, 3, 2], [0.629, -700, 0, 0, 2.6, -0.3], [0.25, 0, 0, 0, 0.3, -4], [0.25, 0, 0, 0, -5, -2], [0.4, 0, 0, 0, -5, -2], [0.8, 0, 0, 0, 0.5, 0.3]];
+  assert.deepEqual(scripted(loop, { ...bar, x: 2.15, each: (s, t) => { if (Math.abs(t - 2.2) < 0.003) { s.contactFlags = 1; s.vy += 20; } } }), ['sideloop']);
+});
+
 // A new trick is called 0.2 s after its pass, with the next one often under way.
 test('turning paid as a Matty Twister is paid once, and the trick after it keeps its name', () => {
   const o = { z: 4.6, cols: [slab(1, -3, 3.6, 1.6, 3, 3.8)] };

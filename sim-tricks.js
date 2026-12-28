@@ -3131,9 +3131,10 @@ const MT_CAP = 1024, MT_DT = 0.01;
 // and wait: a pass back under may still come. hu: the rows' up-Z, invT: when it
 // was last upside down (halfMattyRoll), hf: the rows' nose, its height, hl: how far they lean left (leanTo); keep: when the turn
 // began that may still be one of the Matty's kin (wayStep), Infinity for none. half: a Half Matty waiting for its push to end, overT: when it was last upside down (segStep). side: the passes level under a
-// box a Side Loop may have begun at (sideStep).
+// box a Side Loop may have begun at (sideStep). solo, held: the end of a trick held for a Power Matty or a Double Dutch
+// (and nothing else): stepDetector.
 function makeMatty() {
-  return { P: 0, R: 0, Y: 0, h: new Float64Array(MT_CAP * 4), hu: new Float64Array(MT_CAP), hx: new Float64Array(MT_CAP * 3), ha: new Float64Array(MT_CAP), hf: new Float64Array(MT_CAP), hl: new Float64Array(MT_CAP), keep: Infinity, keepW: null, rope: null, invT: -Infinity, overT: -Infinity, rewT: NaN, half: null, uh: null, hN: 0, hT: -1, hurt: -Infinity, over: [], base: -Infinity, wait: 0, side: [], mav: [] };
+  return { P: 0, R: 0, Y: 0, h: new Float64Array(MT_CAP * 4), hu: new Float64Array(MT_CAP), hx: new Float64Array(MT_CAP * 3), ha: new Float64Array(MT_CAP), hf: new Float64Array(MT_CAP), hl: new Float64Array(MT_CAP), keep: Infinity, keepW: null, rope: null, invT: -Infinity, overT: -Infinity, rewT: NaN, half: null, uh: null, hN: 0, hT: -1, hurt: -Infinity, solo: -Infinity, held: -Infinity, over: [], base: -Infinity, wait: 0, side: [], mav: [] };
 }
 const LG_PUSH = 128;
 const LG_OUT = 32;
@@ -3499,14 +3500,14 @@ export function loopUnpop(g) {
 // The Matty's memory cleared (a touch, a jump, a crash, a disarm).
 function mattyReset(g) {
   const m = g.mt;
-  m.P = 0; m.R = 0; m.Y = 0; m.invT = -Infinity; m.overT = -Infinity; m.half = null; m.uh = null; m.hN = 0; m.hT = -1; m.hurt = -Infinity; m.over.length = 0; m.base = -Infinity; m.wait = 0; m.keep = Infinity; m.rope = null; m.side.length = 0; m.mav.length = 0;
+  m.P = 0; m.R = 0; m.Y = 0; m.invT = -Infinity; m.overT = -Infinity; m.half = null; m.uh = null; m.hN = 0; m.hT = -1; m.hurt = m.solo = m.held = -Infinity; m.over.length = 0; m.base = -Infinity; m.wait = 0; m.keep = Infinity; m.rope = null; m.side.length = 0; m.mav.length = 0;
 }
 
 // The front flip flown over o (a box flown over, from o.from to o.to), as far
 // as it has turned: { ta its start, turn, side the most roll or yaw }, or null.
 // dir -1: a back flip. lo, hi: how far it turned.
-function mattyFlip(m, o, dir = 1, lo = MATTY.lo, hi = MATTY.hi) {
-  const M = MATTY, H = m.h, t0 = Math.max(m.base, o.to - M.lead);
+function mattyFlip(m, o, dir = 1, lo = MATTY.lo, hi = MATTY.hi, from = -Infinity) {
+  const M = MATTY, H = m.h, t0 = Math.max(m.base, o.to - M.lead, from);
   let a = -1;
   const k0 = Math.max(0, m.hN - MT_CAP);
   for (let k = k0; k < m.hN; k++) {
@@ -3735,8 +3736,12 @@ function mattyStep(g, s) {
     else { if (o.gone || s.t - o.to > 0.1) { o.from = s.t; o.gone = 0; o.side = alongSide(s); o.along = alongNose(s); } o.to = s.t; }
   }
   if (!m.over.length || s.uz < M.up) return;
-  const flip = (w, o) => (!o.gone && s.t - o.to <= M.maxS ? mattyFlip(w, o) : null);
-  const along = alongNose(s), hit = mattyExit(g, s, along, flip);
+  const along = alongNose(s), flip = (w, o) => {
+    if (o.gone || s.t - o.to > M.maxS) return null;
+    // Out too slowly for the Power Matty its first flip waits for (m.held): the second is a Matty.
+    return mattyFlip(w, o) || (m.held > m.base && along > -WAY.outMs ? mattyFlip(w, o, 1, M.lo, M.hi, m.held) : null);
+  };
+  const hit = mattyExit(g, s, along, flip);
   if (hit) {
     const { o, i, f } = hit, D = 180 / Math.PI;
     if (g.pend) loopFlush(g, s);
@@ -3758,7 +3763,7 @@ function wayStep(g, s) {
   const m = g.mt, w = g.way;
   if (s.contact) m.keep = Infinity;
   if (w) {
-    if (s.slam || (s.contact && s.t - w.t2 < WAY.touchS)) { g.way = null; return; }
+    if (s.slam || (s.contact && s.t - w.t2 < WAY.touchS)) { g.way = null; if (w.sl) sidePay(g, s, w.sl); return; }
     // (Leaned over with nothing touched, the next trick has begun: two are two.)
     const on = w.back ? ropeBack(g, s, w.back) : 0;
     if (w.fall) {
@@ -3797,6 +3802,8 @@ function wayStep(g, s) {
     if (t < m.keep) { m.keep = t; m.keepW = W; }
   }
 }
+// The two whose turning was called as a Front Flip or a Roll before, and is held for them.
+const LONG_WAYS = Object.freeze({ powermatty: 1, doubledutch: 1 });
 function wayCall(g, s, w) {
   const m = g.mt, B = g.B, f = w.f;
   if (m.base > f.ta + SETTLE_S) { if (w.sl && m.base <= w.sl.tFrom + SETTLE_S) sidePay(g, s, w.sl); return; }
@@ -3806,10 +3813,11 @@ function wayCall(g, s, w) {
     boxes: [...new Set(w.obj)].map((b) => [b, ...Array.from(B.subarray(b * 6, b * 6 + 6), r3l)]),
     ...w.more,
   });
-  // What began after the pass is the next trick's.
   m.base = w.t2; m.invT = m.overT = -Infinity;
-  m.over = m.over.filter((o) => o.from > w.t2); m.side = m.side.filter((e) => e.t > w.t2); m.mav = m.mav.filter((e) => e.t > w.t2);
-  if (!(g.on && g.t1 > w.t2)) { g.on = 0; g.run = 0; }
+  // After a Power Matty or a Double Dutch, a loop begun since the pass is the next trick's.
+  const cut = LONG_WAYS[w.id] ? w.t2 : Infinity;
+  m.over = m.over.filter((o) => o.from > cut); m.side = m.side.filter((e) => e.t > cut); m.mav = m.mav.filter((e) => e.t > cut);
+  if (!(g.on && g.t1 > cut)) { g.on = 0; g.run = 0; }
 }
 
 // The Anti Matty's back flip over o (ANTI), as far as it has turned, or null.
@@ -3828,19 +3836,19 @@ function antiShape(g, s, o) {
 }
 
 // The Power Matty's two front flips over o (POWER), up to now, or null.
-function powerShape(g, s, o) {
+function powerShape(g, s, o, from) {
   const S = POWER, m = g.mt, at = (k, c) => m.h[(k % MT_CAP) * 4 + c];
   if (s.t - o.to > MATTY.maxS) return null;
-  const f = mattyFlip(m, o, 1, S.lo, S.hi);
+  const f = mattyFlip(m, o, 1, S.lo, S.hi, from);
   if (!f || f.ta < m.hurt) return null;
   // No rest where the first flip comes round.
   const p0 = m.P - f.turn;
   for (let k = m.hN - 1, z = k; k >= Math.max(0, m.hN - MT_CAP) && at(k, 0) >= f.ta; k--) {
     const p = at(k, 1) - p0;
     if (p > MATTY.hi || m.hu[k % MT_CAP] < MATTY.up) { z = k - 1; continue; }
-    if (p < MATTY.lo) break;
+    if (p < Math.PI / 2) break;
     while (at(z, 0) - at(k, 0) > S.restS + 1e-6) z--;
-    if (at(z, 0) - at(k, 0) >= S.restS - MT_DT / 2 && at(z, 1) - at(k, 1) < S.rate * (at(z, 0) - at(k, 0))) return null;
+    if (at(z, 0) - at(k, 0) >= S.restS - MT_DT / 2 && at(z, 1) - at(k, 1) < S.rate * (at(z, 0) - at(k, 0))) return p < MATTY.lo ? powerShape(g, s, o, at(z, 0)) : null;
   }
   // te: when it was done turning: what begins after that is another trick.
   let e = m.hN - 1;
@@ -4054,7 +4062,8 @@ function dutchRoll(g, s, o) {
   for (let k = a, z = a; k <= n; k++) {
     const r = sg * (at(k, 2) - r0);
     while (at(k, 0) - at(z, 0) > POWER.restS + 1e-6) z++;
-    if (top >= S.part && top < S.lo && sg * m.hl[k % MT_CAP] > MATTY.slack && at(k, 0) - at(z, 0) >= POWER.restS - MT_DT / 2 && sg * (at(k, 2) - at(z, 2)) < POWER.rate * (at(k, 0) - at(z, 0))) return null;
+    // (At rest before it is level, or upside down again.)
+    if (top >= S.part && (top < S.lo ? sg * m.hl[k % MT_CAP] > MATTY.slack : m.hu[k % MT_CAP] < 0) && at(k, 0) - at(z, 0) >= POWER.restS - MT_DT / 2 && sg * (at(k, 2) - at(z, 2)) < POWER.rate * (at(k, 0) - at(z, 0))) return null;
     if (r > top) top = r;
     else if (top - r > S.back && top < S.lo) return null;
     if (Math.abs(at(k, 1) - at(a, 1)) > R.turn || Math.abs(at(k, 3) - at(a, 3)) > R.turn) return null;
@@ -4468,7 +4477,7 @@ function rewindEnd(g, s) {
 // The last spell upside down in the Matty's rows, back right side up now: a its
 // start (the most upright row up to INVERT.lead before it), i0..i1 upside down; or null.
 function overSpell(m) {
-  const S = INVERT, base = Math.max(m.base, m.hurt), n = m.hN - 1, k0 = Math.max(0, m.hN - MT_CAP), t = (k) => m.h[(k % MT_CAP) * 4], up = (k) => m.hu[k % MT_CAP];
+  const S = INVERT, base = Math.max(m.base, m.hurt, m.solo), n = m.hN - 1, k0 = Math.max(0, m.hN - MT_CAP), t = (k) => m.h[(k % MT_CAP) * 4], up = (k) => m.hu[k % MT_CAP];
   let i1 = n;
   while (i1 > k0 && up(i1) >= 0 && t(n) - t(i1) <= S.late) i1--;
   if (up(i1) >= 0 || t(i1) < base) return null;
@@ -5930,6 +5939,7 @@ export function stepDetector(d, sample, dt) {
     I.vfov = sample.vfov > 0 ? sample.vfov : 90;
     I.aspect = sample.aspect > 0 ? sample.aspect : 16 / 9;
     g.px = C.x; g.py = C.y; g.pz = C.z; g.have = 1;
+    g.mt.held = d.held && d.held.kin ? Math.min(d.held.end, d.held.at) : -Infinity;
     if (armed) loopCall = loopStep(g);
     else loopReset(g, 'disarm');
   }
@@ -6038,6 +6048,9 @@ export function stepDetector(d, sample, dt) {
   // What waits only for a pass is called before a trick flown after it.
   const kept = d.acro && !!hit && !pass && !!d.held && !d.held.weak && !loopUsed && mayPass(d, d.held) && !(d.held.id === 'flip' && d.held.dir > 0 && d.lg.mt.wait > 0) && !loopHolds(d.lg) && !cradleHolds(d.cg);
   const holding = weakWaits(d) || cradleHolds(d.cg) || loopHolds(d.lg) || pass || side;
+  // Held for a Power Matty or a Double Dutch and nothing else: called as soon as it can be none.
+  const kin = pass && d.lg.mt.keep < Infinity && LONG_WAYS[d.lg.mt.keepW.id] === 1, sole = kin && !(d.lg.mt.wait > 0) && !weakWaits(d) && !cradleHolds(d.cg) && !loopHolds(d.lg) && !side;
+  if (!hit && d.held && sole) d.held.solo = 1;
   const from = d.piece ? d.piece.from : d.clock - Math.max(d.lastFeat.dur, d.lastMerge ? d.lastMerge.t : 0);
   // Acro: a Roll or a Yaw Spin begun after a Powerloop's pass back under is no
   // loop's turning, not the next one's either: called at once.
@@ -6062,13 +6075,14 @@ export function stepDetector(d, sample, dt) {
       id: hit, why: d.lastWhy, dir: d.lastDir, loops: d.lastLoops, pole: d.lastPole, obj: d.lastObj, gapBack: d.lastGapBack,
       sloppy: d.lastSloppy, bump: d.lastBump, merge: d.lastMerge, cont: d.lastCont, spin: d.lastSpin, at: d.piece ? d.piece.at : d.clock,
       from, end: d.piece ? d.piece.at : d.lastEnd,
-      // (Held for a Power Matty and nothing else: called as soon as it can be none.)
-      solo: pass && d.lg.mt.keep < Infinity && d.lg.mt.keepW.id === 'powermatty' && !(d.lg.mt.wait > 0) && !cradleHolds(d.cg) && !loopHolds(d.lg) && !side,
+      kin, solo: sole,
     };
     d.held = prior;
     hit = prior ? releaseHeld(d) : null;
     d.held = held;
-  } else if (!hit && d.held && (!holding || past || (d.held.solo && !pass))) hit = releaseHeld(d);
+  } else if (!hit && d.held && (!holding || past || (d.held.solo && !pass && !d.lg.way))) hit = releaseHeld(d);
+  // (No invert is made of what such a trick turned.)
+  d.lg.mt.solo = d.held && d.held.solo ? Math.min(d.held.end, d.clock) : -Infinity;
 
   d.px = wx; d.py = wy; d.pz = wz;
 
@@ -6193,7 +6207,7 @@ export function stepDetector(d, sample, dt) {
 // A call waiting: a Powerloop for its next loop, a call not yet due (a
 // Maverick's wait), a trick held for a loop or a Cradle half flown.
 export function pendingCalls(d) {
-  return !!(d && (d.held || d.more.length || (d.lg && (d.lg.pend || (d.lg.rew && d.lg.rew.f.hold >= SEG.holdS) || d.lg.queue.length > 0))));
+  return !!(d && (d.held || d.more.length || (d.lg && (d.lg.pend || (d.lg.way && d.lg.way.sl) || (d.lg.rew && d.lg.rew.f.hold >= SEG.holdS) || d.lg.queue.length > 0))));
 }
 
 // The run's time is up: a Powerloop waiting for its next loop is called now
@@ -6204,6 +6218,7 @@ export function flushCalls(d) {
   if (g) {
     if (g.pend) loopFlush(g, { t: d.clock });
     if (g.rew) rewindEnd(g, g.inp);
+    if (g.way && g.way.sl) { const sl = g.way.sl; g.way = null; sidePay(g, g.inp, sl); }
     for (const q of g.queue) if (q.due > d.clock) q.due = d.clock;
   }
   return d.clock;
