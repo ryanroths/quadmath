@@ -1107,6 +1107,16 @@ test('a trick held for a Power Matty or a Double Dutch that never comes is paid 
   assert.deepEqual(scripted(loop, { ...bar, x: 2.15, each: (s, t) => { if (Math.abs(t - 2.2) < 0.003) { s.contactFlags = 1; s.vy += 20; } } }), ['sideloop']);
 });
 
+test('a loop with a roll round the object straight after one of the Matty\'s kin is a Side Loop or a Mavvy Roll, whichever came before', () => {
+  const up = [0.5, 0, 0, 0, 2.6, 0], bar = { z: 4.6, cols: [slab(1, -3, 3.6, 1.6, 3, 3.8)] };
+  const loop = (way, r) => [[0.25, r, 0, 0, -2.5 * way, 3], [0.35, r, 0, 0, -0.3 * way, 5], [0.3, r, 0, 0, 6.5 * way, 0.5], [0.4, r, 0, 0, 0.6 * way, -5.5], [0.5, 0, 0, 0, -3.5 * way, -0.1]];
+  assert.deepEqual(scripted([up, [0.63, 0, -600, 0, 0.8, -3], [0.21, 0, 0, 0, -1.97, -0.56], ...loop(1, 277), [0.6, 0, 0, 0, 0.57, 0]], bar), ['antimatty', 'sideloop']);
+  assert.deepEqual(scripted([up, [0.15, 0, 600, 0, 0.8, 0], [0.6, 600, 0, 0, 0.4, -3], [0.4, 0, 600, 0, 0, -1.5], [0.08, 0, 0, 0, -2.87, -0.06], ...loop(-1, -277), [0.6, 0, 0, 0, 1.75, 0]], bar), ['mattytwister', 'mavvyroll']);
+  assert.deepEqual(scripted([up, [0.3, 0, 600, 0, 2.6, 0], [0.32, 0, 0, 600, 2.6, -2], [0.3, 0, 600, 0, 2.6, -3], [0.62, 0, 0, 0, 2.29, -0.4], ...loop(-1, -277), [0.6, 0, 0, 0, -2.18, 0]], { x: -2.6, z: 5.8, cols: [slab(2.6, -3, 4.6, 2.9, 3, 4.8)] }), ['forani', 'sideloop']);
+  // The Roll that waits for it lends no turning to an invert.
+  assert.deepEqual(scripted([[0.35, 0, 0, 0, 0.27, 0], [0.508, 0, 0, 0, 1.55, 3.62], [0.25, 0, 0, 0, 3.84, 0.51], [0.634, 0, -593.679, 0, 2, -2.42], [0.589, 0, 0, 0, -3.34, 0], [0.054, 0, 300, 0, 0, 0], [0.05, 0, 0, 0, 0.19, -0.9], [0.172, 0, 0, 0, -2.28, -1.95], [0.308, 0, 0, -400, 0, 0], [0.084, -300, 0, 0, 1.19, 4.75], [0.3, 0, 0, 0, 1.91, 3.62], [0.728, 737.668, 0, 0, 1.82, -0.14], [0.398, 0, 0, 0, 0.75, -2.67], [0.378, 0, 0, 0, 0, 0.04], [0.8, 0, 0, 0, -0.35, -0.12], [0.354, 0, 0, 0, -0.59, 3.96], [0.447, -804.999, 0, 0, -3.64, -0.45], [0.4, 0, 0, 0, 0, -2.88], [0.5, 0, 0, 0, -0.57, -0.62]], { x: 0.471, z: 2.564, cols: [slab(2, -3, 3.6, 2.63, 3, 3.65)] }), ['antimatty', 'roll', 'roll']);
+});
+
 // A new trick is called 0.2 s after its pass, with the next one often under way.
 test('turning paid as a Matty Twister is paid once, and the trick after it keeps its name', () => {
   const o = { z: 4.6, cols: [slab(1, -3, 3.6, 1.6, 3, 3.8)] };

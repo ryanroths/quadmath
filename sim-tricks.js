@@ -3131,8 +3131,8 @@ const MT_CAP = 1024, MT_DT = 0.01;
 // and wait: a pass back under may still come. hu: the rows' up-Z, invT: when it
 // was last upside down (halfMattyRoll), hf: the rows' nose, its height, hl: how far they lean left (leanTo); keep: when the turn
 // began that may still be one of the Matty's kin (wayStep), Infinity for none. half: a Half Matty waiting for its push to end, overT: when it was last upside down (segStep). side: the passes level under a
-// box a Side Loop may have begun at (sideStep). solo, held: the end of a trick held for a Power Matty or a Double Dutch
-// (and nothing else): stepDetector.
+// box a Side Loop may have begun at (sideStep). solo: the end of a held trick no invert may take from. held: the end of
+// one held for a Power Matty or a Double Dutch. Both: stepDetector.
 function makeMatty() {
   return { P: 0, R: 0, Y: 0, h: new Float64Array(MT_CAP * 4), hu: new Float64Array(MT_CAP), hx: new Float64Array(MT_CAP * 3), ha: new Float64Array(MT_CAP), hf: new Float64Array(MT_CAP), hl: new Float64Array(MT_CAP), keep: Infinity, keepW: null, rope: null, invT: -Infinity, overT: -Infinity, rewT: NaN, half: null, uh: null, hN: 0, hT: -1, hurt: -Infinity, solo: -Infinity, held: -Infinity, over: [], base: -Infinity, wait: 0, side: [], mav: [] };
 }
@@ -3814,11 +3814,18 @@ function wayCall(g, s, w) {
     ...w.more,
   });
   m.base = w.t2; m.invT = m.overT = -Infinity;
-  // After a Power Matty or a Double Dutch, a loop begun since the pass is the next trick's.
+  // A Side Loop or a Mavvy Roll begun since the pass is the next trick's, whichever of them this is (ruled).
+  m.side = m.side.filter((e) => e.t > w.t2); m.mav = m.mav.filter((e) => e.t > w.t2);
+  for (const e of m.side) e.kept = 1;
+  for (const e of m.mav) e.kept = 1;
+  // After a Power Matty or a Double Dutch, any other loop or flip begun since then is too.
   const cut = LONG_WAYS[w.id] ? w.t2 : Infinity;
-  m.over = m.over.filter((o) => o.from > cut); m.side = m.side.filter((e) => e.t > cut); m.mav = m.mav.filter((e) => e.t > cut);
+  m.over = m.over.filter((o) => o.from > cut);
   if (!(g.on && g.t1 > cut)) { g.on = 0; g.run = 0; }
 }
+
+// Is there a loop still under way that wayCall kept?
+function keptOver(m) { return m.side.some((e) => e.kept) || m.mav.some((e) => e.kept); }
 
 // The Anti Matty's back flip over o (ANTI), as far as it has turned, or null.
 function antiShape(g, s, o) {
@@ -4226,7 +4233,7 @@ function mavvyStep(g, s) {
     let o = u.find((x) => x.b === i);
     if (o && o.over >= 0 && s.t - o.over < S.maxS && Math.max(o.hi, -o.lo) >= S.roll) continue;
     if (!o) { if (u.length >= LOOP.maxBoxes) continue; u.push(o = { b: i }); }
-    Object.assign(o, { t: s.t, R: m.R, P: m.P, vx: s.vx, vy: s.vy, hi: 0, lo: 0, over: -1, y0: m.Y, y1: m.Y });
+    Object.assign(o, { t: s.t, R: m.R, P: m.P, vx: s.vx, vy: s.vy, hi: 0, lo: 0, over: -1, y0: m.Y, y1: m.Y, kept: 0 });
   }
 }
 
@@ -4276,7 +4283,7 @@ function sideStep(g, s) {
     const b = g.up[k];
     let e = u.find((x) => x.b === b);
     if (!e) { if (u.length >= L.maxBoxes) continue; u.push(e = { b }); }
-    Object.assign(e, { t: s.t, R: m.R, P: m.P, z: s.z, zTop: s.z, hi: 0, lo: 0, pHi: 0, pLo: 0, up: s.uz, over: -1, back: -1, i: b, hi1: 0, px: NaN, py: NaN, qx: NaN, qy: NaN, o: [b], round: false });
+    Object.assign(e, { t: s.t, R: m.R, P: m.P, z: s.z, zTop: s.z, hi: 0, lo: 0, pHi: 0, pLo: 0, up: s.uz, over: -1, back: -1, i: b, hi1: 0, px: NaN, py: NaN, qx: NaN, qy: NaN, o: [b], round: false, kept: 0 });
   }
 }
 
@@ -6081,8 +6088,8 @@ export function stepDetector(d, sample, dt) {
     hit = prior ? releaseHeld(d) : null;
     d.held = held;
   } else if (!hit && d.held && (!holding || past || (d.held.solo && !pass && !d.lg.way))) hit = releaseHeld(d);
-  // (No invert is made of what such a trick turned.)
-  d.lg.mt.solo = d.held && d.held.solo ? Math.min(d.held.end, d.clock) : -Infinity;
+  // (No invert is made of what such a trick turned, nor of a Roll that waits for a loop begun as one of the Matty's kin was called.)
+  d.lg.mt.solo = d.held && (d.held.solo || (side && d.held.id === 'roll' && keptOver(d.lg.mt))) ? Math.min(d.held.end, d.clock) : -Infinity;
 
   d.px = wx; d.py = wy; d.pz = wz;
 
