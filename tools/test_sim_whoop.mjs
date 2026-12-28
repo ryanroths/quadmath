@@ -363,7 +363,7 @@ test('sim.html wires W2 sliders, HUD voltage, and keeps old localStorage keys', 
   assert.match(simSrc, /return false; \/\/ new player \/ empty localStorage starts muted/);
   assert.match(simSrc, /if\(!musicWanted\)/);
   assert.match(simSrc, /saveMusicPref\(musicOn\)/);
-  assert.ok(!simSrc.includes('content/guides/'), 'do not edit guide HTML from the sim PR');
+  assert.deepEqual(simSrc.match(/content\/guides\/[^"']*/g), ['content/guides/tiny-whoop-simulator-guide.html'], 'the one guide link in sim.html is the simulator guide');
 });
 
 test('The Rig bounces: a wall hit that crashes elsewhere rebounds there', () => {

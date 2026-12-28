@@ -434,7 +434,7 @@ test('sim.html wires Coach without touching old keys or guide HTML', () => {
   assert.ok(simSrc.includes('id="coachHud"'));
   assert.ok(simSrc.includes('COACH_KEY'));
   assert.ok(simSrc.includes('createCoach'));
-  assert.ok(!simSrc.includes('content/guides/'), 'guide hrefs stay in sim-coach.js');
+  assert.deepEqual(simSrc.match(/content\/guides\/[^"']*/g), ['content/guides/tiny-whoop-simulator-guide.html'], 'the one guide link in sim.html is the simulator guide');
   for (const k of ['ryflyRates', 'ryflyDroneType', 'quadmath_bestLap_', 'ghostStorageKey(', 'ROOM_KEY']) {
     assert.ok(simSrc.includes(k), 'must keep reading old key ' + k);
   }

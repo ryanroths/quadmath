@@ -285,7 +285,7 @@ test('sim.html wires picker rebuild, boot restore, and query-build no-save', () 
   assert.ok(simSrc.includes('clearanceM') && simSrc.includes('bodyUpZ'));
   assert.ok(simSrc.includes('wantsTurtle'));
   assert.ok(!/Math\.abs\(att\.roll\)>2\.0/.test(simSrc), 'old mid-flip |roll|>2 trigger must be gone');
-  assert.ok(!simSrc.includes('content/guides/'), 'do not edit guide HTML');
+  assert.deepEqual(simSrc.match(/content\/guides\/[^"']*/g), ['content/guides/tiny-whoop-simulator-guide.html'], 'the one guide link in sim.html is the simulator guide');
   assert.ok(simSrc.includes(SELECTED_TRACK_KEY) || simSrc.includes('loadSelected'));
 });
 
