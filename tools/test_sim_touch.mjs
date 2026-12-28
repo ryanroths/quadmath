@@ -353,7 +353,7 @@ test('sim.html drops the mobile gate and wires W6 touch', () => {
   assert.ok(simSrc.includes('touch-action:none') || simSrc.includes('touch-action: none'));
   assert.ok(simSrc.includes('defaultFlightMode'));
   assert.ok(simSrc.includes('resolveAutoQuality') || simSrc.includes('isMobile'));
-  assert.ok(!simSrc.includes('content/guides/'), 'do not edit guide HTML');
+  assert.deepEqual(simSrc.match(/content\/guides\/[^"']*/g), ['content/guides/tiny-whoop-simulator-guide.html'], 'the one guide link in sim.html is the simulator guide');
   assert.ok(!simSrc.toLowerCase().includes('webfpv'));
 });
 
@@ -423,7 +423,7 @@ test('landscape phone menu scrolls and ACRO sits above the sticks', () => {
   // touch: only a press on a [data-stick] takes one (the events test above,
   // #425), not the screen half.
   assert.ok(touchSrc.includes("closest('[data-stick]')"));
-  assert.ok(!simSrc.includes('content/guides/'), 'do not edit guide HTML');
+  assert.deepEqual(simSrc.match(/content\/guides\/[^"']*/g), ['content/guides/tiny-whoop-simulator-guide.html'], 'the one guide link in sim.html is the simulator guide');
 });
 
 test('existing localStorage keys stay in sim.html', () => {

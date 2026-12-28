@@ -1011,7 +1011,7 @@ test('sim.html wires Daily / Boards / skins and keeps ghost paste', () => {
   assert.ok(simSrc.includes('Resets 5 PM Phoenix'));
   assert.ok(simSrc.includes('issuePilotToken'));
   assert.ok(simSrc.includes('syncDailyStreak'));
-  assert.ok(!simSrc.includes('content/guides/'), 'do not edit guide HTML');
+  assert.deepEqual(simSrc.match(/content\/guides\/[^"']*/g), ['content/guides/tiny-whoop-simulator-guide.html'], 'the one guide link in sim.html is the simulator guide');
   assert.ok(retSrc.includes('copied from WebFPV') || retSrc.includes('Nothing here is copied from WebFPV'));
 });
 

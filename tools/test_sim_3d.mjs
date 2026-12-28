@@ -123,7 +123,7 @@ test('sim.html wires 3D toggle, HUD, query, and board skip', () => {
   assert.ok(simSrc.includes('3D OFF FOR COACH'));
   assert.ok(simSrc.includes('mapThrottle3d'));
   assert.ok(simSrc.includes('THREED_KEY') || simSrc.includes('quadmathSim3D') || simSrc.includes('loadThreeD'));
-  assert.ok(!simSrc.includes('content/guides/'), 'do not edit guide HTML');
+  assert.deepEqual(simSrc.match(/content\/guides\/[^"']*/g), ['content/guides/tiny-whoop-simulator-guide.html'], 'the one guide link in sim.html is the simulator guide');
   const boot = simSrc.slice(
     simSrc.indexOf('function applyQueryBoot'),
     simSrc.indexOf('function publishTracks'),
