@@ -1074,6 +1074,21 @@ test('a Double Dutch goes either way over, rolled away from its lean, once round
   assert.equal(name({ after: [[0.2, 0, 0, 0, 1, 0], [0.6, 0, 600, 0, 1, 0], [0.6, 0, 0, 0, 1, 0]] }), 'doubledutch,front');
 });
 
+test('what is flown just before or after a Power Matty or a Double Dutch keeps its name, and a touch ends either', () => {
+  const o = { z: 4.6, cols: [slab(1, -3, 3.6, 1.6, 3, 3.8)] }, up = [0.5, 0, 0, 0, 2.6, 0], two = [1.2, 0, 600, 0, 0.4, -1.8];
+  for (const deg of [10, 90, 150]) assert.deepEqual(scripted([up, two, [0.8, 0, 0, 0, -3.5, 0]], { ...o, each: (s, t) => { if (Math.abs(t - 0.5 - deg / 600) < 0.006) s.contactFlags = 1; } }), [], 'a touch ' + deg + ' degrees into it');
+  assert.deepEqual(scripted([up, two, [0.35, 0, 0, 0, -1.2, 0], [0.7, 0, 0, 530, -3, 0], [1, 0, 0, 0, -3, 0]], o), ['powermatty', 'yawspin'], 'a Yaw Spin begun before the pass');
+  assert.deepEqual(scripted([up, two, [0.7, 0, 0, 0, -1.2, 0], [0.6, 0, -600, 0, -3, 0], [0.6, 0, 0, 0, -1, 0], [1, 0, 0, 0, -1, 0]], o), ['front', 'back'], 'one that comes to nothing is called first');
+  const bar = { cols: [slab(2, -3, 3.6, 2.3, 3, 3.8)] }, rope = [[0.3, 0, 0, 0, 2, 0], [0.225, 0, 0, 400, 1, 0]];
+  for (const rest of [0.35, 0.6, 0.9]) assert.deepEqual(scripted([...rope, [40 / 300, 300, 0, 0, 1.5, 2], [0.25, 0, 0, 0, 4, 3.5], [0.6, -600, 0, 0, 2.8, -0.5], [rest, 0, 0, 0, 1, -3], [0.45, -800, 0, 0, 1, -1], [0.8, 0, 0, 0, 1, 0.3]], bar), ['roll', 'roll'], 'two rolls ' + rest + ' s apart');
+  const dutch = [...rope, [50 / 300, 300, 0, 0, 1.5, 2], [0.25, 0, 0, 0, 4, 3.5], [460 / 600, -600, 0, 0, 2.8, -0.5], [0.25, 0, 0, 0, 1, -4], [50 / 300, 300, 0, 0, 0.5, -2]];
+  for (const rate of [600, 900, 1200]) assert.deepEqual(scripted([...dutch, [0.1, 0, 0, 0, 1, -2], [360 / rate, 0, rate, 0, 1, -2], [1.2, 0, 0, 0, 1, -2]], bar), ['doubledutch', 'front'], 'a flip at ' + rate + ' as it still falls');
+  for (const vz of [-0.6, 0.05]) assert.deepEqual(scripted([...dutch, [0.7, 0, 0, 0, -4, vz], [0.25, 277, 0, 0, -2.5, 3], [0.35, 277, 0, 0, -0.3, 5], [0.3, 277, 0, 0, 6.5, 0.5], [0.4, 277, 0, 0, 0.6, -5.5], [0.8, 0, 0, 0, -3.5, -0.1], [0.5, 0, 0, 0, -3, 0]], bar), ['doubledutch', 'sideloop'], 'back under and round it, sinking at ' + vz);
+  // Round the same bar as a Side Loop, then a touch: that was flown, and stays.
+  const loop = [[0.15, 0, 0, 0, 0.2, 0], [0.225, 0, 0, 400, -1.5, 0], [0.09, 300, 0, 0, -2, 1], [0.25, 0, 0, 0, 0, 3.5], [0.15, 0, 0, 0, 3, 2], [0.629, -700, 0, 0, 2.6, -0.3], [0.25, 0, 0, 0, 0.3, -4], [0.25, 0, 0, 0, -5, -2], [0.4, 0, 0, 0, -5, -2], [0.8, 0, 0, 0, 0.5, 0.3]];
+  assert.deepEqual(scripted(loop, { ...bar, x: 2.15, each: (s, t) => { if (Math.abs(t - 2.2) < 0.003) s.contactFlags = 1; } }), ['sideloop']);
+});
+
 // A new trick is called 0.2 s after its pass, with the next one often under way.
 test('turning paid as a Matty Twister is paid once, and the trick after it keeps its name', () => {
   const o = { z: 4.6, cols: [slab(1, -3, 3.6, 1.6, 3, 3.8)] };

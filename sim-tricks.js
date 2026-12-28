@@ -163,12 +163,13 @@ export const ROPE = Object.freeze({ yaw: 1.222, yawHi: 2.356, yawS: 2.5, sideMs:
 // turn) with a whole roll at its top. Leaned lean or more towards the object on the way up, then
 // rolled the other way, lo to hi in one go (back: turned back at most), begun leadS or
 // less before it is over the object or lateS after, over it at sideMs or more
-// sideways (fwd: along the nose, as a share of that), and down beyond all of it, leaned as far the
-// other way, maxS after at most. part: a roll this far on may still be one. Called once
+// sideways (fwd: along the nose, as a share of that), and down beyond all of it, leaned over or
+// more the other way, maxS after at most. A rest in the roll (POWER's) before it is level again
+// ends it, and so does a lean that rolls on round (ropeBack): a Roll, and what follows is another trick. part: a roll this far on may still be one. Called once
 // it has stopped falling, or fallS after it is under the top, with nothing touched. The owner's
-// five (2026-12-28) leaned 26-64 degrees and rolled 437-512; five bad ones hit
+// five (2026-12-28) leaned 26-64 degrees, rolled 437-512 and came to 21-80 the other way; five bad ones hit
 // the floor 0.31-0.58 s after coming down past the top, one came back over the object.
-export const DUTCH = Object.freeze({ lean: 0.349, lo: 7.33, hi: 9.6, part: 5.236, back: 0.349, leadS: 1, lateS: 0.3, sideMs: 1.2, fwd: 0.6, maxS: 2, fallS: 1 });
+export const DUTCH = Object.freeze({ lean: 0.349, lo: 7.33, hi: 9.6, part: 5.236, back: 0.349, over: 0.262, leadS: 1, lateS: 0.3, sideMs: 1.2, fwd: 0.6, maxS: 2, fallS: 1 });
 // The Half Matty on Acro (halfMattyRoll; the owner's correction of 2026-12-23,
 // from four flown that day): right side up (up), half a roll to upside down, roll (from where the
 // roll began: the end of a longer roll is not one), then half a flip forwards,
@@ -3758,16 +3759,17 @@ function wayStep(g, s) {
   if (s.contact) m.keep = Infinity;
   if (w) {
     if (s.slam || (s.contact && s.t - w.t2 < WAY.touchS)) { g.way = null; return; }
-    if (w.fall) {
-      if (s.contact) { g.way = null; return; }
-      if (s.vz < 0 && s.t - w.t2 < DUTCH.fallS) return;
-      w.fall = 0;
-    }
-    if (s.contact) w.hit = 1;
     // (Leaned over with nothing touched, the next trick has begun: two are two.)
     const on = w.back ? ropeBack(g, s, w.back) : 0;
+    if (w.fall) {
+      if (s.contact || on < 0) { g.way = null; if (w.sl) sidePay(g, s, w.sl); return; }
+      // (Over again, or a half turn of yaw: the next trick has begun.)
+      if (s.t < w.t2 + WAY.stillS || (s.vz < 0 && s.t - w.t2 < DUTCH.fallS && s.uz >= 0 && Math.abs(m.Y - w.Y) < FORANI.yaw)) return;
+      w.fall = 0; w.dutch = 1;
+    }
+    if (s.contact) w.hit = 1;
     if (on < 0) g.way = null;
-    if (on || s.t < w.t2 + WAY.stillS) return;
+    if ((on && !w.dutch) || s.t < w.t2 + WAY.stillS) return;
     g.way = null;
     if (s.uz >= MATTY.up || !w.hit) { wayCall(g, s, w); return; }
   }
@@ -3797,15 +3799,17 @@ function wayStep(g, s) {
 }
 function wayCall(g, s, w) {
   const m = g.mt, B = g.B, f = w.f;
-  if (m.base > f.ta + SETTLE_S) return;
+  if (m.base > f.ta + SETTLE_S) { if (w.sl && m.base <= w.sl.tFrom + SETTLE_S) sidePay(g, s, w.sl); return; }
   if (g.pend) loopFlush(g, s);
   loopVerdict(g, w.id, w.why, s, {
     tFrom: r3l(f.ta), tRun: r3l(f.ta), t1: r3l(f.ta), tO: w.tO >= 0 ? r3l(w.tO) : null, t2: r3l(w.t2), z2: r3l(w.z2), obj: w.obj,
     boxes: [...new Set(w.obj)].map((b) => [b, ...Array.from(B.subarray(b * 6, b * 6 + 6), r3l)]),
     ...w.more,
   });
-  m.base = w.t2; m.invT = m.overT = -Infinity; m.over.length = 0; m.side.length = 0; m.mav.length = 0;
-  g.on = 0; g.run = 0;
+  // What began after the pass is the next trick's.
+  m.base = w.t2; m.invT = m.overT = -Infinity;
+  m.over = m.over.filter((o) => o.from > w.t2); m.side = m.side.filter((e) => e.t > w.t2); m.mav = m.mav.filter((e) => e.t > w.t2);
+  if (!(g.on && g.t1 > w.t2)) { g.on = 0; g.run = 0; }
 }
 
 // The Anti Matty's back flip over o (ANTI), as far as it has turned, or null.
@@ -3828,7 +3832,7 @@ function powerShape(g, s, o) {
   const S = POWER, m = g.mt, at = (k, c) => m.h[(k % MT_CAP) * 4 + c];
   if (s.t - o.to > MATTY.maxS) return null;
   const f = mattyFlip(m, o, 1, S.lo, S.hi);
-  if (!f) return null;
+  if (!f || f.ta < m.hurt) return null;
   // No rest where the first flip comes round.
   const p0 = m.P - f.turn;
   for (let k = m.hN - 1, z = k; k >= Math.max(0, m.hN - MT_CAP) && at(k, 0) >= f.ta; k--) {
@@ -3838,6 +3842,10 @@ function powerShape(g, s, o) {
     while (at(z, 0) - at(k, 0) > S.restS + 1e-6) z--;
     if (at(z, 0) - at(k, 0) >= S.restS - MT_DT / 2 && at(z, 1) - at(k, 1) < S.rate * (at(z, 0) - at(k, 0))) return null;
   }
+  // te: when it was done turning: what begins after that is another trick.
+  let e = m.hN - 1;
+  while (at(e, 0) > f.ta && at(e, 1) >= m.P - MATTY.slack) e--;
+  f.more = { te: at(e, 0) };
   f.why = 'two front flips, ' + Math.round(f.turn * 180 / Math.PI) + '° over the object';
   return f;
 }
@@ -4043,8 +4051,10 @@ function dutchRoll(g, s, o) {
   const r0 = at(a, 2), lean = sg * m.hl[a % MT_CAP];
   if (lean < S.lean) return null;
   let top = 0;
-  for (let k = a; k <= n; k++) {
+  for (let k = a, z = a; k <= n; k++) {
     const r = sg * (at(k, 2) - r0);
+    while (at(k, 0) - at(z, 0) > POWER.restS + 1e-6) z++;
+    if (top >= S.part && top < S.lo && sg * m.hl[k % MT_CAP] > MATTY.slack && at(k, 0) - at(z, 0) >= POWER.restS - MT_DT / 2 && sg * (at(k, 2) - at(z, 2)) < POWER.rate * (at(k, 0) - at(z, 0))) return null;
     if (r > top) top = r;
     else if (top - r > S.back && top < S.lo) return null;
     if (Math.abs(at(k, 1) - at(a, 1)) > R.turn || Math.abs(at(k, 3) - at(a, 3)) > R.turn) return null;
@@ -4073,10 +4083,10 @@ function dutchStep(g, s) {
       return !sameObj(g, p.b, o.b) || (levelTo(B, k, s.x, s.y) && (s.x - (B[k] + B[k + 3]) / 2) * f.ux + (s.y - (B[k + 1] + B[k + 4]) / 2) * f.uy > 0);
     })) continue;
     let far = 0;
-    for (let k = m.hN - 1; k > f.a && f.sg * (m.R - m.h[(k % MT_CAP) * 4 + 2]) < DUTCH.part; k--) far = Math.max(far, -f.sg * m.hl[k % MT_CAP]);
-    if (far < ROPE.lean) continue;
+    for (let k = m.hN - 1; k > f.a && f.sg * (m.h[(k % MT_CAP) * 4 + 2] - m.h[(f.a % MT_CAP) * 4 + 2]) >= DUTCH.part; k--) far = Math.max(far, -f.sg * m.hl[k % MT_CAP]);
+    if (far < DUTCH.over) continue;
     g.way = {
-      id: 'doubledutch', fall: 1, f, t2: s.t, z2: s.z, tO: o.from, obj: [o.b],
+      id: 'doubledutch', fall: 1, Y: m.Y, back: { rd: f.sg, rx: -Infinity, rt: s.t }, f, t2: s.t, z2: s.z, tO: o.from, obj: [o.b],
       why: 'up one side of the object and down the other at ' + Math.abs(o.side).toFixed(1) + ' m/s sideways, with ' + Math.round(f.roll * D) + '° of roll from ' + Math.round(f.lean * D) + '° of lean',
       more: { sideMs: r3l(Math.abs(o.side)), leanDeg: Math.round(f.lean * D), rollDeg: Math.round(f.roll * D), backDeg: Math.round(far * D), yawDeg: Math.round(f.yaw * D) },
     };
@@ -4211,6 +4221,14 @@ function mavvyStep(g, s) {
   }
 }
 
+function sidePay(g, s, sl) {
+  const m = g.mt;
+  if (g.pend) loopFlush(g, s);
+  loopVerdict(g, 'sideloop', 'under, over and back under the object with ' + Math.abs(sl.rollDeg) + '° of roll', s, sl);
+  m.side.length = 0; m.mav.length = 0;
+  m.base = sl.tEnd;
+  g.on = 0; g.run = 0;
+}
 function sideStep(g, s) {
   const S = SIDE_LOOP, L = LOOP, m = g.mt, u = m.side;
   if (s.contact) { u.length = 0; return; }
@@ -4232,19 +4250,17 @@ function sideStep(g, s) {
       }
     }
   }
-  // (One that may be a Double Dutch waits to see it stop falling.)
-  const e = g.way && g.way.fall ? null : u.find((x) => x.back >= 0 && Math.max(x.hi, -x.lo) >= S.roll);
+  // (One that may be a Double Dutch waits (g.way.sl) until that has stopped falling, or has touched.)
+  const e = u.find((x) => x.back >= 0 && Math.max(x.hi, -x.lo) >= S.roll);
   if (e) {
     const D = 180 / Math.PI, r = m.R - e.R;
-    if (g.pend) loopFlush(g, s);
-    loopVerdict(g, 'sideloop', 'under, over and back under the object with ' + Math.round(Math.abs(r) * D) + '° of roll', s, {
+    const sl = {
       tFrom: r3l(e.t), tRun: r3l(e.t), t1: r3l(e.t), tO: r3l(e.over), z1: r3l(e.z), zTop: r3l(e.zTop), obj: [e.b, e.i],
       boxes: [...new Set([e.b, e.i])].map((b) => [b, ...Array.from(g.B.subarray(b * 6, b * 6 + 6), r3l)]),
-      rollDeg: Math.round(r * D), pitchDeg: Math.round((m.P - e.P) * D), upMin: r3l(e.up),
-    });
-    u.length = 0; m.mav.length = 0;
-    m.base = s.t;
-    g.on = 0; g.run = 0;
+      rollDeg: Math.round(r * D), pitchDeg: Math.round((m.P - e.P) * D), upMin: r3l(e.up), tEnd: s.t,
+    };
+    if (!(g.way && g.way.fall)) sidePay(g, s, sl);
+    else if (!g.way.sl) g.way.sl = sl;
   }
   if (s.uz < L.level || Math.hypot(s.vx, s.vy, s.vz) < L.minSpd) return;
   for (let k = 0; k < g.upN; k++) {
@@ -4261,7 +4277,7 @@ function whipStep(g, s) {
   if (s.contact || m.hT !== s.t || s.uz < S.up || lv < 1e-6 || m.half || g.rew) return;
   const out = (s.vx * s.fx + s.vy * s.fy) / lv;
   if (out > -S.outMs) return;
-  const at = (k, c) => m.h[(k % MT_CAP) * 4 + c], x = (k, c) => m.hx[(k % MT_CAP) * 3 + c], from = Math.max(s.t - S.winS, m.base);
+  const at = (k, c) => m.h[(k % MT_CAP) * 4 + c], x = (k, c) => m.hx[(k % MT_CAP) * 3 + c], from = Math.max(s.t - S.winS, m.base, g.way && g.way.fall ? g.way.t2 : -Infinity);
   let a = n, y0 = m.Y, y1 = m.Y, into = -Infinity;
   while (a > k0 && at(a - 1, 0) >= from) {
     a--;
@@ -5633,7 +5649,7 @@ function finishLoop(d) {
   // Inverted Uh-uh (its stillS), may be
   // called with the next trick under way in the same segment: that goes on.
   if (d.live && v && (v.result === 'segflip' || v.result === 'uhuh') && d.clock - v.t2 > 0.1) d.latePaid = d.paidTo = Math.max(d.paidTo, v.t2);
-  else if (d.live && (!v || d.clock - d.feat.dur < v.t2 + 1e-6)) {
+  else if (d.live && (!v || d.clock - d.feat.dur < (v.te ?? v.t2) + 1e-6)) {
     windowFeat(d);
     d.lastPhases = phaseFeat(d);
     copyFeat(d.feat, d.lastFeat);
@@ -5664,7 +5680,7 @@ function finishLoop(d) {
     // Acro: a trick begun after the pass back under is not the loop's: it stays
     // held, called next unless another loop half flown by now takes it.
     // Nor is one done before a Matty's flip or a Side Loop's roll began part of it.
-    const apart = (x) => x.from >= v.t2 - 1e-6 || doneBefore(x, v);
+    const apart = (x) => x.from >= (v.te ?? v.t2) - 1e-6 || doneBefore(x, v);
     const own = d.acro && h && v && apart(h);
     d.lastLoopRepl = h && !own ? h.id : '';
     if (!own) d.held = null;
@@ -6046,11 +6062,13 @@ export function stepDetector(d, sample, dt) {
       id: hit, why: d.lastWhy, dir: d.lastDir, loops: d.lastLoops, pole: d.lastPole, obj: d.lastObj, gapBack: d.lastGapBack,
       sloppy: d.lastSloppy, bump: d.lastBump, merge: d.lastMerge, cont: d.lastCont, spin: d.lastSpin, at: d.piece ? d.piece.at : d.clock,
       from, end: d.piece ? d.piece.at : d.lastEnd,
+      // (Held for a Power Matty and nothing else: called as soon as it can be none.)
+      solo: pass && d.lg.mt.keep < Infinity && d.lg.mt.keepW.id === 'powermatty' && !(d.lg.mt.wait > 0) && !cradleHolds(d.cg) && !loopHolds(d.lg) && !side,
     };
     d.held = prior;
     hit = prior ? releaseHeld(d) : null;
     d.held = held;
-  } else if (!hit && d.held && (!holding || past)) hit = releaseHeld(d);
+  } else if (!hit && d.held && (!holding || past || (d.held.solo && !pass))) hit = releaseHeld(d);
 
   d.px = wx; d.py = wy; d.pz = wz;
 
