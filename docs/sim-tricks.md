@@ -70,6 +70,7 @@ Angle, as before.
 | `rewind` | Stall Matty Rewind | Intermediate | 350 | 375 | **Acro only.** Fly past an object, a front flip held still upside down beyond it, then back past the same object backwards (`REWIND`). |
 | `antimatty` | Anti Matty | Intermediate | 250 | 275 | **Acro only.** A Back Flip **over an object**, leaned 15–50° back past level as it comes round (`ANTI`), then back **under the same object backwards** within 3.5 s (`mattyExit`). Called 0.2 s after the pass, if it did not crash. A touch on the way: a Back Flip. |
 | `mattytwister` | Matty Twister | Intermediate | 350 | 375 | **Acro only.** A Matty Flip with **a whole roll inside its flip**: over the object, 45° or more forward to nose down, a whole roll there with the pitch held (`DIVE_ROLL`), on forward round, and back **under the same object straight backwards** (within 30° of the tail) inside 3 s (`TWIST`). A roll flown level first is a Roll, then a Matty Flip. Called 0.2 s after the pass, if it did not crash. |
+| `powermatty` | Power Matty | Intermediate | 300 | 325 | **Acro only.** A Matty Flip with **one more whole front flip** in it: 550–810° forward in one go, begun over the object, then back **under the same object backwards** within 3 s (`POWER`, `mattyExit`). A rest of 0.1 s right side up between the two flips makes it a Front Flip and a Matty Flip. A touch on the way: a Front Flip. Called 0.2 s after the pass, if it did not crash. |
 | `forani` | Forani | Intermediate | 475 | 500 | **Acro only.** A front flip with **half a yaw spin (150–235°) while upside down**, on forward round, and out **backwards under an object** within 1.5 s of coming upright (`FORANI`). It need not fly over the object first: any freestanding one, as for the Half Matty. Called 0.2 s after the pass, if it did not crash. |
 | `jumprope` | Jump Rope | Novice | 100 | 125 | **Acro only.** Yaw side on to an object (70° or more), then **up one side of it and down the other, sideways**: leaned 20° or more towards it on the way over, and as far the other way coming down (`ROPE`). **Never upside down**: with a whole roll it is a Side Loop, and a lean back that rolls on round is a Roll. |
 | `halfmatty` | Half Matty | Intermediate | 350 | 350 | Phase matcher: a Matty's **first 180 ± 45°** of forward pitch, climbing **≥1 m over the object**, ending **inverted** (nose down behind it). **Angle only.** On Acro it is half a roll, half a flip **forwards** and out **backwards** under a freestanding object: **1.5 m or more of clear air over it**, never a roof (`halfMattyStep`). |
@@ -838,7 +839,7 @@ Actual/KISS curves from `sim-rates.js`).
 - **Power Swap / True Barani** — queued with the Tricktionary audit (a
   failed Barani horizon check, or a roll at the top, scores nothing today).
 - **Mavvelmann** — a Maverick into an Immelmann; not defined yet.
-- **Power Matty / Matty Roll / …** — extra flips on a Matty; no reps flown yet.
+- **Matty Roll / …** — other extras on a Matty; no reps flown yet.
 - **Double Dutch** — a Jump Rope with a whole roll at its top; no reps flown yet.
 - **Orbits / Cinnamon / Trippy Switch / Pole Dance** — need
   sustained object tracking and multi-orbit counts; false-positive on carve.
