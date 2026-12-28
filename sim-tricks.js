@@ -3816,16 +3816,18 @@ function wayCall(g, s, w) {
   m.base = w.t2; m.invT = m.overT = -Infinity;
   // A Side Loop or a Mavvy Roll begun since the pass is the next trick's, whichever of them this is (ruled).
   m.side = m.side.filter((e) => e.t > w.t2); m.mav = m.mav.filter((e) => e.t > w.t2);
-  for (const e of m.side) e.kept = 1;
-  for (const e of m.mav) e.kept = 1;
+  // (kept 2: what is flown before and after such a loop keeps its own name and pay: whipStep, finishLoop.)
+  const by = LONG_WAYS[w.id] ? 1 : 2;
+  for (const e of m.side) e.kept = by;
+  for (const e of m.mav) e.kept = by;
   // After a Power Matty or a Double Dutch, any other loop or flip begun since then is too.
   const cut = LONG_WAYS[w.id] ? w.t2 : Infinity;
   m.over = m.over.filter((o) => o.from > cut);
   if (!(g.on && g.t1 > cut)) { g.on = 0; g.run = 0; }
 }
 
-// Is there a loop still under way that wayCall kept?
-function keptOver(m) { return m.side.some((e) => e.kept) || m.mav.some((e) => e.kept); }
+// Is there a loop still under way that wayCall kept (min: 1 after any of them, 2 after all but LONG_WAYS)?
+function keptOver(m, min = 1) { return m.side.some((e) => e.kept >= min) || m.mav.some((e) => e.kept >= min); }
 
 // The Anti Matty's back flip over o (ANTI), as far as it has turned, or null.
 function antiShape(g, s, o) {
@@ -4275,6 +4277,7 @@ function sideStep(g, s) {
       boxes: [...new Set([e.b, e.i])].map((b) => [b, ...Array.from(g.B.subarray(b * 6, b * 6 + 6), r3l)]),
       rollDeg: Math.round(r * D), pitchDeg: Math.round((m.P - e.P) * D), upMin: r3l(e.up), tEnd: s.t,
     };
+    sl.kept = e.kept === 2 ? 1 : 0;
     if (!(g.way && g.way.fall)) sidePay(g, s, sl);
     else if (!g.way.sl) g.way.sl = sl;
   }
@@ -4293,7 +4296,7 @@ function whipStep(g, s) {
   if (s.contact || m.hT !== s.t || s.uz < S.up || lv < 1e-6 || m.half || g.rew) return;
   const out = (s.vx * s.fx + s.vy * s.fy) / lv;
   if (out > -S.outMs) return;
-  const at = (k, c) => m.h[(k % MT_CAP) * 4 + c], x = (k, c) => m.hx[(k % MT_CAP) * 3 + c], from = Math.max(s.t - S.winS, m.base, g.way && g.way.fall ? g.way.t2 : -Infinity);
+  const at = (k, c) => m.h[(k % MT_CAP) * 4 + c], x = (k, c) => m.hx[(k % MT_CAP) * 3 + c], from = Math.max(s.t - S.winS, m.base, keptOver(m, 2) ? m.solo : -Infinity, g.way && g.way.fall ? g.way.t2 : -Infinity);
   let a = n, y0 = m.Y, y1 = m.Y, into = -Infinity;
   while (a > k0 && at(a - 1, 0) >= from) {
     a--;
@@ -5712,7 +5715,7 @@ function finishLoop(d) {
   lockOut(d);
   // A Matty is called at the pass, often in the middle of the next trick's
   // start: that may begin at once.
-  if (OWN_START[d.lastId] && d.lastId !== 'sideloop') d.lockout = 0;
+  if (OWN_START[d.lastId] && (d.lastId !== 'sideloop' || (v && v.kept))) d.lockout = 0;
   d.hangGot = 1;
   d.hangT = 0;
   d.diveOn = 0;
