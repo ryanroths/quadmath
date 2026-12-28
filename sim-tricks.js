@@ -125,6 +125,15 @@ export const DIVE_ROLL = Object.freeze({ nose: -0.5, in: 0.785, inHi: 2.793, lo:
 // The owner's five (2026-12-28) had pitched 60-116 degrees when the roll began, and left
 // at 0.98 or more; four bad ones that came round to an object at 0.66-0.77.
 export const TWIST = Object.freeze({ lo: 4.014, hi: 7.33, side: 1.047, straight: 0.87, maxS: 3 });
+// The Forani (foraniShape): a front flip with half a yaw spin in it while upside
+// down, and out backwards under a freestanding object (mattyExit, free: the owner's five never flew over
+// it first, and went on the way they came). From right side up (up), in or more forwards to
+// upside down, there invS at most and as deep as deep, yaw to yawHi one way
+// (slack back at most), and forwards round, lo to hi in all. side: the roll, and the yaw once it is
+// over, each at most. lateS: from upside down to the pass. The five (2026-12-28) yawed 192-219
+// degrees, had turned 297-324 at the pass, and took 0.4-0.9 s to it; a try
+// before one of them that yawed 261 went off to one side.
+export const FORANI = Object.freeze({ up: 0.7, in: 0.698, invS: 2, deep: -0.8, yaw: 2.618, yawHi: 4.102, slack: 0.349, lo: 4.014, hi: 7.33, side: 1.047, leadS: 1, lateS: 1.5 });
 // The Eject Roll on Acro (ejectStep): up climb or more in front of an object
 // (beside m or less from it, on its level), nose over at the top (nose: its
 // height through the roll), a whole roll in the dive (DIVE_ROLL), then pulled back up out of it, back
@@ -484,6 +493,7 @@ export const TRICK_LIST = Object.freeze([
   Object.freeze({ id: 'yawspin', name: 'Yaw Spin', tier: 'Beginner', points: 50, pointsIn: 75, type: 'Open Air' }),
   Object.freeze({ id: 'antimatty', name: 'Anti Matty', tier: 'Intermediate', points: 250, pointsIn: 275, type: 'Matty Flips' }),
   Object.freeze({ id: 'mattytwister', name: 'Matty Twister', tier: 'Intermediate', points: 350, pointsIn: 375, type: 'Matty Flips' }),
+  Object.freeze({ id: 'forani', name: 'Forani', tier: 'Intermediate', points: 475, pointsIn: 500, type: 'Matty Flips' }),
   Object.freeze({ id: 'halfmatty540', name: '540 Half Matty', tier: 'Intermediate', points: 450, pointsIn: 475, type: 'Matty Flips' }),
   Object.freeze({ id: 'maverick', name: 'Maverick Loop', tier: 'Beginner', points: 100, pointsIn: 100, type: 'Maverick Loops' }),
   Object.freeze({ id: 'knifeedge', name: 'Knife Edge', tier: 'Beginner', points: 150, pointsIn: 150, type: 'Wall Tricks' }),
@@ -3827,6 +3837,41 @@ function twistShape(g, s, o, part) {
   return f;
 }
 
+// The Forani up to now (FORANI), or null; part: any of it, once the yaw is flown.
+function foraniShape(g, s, part) {
+  const S = FORANI, m = g.mt, H = m.h, n = m.hN - 1, k0 = Math.max(0, m.hN - MT_CAP), D = 180 / Math.PI;
+  const at = (k, c) => H[(k % MT_CAP) * 4 + c], up = (k) => m.hu[k % MT_CAP], from = Math.max(m.base, m.hurt);
+  if (s.t - m.overT > S.lateS || n < 0) return null;
+  let i1 = n;
+  while (i1 > k0 && up(i1) >= 0) i1--;
+  let i0 = i1, deep = 1, y0 = Infinity, y1 = -Infinity;
+  for (; i0 > k0 && up(i0) < 0 && at(i1, 0) - at(i0, 0) <= S.invS; i0--) {
+    if (up(i0) < deep) deep = up(i0);
+    const y = at(i0, 3);
+    if (y < y0) y0 = y;
+    if (y > y1) y1 = y;
+  }
+  const yaw = Math.abs(at(i1, 3) - at(i0, 3));
+  if (up(i0) < 0 || at(i0, 0) < from || deep > S.deep || yaw < S.yaw || yaw > S.yawHi || y1 - y0 > yaw + S.slack) return null;
+  let a = i0;
+  for (let k = i0; k >= k0 && at(i0, 0) - at(k, 0) <= S.leadS && at(k, 0) >= from; k--) if (at(k, 1) < at(a, 1)) a = k;
+  const p0 = at(a, 1), turn = m.P - p0;
+  while (a < i0 && at(a + 1, 1) < p0 + MATTY.slack) a++;
+  if (up(a) < S.up || at(i0, 1) - p0 < S.in || turn > S.hi || (!part && turn < S.lo)) return null;
+  let r0 = m.R, r1 = r0, z0 = m.Y, z1 = z0;
+  for (let k = a; k <= n; k++) {
+    const r = at(k, 2), y = at(k, 3);
+    if (r < r0) r0 = r; else if (r > r1) r1 = r;
+    if (k > i1) { if (y < z0) z0 = y; else if (y > z1) z1 = y; }
+  }
+  const side = Math.max(r1 - r0, z1 - z0);
+  if (side > S.side) return null;
+  return {
+    ta: at(a, 0), turn, side, why: 'a front flip of ' + Math.round(turn * D) + '° with ' + Math.round(yaw * D) + '° of yaw upside down',
+    more: { yawDeg: Math.round(yaw * D), overS: r3l(at(i1, 0) - at(i0, 0)) },
+  };
+}
+
 // How far it climbed to the top of dive f, in front of an object: { up, i the object }, or null (EJECT).
 function ejectClimb(g, f) {
   const E = EJECT, m = g.mt, B = g.B, t = (k) => m.h[(k % MT_CAP) * 4], x = (k, j) => m.hx[(k % MT_CAP) * 3 + j], k0 = Math.max(0, m.hN - MT_CAP);
@@ -3868,6 +3913,8 @@ const WAYS = Object.freeze([
     may: (g, s, along) => (s.uz >= MATTY.up && along < MATTY.fwd ? g.mt.over.reduce((t, o) => Math.min(t, (antiShape(g, s, o) || NEVER).ta), Infinity) : Infinity) },
   { id: 'mattytwister', shape: twistShape, free: false, calls: (id, dir) => TWIST_CALLS[id] === 1 && (id !== 'flip' || dir > 0),
     may: (g, s, along) => (s.uz < MATTY.up || along < MATTY.fwd ? g.mt.over.reduce((t, o) => Math.min(t, (twistShape(g, s, o, true) || NEVER).ta), Infinity) : Infinity) },
+  { id: 'forani', shape: (g, s) => foraniShape(g, s), free: true, calls: (id, dir) => id === 'juicyflick' || (id === 'flip' && dir > 0),
+    may: (g, s, along) => (s.uz < MATTY.up || along < MATTY.fwd ? (foraniShape(g, s, true) || NEVER).ta : Infinity) },
   // No kin, but it waits the same way: its roll, until it has pulled out.
   { id: 'ejectroll', calls: (id) => id === 'roll', may: (g, s) => { const f = s.uz < EJECT.up ? ejectDive(g, s) : null; return f && ejectClimb(g, f) ? f.ta : Infinity; } },
 ]);
@@ -3876,8 +3923,8 @@ const TWIST_CALLS = Object.freeze({ flip: 1, roll: 1, rubik: 1, cubik: 1, juicyf
 
 // The loop gate's calls that know where their own turning began (v.t1).
 // The Matty's kin: called a moment after the pass (WAY.stillS), maybe with the next trick under way.
-const WAY_IDS = Object.freeze({ antimatty: 1, mattytwister: 1, ejectroll: 1 });
-export const OWN_START = Object.freeze({ matty: 1, antimatty: 1, mattytwister: 1, ejectroll: 1, halfmatty: 1, halfmatty540: 1, sideloop: 1, segflip: 1, segroll: 1, rewind: 1, mavvyroll: 1, whiplash: 1, flipinvert: 1, rollinvert: 1, uhuh: 1, knifeedge: 1 });
+const WAY_IDS = Object.freeze({ antimatty: 1, mattytwister: 1, forani: 1, ejectroll: 1 });
+export const OWN_START = Object.freeze({ matty: 1, antimatty: 1, mattytwister: 1, forani: 1, ejectroll: 1, halfmatty: 1, halfmatty540: 1, sideloop: 1, segflip: 1, segroll: 1, rewind: 1, mavvyroll: 1, whiplash: 1, flipinvert: 1, rollinvert: 1, uhuh: 1, knifeedge: 1 });
 // What a Roll already paid may share with a Side Loop's roll, s.
 const SIDE_LEND_S = 0.1;
 // The Side Loop (Acro; the owner's ruling of 2026-12-23): a full roll that
