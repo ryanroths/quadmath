@@ -95,7 +95,8 @@ function pace(track, extra) {
 function humanRun(track, extra) {
   const g = pace(track, extra);
   g.name = (extra && extra.name) || 'RYAN';
-  for (let i = 0; i < g.samples.length; i++) {
+  // Not the finish frame: raised, it can leave the last gate's sphere.
+  for (let i = 0; i < g.samples.length - 1; i++) {
     g.samples[i][2] = g.samples[i][2] + 0.08 + (i % 3) * 0.01;
   }
   return g;
