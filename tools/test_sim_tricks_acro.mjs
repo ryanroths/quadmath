@@ -983,6 +983,38 @@ test('up in front of an object, a whole roll in the dive and pulled out is an Ej
   assert.ok(!reps('Eject Roll', 2, true).flat().includes('ejectroll'), 'hit the frame on the way down; hit the floor in the pull-out');
 });
 
+// Scripted ones round the edges of each: what it is not, and what it is called then.
+test('an Anti Matty leans 15 to 50 degrees past level and leaves backwards; a level roll before a Matty is a Roll and a Matty, one inside its flip a Matty Twister', () => {
+  const o = { z: 4.6, cols: [slab(1, -3, 3.6, 1.6, 3, 3.8)] }, up = [0.5, 0, 0, 0, 2.6, 0];
+  const anti = (past, out = -3.5) => scripted([up, [(360 + past) / 600, 0, -600, 0, 0.8, -3], [0.6, 0, 0, 0, out, 0], [0.5, 0, 0, 0, out, 0]], o);
+  assert.deepEqual([5, 20, 45, 70].map((p) => anti(p).join()), ['back', 'antimatty', 'antimatty', 'back']);
+  assert.deepEqual(anti(30, 3), ['back'], 'out nose first');
+  const matty = [[0.6, 0, 600, 0, 0.8, -3], [0.6, 0, 0, 0, -3.5, 0]];
+  for (const rest of [0, 0.1, 0.3]) assert.deepEqual(scripted([[0.6, 600, 0, 0, 1.6, 0], [rest, 0, 0, 0, 1.6, 0], [0.25, 0, 0, 0, 1.6, 0], ...matty], o), ['roll', 'matty'], rest + ' s apart');
+  const twist = (deg) => scripted([up, [deg / 600, 0, 600, 0, 0.8, 0], [0.6, 600, 0, 0, 0.4, -3], [(330 - deg) / 600, 0, 600, 0, 0, -1.5], [0.6, 0, 0, 0, -3.5, 0]], o);
+  for (const deg of [50, 90, 130]) assert.deepEqual(twist(deg), ['mattytwister'], 'rolled ' + deg + ' degrees into the flip');
+});
+
+test('an Eject Roll needs the object, the climb and a whole roll; a Forani half a yaw spin, 150 to 235 degrees', () => {
+  const pole = [slab(1, -1, 0, 1.4, 1, 4)];
+  const eject = (roll, up = 3, cols = pole) => scripted([[0.3, 0, 0, 0, 1, 0], [up / 6, 0, 0, 0, 0, 6], [0.2, 0, 500, 0, 0, 1], [roll / 400, 400, 0, 0, 0, -3], [0.334, 0, -300, 0, 0, -4], [0.8, 0, 0, 0, 3, 0]], { z: 2, cols });
+  assert.deepEqual(eject(360), ['ejectroll']);
+  assert.deepEqual(eject(360, 3, null), ['roll'], 'in front of nothing');
+  assert.deepEqual(eject(360, 1.5), ['roll'], 'a climb of 1.5 m');
+  assert.ok(!eject(180).includes('ejectroll'), 'half a roll');
+  const forani = (yaw) => scripted([[0.5, 0, 0, 0, 2.6, 0], [0.3, 0, 600, 0, 2.6, 0], [Math.abs(yaw) / 600, 0, 0, Math.sign(yaw) * 600, 2.6, -2], [0.3, 0, 600, 0, 2.6, -3], [0.8, 0, 0, 0, 3.5, 0]], { z: 5.8, cols: [slab(5.2, -3, 4.6, 5.5, 3, 4.8)] });
+  assert.deepEqual([0, 120, 160, -200, 230, 260, 360].map((y) => forani(y).join()), ['front', 'front', 'forani', 'forani', 'forani', 'front', 'ham']);
+});
+
+test('a Jump Rope goes either way over, turned side on and leaned towards the object', () => {
+  const rope = (lean, yaw) => {
+    const l = Math.abs(lean) / 300, r = -300 * Math.sign(lean);
+    return scripted([[0.3, 0, 0, 0, 2, 0], [Math.abs(yaw) / 400, 0, 0, 400 * Math.sign(yaw), 1, 0], [l, r, 0, 0, 1.5, 2], [0.3, 0, 0, 0, 4, 3], [2 * l, -r, 0, 0, 4, -3], [0.3, 0, 0, 0, 3, -4], [l, r, 0, 0, 1, 0]], { cols: [slab(2, -3, 3.6, 2.3, 3, 3.8)] }).includes('jumprope');
+  };
+  assert.deepEqual([rope(-50, 90), rope(50, -90)], [true, true]);
+  assert.deepEqual([rope(50, 90), rope(-10, 90), rope(-50, 40)], [false, false, false], 'leaned away, hardly leaned, hardly turned');
+});
+
 test('a flip flown straight into a Side Loop is paid too, before it', () => {
   const into = (flip) => [[0.3, 0, 0, 0, 2.5, 0], [0.6, 0, flip, 0, 2.5, 0], [0.04, 0, 0, 0, 2.5, 0], [0.06, 0, -500, 0, 2.5, 0], [0.06, 0, 500, 0, 2.5, 0], [0.3, 300, 0, 0, 2.5, 1.5], [0.3, 300, 0, 0, -0.6, 3], [0.3, 300, 0, 0, -3, 0], [0.3, 300, 0, 0, 0.5, -6], [0.3, 0, 0, 0, 2.5, 0]];
   const o = { x: -1.55, cols: [slab(1, -3, 3.6, 1.6, 3, 3.8)] };
