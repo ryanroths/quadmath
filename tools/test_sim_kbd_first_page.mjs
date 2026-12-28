@@ -7,6 +7,8 @@
 //      a first-timer on the flight menu, W dead).
 //   3. The launch menu under the card is dimmed; a click off the card
 //      focuses and nudges Fly with keyboard.
+//   3b. Look around first: the launch menu and the text under it, a flight key
+//      still flies from there, no kbd sent, and the card is back next visit.
 //   4. The keys' hover spring under the Rig's ceiling (6 m, the real core):
 //      W held 3 s and let go ends in a hover clear below it, not pinned.
 //   5. No core or rates toast while the first flight's keys card shows.
@@ -221,6 +223,40 @@ test('keyboard first flight: card keys, Esc, the dimmed menu, the ceiling, quiet
       await P.until(`document.activeElement && document.activeElement.id === 'feelKeys' && document.getElementById('feelKeys').classList.contains('nudge')`, 2000, 'nudged and focused');
       assert.equal(await P.ev(card), true, 'still the card: a click off it chooses nothing');
       assert.deepEqual(events('card-dim').filter((e) => e === 'kbd'), [], 'no kbd from it');
+    });
+
+    await t.test('3b. Look around first: the menu, its text and the guide link in reach; Fly and a flight key still work; nothing saved, the card again next visit', async () => {
+      const looked = `document.body.classList.contains('menu-open') && !(window._feel && window._feel.promptOpen)`;
+      const real = async (sel) => {
+        const at = await P.ev(`(() => { const e = document.querySelector(${JSON.stringify(sel)}); e.scrollIntoView({ block: 'center' }); const r = e.getClientRects()[0]; const x = r.x + r.width / 2, y = r.y + r.height / 2;
+          const top = document.elementFromPoint(x, y); return { x, y, hit: !!top && (top === e || e.contains(top)) }; })()`);
+        assert.equal(at.hit, true, sel + ': nothing over it');
+        for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) await P.cdp('Input.dispatchMouseEvent', { type, x: at.x, y: at.y, button: 'left', clickCount: 1 });
+      };
+      await load('look');
+      await P.until(card, 30000, 'the card');
+      assert.equal(await P.ev(`document.activeElement.id`), 'feelKeys', 'Fly with keyboard still has the focus');
+      await real('#feelLook');
+      await P.until(looked, 3000, 'the launch menu, no card');
+      assert.equal(await P.ev(`document.getElementById('startMenu').classList.contains('in-flight')`), false, 'the launch menu, not the flight menu');
+      assert.equal(await P.ev(`localStorage.getItem('quadmathSimInputChoice')`), null, 'no input saved');
+      assert.equal(+(await P.ev(`getComputedStyle(document.querySelector('#startMenu .menu-card')).opacity`)), 1, 'the menu no longer dimmed');
+      await real('#menuFly');
+      await P.until(`document.getElementById('menuLayer').classList.contains('show')`, 3000, 'Fly opens its chooser');
+      await P.key('keyDown', ...ESC); await P.key('keyUp', ...ESC);
+      await P.until(`!document.getElementById('menuLayer').classList.contains('show')`, 3000, 'chooser closed');
+      await P.ev(`document.activeElement && document.activeElement.blur && document.activeElement.blur(), 1`);
+      await P.key('keyDown', ...W); await P.key('keyUp', ...W);
+      await P.until(flying, 3000, 'W on the launch menu flies');
+      assert.equal(await P.ev(`window._sim.map()`), 'rig');
+      assert.deepEqual(events('look').filter((e) => e === 'kbd'), [], 'no kbd: the card was not answered with the keyboard');
+      // The next visit (storage kept): the card again; then the guide link.
+      await P.cdp('Page.navigate', { url: site + '/sim.html?quality=low&again=1' });
+      await P.until(`location.search.includes('again=1') && ${card}`, 120000, 'the card again on the next visit');
+      await real('#feelLook');
+      await P.until(looked, 3000, 'the launch menu again');
+      await real('.sim-about-more a');
+      await P.until(`location.pathname === '/content/guides/tiny-whoop-simulator-guide.html'`, 10000, 'the guide opens');
     });
 
     await t.test('4 + 5. under the Rig\'s ceiling, W held 3 s and let go: a hover clear below it; no core or rates toast over the keys card', async () => {

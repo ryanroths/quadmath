@@ -864,7 +864,7 @@ export function createStickOverlay(canvas, { lineColor } = {}) {
 export function createFeel(ctx) {
   const {
     THREE, scene, toast, decorateGate, LIGHTING,
-    onCalibrate, onKeyboard, onTouch, onRadio, onTryLap, onSkipTutorial, onToggleAcro, onToggleThreeD,
+    onCalibrate, onKeyboard, onTouch, onRadio, onLook, onTryLap, onSkipTutorial, onToggleAcro, onToggleThreeD,
   } = ctx;
 
   let hudVisible = true;
@@ -999,7 +999,8 @@ export function createFeel(ctx) {
         touchHtml
       : (mobile
         ? touchHtml + kbBtn
-        : '<button type="button" class="primary" id="feelKeys">Fly with keyboard</button>' + touchHtml) +
+        : '<button type="button" class="primary" id="feelKeys">Fly with keyboard</button>' + touchHtml +
+          '<button type="button" class="feel-look" id="feelLook">Look around first</button>') +
         (safari ? '' : '<p class="menu-lead" style="margin-top:10px">TX16S: USB Joystick, then wiggle. Radio is plug-and-fly (Mode 2). Calibrate is optional.</p>');
     promptEl.innerHTML =
       '<div class="menu-card feel-card">' +
@@ -1036,6 +1037,14 @@ export function createFeel(ctx) {
       saveInputChoice('touch');
       hideFirstRun();
       if (onTouch) onTouch();
+    };
+    // Look around first (the No controller card on a computer): the launch
+    // menu and the page's text under it, with no input picked, so nothing is
+    // saved and the card is back on the next visit.
+    const lookBtn = document.getElementById('feelLook');
+    if (lookBtn) lookBtn.onclick = function () {
+      hideFirstRun();
+      if (onLook) onLook();
     };
     const radioBtn = document.getElementById('feelRadio');
     if (radioBtn) radioBtn.onclick = function () {
