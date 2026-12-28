@@ -110,6 +110,20 @@ export const WAY = Object.freeze({ outMs: 1.5, stillS: 0.2, touchS: 0.05 });
 // degrees at the most and 22-35 at the pass, 1.4-2.2 s after; the three of
 // 2026-12-23 at the Depot 35-45 and 33-38, 1.9-3.1 s after.
 export const ANTI = Object.freeze({ over: 0.262, overHi: 0.873, maxS: 3.5 });
+// A whole roll flown nose down on Acro (diveRoll): from right side up (up) pitched
+// forward in to inHi, then rolled lo to hi one way with the nose nose or more
+// down (its height) and the pitch held within held. part: a roll this far on may
+// still be one, and what its turning is called waits. leadS: from the start of
+// the pitch to the roll; lateS: from the nose down to now; each at most.
+export const DIVE_ROLL = Object.freeze({ nose: -0.5, in: 0.785, inHi: 2.793, lo: 5.5, hi: 7.854, part: 4.712, held: 0.524, up: 0.7, leadS: 1.5, lateS: 2, maxS: 3.5 });
+// The Eject Roll on Acro (ejectStep): up climb or more in front of an object
+// (beside m or less from it, on its level), nose over at the top (nose: its
+// height through the roll), a whole roll in the dive (DIVE_ROLL), then pulled back up out of it, back
+// or more, to right side up (up), outS or less after the roll, with nothing
+// touched, and flown on (WAY.stillS). The owner's five (2026-12-28) climbed 5.3-7.6 m, pitched 103-138
+// degrees over, rolled 350-381 with the nose 62 or more down, and pulled back
+// 68-120; one that hit the floor in the pull-out never came past up-Z 0.67.
+export const EJECT = Object.freeze({ climb: 3, climbS: 2, beside: 2, nose: -0.82, back: 0.698, up: 0.85, outS: 1.5 });
 // The Half Matty on Acro (halfMattyRoll; the owner's correction of 2026-12-23,
 // from four flown that day): right side up (up), half a roll to upside down, roll (from where the
 // roll began: the end of a longer roll is not one), then half a flip forwards,
@@ -456,6 +470,7 @@ export const TRICK_LIST = Object.freeze([
   Object.freeze({ id: 'flip', name: 'Flip', tier: 'Beginner', points: 50, pointsIn: 75, type: 'Open Air' }),
   Object.freeze({ id: 'roll', name: 'Roll', tier: 'Beginner', points: 50, pointsIn: 75, type: 'Open Air' }),
   Object.freeze({ id: 'whiplash', name: 'Whiplash', tier: 'Intermediate', points: 300, pointsIn: 325, type: 'Pole Dancing' }),
+  Object.freeze({ id: 'ejectroll', name: 'Eject Roll', tier: 'Intermediate', points: 200, pointsIn: 225, type: 'Open Air' }),
   Object.freeze({ id: 'segflip', name: 'Segmented Flip', tier: 'Beginner', points: 75, pointsIn: 100, type: 'Open Air' }),
   Object.freeze({ id: 'yawspin', name: 'Yaw Spin', tier: 'Beginner', points: 50, pointsIn: 75, type: 'Open Air' }),
   Object.freeze({ id: 'antimatty', name: 'Anti Matty', tier: 'Intermediate', points: 250, pointsIn: 275, type: 'Matty Flips' }),
@@ -3702,10 +3717,14 @@ function wayStep(g, s) {
   if (m.half || g.rew) return;
   const along = alongNose(s);
   if (s.uz >= MATTY.up) for (const W of WAYS) {
+    if (!W.shape) continue;
     const hit = -along >= WAY.outMs ? mattyExit(g, s, along, (k, o) => W.shape(g, s, o), W.free) : null;
     if (hit) {
       const { o, i, f } = hit;
-      g.way = { id: W.id, f, t2: s.t, z2: s.z, back: -along, tO: o ? o.to : -1, obj: o ? [o.b, i] : [i] };
+      g.way = {
+        id: W.id, f, t2: s.t, z2: s.z, tO: o ? o.to : -1, obj: o ? [o.b, i] : [i], why: f.why + ', back under the object backwards at ' + (-along).toFixed(1) + ' m/s',
+        more: { turnDeg: Math.round(f.turn * 180 / Math.PI), backMs: r3l(-along), sideDeg: Math.round(f.side * 180 / Math.PI), ...f.more },
+      };
       m.keep = f.ta; m.keepW = W;
       return;
     }
@@ -3716,13 +3735,13 @@ function wayStep(g, s) {
   }
 }
 function wayCall(g, s, w) {
-  const m = g.mt, B = g.B, D = 180 / Math.PI, f = w.f;
+  const m = g.mt, B = g.B, f = w.f;
   if (m.base > f.ta + SETTLE_S) return;
   if (g.pend) loopFlush(g, s);
-  loopVerdict(g, w.id, f.why + ', back under the object backwards at ' + w.back.toFixed(1) + ' m/s', s, {
+  loopVerdict(g, w.id, w.why, s, {
     tFrom: r3l(f.ta), tRun: r3l(f.ta), t1: r3l(f.ta), tO: w.tO >= 0 ? r3l(w.tO) : null, t2: r3l(w.t2), z2: r3l(w.z2), obj: w.obj,
     boxes: [...new Set(w.obj)].map((b) => [b, ...Array.from(B.subarray(b * 6, b * 6 + 6), r3l)]),
-    turnDeg: Math.round(f.turn * D), backMs: r3l(w.back), sideDeg: Math.round(f.side * D), ...f.more,
+    ...w.more,
   });
   m.base = w.t2; m.invT = m.overT = -Infinity; m.over.length = 0; m.side.length = 0; m.mav.length = 0;
   g.on = 0; g.run = 0;
@@ -3743,19 +3762,87 @@ function antiShape(g, s, o) {
   return f;
 }
 
+// The last whole roll flown nose down (DIVE_ROLL), or null: ta the pitch's start,
+// p0 its pitch there, in how far it had pitched when the roll began, roll, tz the roll's end,
+// pz and rz the pitch and roll there, nose its highest in the roll, a and z the roll's rows.
+function diveRoll(m) {
+  const S = DIVE_ROLL, H = m.h, n = m.hN - 1, k0 = Math.max(0, m.hN - MT_CAP), at = (k, c) => H[(k % MT_CAP) * 4 + c], nose = (k) => m.hf[k % MT_CAP];
+  const now = at(n, 0), from = Math.max(m.base, m.hurt);
+  let e = n;
+  while (e > k0 && nose(e) > S.nose && now - at(e, 0) <= S.lateS) e--;
+  if (nose(e) > S.nose || at(e, 0) < from) return null;
+  // The most roll one way while it was down: rows a to z, sg its way.
+  let a = e, z = e, best = 0, sg = 1, lo = e, hi = e;
+  for (let k = e; k >= k0 && nose(k) <= S.nose && at(k, 0) >= from && at(e, 0) - at(k, 0) <= S.maxS; k--) {
+    const r = at(k, 2);
+    if (r < at(lo, 2)) lo = k;
+    if (r > at(hi, 2)) hi = k;
+    if (at(hi, 2) - r > best) { best = at(hi, 2) - r; a = k; z = hi; sg = 1; }
+    if (r - at(lo, 2) > best) { best = r - at(lo, 2); a = k; z = lo; sg = -1; }
+  }
+  if (best < S.part || best > S.hi) return null;
+  const ra = at(a, 2), rz = at(z, 2);
+  while (a < z && sg * (at(a, 2) - ra) < 0.17) a++;
+  while (z > a && sg * (rz - at(z, 2)) < 0.17) z--;
+  let b = a;
+  for (let k = a; k >= k0 && at(a, 0) - at(k, 0) <= S.leadS && at(k, 0) >= from; k--) if (at(k, 1) < at(b, 1)) b = k;
+  const p0 = at(b, 1), inn = at(a, 1) - p0;
+  while (b < a && at(b + 1, 1) < p0 + MATTY.slack) b++;
+  if (inn < S.in || inn > S.inHi || m.hu[b % MT_CAP] < S.up) return null;
+  let p1 = Infinity, p2 = -Infinity, top = -1;
+  for (let k = a; k <= z; k++) { const p = at(k, 1); if (p < p1) p1 = p; if (p > p2) p2 = p; if (nose(k) > top) top = nose(k); }
+  if (p2 - p1 > S.held) return null;
+  return { ta: at(b, 0), p0, in: inn, roll: best, tz: at(z, 0), pz: at(z, 1), rz, nose: top, a, z, b };
+}
+
+// How far it climbed to the top of dive f, in front of an object: { up, i the object }, or null (EJECT).
+function ejectClimb(g, f) {
+  const E = EJECT, m = g.mt, B = g.B, t = (k) => m.h[(k % MT_CAP) * 4], x = (k, j) => m.hx[(k % MT_CAP) * 3 + j], k0 = Math.max(0, m.hN - MT_CAP);
+  let top = f.b, low = f.b;
+  for (let k = f.b; k <= f.z; k++) if (x(k, 2) > x(top, 2)) top = k;
+  for (let k = f.b; k >= k0 && t(f.b) - t(k) <= E.climbS; k--) if (x(k, 2) < x(low, 2)) low = k;
+  const up = x(top, 2) - x(low, 2);
+  if (up < E.climb) return null;
+  for (let i = 0; i < g.nA; i++) {
+    const o = i * 6;
+    if (B[o + 5] - x(low, 2) < 1) continue;
+    for (let k = low; k <= top; k += 5) if (x(k, 2) >= B[o + 2] && x(k, 2) <= B[o + 5] && levelTo(B, o, x(k, 0), x(k, 1)) <= E.beside) return { up, i };
+  }
+  return null;
+}
+// The Eject Roll so far: the dive's roll with the nose far enough down, not pitched on forwards.
+function ejectDive(g, s) {
+  const m = g.mt, f = diveRoll(m);
+  return f && f.nose <= EJECT.nose && s.t - f.tz <= EJECT.outS && m.P - f.pz <= DIVE_ROLL.held ? f : null;
+}
+function ejectStep(g, s) {
+  const E = EJECT, m = g.mt;
+  if (s.contact || m.hT !== s.t || s.uz < E.up || g.way) return;
+  const f = ejectDive(g, s);
+  if (!f || f.roll < DIVE_ROLL.lo || f.pz - m.P < E.back || Math.abs(m.R - f.rz) > MATTY.side) return;
+  const c = ejectClimb(g, f), D = 180 / Math.PI;
+  if (!c) return;
+  g.way = {
+    id: 'ejectroll', f, t2: s.t, z2: s.z, tO: -1, obj: [c.i], why: 'up ' + c.up.toFixed(1) + ' m in front of the object, over ' + Math.round(f.in * D) + '° to nose down, ' + Math.round(f.roll * D) + '° of roll in the dive, and pulled out',
+    more: { climbM: r3l(c.up), inDeg: Math.round(f.in * D), rollDeg: Math.round(f.roll * D), noseDeg: Math.round(Math.asin(f.nose) * D), outDeg: Math.round((f.pz - m.P) * D) },
+  };
+}
+
 // The kin: shape(g, s, o), what was flown (over o) up to now, or null; may, when that turning
 // began if a pass under would still make it one, else Infinity; calls(id, dir): what the
 // turning may have been called by then, and waits; free: mattyExit's.
 const WAYS = Object.freeze([
   { id: 'antimatty', shape: antiShape, free: false, calls: (id, dir) => id === 'flip' && dir < 0,
     may: (g, s, along) => (s.uz >= MATTY.up && along < MATTY.fwd ? g.mt.over.reduce((t, o) => Math.min(t, (antiShape(g, s, o) || NEVER).ta), Infinity) : Infinity) },
+  // No kin, but it waits the same way: its roll, until it has pulled out.
+  { id: 'ejectroll', calls: (id) => id === 'roll', may: (g, s) => { const f = s.uz < EJECT.up ? ejectDive(g, s) : null; return f && ejectClimb(g, f) ? f.ta : Infinity; } },
 ]);
 const NEVER = Object.freeze({ ta: Infinity });
 
 // The loop gate's calls that know where their own turning began (v.t1).
 // The Matty's kin: called a moment after the pass (WAY.stillS), maybe with the next trick under way.
-const WAY_IDS = Object.freeze({ antimatty: 1 });
-export const OWN_START = Object.freeze({ matty: 1, antimatty: 1, halfmatty: 1, halfmatty540: 1, sideloop: 1, segflip: 1, segroll: 1, rewind: 1, mavvyroll: 1, whiplash: 1, flipinvert: 1, rollinvert: 1, uhuh: 1, knifeedge: 1 });
+const WAY_IDS = Object.freeze({ antimatty: 1, ejectroll: 1 });
+export const OWN_START = Object.freeze({ matty: 1, antimatty: 1, ejectroll: 1, halfmatty: 1, halfmatty540: 1, sideloop: 1, segflip: 1, segroll: 1, rewind: 1, mavvyroll: 1, whiplash: 1, flipinvert: 1, rollinvert: 1, uhuh: 1, knifeedge: 1 });
 // What a Roll already paid may share with a Side Loop's roll, s.
 const SIDE_LEND_S = 0.1;
 // The Side Loop (Acro; the owner's ruling of 2026-12-23): a full roll that
@@ -4257,7 +4344,7 @@ export function loopStep(g) {
   if (g.acro) {
     // The spin a hit set off (d.tumble) is no part of a trick in open air.
     if (s.tumble) g.mt.hurt = s.t;
-    mattyStep(g, s); wayStep(g, s); halfMattyStep(g, s); mavvyStep(g, s); sideStep(g, s); whipStep(g, s); segStep(g, s); invertStep(g, s); uhuhStep(g, s); knifeStep(g, s);
+    mattyStep(g, s); wayStep(g, s); ejectStep(g, s); halfMattyStep(g, s); mavvyStep(g, s); sideStep(g, s); whipStep(g, s); segStep(g, s); invertStep(g, s); uhuhStep(g, s); knifeStep(g, s);
   }
   const spd = Math.hypot(s.vx, s.vy, s.vz);
   const vd = spd > 0.85 ? (s.vx * s.fx + s.vy * s.fy + s.vz * s.fz) / spd : NaN;
