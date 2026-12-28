@@ -3822,11 +3822,13 @@ function diveRoll(m) {
   while (a < z && sg * (at(a, 2) - ra) < 0.17) a++;
   while (z > a && sg * (rz - at(z, 2)) < 0.17) z--;
   let b = a;
-  // (Back past level and over again is the trick before it.)
+  // (Back past level, the pitch still going the same way, is the trick before it.
+  // level: the most upright so far, once the way in is long enough.)
   for (let k = a, level = 0; k >= k0 && at(a, 0) - at(k, 0) <= S.leadS && at(k, 0) >= from; k--) {
+    const up = m.hu[k % MT_CAP];
+    if (level && (up < S.up || (up < level - 0.02 && at(k, 1) < at(b, 1) - 0.1))) break;
     if (at(k, 1) < at(b, 1)) b = k;
-    if (m.hu[k % MT_CAP] >= S.up && at(a, 1) - at(k, 1) >= S.in) level = 1;
-    else if (level && m.hu[k % MT_CAP] < S.up) break;
+    if (up >= S.up && at(a, 1) - at(k, 1) >= S.in) level = Math.max(level, up);
   }
   const p0 = at(b, 1), inn = at(a, 1) - p0;
   while (b < a && at(b + 1, 1) < p0 + MATTY.slack) b++;
@@ -5264,7 +5266,7 @@ function finishManeuver(d) {
   d.lastEnd = d.clock;
   // Part of this segment is a stopped flip already called: only what came after counts.
   const paid = d.acro && d.latePaid > d.clock - d.lastFeat.dur + 1e-6;
-  if (d.acro && (!id || id === 'flip' || id === 'roll' || (paid && !SPIN_IDS[id])) && !(mg && !mg.dir)) {
+  if (d.acro && (!id || id === 'flip' || id === 'roll' || (paid && id === 'juicyflick')) && !(mg && !mg.dir)) {
     const J = joined(d, Infinity);
     if (paid && !J.length) {
       const H = d.hist, W = HIST_W, n = d.histN, t0 = d.clock - H[(n - 1) * W];
@@ -5559,7 +5561,8 @@ function finishLoop(d) {
   if (v) v.closed = d.lastLoopSeg ? v.seq : 0;
   if (d.lastLoopSeg) { try { d.recJson = encodeRecJson(d); } catch (e) { d.recJson = ''; } }
   if (d.lastLoopSeg) resetFeat(d.feat);
-  d.chainOn = 0;
+  // (One begun after the pass is the next trick's, and may yet pause on its way.)
+  if (!(v && WAY_IDS[v.result] && d.live)) d.chainOn = 0;
   // Acro: a segment flying on past the call is not merged with the loop paid.
   if (d.acro) d.chainSegs = d.live ? d.chainSegs.slice(-1) : [];
   lockOut(d);
@@ -5911,7 +5914,7 @@ export function stepDetector(d, sample, dt) {
   // Acro: a Roll or a Yaw Spin begun after a Powerloop's pass back under is no
   // loop's turning, not the next one's either: called at once.
   // Nor is a joined trick done before the loop's pass under.
-  const free = before || (d.piece && !side && d.lg.on && !d.lg.pend && !d.lg.queue.length && d.piece.at <= d.lg.t1 && !pass && !cradleHolds(d.cg))
+  const free = before || (d.piece && !side && !d.lg.way && d.lg.on && !d.lg.pend && !d.lg.queue.length && d.piece.at <= d.lg.t1 && !pass && !cradleHolds(d.cg))
     || d.acro && (hit === 'roll' || hit === 'yawspin') && !side && !pass && d.lg.pend && from >= d.lg.pend.tU2 - 1e-6 && !cradleHolds(d.cg);
   // One held for a Side Loop that came to nothing goes the same way.
   const past = d.acro && !hit && d.held && (d.held.id === 'roll' || d.held.id === 'yawspin') && !side && d.lg.pend

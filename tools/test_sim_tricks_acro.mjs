@@ -1032,6 +1032,13 @@ test('a trick begun as the quad comes out of a Forani does not take it, and one 
   assert.deepEqual(scripted([...f, [0.3, 0, 0, 0, -1, 0], [0.6, 0, -600, 0, -1, 0], [0.8, 0, 0, 0, -1, 0]], o), ['front', 'back']);
 });
 
+test('an Immelmann begun as the quad comes out of a Forani and held upside down is paid too, and a Cube straight after an Uh-uh', () => {
+  const o = { z: 5.8, cols: [slab(5.2, -3, 4.6, 5.5, 3, 4.8)] }, f = [[0.5, 0, 0, 0, 2.6, 0], [0.3, 0, 600, 0, 2.6, 0], [0.333, 0, 0, 600, 2.6, -2], [0.3, 0, 600, 0, 2.6, -3]];
+  for (const rest of [0.45, 0.5, 0.6]) assert.deepEqual(scripted([...f, [rest, 0, 0, 0, 3.5, 0], [0.45, 0, -400, 0, 2, 4], [0.45, 0, 0, 0, -4, 0], [0.4, 450, 0, 0, -4, 0], [0.8, 0, 0, 0, -4, 0]], o), ['forani', 'immelmann'], rest + ' s');
+  const uh = [[0.5, 0, 0, 0, 2, 0], [0.36, 0, 500, 0, 2, 0], [0.2, 0, 0, 400, 2, 0], [0.375, 0, 0, -400, 2, 0], [0.175, 0, 0, 400, 2, 0], [0.36, 0, 500, 0, 2, 0]];
+  for (const rest of [0.05, 0.1]) assert.deepEqual(scripted([...uh, [rest, 0, 0, 0, 2, 0], [0.36, 0, 500, 0, 2, 0], [0.72, 500, 0, 0, 2, 0], [0.36, 0, 500, 0, 2, 0]], { z: 10 }), ['uhuh', 'rubik'], rest + ' s');
+});
+
 test('a pass just before time is paid though its call comes after it; a flip flown before time is not lost to a pass after it', () => {
   const at = (name, sec) => {
     const S = samples(name), tr = createTricks({ document: null, storage: null, muted: () => true, now: () => 1, runs: true });
