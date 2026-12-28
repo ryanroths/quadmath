@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>How to Find a Lost Tiny Whoop: 1S Setup &amp; Search Order | QuadMath</title>
+  <meta name="description" content="Find a lost 1S tiny whoop without GPS or a buzzer: goggle DVR auto-record, Betaflight DShot motor beacon, EdgeTX ELRS Finder, and the outdoor search order.">
+  <meta property="og:title" content="How to Find a Lost Tiny Whoop: 1S Setup &amp; Search Order">
+  <meta property="og:description" content="Find a lost 1S tiny whoop without GPS or a buzzer: goggle DVR auto-record, Betaflight DShot motor beacon, EdgeTX ELRS Finder, and the outdoor search order.">
+  <meta property="og:url" content="https://quadmath.com/content/guides/how-to-find-a-lost-whoop.html">
+  <link rel="canonical" href="https://quadmath.com/content/guides/how-to-find-a-lost-whoop.html">
+  <link rel="icon" type="image/png" href="/favicon.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;700&display=optional" rel="stylesheet">
+  <link rel="stylesheet" href="/style.css?v=cc506213e392">
+</head>
+<body>
+  <header>
+  <div class="container header-inner">
+    <a href="/" class="logo" aria-label="QuadMath home">QuadMath<span class="dot">.</span></a>
+    <button class="nav-toggle" id="navToggle" type="button"
+            aria-expanded="false" aria-controls="site-nav" aria-label="Menu">
+      <span class="nav-toggle-bar"></span>
+      <span class="nav-toggle-bar"></span>
+      <span class="nav-toggle-bar"></span>
+    </button>
+    <nav id="site-nav">
+      <a href="/#calculator">Calculator</a>
+      <a href="/sim.html">Sim</a>
+      <a href="/tune-database.html">Tunes</a>
+      <a href="/blackbox.html">Blackbox</a>
+      <a href="/bench.html">Bench</a>
+      <a href="/gear.html">Gear</a>
+      <a href="/guides.html" class="active" aria-current="page">Guides</a>
+      <a href="/hire.html">Hire</a>
+    </nav>
+  </div>
+</header>
+
+  <div class="container">
+<main class="section guide">
+    <h1>How to Find a Lost Tiny Whoop: 1S Setup &amp; Search Order</h1>
+
+    <p>
+      Short version: <strong>disarm immediately</strong> and replay your goggle DVR before you
+      walk. Drop ELRS TX power to 10–25 mW and follow <code>1RSS</code> with an EdgeTX ELRS Finder
+      Lua script. Then stop and listen for the Betaflight DShot motor beacon.
+    </p>
+    <p>
+      This covers 65–85mm 1S whoops only. GPS Rescue and standalone buzzers are 5-inch gear, and
+      a 1S whoop cannot spare the weight. Everything below adds zero grams.
+    </p>
+
+    <h2>Set up before your first park flight</h2>
+    <ol>
+      <li>
+        <strong>Goggle DVR.</strong> Turn on auto-record if your goggles have it. If not, start
+        recording by hand before every pack.
+      </li>
+      <li>
+        <strong>DShot motor beacon.</strong> In Betaflight Configurator, open
+        <em>Configuration</em> → <em>Dshot Beacon Configuration</em>. Pick a
+        <em>Beacon Tone</em>, enable <code>RX_LOST</code> and <code>RX_SET</code>, and save. Then
+        put <code>BEEPER</code> on a switch in <em>Modes</em>. Test it disarmed, on battery, props off.
+      </li>
+      <li>
+        <strong>ELRS Finder.</strong> Copy one file into <code>/SCRIPTS/TOOLS/</code> on the
+        radio's SD card: <a href="https://github.com/iamnoland/edgetx-lua-scripts-color"><code>ELRS_Finder_Color.lua</code></a>
+        for the TX16S and other color radios, or
+        <a href="https://github.com/iamsunilchahal/edgetx-lua-scripts-bw"><code>ELRS_Finder.lua</code></a>
+        for the Pocket and other black-and-white ones. With the whoop powered and linked, run
+        <strong>Discover new sensors</strong> on the model's Telemetry page until
+        <code>1RSS</code>, <code>RSNR</code> and <code>RQly</code> show up.
+      </li>
+      <li>
+        <strong>VTX power.</strong> Check it before you fly outdoors. A whoop left on its indoor
+        25 mW setting loses video sooner. Legal limits are in the
+        <a href="/content/guides/us-tiny-whoop-rules-checklist.html">US rules checklist</a>.
+      </li>
+    </ol>
+
+    <h2>Don't walk yet — freeze the DVR</h2>
+    <p>
+      Disarm right away. A prop jammed in grass can cook a motor, an armed whoop drains the pack
+      you need for the search, and the beacon only sounds with the motors stopped. Leave the radio on.
+    </p>
+    <p>
+      Stop the recording and replay the last few seconds. You want two things: which way the
+      whoop was heading, and the last landmark you can name — a tree, a bench, a fence post.
+      Line it up from where you stand, then move.
+    </p>
+
+    <h2>Walk the signal with ELRS Finder</h2>
+    <p>
+      In the ELRS Lua, open <em>TX Power</em>, set <em>Max Power</em> to 10–25 mW and
+      <em>Dynamic</em> to Off. At full power the reading saturates and everywhere looks close. If
+      the link drops, step the power up until it returns.
+    </p>
+    <p>
+      Now long-press SYS, open Tools and run ELRS Finder. Hold the radio against your chest and
+      turn slowly. Your body blocks 2.4 GHz, so the <strong>weakest reading means the whoop is
+      behind you</strong>. Turn around and walk. <code>1RSS</code> is negative, so rising means
+      closer to zero, and the Geiger-style beeps speed up as it climbs. Recheck every few steps.
+    </p>
+
+    <h2>Stop, listen, and watch the 1S clock</h2>
+    <p>
+      When the signal stops improving, flip the beacon switch and stand still for five seconds.
+      Motor chirps are quiet, and grass and wind bury them; your own footsteps do too. Move a few
+      steps and listen again. If the radio link is gone but the pack is alive,
+      <code>RX_LOST</code> chirps without the switch.
+    </p>
+    <p>
+      Do not blip the throttle to make noise. Props stalled in thick grass can burn a motor or ESC.
+    </p>
+    <p>
+      The hard limit is the pack. If it unplugs in the crash or runs flat, telemetry and beacon
+      both stop, and <strong>the DVR is all you have left</strong>. Search on foot from that last landmark.
+    </p>
+
+    <h2>Next on QuadMath</h2>
+    <nav class="guide-related" aria-label="Related tools">
+      <ul>
+        <li><a href="/content/guides/first-tiny-whoop-setup.html">First tiny whoop — what to buy</a></li>
+        <li><a href="/content/guides/expresslrs-binding-radio-setup.html">ExpressLRS setup — bind, packet rate, failsafe</a></li>
+        <li><a href="/content/guides/us-tiny-whoop-rules-checklist.html">US rules checklist — before you fly outdoors</a></li>
+        <li><a href="/">QuadMath Calculator — weight and flight time</a></li>
+      </ul>
+    </nav>
+  </main>
+</div>
+
+<footer>
+  <div class="container header-inner" style="width: 100%;">
+    <div class="footer-logo">QuadMath<span class="dot">.</span></div>
+    <div>Measured where it says measured. Fly safe.</div>
+  </div>
+</footer>
+
+<script src="/nav.js?v=0a5aa631939b" defer></script>
+
+<!-- Cloudflare Web Analytics --><script defer src='https://static.cloudflareinsights.com/beacon.min.js' data-cf-beacon='{"token": "be6e968cd24841ff879306637e3656bc"}'></script><!-- End Cloudflare Web Analytics -->
+</body>
+</html>
