@@ -181,7 +181,8 @@ jobs:
           # (Ryan's S25+ in Brave) and each phone's size less its browser bar,
           # sticks 72/112/168, Mode 2 and 1; a race, the cards; untouched on a
           # desktop, upright, a tablet and a radio.
-          - { suite: page, label: 'landscape HUD', tests: 'tools/test_sim_landscape_hud_page.mjs' }
+          # 11 to 15 minutes here, and once cut off at 15: 25.
+          - { suite: page, label: 'landscape HUD', tests: 'tools/test_sim_landscape_hud_page.mjs', timeout: 25 }
           # The freestyle run on the page: the HUD's run line before, in and
           # after a run on the Rig (bf core, Angle), the race offer held to
           # the run's time, one toast with the best and the medal at its
