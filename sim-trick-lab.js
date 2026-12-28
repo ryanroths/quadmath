@@ -11,7 +11,7 @@
 // run best, medal or board.
 // tools/replay_trick_lab.mjs flies the file through the detector.
 import { COLS, packF32, writeRow } from './sim-trick-log.js?v=89e784f6cb1e';
-import { ACRO_TRICKS } from './sim-tricks.js?v=5749790755f2';
+import { ACRO_TRICKS } from './sim-tricks.js?v=74b32d690428';
 
 export const LAB_KIND = 'quadmath-trick-lab';
 export const LAB_V = 1;
@@ -36,7 +36,7 @@ export const NEW_TRICKS = Object.freeze([
   'Open Trippy',       // a Trippy Spin round no object
   'Knife Edge',        // rolled on its side through a narrow gap, and back
   'Inverted Uh-uh',    // yaw one way, the other and back, upside down
-  // Awaiting reps: no detector yet.
+  // (No detector yet, awaiting reps: Power Matty and Double Dutch.)
   'Matty Twister',      // a whole roll straight into a Matty Flip, over and back under one object
   'Forani',             // a Juicy Flick, half a yaw spin upside down, then a Matty's way out
   'Anti Matty',         // a Matty with a back flip in place of the front one

@@ -142,6 +142,16 @@ export const FORANI = Object.freeze({ up: 0.7, in: 0.698, invS: 2, deep: -0.8, y
 // degrees over, rolled 350-381 with the nose 62 or more down, and pulled back
 // 68-120; one that hit the floor in the pull-out never came past up-Z 0.67.
 export const EJECT = Object.freeze({ climb: 3, climbS: 2, beside: 2, nose: -0.82, back: 0.698, up: 0.85, outS: 1.5 });
+// The Jump Rope on Acro (ropeStep): up one side of an object and down the
+// other, side on to it. yaw to yawHi of yaw in the yawS before, then over it at sideMs
+// or more sideways (fwd: along the nose, as a share of that, at most), leaned
+// lean or more the way it goes as it comes over, from drop or more under its
+// top; then leaned as far the other way, and drop under the top again beyond
+// it, maxS after at most. Never upside down (up-Z up or more), with turn or less of
+// pitch and of yaw from the top on. The owner's five (2026-12-28) yawed 79-100
+// degrees, went over at 5.3-6.0 m/s leaned 40-73 degrees and came to 30-76 the other
+// way; the bad ones yawed 11-61, or came over flat, or upside down.
+export const ROPE = Object.freeze({ yaw: 1.222, yawHi: 2.356, yawS: 2.5, sideMs: 3, fwd: 0.35, lean: 0.349, drop: 0.3, climbS: 1.5, up: 0.1, turn: 0.785, maxS: 1.6 });
 // The Half Matty on Acro (halfMattyRoll; the owner's correction of 2026-12-23,
 // from four flown that day): right side up (up), half a roll to upside down, roll (from where the
 // roll began: the end of a longer roll is not one), then half a flip forwards,
@@ -504,6 +514,7 @@ export const TRICK_LIST = Object.freeze([
   Object.freeze({ id: 'orbit', name: 'Orbit', tier: 'Beginner', points: 75, pointsIn: 100, type: 'Pole Dancing' }),
   Object.freeze({ id: 'prox', name: 'Proximity', tier: 'Beginner', points: 150, pointsIn: 150, type: 'Wall Tricks' }),
   Object.freeze({ id: 'powerloop', name: 'Powerloop', tier: 'Novice', points: 200, pointsIn: 200, type: 'Powerloops' }),
+  Object.freeze({ id: 'jumprope', name: 'Jump Rope', tier: 'Novice', points: 100, pointsIn: 125, type: 'Jump Ropes' }),
   Object.freeze({ id: 'sideloop', name: 'Side Loop', tier: 'Novice', points: 200, pointsIn: 225, type: 'Jump Ropes' }),
   Object.freeze({ id: 'matty', name: 'Matty Flip', tier: 'Novice', points: 200, pointsIn: 200, type: 'Matty Flips' }),
   Object.freeze({ id: 'juicyflick', name: 'Juicy Flick', tier: 'Novice', points: 200, pointsIn: 225, type: 'Open Air' }),
@@ -3102,7 +3113,7 @@ const MT_CAP = 1024, MT_DT = 0.01;
 // began that may still be one of the Matty's kin (wayStep), Infinity for none. half: a Half Matty waiting for its push to end, overT: when it was last upside down (segStep). side: the passes level under a
 // box a Side Loop may have begun at (sideStep).
 function makeMatty() {
-  return { P: 0, R: 0, Y: 0, h: new Float64Array(MT_CAP * 4), hu: new Float64Array(MT_CAP), hx: new Float64Array(MT_CAP * 3), ha: new Float64Array(MT_CAP), hf: new Float64Array(MT_CAP), keep: Infinity, keepW: null, invT: -Infinity, overT: -Infinity, rewT: NaN, half: null, uh: null, hN: 0, hT: -1, hurt: -Infinity, over: [], base: -Infinity, wait: 0, side: [], mav: [] };
+  return { P: 0, R: 0, Y: 0, h: new Float64Array(MT_CAP * 4), hu: new Float64Array(MT_CAP), hx: new Float64Array(MT_CAP * 3), ha: new Float64Array(MT_CAP), hf: new Float64Array(MT_CAP), keep: Infinity, keepW: null, rope: null, invT: -Infinity, overT: -Infinity, rewT: NaN, half: null, uh: null, hN: 0, hT: -1, hurt: -Infinity, over: [], base: -Infinity, wait: 0, side: [], mav: [] };
 }
 const LG_PUSH = 128;
 const LG_OUT = 32;
@@ -3468,7 +3479,7 @@ export function loopUnpop(g) {
 // The Matty's memory cleared (a touch, a jump, a crash, a disarm).
 function mattyReset(g) {
   const m = g.mt;
-  m.P = 0; m.R = 0; m.Y = 0; m.invT = -Infinity; m.overT = -Infinity; m.half = null; m.uh = null; m.hN = 0; m.hT = -1; m.hurt = -Infinity; m.over.length = 0; m.base = -Infinity; m.wait = 0; m.keep = Infinity; m.side.length = 0; m.mav.length = 0;
+  m.P = 0; m.R = 0; m.Y = 0; m.invT = -Infinity; m.overT = -Infinity; m.half = null; m.uh = null; m.hN = 0; m.hT = -1; m.hurt = -Infinity; m.over.length = 0; m.base = -Infinity; m.wait = 0; m.keep = Infinity; m.rope = null; m.side.length = 0; m.mav.length = 0;
 }
 
 // The front flip flown over o (a box flown over, from o.from to o.to), as far
@@ -3905,6 +3916,45 @@ function ejectStep(g, s) {
   };
 }
 
+// How far it leans the way sg (1 its left, -1 its right), level across the nose, rad.
+function leanTo(s, sg) { return Math.atan2(sg * (s.uy * s.fx - s.ux * s.fy) / Math.max(1e-6, Math.hypot(s.fx, s.fy)), s.uz); }
+
+// The Jump Rope (ROPE). m.rope: the object just come over: { b, t, ta, sg its way
+// across, x, y, ux, uy where and which way, P, Y the pitch and yaw then, lean, far the furthest lean back }.
+function ropeStep(g, s) {
+  const S = ROPE, m = g.mt, B = g.B, w = m.rope, D = 180 / Math.PI;
+  if (s.contact || s.uz < S.up) { m.rope = null; return; }
+  if (w) {
+    const k = w.b * 6;
+    w.far = Math.min(w.far, leanTo(s, w.sg));
+    if (s.t - w.t > S.maxS || Math.abs(m.P - w.P) > S.turn || Math.abs(m.Y - w.Y) > S.turn || m.base > w.t) { m.rope = null; return; }
+    if (g.way || w.far > -S.lean || s.z > B[k + 5] - S.drop || (s.x - w.x) * w.ux + (s.y - w.y) * w.uy <= 0 || !levelTo(B, k, s.x, s.y)) return;
+    m.rope = null;
+    g.way = {
+      id: 'jumprope', f: { ta: w.ta }, t2: s.t, z2: s.z, tO: w.t, obj: [w.b],
+      why: 'up one side of the object and down the other at ' + w.side.toFixed(1) + ' m/s sideways, leaned ' + Math.round(w.lean * D) + '° over it and ' + Math.round(-w.far * D) + '° back',
+      more: { sideMs: r3l(w.side), leanDeg: Math.round(w.lean * D), backDeg: Math.round(-w.far * D), yawDeg: Math.round(w.yaw * D) },
+    };
+    return;
+  }
+  const lv = Math.hypot(s.fx, s.fy), side = lv > 1e-6 ? (s.vy * s.fx - s.vx * s.fy) / lv : 0, sg = side > 0 ? 1 : -1;
+  if (Math.abs(side) < S.sideMs || Math.abs(alongNose(s)) > S.fwd * Math.abs(side) || leanTo(s, sg) < S.lean) return;
+  for (const o of m.over) {
+    if (o.from !== s.t) continue;
+    // Back over the climb: right side up all the way, from under its top; and the yaw before it.
+    const k0 = Math.max(0, m.hN - MT_CAP), t = (k) => m.h[(k % MT_CAP) * 4], z = (k) => m.hx[(k % MT_CAP) * 3 + 2];
+    let low = m.hN - 1, yaw = 0, ok = true;
+    for (let k = m.hN - 1; k >= k0 && s.t - t(k) <= S.yawS && t(k) >= m.base; k--) {
+      if (s.t - t(k) <= S.climbS) { if (z(k) < z(low)) low = k; if (m.hu[k % MT_CAP] < S.up) ok = false; }
+      yaw = Math.max(yaw, Math.abs(m.Y - m.h[(k % MT_CAP) * 4 + 3]));
+    }
+    if (!ok || yaw < S.yaw || yaw > S.yawHi || z(low) > B[o.b * 6 + 5] - S.drop) continue;
+    const v = Math.hypot(s.vx, s.vy);
+    m.rope = { b: o.b, t: s.t, ta: t(low), sg, x: s.x, y: s.y, ux: s.vx / v, uy: s.vy / v, P: m.P, Y: m.Y, side: Math.abs(side), lean: leanTo(s, sg), far: Infinity, yaw };
+    return;
+  }
+}
+
 // The kin: shape(g, s, o), what was flown (over o) up to now, or null; may, when that turning
 // began if a pass under would still make it one, else Infinity; calls(id, dir): what the
 // turning may have been called by then, and waits; free: mattyExit's.
@@ -3923,8 +3973,8 @@ const TWIST_CALLS = Object.freeze({ flip: 1, roll: 1, rubik: 1, cubik: 1, juicyf
 
 // The loop gate's calls that know where their own turning began (v.t1).
 // The Matty's kin: called a moment after the pass (WAY.stillS), maybe with the next trick under way.
-const WAY_IDS = Object.freeze({ antimatty: 1, mattytwister: 1, forani: 1, ejectroll: 1 });
-export const OWN_START = Object.freeze({ matty: 1, antimatty: 1, mattytwister: 1, forani: 1, ejectroll: 1, halfmatty: 1, halfmatty540: 1, sideloop: 1, segflip: 1, segroll: 1, rewind: 1, mavvyroll: 1, whiplash: 1, flipinvert: 1, rollinvert: 1, uhuh: 1, knifeedge: 1 });
+const WAY_IDS = Object.freeze({ antimatty: 1, mattytwister: 1, forani: 1, ejectroll: 1, jumprope: 1 });
+export const OWN_START = Object.freeze({ matty: 1, antimatty: 1, mattytwister: 1, forani: 1, ejectroll: 1, jumprope: 1, halfmatty: 1, halfmatty540: 1, sideloop: 1, segflip: 1, segroll: 1, rewind: 1, mavvyroll: 1, whiplash: 1, flipinvert: 1, rollinvert: 1, uhuh: 1, knifeedge: 1 });
 // What a Roll already paid may share with a Side Loop's roll, s.
 const SIDE_LEND_S = 0.1;
 // The Side Loop (Acro; the owner's ruling of 2026-12-23): a full roll that
@@ -4426,7 +4476,7 @@ export function loopStep(g) {
   if (g.acro) {
     // The spin a hit set off (d.tumble) is no part of a trick in open air.
     if (s.tumble) g.mt.hurt = s.t;
-    mattyStep(g, s); wayStep(g, s); ejectStep(g, s); halfMattyStep(g, s); mavvyStep(g, s); sideStep(g, s); whipStep(g, s); segStep(g, s); invertStep(g, s); uhuhStep(g, s); knifeStep(g, s);
+    mattyStep(g, s); wayStep(g, s); ejectStep(g, s); ropeStep(g, s); halfMattyStep(g, s); mavvyStep(g, s); sideStep(g, s); whipStep(g, s); segStep(g, s); invertStep(g, s); uhuhStep(g, s); knifeStep(g, s);
   }
   const spd = Math.hypot(s.vx, s.vy, s.vz);
   const vd = spd > 0.85 ? (s.vx * s.fx + s.vy * s.fy + s.vz * s.fz) / spd : NaN;

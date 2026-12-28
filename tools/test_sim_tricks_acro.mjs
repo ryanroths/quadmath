@@ -560,7 +560,7 @@ test('the Bando pays outdoor points on Acro; Angle\'s Bando, and every other map
     assert.equal(tr.beginRun(runBoardKey(map, '0a0b0c0d', core === 'js' ? 85 : 65, mode, 9), { core }), true);
     return Math.round(tr._award(id, { dt: 1, obj: 1 }));
   };
-  const want = { flip: [50, 75], roll: [50, 75], yawspin: [50, 75], sideloop: [200, 225], juicyflick: [200, 225], snapback: [200, 225], rubik: [325, 450], cubik: [350, 450], orbit: [75, 100], barani: [750, 800] }, acroOnly = { flipinvert: [75, 100], rollinvert: [75, 100], knifeedge: [150, 150], uhuh: [325, 475], opentrippy: [250, 250], antimatty: [250, 275], ejectroll: [200, 225], mattytwister: [350, 375], forani: [475, 500] };
+  const want = { flip: [50, 75], roll: [50, 75], yawspin: [50, 75], sideloop: [200, 225], juicyflick: [200, 225], snapback: [200, 225], rubik: [325, 450], cubik: [350, 450], orbit: [75, 100], barani: [750, 800] }, acroOnly = { flipinvert: [75, 100], rollinvert: [75, 100], knifeedge: [150, 150], uhuh: [325, 475], opentrippy: [250, 250], antimatty: [250, 275], ejectroll: [200, 225], mattytwister: [350, 375], forani: [475, 500], jumprope: [100, 125] };
   for (const id of Object.keys(acroOnly)) {
     assert.equal(pay('bando', 'acro', 'bf', id), acroOnly[id][0], id + ' outdoors');
     assert.equal(pay('depot', 'acro', 'bf', id), acroOnly[id][1], id + ' indoors');
@@ -971,6 +971,11 @@ test('a whole roll inside a Matty\'s flip, over an object and straight back unde
 test('a front flip with half a yaw spin upside down, and out backwards under an object, is a Forani', () => {
   assert.deepEqual(reps('Forani', 5), Array(5).fill(['forani']));
   assert.ok(!reps('Forani', 1, true).flat().includes('forani'), 'it crashed as it came out');
+});
+
+test('up one side of an object and down the other, side on to it, is a Jump Rope; flat over it, upside down or nose on, it is not', () => {
+  assert.deepEqual(reps('Jump Rope', 5), Array(5).fill(['jumprope']));
+  assert.ok(!reps('Jump Rope', 3, true).flat().includes('jumprope'));
 });
 
 test('up in front of an object, a whole roll in the dive and pulled out is an Eject Roll; crashed, or with no dive, it is not', () => {
@@ -1419,7 +1424,7 @@ test('after a hit the next trick counts as soon as the quad is steady: flown on 
 
 test('Acro has no Building Dive: nothing for one, no points, not on the lists of tricks', () => {
   assert.ok(!ACRO_TRICKS.some((t) => t.id === 'dive'));
-  assert.equal(ACRO_TRICKS.length, 36);
+  assert.equal(ACRO_TRICKS.length, 37);
   assert.equal(trickPoints('dive', false, 1), 0);
   assert.equal(trickPoints('dive', false, 0), 100);
   assert.ok(!trickLineupText().includes('Dive'));
