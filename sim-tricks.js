@@ -151,7 +151,7 @@ export const EJECT = Object.freeze({ climb: 3, climbS: 2, beside: 2, nose: -0.82
 // pitch and of yaw from the top on. The owner's five (2026-12-28) yawed 79-100
 // degrees, went over at 5.3-6.0 m/s leaned 40-73 degrees and came to 30-76 the other
 // way; the bad ones yawed 11-61, or came over flat, or upside down.
-export const ROPE = Object.freeze({ yaw: 1.222, yawHi: 2.356, yawS: 2.5, sideMs: 3, fwd: 0.35, lean: 0.349, drop: 0.3, climbS: 1.5, up: 0.1, turn: 0.785, maxS: 1.6 });
+export const ROPE = Object.freeze({ yaw: 1.222, yawHi: 2.356, yawS: 2.5, sideMs: 3, fwd: 0.35, lean: 0.349, drop: 0.3, climbS: 1.5, up: 0.1, turn: 0.785, maxS: 1.6, backS: 0.08 });
 // The Half Matty on Acro (halfMattyRoll; the owner's correction of 2026-12-23,
 // from four flown that day): right side up (up), half a roll to upside down, roll (from where the
 // roll began: the end of a longer roll is not one), then half a flip forwards,
@@ -3138,7 +3138,7 @@ function makeLoop() {
     pull: 0, pushT: -1, pushDeg: 0, glideT: 0, glideN: 0, viewN: 0,
     pend: null, queue: [],
     seq: 0, lastV: null, last: null, out: [],
-    acro: 0, mt: makeMatty(), rew: null, kn: null, way: null,
+    acro: 0, mt: makeMatty(), rew: null, kn: null, way: null, shut: false,
   };
 }
 
@@ -3738,13 +3738,17 @@ function wayStep(g, s) {
   const m = g.mt, w = g.way;
   if (s.contact) m.keep = Infinity;
   if (w) {
-    if (s.contact && s.t - w.t2 < WAY.touchS) { g.way = null; return; }
-    if (s.t < w.t2 + WAY.stillS) return;
+    if (s.slam || (s.contact && s.t - w.t2 < WAY.touchS)) { g.way = null; return; }
+    if (s.contact) w.hit = 1;
+    // (Leaned over with nothing touched, the next trick has begun: two are two.)
+    const on = w.back ? ropeBack(g, s, w.back) : 0;
+    if (on < 0) g.way = null;
+    if (on || s.t < w.t2 + WAY.stillS) return;
     g.way = null;
-    if (s.uz >= MATTY.up) { wayCall(g, s, w); return; }
+    if (s.uz >= MATTY.up || !w.hit) { wayCall(g, s, w); return; }
   }
   if (s.contact) return;
-  if (m.half || g.rew) { m.keep = Infinity; return; }
+  if (m.half || g.rew || g.shut) { m.keep = Infinity; return; }
   // (The pass is looked for on every step: a bar is gone under in one row's time.)
   const along = alongNose(s);
   if (s.uz >= MATTY.up && -along >= WAY.outMs) for (const W of WAYS) {
@@ -3818,7 +3822,12 @@ function diveRoll(m) {
   while (a < z && sg * (at(a, 2) - ra) < 0.17) a++;
   while (z > a && sg * (rz - at(z, 2)) < 0.17) z--;
   let b = a;
-  for (let k = a; k >= k0 && at(a, 0) - at(k, 0) <= S.leadS && at(k, 0) >= from; k--) if (at(k, 1) < at(b, 1)) b = k;
+  // (Back past level and over again is the trick before it.)
+  for (let k = a, level = 0; k >= k0 && at(a, 0) - at(k, 0) <= S.leadS && at(k, 0) >= from; k--) {
+    if (at(k, 1) < at(b, 1)) b = k;
+    if (m.hu[k % MT_CAP] >= S.up && at(a, 1) - at(k, 1) >= S.in) level = 1;
+    else if (level && m.hu[k % MT_CAP] < S.up) break;
+  }
   const p0 = at(b, 1), inn = at(a, 1) - p0;
   while (b < a && at(b + 1, 1) < p0 + MATTY.slack) b++;
   if (inn < S.in || inn > S.inHi || m.hu[b % MT_CAP] < S.up) return null;
@@ -3919,9 +3928,20 @@ function ejectStep(g, s) {
 // How far it leans the way sg (1 its left, -1 its right), level across the nose, rad.
 function leanTo(s, sg) { return Math.atan2(sg * (s.uy * s.fx - s.ux * s.fy) / Math.max(1e-6, Math.hypot(s.fx, s.fy)), s.uz); }
 
+// The lean back of a Jump Rope (b: rd its way, rx the most roll, rt when it last grew): 0 once
+// it has stopped or turned round; 1 before; -1 when it went on round, one roll with it.
+function ropeBack(g, s, b) {
+  if (!b.rd) return 0;
+  const r = b.rd * g.mt.R;
+  if (r > b.rx + 0.035) { b.rx = r; b.rt = s.t; }
+  if (b.rx - r > 0.087 || s.t - b.rt >= ROPE.backS) { b.rd = 0; return 0; }
+  return s.uz < ROPE.up ? -1 : 1;
+}
+
 // The Jump Rope (ROPE). m.rope: the object just come over: { b, t, ta, sg its way
 // across, x, y, ux, uy where and which way, P, Y the pitch and yaw then, lean, far the furthest lean back }.
 function ropeStep(g, s) {
+  if (g.shut) return;
   const S = ROPE, m = g.mt, B = g.B, w = m.rope, D = 180 / Math.PI;
   if (s.contact || s.uz < S.up) { m.rope = null; return; }
   if (w) {
@@ -3931,7 +3951,7 @@ function ropeStep(g, s) {
     if (g.way || w.far > -S.lean || s.z > B[k + 5] - S.drop || (s.x - w.x) * w.ux + (s.y - w.y) * w.uy <= 0 || !levelTo(B, k, s.x, s.y)) return;
     m.rope = null;
     g.way = {
-      id: 'jumprope', f: { ta: w.ta }, t2: s.t, z2: s.z, tO: w.t, obj: [w.b],
+      id: 'jumprope', back: { rd: m.R > w.R ? 1 : -1, rx: -Infinity, rt: s.t }, f: { ta: w.ta }, t2: s.t, z2: s.z, tO: w.t, obj: [w.b],
       why: 'up one side of the object and down the other at ' + w.side.toFixed(1) + ' m/s sideways, leaned ' + Math.round(w.lean * D) + '° over it and ' + Math.round(-w.far * D) + '° back',
       more: { sideMs: r3l(w.side), leanDeg: Math.round(w.lean * D), backDeg: Math.round(-w.far * D), yawDeg: Math.round(w.yaw * D) },
     };
@@ -3950,7 +3970,7 @@ function ropeStep(g, s) {
     }
     if (!ok || yaw < S.yaw || yaw > S.yawHi || z(low) > B[o.b * 6 + 5] - S.drop) continue;
     const v = Math.hypot(s.vx, s.vy);
-    m.rope = { b: o.b, t: s.t, ta: t(low), sg, x: s.x, y: s.y, ux: s.vx / v, uy: s.vy / v, P: m.P, Y: m.Y, side: Math.abs(side), lean: leanTo(s, sg), far: Infinity, yaw };
+    m.rope = { b: o.b, t: s.t, ta: t(low), sg, x: s.x, y: s.y, ux: s.vx / v, uy: s.vy / v, P: m.P, R: m.R, Y: m.Y, side: Math.abs(side), lean: leanTo(s, sg), far: Infinity, yaw };
     return;
   }
 }
@@ -4472,7 +4492,7 @@ export function loopStep(g) {
   const dt = g.tPrev >= 0 ? s.t - g.tPrev : 0;
   g.tPrev = s.t;
   loopScan(g, s);
-  if (!g.acro && g.mt.hN) { mattyReset(g); g.rew = null; g.kn = null; g.way = null; }
+  if (!g.acro && (g.mt.hN || g.way)) { mattyReset(g); g.rew = null; g.kn = null; g.way = null; }
   if (g.acro) {
     // The spin a hit set off (d.tumble) is no part of a trick in open air.
     if (s.tumble) g.mt.hurt = s.t;
@@ -4583,7 +4603,7 @@ export function makeDetector() {
     // (ACRO_SCORE_VER) is behind this. createTricks sets it every step.
     acro: 1,
     dlt: makeDlt(),
-    clr: makeClr(),
+    clr: makeClr(), redo: null,
     fwd: { x: 0, y: 0, z: 0 },
     feat: makeFeat(),
     lastFeat: makeFeat(),
@@ -4754,7 +4774,7 @@ export function resetDetector(d, sample) {
   if (d.lg) loopReset(d.lg, 'reset');
   d.lastLoopSeg = 0;
   d.gapLog = [];
-  d.held = null; d.more.length = 0; d.before = []; d.lastBefore = []; d.piece = null; d.lastJoined = 0; d.paidTo = -Infinity; d.latePaid = -Infinity;
+  d.redo = null; d.held = null; d.more.length = 0; d.before = []; d.lastBefore = []; d.piece = null; d.lastJoined = 0; d.paidTo = -Infinity; d.latePaid = -Infinity;
   if (sample) {
     d.qx = sample.qx || 0; d.qy = sample.qy || 0; d.qz = sample.qz || 0; d.qw = sample.qw == null ? 1 : sample.qw;
     d.haveQ = 1;
@@ -5244,7 +5264,7 @@ function finishManeuver(d) {
   d.lastEnd = d.clock;
   // Part of this segment is a stopped flip already called: only what came after counts.
   const paid = d.acro && d.latePaid > d.clock - d.lastFeat.dur + 1e-6;
-  if (d.acro && (!id || id === 'flip' || id === 'roll' || (paid && id === 'juicyflick')) && !(mg && !mg.dir)) {
+  if (d.acro && (!id || id === 'flip' || id === 'roll' || (paid && !SPIN_IDS[id])) && !(mg && !mg.dir)) {
     const J = joined(d, Infinity);
     if (paid && !J.length) {
       const H = d.hist, W = HIST_W, n = d.histN, t0 = d.clock - H[(n - 1) * W];
@@ -5448,6 +5468,39 @@ function callBefore(d, which) {
   return id;
 }
 
+// A trick of WAY_IDS is called some time after its pass, often with the next one under way
+// in the same segment. d.redo: the steps since the pass (redoRow), and once it is paid the
+// segment starts again on them (segFrom), so that no turning before the pass is in it.
+function redoRow(d, sample, loopCall, r) {
+  const w = d.lg.way, R = d.redo;
+  if (w && (!R || R.w !== w)) { d.redo = { w, rows: [] }; return; }
+  if (!R) return;
+  if (!w && !loopCall && !d.lg.queue.length) { d.redo = null; return; }
+  R.rows.push({
+    ...r, clock: d.clock, clr: { ...d.clr }, at: [d.qx, d.qy, d.qz, d.qw, d.px, d.py, d.pz],
+    s: { ox: sample.ox, oy: sample.oy, oz: sample.oz, wy: sample.wy, sr: sample.sr, sp: sample.sp, sy: sample.sy },
+  });
+}
+function segFrom(d, R) {
+  if (!R || d.live) return;
+  const at = [d.qx, d.qy, d.qz, d.qw, d.px, d.py, d.pz], clr = d.clr, clock = d.clock;
+  const put = (a) => { [d.qx, d.qy, d.qz, d.qw, d.px, d.py, d.pz] = a; };
+  for (const r of R.rows) {
+    const s = r.s;
+    put(r.at); d.clr = r.clr; d.clock = r.clock;
+    if (!d.live) {
+      if (!r.ok || r.rate < RATE_START) continue;
+      beginFeat(d, r.alt, r.wx, r.wz, r.head, r.speed, r.thr, r.upZ, r.vx, r.vy, r.vz);
+      chainBegin(d, d.feat, r.head);
+    }
+    chainPush(d, r.dr, r.dp, r.dv, r.dy, r.dtw, r.step, r.alt, r.wx, r.wz, r.upZ, r.vx, r.vy, r.vz, r.head);
+    accumFeat(d, s, r.dr, r.dp, r.dy, r.step, r.alt, r.wx, r.wz, r.head, r.speed, r.upZ, r.thr, r.vx, r.vy, r.vz, r.dtw);
+    recPush(d, d.feat.dur, s.ox || 0, s.oy || 0, s.oz || 0, r.at[0], r.at[1], r.at[2], r.at[3], s.sr || 0, s.sp || 0, s.sy || 0, r.thr);
+    d.quiet = r.rate < RATE_END ? d.quiet + r.step : 0;
+  }
+  put(at); d.clr = clr; d.clock = clock;
+}
+
 // The loop gate's call (loopStep: a Barani, a Powerloop, a Maverick; on Acro a Matty). An
 // open segment that began before the pass back under (U2) closes here as the
 // call (its rotation was the loop's); one begun after it (a call that waited
@@ -5465,7 +5518,7 @@ function finishLoop(d) {
   // Acro: a stopped flip called late (it might have been a Rewind), or an
   // Inverted Uh-uh (its stillS), may be
   // called with the next trick under way in the same segment: that goes on.
-  if (d.live && v && (v.result === 'segflip' || v.result === 'uhuh' || WAY_IDS[v.result]) && d.clock - v.t2 > 0.1) d.latePaid = d.paidTo = Math.max(d.paidTo, v.t2);
+  if (d.live && v && (v.result === 'segflip' || v.result === 'uhuh') && d.clock - v.t2 > 0.1) d.latePaid = d.paidTo = Math.max(d.paidTo, v.t2);
   else if (d.live && (!v || d.clock - d.feat.dur < v.t2 + 1e-6)) {
     windowFeat(d);
     d.lastPhases = phaseFeat(d);
@@ -5519,6 +5572,7 @@ function finishLoop(d) {
   d.diveCd = Math.max(d.diveCd, 2.4);
   d.gapOn = 0;
   d.proxT = 0;
+  if (v && WAY_IDS[v.result]) { if (d.lastLoopSeg) segFrom(d, d.redo); d.redo = null; }
   return d.lastId;
 }
 
@@ -5738,6 +5792,7 @@ export function stepDetector(d, sample, dt) {
     I.fx = C.fx; I.fy = C.fy; I.fz = C.fz;
     I.ux = 2 * (sx * sz + sw * sy); I.uy = 2 * (sy * sz - sw * sx); I.uz = upZ;
     I.dp = dp; I.dr = dr; I.dy = dy;
+    I.slam = slam;
     I.contact = slam ? 1 : sample.contactFlags != null ? ((sample.contactFlags & 3) ? 1 : 0) : C.contact;
     I.tumble = d.tumble;
     I.camDeg = sample.camDeg != null ? sample.camDeg : 30;
@@ -5772,6 +5827,7 @@ export function stepDetector(d, sample, dt) {
     beginFeat(d, alt, wx, wz, head, speed, thr, upZ, vx, vy, vz);
     chainBegin(d, d.feat, head);
   }
+  if (d.acro) redoRow(d, sample, loopCall, { dr, dp, dy, dv, dtw, step, alt, wx, wz, head, speed, upZ, thr, vx, vy, vz, rate, ok: armed && !contact && !d.tumble && !diving });
   if (d.live || d.chainOn) chainPush(d, dr, dp, dv, dy, dtw, step, alt, wx, wz, upZ, vx, vy, vz, head);
   if (!d.live && d.chainOn) {
     d.chainGap += step;
@@ -5848,6 +5904,8 @@ export function stepDetector(d, sample, dt) {
   const pass = hit ? mayPass(d, { id: hit, dir: d.lastDir, end: d.piece ? d.piece.at : d.lastEnd }) : !!d.held && mayPass(d, d.held);
   // And a finished Roll half round an object while it can still be a Side Loop.
   const side = d.acro && (hit ? hit === 'roll' : !!d.held && d.held.id === 'roll') && (sideMay(d.lg) || mavvyMay(d.lg));
+  // What waits only for a pass is called before a trick flown after it.
+  const kept = d.acro && !!hit && !pass && !!d.held && !d.held.weak && !loopUsed && mayPass(d, d.held) && !(d.held.id === 'flip' && d.held.dir > 0 && d.lg.mt.wait > 0) && !loopHolds(d.lg) && !cradleHolds(d.cg);
   const holding = weakWaits(d) || cradleHolds(d.cg) || loopHolds(d.lg) || pass || side;
   const from = d.piece ? d.piece.from : d.clock - Math.max(d.lastFeat.dur, d.lastMerge ? d.lastMerge.t : 0);
   // Acro: a Roll or a Yaw Spin begun after a Powerloop's pass back under is no
@@ -5867,8 +5925,8 @@ export function stepDetector(d, sample, dt) {
   const mayMatty = !!hit && pass;
   // A weak Immelmann that waited is called before what came after it.
   const weakFirst = !!hit && !!d.held && !!d.held.weak;
-  if (hit && hit !== 'cradle' && !loopUsed && (((!d.held || next || mayMatty) && holding) || weakFirst) && !free) {
-    const prior = weakFirst || (mayMatty && !next) ? d.held : null;
+  if (hit && hit !== 'cradle' && !loopUsed && (((!d.held || next || mayMatty) && holding) || (kept && from >= d.held.end - SETTLE_S) || weakFirst) && !free) {
+    const prior = weakFirst || ((mayMatty || kept) && !next) ? d.held : null;
     const held = {
       id: hit, why: d.lastWhy, dir: d.lastDir, loops: d.lastLoops, pole: d.lastPole, obj: d.lastObj, gapBack: d.lastGapBack,
       sloppy: d.lastSloppy, bump: d.lastBump, merge: d.lastMerge, cont: d.lastCont, spin: d.lastSpin, at: d.piece ? d.piece.at : d.clock,
@@ -6162,8 +6220,8 @@ export function createTricks(opts) {
   const run = { state: 'idle', t: 0, score: 0, key: '', end: '', result: null, cut: -1 };
   // Tests only (_pend): a call waiting, as pendingCalls would see one.
   let testPend = false;
-  // A Half Matty whose push is not over yet waits too, and an Inverted Uh-uh (stillS).
-  function waiting() { return testPend || pendingCalls(det) || !!det.lg.mt.half || !!det.lg.mt.uh; }
+  // A Half Matty whose push is not over yet waits too, an Inverted Uh-uh (stillS), and a pass (WAY.stillS).
+  function waiting() { return testPend || pendingCalls(det) || !!det.lg.mt.half || !!det.lg.mt.uh || !!det.lg.way; }
   // The page that runs them (o.runs) shows the run on the HUD's score line in
   // place of the session's: the clock and its score, then LAND TO GO AGAIN,
   // then between runs the board's best and the next medal (runInfo, from the
@@ -6734,6 +6792,7 @@ export function createTricks(opts) {
       if (active && sample) {
         det.acro = angleRules() ? 0 : 1;
         if (det.armedPrev && !sample.armed) payWaiting();
+        det.lg.shut = run.state === 'running' && run.cut >= 0;   // a pass after time takes no trick flown before it
         const ev = stepDetector(det, sample, dt);
         lastEv = ev;
         if (angleRun()) aline.step({ t: simT, dt: dt > 0 && dt < 0.12 ? dt : ANGLE_DT_FALLBACK, sample, det, ev, indoor, running: angleBoard(), mapId });

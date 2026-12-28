@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import {
-  makeDetector, resetDetector, stepDetector, createTricks, TRICK_BY_ID, SLOW_FLIP, MATTY, makeLoopGate, loopStep, loopReset, runBoardKey, slowFlip, HIST_W,
+  makeDetector, resetDetector, stepDetector, createTricks, TRICK_BY_ID, SLOW_FLIP, MATTY, makeLoopGate, loopStep, loopReset, RUN_S, runBoardKey, slowFlip, HIST_W,
   LOCKOUT_S, LOCKOUT_ACRO_S, HOLD_ACRO_S, takeWaiting, mergeFeat, treesOf, simBoxes, ACRO_TRICKS, TRICK_LIST, trickPoints, trickLineupText,
 } from '../sim-tricks.js';
 import { COLS, sampleAt, unpackF32 } from '../sim-trick-log.js';
@@ -1013,6 +1013,46 @@ test('a Jump Rope goes either way over, turned side on and leaned towards the ob
   };
   assert.deepEqual([rope(-50, 90), rope(50, -90)], [true, true]);
   assert.deepEqual([rope(50, 90), rope(-10, 90), rope(-50, 40)], [false, false, false], 'leaned away, hardly leaned, hardly turned');
+});
+
+// A new trick is called 0.2 s after its pass, with the next one often under way.
+test('turning paid as a Matty Twister is paid once, and the trick after it keeps its name', () => {
+  const o = { z: 4.6, cols: [slab(1, -3, 3.6, 1.6, 3, 3.8)] };
+  const twist = (...after) => scripted([[0.5, 0, 0, 0, 2.6, 0], [115 / 600, 0, 600, 0, 0.8, 0], [0.6, 600, 0, 0, 0.4, -3], [215 / 600, 0, 600, 0, 0, -1.5], ...after, [1, 0, 0, 0, -3, 0]], o);
+  const out = [0.15, 0, 0, 0, -3.5, 0];
+  assert.deepEqual(twist(out, [0.35, 40, 0, 0, -3.5, 0]), ['mattytwister'], 'a wobble after it');
+  assert.deepEqual(twist(out, [0.6, 600, 0, 0, -3, 0]), ['mattytwister', 'roll']);
+  assert.deepEqual(twist(out, [0.6, 0, 600, 0, -3, 0]), ['mattytwister', 'front']);
+  assert.deepEqual(twist(out, [0.36, 0, 500, 0, -3, 0], [0.3, 600, 0, 0, -3, 0]), ['mattytwister', 'juicyflick']);
+});
+
+test('a trick begun as the quad comes out of a Forani does not take it, and one that came to nothing is called before what follows', () => {
+  const o = { z: 5.8, cols: [slab(5.2, -3, 4.6, 5.5, 3, 4.8)] }, f = [[0.5, 0, 0, 0, 2.6, 0], [0.3, 0, 600, 0, 2.6, 0], [0.333, 0, 0, 600, 2.6, -2], [0.3, 0, 600, 0, 2.6, -3]];
+  assert.deepEqual(scripted([...f, [0.5, 0, 0, 0, 3.5, 0], [0.6, 600, 0, 0, 3.5, 0], [0.8, 0, 0, 0, 3.5, 0]], o), ['forani', 'roll']);
+  assert.deepEqual(scripted([...f, [0.3, 0, 0, 0, -1, 0], [0.6, 0, -600, 0, -1, 0], [0.8, 0, 0, 0, -1, 0]], o), ['front', 'back']);
+});
+
+test('a pass just before time is paid though its call comes after it; a flip flown before time is not lost to a pass after it', () => {
+  const at = (name, sec) => {
+    const S = samples(name), tr = createTricks({ document: null, storage: null, muted: () => true, now: () => 1, runs: true });
+    tr.setActive(true, 'depot'); tr.setAcroFlight(true);
+    resetDetector(tr.detector(), S[0].s);
+    tr.beginRun(runBoardKey('depot', '0a0b0c0d', 65, 'acro', 9), { core: 'bf' });
+    tr.step(S[0].s, S[0].dt);
+    for (let left = RUN_S - sec; left > 1e-9; left -= 0.5) tr.step(null, Math.min(0.5, left));
+    for (const { s, dt } of S.slice(1)) tr.step(s, dt);
+    return tr.runResult().score;
+  };
+  assert.deepEqual([at('Jump Rope 1', 4.3), at('Eject Roll 1', 4.16), at('Matty Twister 1', 4.3)], [125, 225, 375]);
+  assert.equal(at('Anti Matty 1', 4), 75, 'its Back Flip');
+});
+
+test('a roll that goes on round after the way over the bar is a Roll, not a Jump Rope and a Roll', () => {
+  const cols = [slab(2, -3, 3.6, 2.3, 3, 3.8)];
+  const way = [[0.3, 0, 0, 0, 2, 0], [0.225, 0, 0, 400, 1, 0], [50 / 300, 300, 0, 0, 1.5, 2], [0.3, 0, 0, 0, 4, 3]];
+  const over = (deg) => scripted([...way, [deg / 300, -300, 0, 0, 4, -3], [0.6, 0, 0, 0, 3, -2]], { cols });
+  assert.deepEqual(over(100), ['jumprope']);
+  assert.deepEqual(over(410), ['roll']);
 });
 
 test('a flip flown straight into a Side Loop is paid too, before it', () => {
