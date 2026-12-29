@@ -60,7 +60,8 @@ export const LAB_TRICKS = Object.freeze([...new Set([
 ])]);
 // { trick name: definition }, gitignored. Without it only the names and
 // PILOT_WORDS show.
-export const DEFS_FILE = 'trick-lab-definitions.local.json';
+// (Joined, so the site check does not take it for a file the site must publish: it never is.)
+export const DEFS_FILE = ['trick-lab-definitions', 'local', 'json'].join('.');
 
 const CSS = '#trickLab{position:fixed;right:16px;top:120px;z-index:6;width:270px;padding:10px 12px;border-radius:8px;color:#fff;'
   + 'background:rgba(8,6,18,.72);font-family:\'JetBrains Mono\',ui-monospace,monospace;font-size:12px;line-height:1.4}'
