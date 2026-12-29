@@ -987,6 +987,18 @@ test('a back flip over an object, then out backwards under it, is an Anti Matty 
   assert.deepEqual(fly(samples('back-over-roof'), { acro: 0 }).ids, ['powerloop'], 'Angle as before');
 });
 
+test('a back flip round an object pays once, by its way out: nose first a Powerloop, backwards an Anti Matty', () => {
+  // Under a bar, up behind it, a back flip as it falls back under it hardly moving forwards, and out at v.
+  const loop = (lean, q) => [[0.35, 0, 0, 0, -6.4, 4.7], [0.3, 0, 0, 0, 3.7, 0.1], [0.69, 0, -(360 + lean) / 0.69, 0, q, -3.3]];
+  const flown = (list, v) => scripted([[0.7, 0, 0, 0, 3.3, 0], ...list, [0.8, 0, 0, 0, v, 0]], { z: 2.9, cols: [slab(1, -3, 3.6, 2.4, 3, 3.8)] }).filter((id) => id !== 'prox');
+  for (const lean of [21, 40, 55]) {
+    assert.deepEqual(flown(loop(lean, 0.69), -4.4), ['antimatty'], lean + ' past level, out backwards');
+    assert.deepEqual(flown(loop(lean, 0.69), 4.4), ['powerloop'], lean + ' past level, out nose first');
+  }
+  // A Powerloop flown before it is another loop, and stays.
+  assert.deepEqual(flown([...loop(-40, 1.6), [0.1, 0, -400, 0, 0, 0], [0.8, 0, 0, 0, 0.75, 0.125], ...loop(21, 0.69)], -4.4), ['powerloop', 'antimatty']);
+});
+
 test('a whole roll inside a Matty\'s flip, over an object and straight back under it, is a Matty Twister', () => {
   assert.deepEqual(reps('Matty Twister', 5), Array(5).fill(['mattytwister']));
   assert.ok(!reps('Matty Twister', 3, true).flat().includes('mattytwister'), 'crashed at the pass, out sideways, or touched the floor there');

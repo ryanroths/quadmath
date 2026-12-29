@@ -3408,6 +3408,17 @@ function loopFlush(g, s) {
   g.queue.push({ v, due: s.t });
 }
 
+// A Powerloop comes round and leaves nose first. One still waiting for its next loop
+// that then went back under the object backwards (over it last at tO) was no Powerloop:
+// its back flip is the Anti Matty's, and pays once. The loops before it stay.
+function loopBackOut(g, tO) {
+  const p = g.pend;
+  if (!p || p.tU2 <= tO) return;
+  if (p.loops > 1) { p.loops--; return; }
+  p.v.result = null; p.v.why = 'back under it backwards: an Anti Matty';
+  g.pend = null;
+}
+
 // U2: the loop's verdict.
 function loopJudge(g, s, vd) {
   const L = LOOP, D = 180 / Math.PI;
@@ -3814,6 +3825,7 @@ const LONG_WAYS = Object.freeze({ powermatty: 1, doubledutch: 1 });
 function wayCall(g, s, w) {
   const m = g.mt, B = g.B, f = w.f;
   if (m.base > f.ta + SETTLE_S) { if (w.sl && m.base <= w.sl.tFrom + SETTLE_S) sidePay(g, s, w.sl); return; }
+  if (w.id === 'antimatty') loopBackOut(g, w.tO);
   if (g.pend) loopFlush(g, s);
   loopVerdict(g, w.id, w.why, s, {
     tFrom: r3l(f.ta), tRun: r3l(f.ta), t1: r3l(f.ta), tO: w.tO >= 0 ? r3l(w.tO) : null, t2: r3l(w.t2), z2: r3l(w.z2), obj: w.obj,
