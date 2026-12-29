@@ -5556,7 +5556,7 @@ function finishManeuver(d) {
   // of the next one (a flip stopped on its way round).
   if (id || goes === 1) d.chainOn = paidRow >= 0 && chainCut(d, paidRow) ? 1 : 0;
   // (Not behind a trick already held: it is called at once.)
-  const waits = id === 'immelmann' && d.lastSloppy && d.lastMerge && !d.lastBump && !d.held;
+  const waits = d.acro && id === 'immelmann' && d.lastSloppy && d.lastMerge && !d.lastBump && !d.held;
   if (waits) d.chainOn = 1;
   if (d.chainOn || !id) d.chainGap = 0;
   if (waits) {

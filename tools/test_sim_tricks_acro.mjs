@@ -1763,3 +1763,29 @@ test('one spin, one pay, whatever it is called: a better name pays only what it 
   assert.deepEqual(run([spot, [0.6, 0, 0, 0], fast], null)[0], ['yawspin', 'opentrippy']);
   assert.ok(run([spot, [0.6, 0, 0, 0], fast], null)[1] > 250);
 });
+
+test('an Immelmann whose roll hesitates: called at once on Angle, as before (the wait for the whole roll is Acro\'s)', () => {
+  const PI = Math.PI;
+  const d = makeDetector(), out = [];
+  d.acro = 0;
+  let q = [0, 0, 0, 1], wy = 10, t = 0;
+  // Half a loop back, 0.5 s still, 60 deg of roll, 0.15 s still, the other 120, still.
+  for (const [s, x, y] of [[0.5, 0, 0], [0.6, 0, -PI / 0.6], [0.5, 0, 0], [0.15, 400 * PI / 180, 0], [0.15, 0, 0], [0.3, 400 * PI / 180, 0], [2, 0, 0]]) {
+    for (let n = Math.round(s / 0.004); n > 0; n--) {
+      t += 0.004;
+      const [a, b, c, w] = q, h = 0.002;
+      q = [a + h * (w * x - c * y), b + h * (w * y + c * x), c + h * (a * y - b * x), w - h * (a * x + b * y)];
+      const l = Math.hypot(...q);
+      q = q.map((v) => v / l);
+      const vz = y ? 5 : 0;
+      wy += vz * 3.5 * 0.004;
+      const id = stepDetector(d, {
+        qx: q[0], qy: q[1], qz: q[2], qw: q[3], ox: x, oy: y, oz: 0, wx: 0, wy, wz: -2.5 * t, vx: 3, vy: 0, vz, ws: 3.5,
+        clearance: 5, throttle: 0.4, armed: true, contactFlags: 0, colliders: null, gaps: null,
+      }, 0.004);
+      if (id) out.push([id, t]);
+    }
+  }
+  assert.deepEqual(out.map((c) => c[0]), ['immelmann']);
+  assert.ok(out[0][1] < 2.2 + 0.25, String(out[0][1])); // the roll ends at 2.2 s
+});
