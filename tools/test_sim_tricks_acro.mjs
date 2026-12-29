@@ -997,6 +997,9 @@ test('a back flip round an object pays once, by its way out: nose first a Powerl
   }
   // A touch just after the pass, as the Anti Matty waits for its call: still one pay.
   for (const at of [2.05, 2.1, 2.15, 2.2, 2.24, 2.3]) assert.equal(flown(loop(40, 0.69), -4.4, at).length, 1, 'touched at ' + at);
+  // Over a lower shelf as it passes under the bar: the same back flip, one pay.
+  assert.deepEqual(scripted([[0.5, 0, 0, 0, 3.2, 0], [0.264, 0, 0, 0, 9.71, 0.934], [0.372, 0, -154.5, 0, 0.029, 4.654], [0.372, 0, -296.9, 0, -9.555, 0.884], [0.372, 0, -157.4, 0, 0.239, -5.202], [0.372, 0, -434.5, 0, 3.707, -4.347], [0.5, 0, 0, 0, -4.302, 0.26]],
+    { x: -0.237, z: 2.837, cols: [slab(1, -3, 3.6, 3.002, 3, 3.8), slab(-0.258, -3, 2.056, 1.144, 3, 2.206)] }).filter((id) => id !== 'prox'), ['antimatty']);
   // A Powerloop flown before it is another loop, and stays.
   assert.deepEqual(flown([...loop(-40, 1.6), [0.1, 0, -400, 0, 0, 0], [0.8, 0, 0, 0, 0.75, 0.125], ...loop(21, 0.69)], -4.4), ['powerloop', 'antimatty']);
 });
