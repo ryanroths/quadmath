@@ -145,7 +145,8 @@ export const TWIST = Object.freeze({ nose: -0.42, lo: 4.014, hi: 7.33, side: 1.0
 // degrees, had turned 297-324 at the pass, and took 0.4-0.9 s to it. In runs he
 // yaws further and starts with the nose lower (2026-12-29: 267 degrees, from 49 of
 // tilt, and 261 in a try before one of the five): up to 290, from 53. A Ham Spin is
-// called from about 300: check yawHi again when there are reps of it. A flip
+// called from 300 about the vertical, less than that on the yaw axis when flown
+// leaning (263 at least, scripted): check yawHi again when there are reps of it. A flip
 // done, then a slow drift back under something (2.3 s), is a Front Flip.
 export const FORANI = Object.freeze({ up: 0.6, in: 0.698, invS: 2, deep: -0.8, yaw: 2.618, yawHi: 5.061, slack: 0.349, lo: 4.014, hi: 7.33, side: 1.047, leadS: 1, lateS: 1.5 });
 // The Eject Roll on Acro (ejectStep): up climb or more in front of an object
