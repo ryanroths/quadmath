@@ -108,8 +108,9 @@ export const WAY = Object.freeze({ outMs: 1.5, stillS: 0.2, touchS: 0.05 });
 // back past level since it was upside down, at least and at most. maxS: from
 // last over it to back under. The owner's five (2026-12-28) leaned back 29-43
 // degrees at the most and 22-35 at the pass, 1.4-2.2 s after; the three of
-// 2026-12-23 at the Depot 35-45 and 33-38, 1.9-3.1 s after.
-export const ANTI = Object.freeze({ over: 0.262, overHi: 0.873, maxS: 3.5 });
+// 2026-12-23 at the Depot 35-45 and 33-38, 1.9-3.1 s after. In runs they lean
+// further than in reps: 35, 52 and 59 (Playground, 2026-12-29).
+export const ANTI = Object.freeze({ over: 0.262, overHi: 1.134, maxS: 3.5 });
 // The Power Matty (powerShape): a Matty with one more whole front flip in it: over
 // the object as the first begins (MATTY's lead, late and side), lo to hi forwards in all, then
 // back under it. A rest between the two flips, right side up and turning under rate
@@ -130,8 +131,11 @@ export const DIVE_ROLL = Object.freeze({ nose: -0.5, in: 0.785, inHi: 2.793, lo:
 // speed back under is backwards, at least (its cosine): one that comes round crooked
 // leaves sideways. A roll flown level before the flip is a Roll, then a Matty.
 // The owner's five (2026-12-28) had pitched 60-116 degrees when the roll began, and left
-// at 0.98 or more; four bad ones that came round to an object at 0.66-0.77.
-export const TWIST = Object.freeze({ lo: 4.014, hi: 7.33, side: 1.047, straight: 0.87, maxS: 3 });
+// at 0.98 or more; four bad ones that came round to an object at 0.66-0.77. nose:
+// in runs he rolls with it higher (28 degrees down, twice, 2026-12-29): so high is
+// one too, but asked only where DIVE_ROLL's own finds none. (Asked first, it takes a
+// bank on the way up for the roll's start, and loses one of the five.)
+export const TWIST = Object.freeze({ nose: -0.42, lo: 4.014, hi: 7.33, side: 1.047, straight: 0.87, maxS: 3 });
 // The Forani (foraniShape): a front flip with half a yaw spin in it while upside
 // down, and out backwards under a freestanding object (mattyExit, free: the owner's five never flew over
 // it first, and went on the way they came). From right side up (up), in or more forwards to
@@ -194,9 +198,12 @@ export const HALF_MATTY_540 = Object.freeze({
 // is a loop. maxS: pass to pass; reach: the underside above the quad at a pass;
 // up: up-Z at a pass; yaw: from end to end since the pass, at most (more is a
 // lap round it); nose: the cosine of nose to path at a pass;
-// away: a Roll waits to be one no farther off than this. The owner's five (2026-12-23) rolled 353-421 degrees and
-// took 2.4-3.3 s; a bad one that dropped short and flew level back, 3.9 s.
-export const MAVVY = Object.freeze({ roll: 5.76, rollHi: 9.42, pitch: 2.62, yaw: 1.047, nose: 0.7, away: 4, maxS: 3.6, reach: 6, up: 0.342 });
+// away: a Roll waits to be one no farther off than this; past: how far it gets
+// clear of the object, level, between over it and under it again, at least. The
+// owner's five (2026-12-23) rolled 353-421 degrees, took 2.4-3.3 s and got 1.1 m or
+// more past; a bad one that dropped short and flew level back took 3.9 s. An Eject
+// Roll (Playground, 2026-12-29) drifted over the bar and fell back under it 0.1 m past.
+export const MAVVY = Object.freeze({ roll: 5.76, rollHi: 9.42, pitch: 2.62, yaw: 1.047, nose: 0.7, away: 4, past: 0.5, maxS: 3.6, reach: 6, up: 0.342 });
 // The Whiplash on Acro (whipStep): flown at an object nose first (inMs), whipped
 // round it, and out backwards (outMs) right side up (up) with the nose back on
 // it. All inside winS: past it within near, level with it, sweep of its bearing
@@ -3865,18 +3872,18 @@ function powerShape(g, s, o, from) {
   return f;
 }
 
-// The last whole roll flown nose down (DIVE_ROLL), or null: ta the pitch's start,
+// The last whole roll flown nose down (DIVE_ROLL; down: the nose's height at most), or null: ta the pitch's start,
 // p0 its pitch there, in how far it had pitched when the roll began, roll, tz the roll's end,
 // pz and rz the pitch and roll there, nose its highest in the roll, a and z the roll's rows.
-function diveRoll(m) {
+function diveRoll(m, down = DIVE_ROLL.nose) {
   const S = DIVE_ROLL, H = m.h, n = m.hN - 1, k0 = Math.max(0, m.hN - MT_CAP), at = (k, c) => H[(k % MT_CAP) * 4 + c], nose = (k) => m.hf[k % MT_CAP];
   const now = at(n, 0), from = Math.max(m.base, m.hurt);
   let e = n;
-  while (e > k0 && nose(e) > S.nose && now - at(e, 0) <= S.lateS) e--;
-  if (nose(e) > S.nose || at(e, 0) < from) return null;
+  while (e > k0 && nose(e) > down && now - at(e, 0) <= S.lateS) e--;
+  if (nose(e) > down || at(e, 0) < from) return null;
   // The most roll one way while it was down: rows a to z, sg its way.
   let a = e, z = e, best = 0, sg = 1, lo = e, hi = e;
-  for (let k = e; k >= k0 && nose(k) <= S.nose && at(k, 0) >= from && at(e, 0) - at(k, 0) <= S.maxS; k--) {
+  for (let k = e; k >= k0 && nose(k) <= down && at(k, 0) >= from && at(e, 0) - at(k, 0) <= S.maxS; k--) {
     const r = at(k, 2);
     if (r < at(lo, 2)) lo = k;
     if (r > at(hi, 2)) hi = k;
@@ -3907,9 +3914,12 @@ function diveRoll(m) {
 
 // The Matty Twister over o (TWIST), as far as it has turned, or null; part: any part of the flip.
 function twistShape(g, s, o, part) {
+  return twistAt(g, s, o, part, DIVE_ROLL.nose) || twistAt(g, s, o, part, TWIST.nose);
+}
+function twistAt(g, s, o, part, down) {
   const S = TWIST, m = g.mt, D = 180 / Math.PI;
   if (s.t - o.to > S.maxS) return null;
-  const f = diveRoll(m);
+  const f = diveRoll(m, down);
   if (!f) return null;
   const turn = m.P - f.p0, y = (k) => m.h[(k % MT_CAP) * 4 + 3];
   if (turn > S.hi || (part ? m.P < f.pz - DIVE_ROLL.held : turn < S.lo || f.roll < DIVE_ROLL.lo)) return null;
@@ -4200,7 +4210,8 @@ function mavvyMay(g) {
 
 // The Mavvy Roll (MAVVY). m.mav: each box flown under nose first, as it was last
 // under it: the velocity then, the roll since (hi, lo), and over: when it was
-// first back over it the other way.
+// first back over it the other way, past: how far it has got clear of the object
+// since, level, from the nearest of its boxes.
 function mavvyStep(g, s) {
   const S = MAVVY, B = g.B, m = g.mt, u = m.mav;
   if (s.contact) { u.length = 0; return; }
@@ -4210,13 +4221,20 @@ function mavvyStep(g, s) {
     if (m.Y < e.y0) e.y0 = m.Y; if (m.Y > e.y1) e.y1 = m.Y;
     if (s.t - e.t > S.maxS || m.base > e.t) { u.splice(j, 1); continue; }
     if (e.over < 0 && s.vx * e.vx + s.vy * e.vy < 0) for (let k = 0; k < g.dnN; k++) if (sameObj(g, e.b, g.dn[k])) { e.over = s.t; break; }
+    if (e.over >= 0 && e.past < S.past) {
+      let d = Infinity;
+      for (let k = 0; k < g.nA && d > e.past; k++) if (sameObj(g, e.b, k)) d = Math.min(d, levelTo(B, k * 6, s.x, s.y));
+      if (d < Infinity) e.past = Math.max(e.past, d);
+    }
   }
   if (s.uz < S.up || !(s.vx * s.fx + s.vy * s.fy > S.nose * Math.hypot(s.vx, s.vy) * Math.hypot(s.fx, s.fy))) return;
   for (let i = 0; i < g.nA; i++) {
     if (!underBox(B, i, s, S.reach)) continue;
     const e = u.find((x) => x.over >= 0 && s.vx * x.vx + s.vy * x.vy > 0 && sameObj(g, x.b, i)
       && Math.max(x.hi, -x.lo) >= S.roll && mavvyFits(m, x));
-    if (e) {
+    // Dropped back under it with hardly a way past it: a pass under, no more.
+    if (e && e.past < S.past) u.splice(u.indexOf(e), 1);
+    else if (e) {
       const D = 180 / Math.PI, roll = Math.max(e.hi, -e.lo);
       // The gate may have called this same loop a Maverick a moment ago.
       g.queue = g.queue.filter((q) => !(q.v.result === 'maverick' && q.v.t1 >= e.t - 0.5 && q.v.t2 > e.over));
@@ -4233,7 +4251,7 @@ function mavvyStep(g, s) {
     let o = u.find((x) => x.b === i);
     if (o && o.over >= 0 && s.t - o.over < S.maxS && Math.max(o.hi, -o.lo) >= S.roll) continue;
     if (!o) { if (u.length >= LOOP.maxBoxes) continue; u.push(o = { b: i }); }
-    Object.assign(o, { t: s.t, R: m.R, P: m.P, vx: s.vx, vy: s.vy, hi: 0, lo: 0, over: -1, y0: m.Y, y1: m.Y, kept: 0 });
+    Object.assign(o, { t: s.t, R: m.R, P: m.P, vx: s.vx, vy: s.vy, hi: 0, lo: 0, over: -1, past: 0, y0: m.Y, y1: m.Y, kept: 0 });
   }
 }
 

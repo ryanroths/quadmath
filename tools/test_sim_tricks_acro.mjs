@@ -13,8 +13,8 @@ import {
 import { COLS, sampleAt, unpackF32 } from '../sim-trick-log.js';
 
 const DEG = Math.PI / 180, WS = 3.5;
-// The morning's two flights, the three flown on the first build, those of the second, and the reps of 2026-12-28.
-const CLIPS = ['acro-20261223', 'acro-20261223b', 'acro-20261223c', 'acro-20261223d', 'acro-20261223e', 'acro-20261223f', 'acro-20261228', 'acro-20261228b', 'acro-20261228c'].flatMap((f) => JSON.parse(gunzipSync(readFileSync(new URL('./fixtures/' + f + '.clips.json.gz', import.meta.url))).toString()).clips);
+// The morning's two flights, the three flown on the first build, those of the second, the reps of 2026-12-28, and four whole runs of 2026-12-29.
+const CLIPS = ['acro-20261223', 'acro-20261223b', 'acro-20261223c', 'acro-20261223d', 'acro-20261223e', 'acro-20261223f', 'acro-20261228', 'acro-20261228b', 'acro-20261228c', 'acro-20261229'].flatMap((f) => JSON.parse(gunzipSync(readFileSync(new URL('./fixtures/' + f + '.clips.json.gz', import.meta.url))).toString()).clips);
 
 // A clip's samples, on its boxes: [{ s, dt, t }], t the run's seconds.
 function samples(name) {
@@ -786,6 +786,10 @@ const ANGLE_BEFORE = [
   ['Double Dutch 6 (bad)', 'roll 7.8', 0],
   ['Double Dutch 4', 'sideloop 8.5', 0],
   ['Double Dutch 5', 'roll 8.6', 0],
+  ['run 0827', 'roll 5.5, flip 10.2, roll 14.4, disarm 17.0, disarm 18.2, land 18.4, flip 28.6, flip 34.4, flip 40.6, splits 44.7, flip 50.4, flip 59.5', 0],
+  ['run 0841', 'flip 7.8, disarm 13.1, disarm 14.2, land 14.4, flip 32.5, matty 35.6, flip 39.8, flip 51.1', 0],
+  ['run 0842', 'flip 8.1, sideloop 18.5, matty 32.7, flip 34.2, splits 37.8, flip 43.0, sideloop 50.3, splits 57.9', 50],
+  ['run 0843', 'rubik 6.0, rubik 12.4, rubik 18.4, splits 21.5, roll 27.3, flip 33.1, disarm 47.0, land 47.6, disarm 55.8, disarm 56.6, land 56.9', 185],
   ['turns 0', 'yawspin 5.7, roll 6.8, roll 8.5, yawspin 14.5', 75],
   ['turns 1', 'roll 1.3, flip 2.4, ham 8.9, ham 11.7', 0],
   ['turns 2', 'flip 2.5, roll 3.8', 0],
@@ -1013,11 +1017,35 @@ test('up in front of an object, a whole roll in the dive and pulled out is an Ej
   assert.ok(!reps('Eject Roll', 2, true).flat().includes('ejectroll'), 'hit the frame on the way down; hit the floor in the pull-out');
 });
 
+// Four whole runs on the Playground, 2026-12-29: every call of each, at its second.
+test('flown in runs and not as reps, the tricks keep their names: four whole runs', () => {
+  const run = (n) => {
+    const { d, calls } = fly(samples('run ' + n)), all = calls.map((c) => c.t.toFixed(1) + ' ' + c.id);
+    // What still waits as the time runs out is paid then.
+    for (let id = takeWaiting(d); id; id = takeWaiting(d)) all.push('end ' + (id === 'flip' ? (d.lastDir > 0 ? 'front flip' : 'back flip') : id));
+    return all;
+  };
+  // 5.4: drifted over the bar and fell back under it 0.1 m past: no Mavvy Roll. 34.8: leaned 52 degrees past level.
+  assert.deepEqual(run('0827'), ['5.4 ejectroll', '10.2 back flip', '14.4 ejectroll', '15.9 splits', '28.7 back flip', '34.8 antimatty', '40.6 back flip', '44.7 splits', '50.4 back flip', 'end back flip']);
+  assert.deepEqual(run('0841'), ['8.8 antimatty', '24.1 ejectroll', '31.3 powermatty', '39.8 front flip', '50.6 back flip', '51.1 front flip', 'end powerloop']);
+  // 8.9: leaned 59 degrees past level.
+  assert.deepEqual(run('0842'), ['8.9 antimatty', '17.1 sideloop', '20.7 roll', '29.8 matty', '34.7 powermatty', '37.8 splits', '43.0 front flip', '47.8 sideloop', '53.2 matty', '57.6 flipinvert']);
+  // 11.4 and 18.4: rolled with the nose 28 degrees down.
+  assert.deepEqual(run('0843'), ['11.4 mattytwister', '18.4 mattytwister', '21.6 splits', '27.3 ejectroll', '33.1 front flip', '40.2 flipinvert', '53.3 orbit']);
+});
+
+test('a Mavvy Roll gets 0.5 m clear of the object, all of it, before it is back under it', () => {
+  // Under a bar 1 m deep, up behind it, a roll back over it, down past m short of it, and forward under it.
+  const flown = (past, cols) => scripted([[0.3, 0, 0, 0, 4.7, 0], [0.5, 0, 0, 0, 4.2, 0], [0.35, 0, -157, 0, 0.8, 4], [0.3, 0, 183, 0, -1.8, 2.7], [0.35, 600, 0, 0, -3.7, 0.5], [0.25, 600, 0, 0, -(0.455 + past) * 0.6 / 0.25, -3], [0.2, 0, 0, 0, -(0.455 + past) * 0.4 / 0.2, -3], [0.4, 0, 0, 0, 0, -2.5], [0.6, 0, 0, 0, 4, 0]], { z: 3, cols });
+  const bar = [slab(1.5, -3, 3.6, 2.5, 3, 3.8)], planks = [0, 1, 2, 3, 4].map((i) => slab(1.5 + i / 5, -3, 3.6, 1.7 + i / 5, 3, 3.8));
+  for (const cols of [bar, planks]) assert.deepEqual([0.1, 0.4, 0.6, 1.2].map((p) => flown(p, cols).join()), ['sideloop', 'sideloop', 'mavvyroll', 'mavvyroll']);
+});
+
 // Scripted ones round the edges of each: what it is not, and what it is called then.
-test('an Anti Matty leans 15 to 50 degrees past level and leaves backwards; a level roll before a Matty is a Roll and a Matty, one inside its flip a Matty Twister', () => {
+test('an Anti Matty leans 15 to 65 degrees past level and leaves backwards; a level roll before a Matty is a Roll and a Matty, one inside its flip a Matty Twister', () => {
   const o = { z: 4.6, cols: [slab(1, -3, 3.6, 1.6, 3, 3.8)] }, up = [0.5, 0, 0, 0, 2.6, 0];
   const anti = (past, out = -3.5) => scripted([up, [(360 + past) / 600, 0, -600, 0, 0.8, -3], [0.6, 0, 0, 0, out, 0], [0.5, 0, 0, 0, out, 0]], o);
-  assert.deepEqual([5, 20, 45, 70].map((p) => anti(p).join()), ['back', 'antimatty', 'antimatty', 'back']);
+  assert.deepEqual([5, 20, 45, 58, 70].map((p) => anti(p).join()), ['back', 'antimatty', 'antimatty', 'antimatty', 'back']);
   assert.deepEqual(anti(30, 3), ['back'], 'out nose first');
   const matty = [[0.6, 0, 600, 0, 0.8, -3], [0.6, 0, 0, 0, -3.5, 0]];
   for (const rest of [0, 0.1, 0.3]) assert.deepEqual(scripted([[0.6, 600, 0, 0, 1.6, 0], [rest, 0, 0, 0, 1.6, 0], [0.25, 0, 0, 0, 1.6, 0], ...matty], o), ['roll', 'matty'], rest + ' s apart');
