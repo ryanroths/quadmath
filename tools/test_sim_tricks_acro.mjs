@@ -13,8 +13,8 @@ import {
 import { COLS, sampleAt, unpackF32 } from '../sim-trick-log.js';
 
 const DEG = Math.PI / 180, WS = 3.5;
-// The morning's two flights, the three flown on the first build, those of the second, the reps of 2026-12-28, four whole runs of 2026-12-29, and an earlier try of one of the reps.
-const CLIPS = ['acro-20261223', 'acro-20261223b', 'acro-20261223c', 'acro-20261223d', 'acro-20261223e', 'acro-20261223f', 'acro-20261228', 'acro-20261228b', 'acro-20261228c', 'acro-20261229', 'acro-20261229b'].flatMap((f) => JSON.parse(gunzipSync(readFileSync(new URL('./fixtures/' + f + '.clips.json.gz', import.meta.url))).toString()).clips);
+// The morning's two flights, the three flown on the first build, those of the second, the reps of 2026-12-28, four whole runs of 2026-12-29, an earlier try of one of the reps, and that afternoon's reps and two runs.
+const CLIPS = ['acro-20261223', 'acro-20261223b', 'acro-20261223c', 'acro-20261223d', 'acro-20261223e', 'acro-20261223f', 'acro-20261228', 'acro-20261228b', 'acro-20261228c', 'acro-20261229', 'acro-20261229b', 'acro-20261229c', 'acro-20261229d'].flatMap((f) => JSON.parse(gunzipSync(readFileSync(new URL('./fixtures/' + f + '.clips.json.gz', import.meta.url))).toString()).clips);
 
 // A clip's samples, on its boxes: [{ s, dt, t }], t the run's seconds.
 function samples(name) {
@@ -791,6 +791,21 @@ const ANGLE_BEFORE = [
   ['run 0842', 'flip 8.1, sideloop 18.5, matty 32.7, flip 34.2, splits 37.8, flip 43.0, sideloop 50.3, splits 57.9', 50],
   ['run 0843', 'rubik 6.0, rubik 12.4, rubik 18.4, splits 21.5, roll 27.3, flip 33.1, disarm 47.0, land 47.6, disarm 55.8, disarm 56.6, land 56.9', 185],
   ['Forani, yawed 261', 'flip 6.5', 0],
+  ["Rubik's Cube 1 (bad)", 'rubik 6.4', 0],
+  ["Rubik's Cube 1", 'rubik 7.4', 0],
+  ["Rubik's Cube 2 (bad)", 'roll 14.6', 0],
+  ["Rubik's Cube 2", 'rubik 4.0', 0],
+  ["Rubik's Cube 3 (bad)", 'rubik 11.4', 0],
+  ["Rubik's Cube 3", 'rubik 4.9', 0],
+  ["Rubik's Cube 4", 'rubik 7.0', 0],
+  ["Rubik's Cube 5", 'rubik 7.0', 0],
+  ['Ham Spin 1', 'ham 6.6', 0],
+  ['Ham Spin 2', 'ham 10.5', 0],
+  ['Ham Spin 3', '', 0],
+  ['Ham Spin 4', 'ham 10.8', 0],
+  ['Ham Spin 5', 'ham 8.8, flip 11.2', 0],
+  ['run 1416', 'flip 9.8, flip 21.2, rubik 26.4, splits 31.4, immelmann 39.3, disarm 46.0, land 46.1, roll 57.3', 125],
+  ['run 1417', 'sideloop 31.5, disarm 32.5, disarm 33.7, land 33.9, flip 43.3, splits 56.4', 90],
   ['turns 0', 'yawspin 5.7, roll 6.8, roll 8.5, yawspin 14.5', 75],
   ['turns 1', 'roll 1.3, flip 2.4, ham 8.9, ham 11.7', 0],
   ['turns 2', 'flip 2.5, roll 3.8', 0],
@@ -1021,6 +1036,19 @@ test('a front flip with half a yaw spin upside down, and out backwards under an 
   assert.deepEqual(fly(samples('Forani, yawed 261')).ids, ['forani'], 'a try before one of the five');
 });
 
+// The thirteen reps of 2026-12-29 pin what each is called now, the wrong ones too.
+test('a yaw spin upside down is a Ham Spin and no Forani: five reps', () => {
+  // They turned 317, 357, 291, 379 and 334 degrees upside down: the third is short of the 300 asked for. After the fifth, a flip.
+  assert.deepEqual(reps('Ham Spin', 5), [['ham'], ['ham'], [], ['ham'], ['ham', 'front flip']]);
+});
+
+test('half a back flip, a whole roll and the other half is a Rubik\'s Cube, and none of the tricks near it: five reps', () => {
+  assert.deepEqual(reps("Rubik's Cube", 5), Array(5).fill(['rubik']));
+  // The first turned as much as a good one; the second flipped back out the way it came in; the third stopped
+  // 42 degrees short, where a good one stopped 27 short.
+  assert.deepEqual(reps("Rubik's Cube", 3, true), [['rubik'], ['roll'], ['rubik']]);
+});
+
 test('up one side of an object and down the other, side on to it, is a Jump Rope; flat over it, upside down or nose on, it is not', () => {
   assert.deepEqual(reps('Jump Rope', 5), Array(5).fill(['jumprope']));
   assert.ok(!reps('Jump Rope', 3, true).flat().includes('jumprope'));
@@ -1036,8 +1064,8 @@ test('up in front of an object, a whole roll in the dive and pulled out is an Ej
   assert.ok(!reps('Eject Roll', 2, true).flat().includes('ejectroll'), 'hit the frame on the way down; hit the floor in the pull-out');
 });
 
-// Four whole runs on the Playground, 2026-12-29: every call of each, at its second.
-test('flown in runs and not as reps, the tricks keep their names: four whole runs', () => {
+// Six whole runs on the Playground, 2026-12-29: every call of each, at its second.
+test('flown in runs and not as reps, the tricks keep their names: six whole runs', () => {
   const run = (n) => {
     const { d, calls } = fly(samples('run ' + n)), all = calls.map((c) => c.t.toFixed(1) + ' ' + c.id);
     // What still waits as the time runs out is paid then.
@@ -1052,6 +1080,11 @@ test('flown in runs and not as reps, the tricks keep their names: four whole run
   assert.deepEqual(run('0842'), ['8.9 antimatty', '17.1 sideloop', '20.7 roll', '29.8 matty', '34.7 powermatty', '37.8 splits', '44.1 front flip', '47.8 sideloop', '53.2 matty', '57.6 flipinvert']);
   // 11.4 and 18.4: rolled with the nose 28 degrees down.
   assert.deepEqual(run('0843'), ['11.4 mattytwister', '18.4 mattytwister', '21.6 splits', '27.3 ejectroll', '33.2 front flip', '40.2 flipinvert', '53.3 orbit']);
+  // The afternoon's two, flown on the build with the wider Forani.
+  assert.deepEqual(run('1416'), ['9.8 back flip', '22.0 antimatty', '26.4 rubik', '31.4 splits', '36.0 mattytwister', '39.3 immelmann', '57.3 roll']);
+  // 4.3: meant as an Eject Roll, but flown under the bar, over it with a roll, 0.76 m clear, and under it again: a Mavvy Roll.
+  // 18.9, 42.2 and 51.0: a Forani's flip with no object to go back under.
+  assert.deepEqual(run('1417'), ['4.3 mavvyroll', '11.2 ejectroll', '14.2 roll', '31.5 roll', '43.3 front flip', '56.4 splits']);
 });
 
 test('a Mavvy Roll gets 0.5 m clear of the object, all of it, before it is back under it', () => {
