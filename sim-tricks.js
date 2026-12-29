@@ -142,9 +142,12 @@ export const TWIST = Object.freeze({ nose: -0.42, lo: 4.014, hi: 7.33, side: 1.0
 // upside down, there invS at most and as deep as deep, yaw to yawHi one way
 // (slack back at most), and forwards round, lo to hi in all. side: the roll, and the yaw once it is
 // over, each at most. lateS: from upside down to the pass. The five (2026-12-28) yawed 192-219
-// degrees, had turned 297-324 at the pass, and took 0.4-0.9 s to it; a try
-// before one of them that yawed 261 went off to one side.
-export const FORANI = Object.freeze({ up: 0.7, in: 0.698, invS: 2, deep: -0.8, yaw: 2.618, yawHi: 4.102, slack: 0.349, lo: 4.014, hi: 7.33, side: 1.047, leadS: 1, lateS: 1.5 });
+// degrees, had turned 297-324 at the pass, and took 0.4-0.9 s to it. In runs he
+// yaws further and starts with the nose lower (2026-12-29: 267 degrees, from 49 of
+// tilt, and 261 in a try before one of the five): up to 290, from 53. A Ham Spin is
+// called from about 300: check yawHi again when there are reps of it. A flip
+// done, then a slow drift back under something (2.3 s), is a Front Flip.
+export const FORANI = Object.freeze({ up: 0.6, in: 0.698, invS: 2, deep: -0.8, yaw: 2.618, yawHi: 5.061, slack: 0.349, lo: 4.014, hi: 7.33, side: 1.047, leadS: 1, lateS: 1.5 });
 // The Eject Roll on Acro (ejectStep): up climb or more in front of an object
 // (beside m or less from it, on its level), nose over at the top (nose: its
 // height through the roll), a whole roll in the dive (DIVE_ROLL), then pulled back up out of it, back

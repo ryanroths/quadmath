@@ -11,7 +11,7 @@
 // run best, medal or board.
 // tools/replay_trick_lab.mjs flies the file through the detector.
 import { COLS, packF32, writeRow } from './sim-trick-log.js?v=89e784f6cb1e';
-import { ACRO_TRICKS } from './sim-tricks.js?v=5b567e7f6807';
+import { ACRO_TRICKS } from './sim-tricks.js?v=10838b973780';
 
 export const LAB_KIND = 'quadmath-trick-lab';
 export const LAB_V = 1;
