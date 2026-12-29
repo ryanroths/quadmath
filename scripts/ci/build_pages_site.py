@@ -68,6 +68,7 @@ ROOT_PUBLISH_NAMES = {
     "ASSETS-LICENSES.md",
     "CNAME",
     "SIM-NOTICE.txt",
+    "llms.txt",
     "robots.txt",
     "sitemap.xml",
 }

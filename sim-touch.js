@@ -570,7 +570,21 @@ const EDGETX_USB_RE = /vendor:\s*0*1209\s+product:\s*0*4f54(?![0-9a-f])|(?:^|[^0
 // EdgeTX/OpenTX radios by name, for a browser that shows a name only.
 const EDGETX_NAME_RE = /edgetx|opentx|radiomaster|tx16|tx15|tx12|mt12|gx12|pocket|boxer|zorro|jumper|frsky|taranis/i;
 // Radios on their own firmware.
-const OTHER_RADIO_NAME_RE = /betafpv|literadio|flysky/i;
+const OTHER_RADIO_NAME_RE = /betafpv|literadio|flysky|elrs/i;
+// ExpressLRS's Bluetooth joystick is "ELRS Joystick" in every firmware, but
+// the library under it changed its axis order (ESP32-BLE-Gamepad 3809866,
+// February 2025), so the name does not say where the throttle is: no default
+// map, nothing flies on it until it is calibrated.
+const ELRS_NAME_RE = /elrs/i;
+export const ELRS_CALIBRATE_MSG = 'ELRS Bluetooth: calibrate first';
+export function isElrsPad(gp) {
+  return ELRS_NAME_RE.test(padId(gp));
+}
+// axisMap: the pilot's calibration for it (null: none on this layout). A
+// preset is not one.
+export function needsCalibration(gp, axisMap) {
+  return isElrsPad(gp) && !isValidAxisMap(axisMap);
+}
 
 export function isEdgeTxUsb(gp) {
   return EDGETX_USB_RE.test(padId(gp));
@@ -933,6 +947,7 @@ export function radioShortName(gp) {
   if (/frsky|taranis/i.test(id)) return 'FrSky';
   if (/literadio/i.test(id)) return 'LiteRadio';
   if (/flysky/i.test(id)) return 'FlySky';
+  if (isElrsPad(gp)) return 'ELRS';
   if (isEdgeTxUsb(gp)) return 'EdgeTX radio';
   if (isRadio(gp) || looksLikeRadio(gp)) return 'Radio';
   return 'Gamepad';
@@ -1153,11 +1168,11 @@ function wizardNext(w, gp) {
 // end), or a button that changed. Compared to the step's start, not the last
 // sample: a radio's slowed switch moves over many samples.
 function wizardMoved(w, gp, map) {
-  const used = occupiedStickAxes(map);
+  const sticks = notSwitchAxes(map);
   const axes = gp.axes || [];
   let best = null, bestD = 0;
-  for (let i = 4; i < axes.length; i++) {
-    if (used.has(i) || w.taken.has('a' + i)) continue;
+  for (let i = 0; i < axes.length; i++) {
+    if (sticks.has(i) || w.taken.has('a' + i)) continue;
     const now = Number(axes[i]);
     const was = Number(w.base.axes[i]);
     if (!Number.isFinite(now) || !Number.isFinite(was) || Math.abs(now) < 0.5) continue;
@@ -1216,6 +1231,16 @@ export function occupiedStickAxes(map) {
   return out;
 }
 
+// The axes never offered or taken as a switch: the map's sticks. ExpressLRS's
+// Bluetooth joystick sends CH5 (arm) on axis 2, between them. A map without
+// all four sticks does not say where the rest are: then 0-3 as well.
+function notSwitchAxes(map) {
+  const out = occupiedStickAxes(map);
+  const all = ['r', 'p', 'y', 't'].every((k) => map && map[k] && Number.isFinite(map[k].i));
+  if (!all) for (let i = 0; i < STICK_AXES; i++) out.add(i);
+  return out;
+}
+
 export function snapshotArmInputs(gp) {
   const axes = gp && gp.axes ? Array.from(gp.axes) : [];
   const buttons = (gp && gp.buttons ? Array.from(gp.buttons) : []).map((b) =>
@@ -1224,11 +1249,11 @@ export function snapshotArmInputs(gp) {
 }
 
 export function listArmCandidates(gp, map) {
-  const used = occupiedStickAxes(map);
+  const sticks = notSwitchAxes(map);
   const axes = [];
   const raw = (gp && gp.axes) || [];
   for (let i = 0; i < raw.length; i++) {
-    if (i < 4 || used.has(i)) continue;
+    if (sticks.has(i)) continue;
     const v = Number(raw[i]);
     axes.push({ kind: 'axis', i, value: Number.isFinite(v) ? v : 0 });
   }
@@ -1243,10 +1268,10 @@ export function listArmCandidates(gp, map) {
 
 export function detectArmSwitch(prev, gp, map) {
   if (!prev || !gp) return null;
-  const used = occupiedStickAxes(map);
+  const sticks = notSwitchAxes(map);
   const axes = gp.axes || [];
   for (let i = 0; i < axes.length; i++) {
-    if (i < 4 || used.has(i)) continue;
+    if (sticks.has(i)) continue;
     const now = Number(axes[i]);
     const was = Number(prev.axes && prev.axes[i]);
     if (!Number.isFinite(now) || !Number.isFinite(was)) continue;
@@ -1460,6 +1485,9 @@ export function createCalibState() {
     // Time on this step with no axis on offer moving (calibView names the
     // stick it waits for).
     quiet: 0,
+    // Shaped like a radio at some point since it began (a throttle or a
+    // switch moving can end the likeness).
+    shape: false,
   };
 }
 
@@ -1696,6 +1724,14 @@ function auxThrottleUp(calib, ax) {
   return best;
 }
 
+// Whether the throttle just found (full at max) is a gamepad's sprung stick,
+// low where it centres, or a radio's, low at the end it is moved to. ratchet:
+// a radio by its USB id or name. A device only shaped like one may be either:
+// a gamepad's full is -1 (stick up), a radio's +1.
+function sprungThrottle(calib, ratchet, max) {
+  return !ratchet && !(calib.shape && max > 0);
+}
+
 export function stepCalib(calib, gp, dt) {
   const st = CAL_STEPS[calib.step];
   if (!st || !gp) {
@@ -1710,6 +1746,7 @@ export function stepCalib(calib, gp, dt) {
   // else may be a sprung stick (a gamepad's full is -1, its low the centre).
   const how = classifyPad(gp).how;
   const ratchet = how === 'usb' || how === 'name';
+  if (how === 'shape') calib.shape = true;
 
   trackStill(calib, ax, dt);
   trackSwept(calib, ax);
@@ -1819,10 +1856,9 @@ export function stepCalib(calib, gp, dt) {
       : (Number.isFinite(t.min) ? t.min : 0);
     const peak = Number.isFinite(t.max) ? t.max : ax[ti];
     trackSweep(calib, ax);
-    // A sprung stick (a gamepad, or a device only shaped like a radio), or a
-    // throttle that rested at the far end at CENTER (throttle low): back
-    // there, or well on its way, is low.
-    if (!ratchet || Math.abs(rest - peak) >= 1.5) {
+    // A sprung stick (sprungThrottle), or a throttle that rested at the far
+    // end at CENTER (throttle low): back there, or well on its way, is low.
+    if (sprungThrottle(calib, ratchet, peak) || Math.abs(rest - peak) >= 1.5) {
       const nearRest = Math.abs(ax[ti] - rest) <= 0.4;
       const awayFromMax = Math.abs(ax[ti] - peak) > 0.5;
       if (nearRest || awayFromMax) {
@@ -1960,8 +1996,11 @@ export function calibPickAxis(calib, gp, i) {
     if (t && t.i !== i) calib.used.delete(t.i);
     const low = Math.abs(v) >= 0.3 ? Math.sign(v) : -1;
     const max = t && t.i === i ? t.max : -low;
-    // A sprung stick's low is where it centres, wherever it is held now.
-    const min = sprung ? rest : (Math.abs(v - max) >= 0.5 ? v : -(Math.sign(max) || 1));
+    // A sprung stick's low is where it centres, wherever it is held now, and
+    // a device only shaped like a radio that rested low is low there.
+    if (how === 'shape') calib.shape = true;
+    const atRest = sprungThrottle(calib, !sprung, max) || (sprung && Math.abs(rest - max) >= 1.5);
+    const min = atRest ? rest : (Math.abs(v - max) >= 0.5 ? v : -(Math.sign(max) || 1));
     calib.result.t = { i, max, min };
     calib.used.add(i);
   } else {
@@ -2040,7 +2079,7 @@ export function createRadioRouter(opts) {
     if (axisMap && Number.isFinite(axisMap.n) && axisMap.n !== axisCount(gp)) axisMap = null;
     if (!axisMap) radioPreset = migrateNamePreset(gp, radioPreset, storage);
     // No saved calib → plug-and-fly the matching AETR preset (±1 throttle).
-    if (!axisMap && kinds.get(gp.id)) {
+    if (!axisMap && kinds.get(gp.id) && !isElrsPad(gp)) {
       const guessed = presetGuess(gp, true);
       if (guessed !== 'pad' && (radioPreset === 'auto' || !RADIO_PRESETS[radioPreset] || !RADIO_PRESETS[radioPreset].map)) {
         radioPreset = guessed;
@@ -2138,6 +2177,10 @@ export function createRadioRouter(opts) {
     const gp = currentPad();
     if (gpConnected) {
       if (!gp) return { source: 'gamepad', stick: lastStick, touch: false, emptyPoll: true };
+      if (needsCalibration(gp, axisMap)) {
+        lastStick = { r: 0, p: 0, y: 0, t: o.threeD ? 0.5 : 0 };
+        return { source: 'gamepad', stick: lastStick, touch: false, emptyPoll: false, needsCalibration: true };
+      }
       const map = effectiveAxisMap(axisMap, radioPreset, gp, takenForRadio());
       lastStick = applyAxisMap(gp.axes, map, { threeD: !!o.threeD });
       return { source: 'gamepad', stick: lastStick, touch: false, map, emptyPoll: false };

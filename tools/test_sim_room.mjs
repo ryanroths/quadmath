@@ -136,5 +136,5 @@ test('sim.html wires Your room without touching old localStorage keys', () => {
   ]) {
     assert.ok(simSrc.includes(k), 'must keep reading old key ' + k);
   }
-  assert.ok(!simSrc.includes('content/guides/'), 'do not edit guide HTML from the sim PR');
+  assert.deepEqual(simSrc.match(/content\/guides\/[^"']*/g), ['content/guides/tiny-whoop-simulator-guide.html'], 'the one guide link in sim.html is the simulator guide');
 });

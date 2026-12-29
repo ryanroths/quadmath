@@ -277,7 +277,7 @@ test('sim.html skips the stock city kit and stamps sim-art', () => {
   assert.match(sim, /tickRoomArt|decorateRoomGate/);
   assert.match(sim, /cbRain|quadmathSimRain|loadRain/);
   assert.match(sim, /skipStockCity|procedural neon city|Neon Current/);
-  assert.equal(sim.includes('content/guides/'), false);
+  assert.deepEqual(sim.match(/content\/guides\/[^"']*/g), ['content/guides/tiny-whoop-simulator-guide.html'], 'the one guide link in sim.html is the simulator guide');
   assert.match(sim, /City is original procedural art|Neon Current/);
   assert.match(sim, /tryDressCityKit/);
   assert.match(sim, /tryDressGarageKit/);

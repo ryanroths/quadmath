@@ -21,8 +21,8 @@
      is listed in connect-src. Tested by tools/test_sim_csp.mjs. -->
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval' https://cdn.jsdelivr.net https://static.cloudflareinsights.com; script-src-attr 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; font-src 'self'; connect-src 'self' data: blob: https://cdn.jsdelivr.net https://sim-leaderboard.ryan-roths.workers.dev https://sim-rooms.ryan-roths.workers.dev wss://sim-rooms.ryan-roths.workers.dev https://cloudflareinsights.com http://localhost:* https://localhost:* ws://localhost:* wss://localhost:* http://127.0.0.1:* https://127.0.0.1:* ws://127.0.0.1:* wss://127.0.0.1:*; worker-src 'self' blob:; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
 <script src="sim-csp.js?v=8eed1de64e22"></script>
-<title>FPV Whoop Simulator in Your Browser | QuadMath</title>
-<meta name="description" content="Free browser FPV sim that flies your own Betaflight rates. Acro and angle, race courses, ghost replay, TX16S/EdgeTX support. No download.">
+<title>Free Tiny Whoop Simulator in Your Browser | QuadMath</title>
+<meta name="description" content="Fly 65mm, 75mm, and 85mm tiny whoops free in your browser. Real Betaflight 4.5, your own rates and radio, five whoop maps. No download, no account.">
 <meta name="keywords" content="FPV simulator, browser FPV sim, free drone simulator, Betaflight rates simulator, tiny whoop simulator, FPV practice">
 
 <meta property="og:title" content="QuadMath Sim — Free Browser FPV Simulator">
@@ -38,6 +38,115 @@
 <meta name="twitter:image" content="https://quadmath.com/og-sim.png">
 
 <link rel="canonical" href="https://quadmath.com/sim.html">
+<!-- The FAQPage text is the visible FAQ (.sim-about) word for word: change both together. -->
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "SoftwareApplication",
+  "name": "QuadMath Whoop Simulator",
+  "applicationCategory": "GameApplication",
+  "operatingSystem": "Web browser",
+  "url": "https://quadmath.com/sim.html",
+  "description": "Free browser FPV simulator for 65mm, 75mm, and 85mm tiny whoops. The 65 and 75 run real Betaflight 4.5 compiled to WebAssembly; fly your own rates with a radio, gamepad, keyboard, or touch.",
+  "offers": {
+    "@type": "Offer",
+    "price": "0",
+    "priceCurrency": "USD"
+  },
+  "author": {
+    "@type": "Person",
+    "name": "RyFly"
+  }
+}
+</script>
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "FAQPage",
+  "mainEntity": [
+    {
+      "@type": "Question",
+      "name": "Is QuadMath really free?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Yes. The QuadMath whoop simulator is completely free and runs in your browser at quadmath.com. There is no download, no trial timer, and no account required to fly."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Do I need to install anything to fly the QuadMath sim?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "No. QuadMath runs in a modern web browser with WebGL — Chrome, Edge, Firefox, or Safari on a computer, phone, or tablet. Open the page and you are flying."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Does QuadMath run real Betaflight?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Yes. The 65mm and 75mm whoops in QuadMath run real Betaflight 4.5 flight controller code compiled to WebAssembly. The 85mm whoop currently flies the sim's classic physics model. You can paste your own Betaflight CLI dump or diff and the sim flies your exact rates."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Which tiny whoops can I fly in QuadMath?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "QuadMath is built for 65mm, 75mm, and 85mm tiny whoops. The 65 and 75 run Betaflight; the 85 runs classic physics for now."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Can I use my real FPV radio with QuadMath?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Yes. Connect an EdgeTX radio such as the Radiomaster TX16S or Pocket over USB in joystick mode and fly acro with your real sticks and switches. A gamepad, keyboard, or on-screen touch sticks also work."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "What maps does QuadMath have?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Five maps built for whoop freestyle: the Rig, House, Warehouse, Bando, and Playground. The Playground map (65mm and 75mm only) is built for powerloops and slide tricks; the House and Warehouse suit tight indoor lines."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Can I practice acro mode in QuadMath?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Yes. QuadMath supports acro, horizon, and angle modes. Beginners can start in angle mode on keyboard or touch, then move to acro on a radio or gamepad. Once you can hover, Coach has timed drills on the Rig."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Does QuadMath feel like a real whoop?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "QuadMath models the things that make whoops feel like whoops: battery sag and drain under load, ground effect cushion, and duct bounce off surfaces. Because the 65 and 75 run real Betaflight, stick response and rates match your real quad."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "What is the best free tiny whoop simulator?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "For tiny whoops specifically, QuadMath is built only for 65–85mm ducted quads and runs real Betaflight 4.5 in the browser for free, with your own rates and radio. QuadMath focuses on whoop size, weight, and feel."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Who made QuadMath?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "QuadMath is built by RyFly, an FPV whoop freestyle pilot and IGOW competitor from Mesa, Arizona. The same site hosts a whoop build calculator, bench data, and a Betaflight tune database."
+      }
+    }
+  ]
+}
+</script>
 <link rel="stylesheet" href="style.css?v=cc506213e392">
 <style>
   @font-face{font-family:Inter;font-style:normal;font-weight:400;font-display:swap;
@@ -293,7 +402,7 @@
     border-left:1px solid var(--line);padding:20px 18px;overflow-y:auto;transform:translateX(100%);
     transition:transform .2s ease;z-index:21}
   #panel.open{transform:translateX(0)}
-  #panel h1{font-size:18px;font-weight:700;color:var(--txt);margin-bottom:2px;letter-spacing:-.02em}
+  #panel .panel-title{font-size:18px;font-weight:700;color:var(--txt);margin-bottom:2px;letter-spacing:-.02em}
   #panel .sub{font-size:12px;color:var(--dim);margin-bottom:14px;font-weight:400}
   #panel h2{font-size:11px;color:var(--green);text-transform:uppercase;letter-spacing:1.4px;margin:16px 0 8px;
     border-bottom:1px solid var(--line);padding-bottom:6px;font-weight:600}
@@ -536,7 +645,26 @@
     -webkit-font-smoothing:antialiased}
   #startMenu, #startMenu *, #panel, #panel *, footer, .osd { text-shadow: none; }
   .menu-brand{font-size:13px;font-weight:600;letter-spacing:.16em;text-transform:uppercase;color:var(--orange)}
-  .menu-card h1{font-size:42px;font-weight:700;letter-spacing:-.04em;margin:6px 0 8px;color:var(--txt)}
+  .menu-card .menu-title{font-size:42px;font-weight:700;letter-spacing:-.04em;margin:6px 0 8px;color:var(--txt)}
+  /* The page's own words (its one h1, the intro, the FAQ): static text on a row
+     under the launch card, reached by scrolling the launch screen. Hidden in
+     flight (.menu-launch) and while anything else is over the menu. */
+  .sim-about{pointer-events:auto;flex:0 0 auto;width:min(760px,100%);
+    margin-right:max(0px,calc(100% - 760px));padding:28px 26px;
+    background:var(--glass);border:1px solid var(--line);border-radius:20px;
+    font-size:14px;line-height:1.6;color:var(--txt)}
+  .sim-about h1{font-size:28px;line-height:1.2;font-weight:700;letter-spacing:-.02em;margin:0 0 12px;color:var(--txt)}
+  .sim-about h2{font-size:20px;line-height:1.3;margin:26px 0 4px;color:var(--txt)}
+  .sim-about h3{font-size:15px;line-height:1.4;font-weight:600;margin:16px 0 4px;color:var(--txt)}
+  .sim-about p{margin:0 0 12px;color:var(--txt)}
+  .sim-about ul{margin:0;padding-left:20px}
+  .sim-about .sim-about-more{margin:12px 0 0}
+  .sim-about a{color:var(--orange);text-decoration:underline}
+  .sim-about li{margin:0 0 6px}
+  #startMenu:has(#menuLayer.show) .sim-about,body.builder-on .sim-about,body.calibrating .sim-about{display:none}
+  /* A swipe or wheel on the launch card goes on to the text under it. */
+  #startMenu:not(.in-flight) .menu-card{overscroll-behavior:auto}
+  body.prompt-open .sim-about{opacity:.35}
   .menu-lead{font-size:14px;line-height:1.5;color:var(--dim);margin-bottom:18px}
   /* Safari on a Mac sees no radio (sim-feel.js SAFARI_RADIO_LINE): said plainly. */
   .menu-card .feel-safari{color:var(--txt);font-weight:600}
@@ -689,7 +817,7 @@
       max(8px, env(safe-area-inset-bottom, 0px)) max(10px, env(safe-area-inset-left, 0px));gap:8px}
     .menu-card,.menu-layer{padding:12px 14px 10px;border-radius:14px;
       max-height:calc(100dvh - 16px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px))}
-    .menu-card h1{font-size:22px;margin:2px 0 4px}
+    .menu-card .menu-title{font-size:22px;margin:2px 0 4px}
     .menu-lead{font-size:12px;line-height:1.35;margin-bottom:8px}
     .menu-card button{margin-top:4px;padding:6px 10px}
     .menu-quality{margin-top:8px}
@@ -793,6 +921,8 @@
      there (the card's backdrop has them), so they do not look live. A click
      off the card nudges its first button (sim-feel.js). */
   body.prompt-open #startMenu .menu-card{opacity:.35;filter:grayscale(.7)}
+  #feelPrompt button.feel-look{border-color:transparent;background:none;color:var(--dim)}
+  #feelPrompt button.feel-look:hover{color:var(--txt)}
   #feelPrompt button.nudge{animation:feelNudge .45s ease-in-out 2}
   @keyframes feelNudge{0%,100%{transform:none}50%{transform:scale(1.06)}}
   @media (prefers-reduced-motion:reduce){#feelPrompt button.nudge{animation:none;outline:2px solid currentColor;outline-offset:2px}}
@@ -1115,6 +1245,8 @@
   body.land-touch.land-free:not(.land-col) #hudArmSlot,body.land-touch.land-res:not(.land-col) #hudArmSlot{top:60px;bottom:auto;align-items:flex-start}
   body.land-touch:not(.land-col):has(#toast[style*="opacity: 1"]) #hudArmSlot{visibility:hidden}
   body.land-touch.land-toast-wide:has(#toast[style*="opacity: 1"]) #hudArmSlot{visibility:hidden}
+  /* They are back the moment the toast ends, so it goes at once there: no fade over them. */
+  body.land-touch:not(.land-col) #toast,body.land-touch.land-toast-wide #toast{transition:none}
   body.land-touch:not(.land-col):not(.land-free):not(.land-res):has(#firstFlight.show) #hudArmSlot{visibility:hidden}
   body.land-touch:has(#packHint.tap:not([hidden])) #hudArmSlot{visibility:hidden}
   body.land-touch #packHint{top:auto;left:50%;right:auto;bottom:var(--land-over-bc);transform:translateX(-50%);
@@ -1362,7 +1494,7 @@ document.addEventListener('click',function(e){
 <div id="startMenu" class="open wait">
   <div class="menu-card">
     <div class="menu-brand">QuadMath</div>
-    <h1>Sim</h1>
+    <div class="menu-title">Sim</div>
     <p id="noWebgl">This sim needs WebGL, and this browser has it turned off or does not have it. Turn on hardware acceleration in the browser's settings, or open the sim in a current Chrome, Edge, Firefox or Safari.</p>
     <!-- One card, two screens: the launch screen (menu-launch: Fly, Daily,
          Boards, Tune, Controls) until the pilot first leaves it, then the
@@ -1408,6 +1540,42 @@ document.addEventListener('click',function(e){
     <p class="menu-sparks dev-only" id="menuSparks"></p>
   </div>
   <div class="menu-layer" id="menuLayer"></div>
+  <section class="sim-about menu-launch" aria-labelledby="simAboutTitle">
+    <h1 id="simAboutTitle">Free Tiny Whoop Simulator in Your Browser</h1>
+    <p>QuadMath is a free FPV whoop simulator that runs entirely in your browser — no download, no install, no account. It is built only for tiny whoops: 65mm, 75mm, and 85mm ducted quads, not 5-inch freestyle rigs scaled down. The 65mm and 75mm whoops run real Betaflight 4.5 flight code compiled to WebAssembly, so the quad responds like the real thing — paste your own Betaflight diff or CLI rates and it flies your exact rates in acro, horizon, or angle mode.</p>
+    <p>Fly with your real radio over USB (EdgeTX radios like the TX16S and Radiomaster Pocket in joystick mode), a gamepad, keyboard, or touch sticks on a phone or tablet. Five maps are built for whoop lines: the Rig, House, Warehouse, Bando, and Playground — powerloop the slides, slide the ramps, and thread the gaps you would actually fly at home. Battery sag, ground effect, and duct bounce are modeled, so throttle feel carries over to your real packs.</p>
+    <ul>
+      <li>Real Betaflight 4.5 on the 65mm and 75mm whoops, compiled to WebAssembly — not a fake physics approximation</li>
+      <li>Your own rates: paste a Betaflight CLI dump or diff and fly your exact setup</li>
+      <li>Free, in the browser: nothing to install, no account, works on desktop, phone, and tablet</li>
+      <li>Radio, gamepad, keyboard, or touch: USB joystick mode for EdgeTX radios, dual touch sticks on mobile</li>
+      <li>Five whoop maps: Rig, House, Warehouse, Bando, and Playground</li>
+      <li>Whoop feel modeled: battery sag and drain, ground effect, duct bounce</li>
+      <li>Acro, horizon, and angle modes, with timed Coach drills on the Rig</li>
+    </ul>
+    <p class="sim-about-more">New to whoop sims? The <a href="/content/guides/tiny-whoop-simulator-guide.html">Tiny Whoop Simulator Guide</a> covers radio setup, an angle to acro training path, and testing your rates.</p>
+    <h2>Frequently asked questions</h2>
+    <h3>Is QuadMath really free?</h3>
+    <p>Yes. The QuadMath whoop simulator is completely free and runs in your browser at quadmath.com. There is no download, no trial timer, and no account required to fly.</p>
+    <h3>Do I need to install anything to fly the QuadMath sim?</h3>
+    <p>No. QuadMath runs in a modern web browser with WebGL — Chrome, Edge, Firefox, or Safari on a computer, phone, or tablet. Open the page and you are flying.</p>
+    <h3>Does QuadMath run real Betaflight?</h3>
+    <p>Yes. The 65mm and 75mm whoops in QuadMath run real Betaflight 4.5 flight controller code compiled to WebAssembly. The 85mm whoop currently flies the sim's classic physics model. You can paste your own Betaflight CLI dump or diff and the sim flies your exact rates.</p>
+    <h3>Which tiny whoops can I fly in QuadMath?</h3>
+    <p>QuadMath is built for 65mm, 75mm, and 85mm tiny whoops. The 65 and 75 run Betaflight; the 85 runs classic physics for now.</p>
+    <h3>Can I use my real FPV radio with QuadMath?</h3>
+    <p>Yes. Connect an EdgeTX radio such as the Radiomaster TX16S or Pocket over USB in joystick mode and fly acro with your real sticks and switches. A gamepad, keyboard, or on-screen touch sticks also work.</p>
+    <h3>What maps does QuadMath have?</h3>
+    <p>Five maps built for whoop freestyle: the Rig, House, Warehouse, Bando, and Playground. The Playground map (65mm and 75mm only) is built for powerloops and slide tricks; the House and Warehouse suit tight indoor lines.</p>
+    <h3>Can I practice acro mode in QuadMath?</h3>
+    <p>Yes. QuadMath supports acro, horizon, and angle modes. Beginners can start in angle mode on keyboard or touch, then move to acro on a radio or gamepad. Once you can hover, Coach has timed drills on the Rig.</p>
+    <h3>Does QuadMath feel like a real whoop?</h3>
+    <p>QuadMath models the things that make whoops feel like whoops: battery sag and drain under load, ground effect cushion, and duct bounce off surfaces. Because the 65 and 75 run real Betaflight, stick response and rates match your real quad.</p>
+    <h3>What is the best free tiny whoop simulator?</h3>
+    <p>For tiny whoops specifically, QuadMath is built only for 65–85mm ducted quads and runs real Betaflight 4.5 in the browser for free, with your own rates and radio. QuadMath focuses on whoop size, weight, and feel.</p>
+    <h3>Who made QuadMath?</h3>
+    <p>QuadMath is built by RyFly, an FPV whoop freestyle pilot and IGOW competitor from Mesa, Arizona. The same site hosts a whoop build calculator, bench data, and a Betaflight tune database.</p>
+  </section>
 </div>
 <div class="osd" id="osdTL"></div>
 <div class="osd" id="osdTR"></div>
@@ -1554,7 +1722,7 @@ document.addEventListener('click',function(e){
 </div>
 <div id="panel">
   <button type="button" id="panelClose" title="Close Tune (Tab or Esc)">✕ CLOSE</button>
-  <h1>QUADMATH SIM</h1>
+  <div class="panel-title">QUADMATH SIM</div>
   <div class="sub">Angle on keyboard and touch, acro on a radio or gamepad. Throttle down, then up to fly<span class="key-hint"> · 1/2/3 mode · H HUD</span> · touch sticks on phones<span class="touch-only"> · Flight paused while Tune is open</span></div>
 
   <!-- The class: three buttons on the Drone type path (pickClass, droneSel.onchange),
@@ -1940,7 +2108,7 @@ import {
   stepBattery, resolveDuctHit, jsContact, jsSupportZ, stepPropwash, indoorDraft, combineDisturbance,
   emptyWake, tagGhost, ghostSamples, washLevelFromStr, washStrFromLevel,
 } from "./sim-whoop.js?v=87ad278f4a37";
-import {createLooks,decorateGate,pulseGate,QUALITY_KEY,CROSSHAIR_KEY,loadCrosshairOn,saveCrosshairOn} from "./sim-looks.js?v=52bf835a9c86";
+import {createLooks,decorateGate,pulseGate,QUALITY_KEY,CROSSHAIR_KEY,loadCrosshairOn,saveCrosshairOn} from "./sim-looks.js?v=b7f78fe048c2";
 import {
   VIBES, vibeFor, resolveMapLighting, restyleCity, restyleLandmarks, decorateVibeGate, pulseCityGate, tickCityArt,
   decorateRigGate, pulseRigGate,
@@ -1969,11 +2137,12 @@ import {
   radioIssuePad, createIssueNotice, RADIO_CLASSIC_MSG, calibAxisChoices, calibPickAxis,
   calibView, CALIB_NO_DATA_MSG,
   loadAutoArm, saveAutoArm,
+  needsCalibration, isElrsPad, ELRS_CALIBRATE_MSG,
   hasArmSwitch, listArmCandidates, detectArmSwitch, snapshotArmInputs,
   armSwitchValue, stepArmSwitch,
   loadRadioSwitches, saveRadioSwitches, switchesAxisMap, auxNumberOfAxis,
   createSwitchWizard, stepSwitchWizard, skipSwitchWizard, switchWizardResult,
-} from "./sim-touch.js?v=5e8f71ebb24b";
+} from "./sim-touch.js?v=fdade88506ec";
 import {
   FROZEN_CITY, MAPS, MISS_PENALTY_MS, CUSTOM_TRACKS_KEY, SELECTED_TRACK_KEY,
   cityTrackJson, normalizeTrack, lapLengthMetres, startPad, detectPassOrMiss, quadHalfWidth,
@@ -2004,7 +2173,7 @@ import {createFeel,applyRatePreset,RATE_PRESETS,loadFloatiness,saveFloatiness,FL
   loadFirstFlight,saveFirstFlight,stepFirstFlight,firstFlightInput,FIRST_FLIGHT_TEXT,FIRST_FLIGHT_KEYS_IMG,FIRST_FLIGHT_KEYS_ALT,FIRST_FLIGHT_PACK_TEXT,
   loadStickOverlay,saveStickOverlay,stickOverlayOn,createStickOverlay,STICK_OVERLAY_PHONE,
   SPEED_UNITS,SPEED_UNITS_KEY,loadSpeedUnits,saveSpeedUnits,speedUnitsOn,speedText,
-  legendHtml,keysCardHtml,SAFARI_RADIO_LINE} from "./sim-feel.js?v=6095b37aeb1b";
+  legendHtml,keysCardHtml,SAFARI_RADIO_LINE} from "./sim-feel.js?v=61b15daa0e5e";
 import {LOOK,lookVfov,yawBlurPx,lookShadowProxy,lookEnableKtx2} from "./sim-look.js?v=80d078d46f9c";
 import {
   RATE_TYPES, RATE_TYPE_LABELS, RATE_FIELDS, RATE_SLIDER_RANGES,
@@ -5851,6 +6020,13 @@ try{localStorage.removeItem('ryflyAxisMap');localStorage.removeItem('ryflyRadioP
 function saveMap(){saveAxisMap(gpName,axisMap);}
 let radioPreset='auto'; // per-device — loaded by loadDeviceProfile() when a controller is selected
 function presetMap(){return RADIO_PRESETS[radioPreset].map;}
+// An ELRS Bluetooth joystick with no calibration: which axis is the throttle
+// is not known (sim-touch.js needsCalibration), so it flies nothing and arms
+// nothing (readInput, tryArm), and says so with Calibrate offered.
+function padNeedsCal(){return gpConnected&&needsCalibration({id:gpName},axisMap);}
+function toastCalFirst(){
+  toast(ELRS_CALIBRATE_MSG+'<br><button type="button" id="toastRecalib">Calibrate</button>',{html:true,ms:9000,cls:'radio-msg'});
+}
 function liveAxisMap(gp){
   return switchesAxisMap(effectiveAxisMap(axisMap,radioPreset,gp,padTakenForRadio()),gpConnected?radioSwitches:null);
 }
@@ -5996,6 +6172,7 @@ function startSwitchWizard(){
   const pads=navigator.getGamepads&&navigator.getGamepads();
   const gp=gpIndex>=0&&pads?pads[gpIndex]:null;
   if(!gp||calib){toast('PLUG A RADIO');syncEasyControls();return;}
+  if(padNeedsCal()){toastCalFirst();syncEasyControls();return;}
   clearCalibPick();
   enableTouchLayer(false);
   if(feel&&feel.hideFirstRun)feel.hideFirstRun();
@@ -6069,7 +6246,8 @@ presetSel.onchange=()=>{
   // broken wizard run must not survive Auto-detect.
   axisMap=null;
   clearRadioCalibration(id);
-  toast(radioPreset==='auto'?'RADIO: AUTO-DETECT':'PRESET SET');
+  if(padNeedsCal())toastCalFirst();
+  else toast(radioPreset==='auto'?'RADIO: AUTO-DETECT':'PRESET SET');
   updateRadioInfo();
 };
 
@@ -6749,7 +6927,7 @@ function loadDeviceProfile(id,gp){
   // No saved calib: known radios (TX16S / EdgeTX / RadioMaster / Jumper / FrSky)
   // get Mode 2 AETR with full ±1 throttle. Wizard stays optional. The kind
   // decided for the session (padKinds), never the live axes.
-  if(!axisMap && gp && padKinds.get(id)){
+  if(!axisMap && gp && padKinds.get(id) && !isElrsPad(gp)){
     const guessed=presetGuess(gp,true);
     if(guessed!=='pad' && (radioPreset==='auto' || !(RADIO_PRESETS[radioPreset]&&RADIO_PRESETS[radioPreset].map))){
       radioPreset=guessed;
@@ -6846,7 +7024,8 @@ function setInputChoice(kind){
     padsAside.clear();
     if(feel)feel.saveInputChoice('radio');
     if(!gpConnected&&listPads().length)pickGamepad();
-    if(gpConnected)toast((padIsRadio(activePad()||{id:gpName})?'RADIO':'GAMEPAD')+' — FLYING');
+    if(padNeedsCal())toastCalFirst();
+    else if(gpConnected)toast((padIsRadio(activePad()||{id:gpName})?'RADIO':'GAMEPAD')+' — FLYING');
     else{bootTouchLayer();toast('PLUG IN A RADIO OR GAMEPAD, THEN MOVE A STICK',{ms:2600});armRadioHelp();}
   }
   followInputMode();
@@ -6898,9 +7077,9 @@ function selectPad(gp,remember,quiet){
   enableTouchLayer(false);    // radio wins; empty Chrome polls must not mix touch
   followInputMode();
   updateRadioInfo();
-  if(padTakenForRadio()){
+  if(padTakenForRadio()||padNeedsCal()){
     flyWithRadio();
-    announcePlugAndFly(gp);
+    if(padNeedsCal())toastCalFirst();else announcePlugAndFly(gp);
     if(changed)holdBegins('CONTROLLER CHANGED');
     return;
   }
@@ -7105,10 +7284,11 @@ function fillArmSwitchUI(gp,map){
     sel.innerHTML=html;
     sel.dataset.sig=sig;
   }
-  if(sel)sel.value=armSwitchKey(arm);
+  if(sel){sel.value=armSwitchKey(arm);sel.disabled=padNeedsCal();} // uncalibrated ELRS: any axis may be a stick
   if(inv){inv.checked=!!(arm&&arm.sign===-1);inv.disabled=!has;}
   if(live){
     if(!gpConnected)live.textContent='plug a radio to map an arm switch';
+    else if(padNeedsCal())live.textContent=ELRS_CALIBRATE_MSG;
     else if(armDetecting)live.textContent='listening — flip a switch (aux, not a stick)';
     else if(!has&&easyMode()&&radioSwitches&&radioSwitches.arm)live.textContent='Easy mode: throttle arms, your arm switch disarms';
     else if(!has)live.textContent=autoArmOn?'no arm switch — throttle down 1 s, then up to fly':'no arm switch — Space to arm';
@@ -7126,7 +7306,8 @@ function updateRadioInfo(){
   const warn=radioIssue.id?'<br><span class="radio-warn">'+escapeHtml(RADIO_CLASSIC_MSG)+'</span>':'';
   if(!gpConnected){el.innerHTML='no gamepad detected. TX16S: plug USB, pick Joystick on radio popup, wiggle a stick.'+warn;fillArmSwitchUI(null,null);return;}
   el.innerHTML='<b>'+gpNameHtml()+'</b><br>'+
-    (axisMap?'custom calibration active':
+    (padNeedsCal()?'<span class="radio-warn">'+ELRS_CALIBRATE_MSG+'</span>':
+     axisMap?'custom calibration active':
      presetMap()?'preset: '+RADIO_PRESETS[radioPreset].label:
      'default map ('+(padIsRadio({id:gpName})?'EdgeTX AETR':'spring pad')+')')+warn;
   fillArmSwitchUI(null,liveMap);
@@ -7212,6 +7393,16 @@ function readInput(dt){
       stick.t=threeD?0.5:0;
       if(qp.armed)qp.disarm();
       if(core.kind==='bf')core.setArm(false);
+      return;
+    }
+    if(padNeedsCal()){
+      // Not flown: the sticks centred, the throttle at rest, its switches not
+      // sent, and the safety gate shut (armed on another input, it disarms)
+      // until it is calibrated.
+      stick.r=stick.p=stick.y=0;stick.aux=null;
+      stick.t=threeD?0.5:0;
+      padPre.r=padPre.p=padPre.y=0;padPre.t=stick.t;
+      liveMap=null;armGate=true;armGateWhy=null;thrWatch={};thrStuck=false;
       return;
     }
     const map=liveAxisMap(gp);
@@ -7563,6 +7754,7 @@ function tryArm(opts){
   if(document.body.classList.contains('menu-open')){toast('CLOSE THE MENU TO ARM');return false;}
   // Nor under Tune held over touch sticks (tuneHolds), for the same reason.
   if(tuneHolds()){toast('CLOSE TUNE TO ARM');return false;}
+  if(padNeedsCal()){toastCalFirst();return false;}
   firstFlightAttempt=true;
   if(easySwOff&&easyMode()){swOffToast();return false;}
   if(armGate&&padLive){toast('STICKS NOT SAFE');return false;}
@@ -9735,6 +9927,7 @@ document.getElementById('cbArmInvert').onchange=e=>{
 };
 document.getElementById('btnArmDetect').onclick=()=>{
   if(!gpConnected){toast('PLUG A RADIO');return;}
+  if(padNeedsCal()){toastCalFirst();return;}
   armDetecting=true;
   armDetectPrev=null;
   toast('FLIP A SWITCH');
@@ -14195,6 +14388,7 @@ function syncArmStall(){
 }
 function armHelpNow(){
   armCalOffer=false;
+  if(padNeedsCal()&&!cs.armed&&!calib&&!switchWiz){armCalOffer=true;return ELRS_CALIBRATE_MSG;}
   if(armStall&&armStall.radio)return armStallText(armStall);
   if(bfRadio())return 'Arm on the radio (AUX'+(pilotAux('arm')||'?')+')';
   const kind=stickInputKind();
@@ -14511,6 +14705,8 @@ feel=createFeel({
     setFlightMode(defaultFlightMode(),false);toast('TOUCH STICKS — THROTTLE UP TO FLY');enableTouchLayer(true);
     afterFirstRunCard('touch');
   },
+  // The launch menu, nothing flown: an early click kept for the card is dropped.
+  onLook(){menuEarlyPending=null;firstVisitCard=false;},
   onToggleAcro(){setFlightMode(toggleAcro(qp.flightMode||flightMode));},
   onToggleThreeD(){setThreeD(!threeD);},
   onTryLap(){

@@ -669,6 +669,48 @@ test('Android fullscreen: a go-fly tap asks (Fly, Resume), ARM and a stick never
   } finally { await new Promise((r) => server.close(r)); }
 });
 
+// The arm hint and a toast share a place on a small phone (row 3, or the
+// throttle stick's column under a wide toast): the hint is off while the toast
+// is up and back when it ends. Every frame of a toast, its end included.
+test('the arm hint gives way to a toast to its last frame: 721x300 stick 168 (the hint in row 3) and 751x260 stick 112, never one over the other, and the hint back after', { timeout: 5 * 60 * 1000 }, async (t) => {
+  if (process.env.SKIP_CHROME_BOOT === '1') { t.skip('SKIP_CHROME_BOOT'); return; }
+  const { server, port } = await serveRoot();
+  const P = await openPage(port, { view: [721, 300], mobile: true, storage: phoneStorage({ [BF_RATES_TOAST_KEY]: 'cruise' }) });
+  try {
+    await P.tap('#menuFly');
+    await P.until(`!!document.querySelector('#menuLayer .fly-map.on')`, 10000, 'the map chooser');
+    await P.tap('#menuLayer .fly-map.on');
+    await P.until(`!document.body.classList.contains('menu-open')`, 15000, 'flying');
+    for (const [W, H, px] of [[721, 300, 168], [...RYAN, 112]]) {
+      const what = `${W}x${H} stick ${px}`;
+      await P.resize(W, H);
+      await P.sticks(px, 2);
+      await P.toastGone(what + ': no toast, the hint up', TOAST_GONE_MS, `!!window.__lh.pieces().armHint`);
+      const r = JSON.parse(await P.evaluate(`(async () => {
+        const L = window.__lh, el = document.getElementById('toast'), bad = new Set();
+        let up = 0, ending = 0, off = 0, back = false;
+        window._sim.toast('A TOAST WIDE ENOUGH TO REACH THE HINT', { ms: 700 });
+        const t0 = performance.now();
+        while (performance.now() - t0 < 6000 && !back) {
+          await new Promise((res) => requestAnimationFrame(res));
+          const p = L.pieces();
+          if (p.toast) { up++; if (el.style.opacity !== '1') ending++; if (!p.armHint) off++; }
+          for (const b of L.check({ armed: false })) if (/armHint/.test(b)) bad.add(b);
+          back = el.style.opacity !== '1' && !p.toast && !!p.armHint;
+        }
+        return JSON.stringify({ up, ending, off, back, cls: document.body.className, bad: [...bad] });
+      })()`));
+      t.diagnostic(what + ': ' + JSON.stringify(r));
+      assert.ok(r.up > 0, what + ': the toast was seen');
+      assert.deepEqual(r.bad, [], what);
+      assert.equal(r.back, true, what + ': the hint is back after it');
+    }
+  } finally {
+    await P.close();
+    await new Promise((r) => server.close(r));
+  }
+});
+
 // FULL (#fsBtn): the 721-wide row first, where RESPAWN and ACRO are 9 px
 // apart: a touch at each one's centre and 3 px in from its edge facing the
 // other lands on that button. Then FULL itself: it asks, goes once

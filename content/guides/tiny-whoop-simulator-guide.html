@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Tiny Whoop Simulator Guide: Free in Your Browser, Real Betaflight | QuadMath</title>
+  <meta name="description" content="How to practice tiny whoop freestyle free in your browser with QuadMath — real Betaflight 4.5, your own rates, Radiomaster Pocket/TX16S radio setup, acro training path, and maps.">
+  <meta property="og:title" content="Tiny Whoop Simulator Guide: Free in Your Browser, Real Betaflight">
+  <meta property="og:description" content="How to practice tiny whoop freestyle free in your browser with QuadMath — real Betaflight 4.5, your own rates, Radiomaster Pocket/TX16S radio setup, acro training path, and maps.">
+  <meta property="og:url" content="https://quadmath.com/content/guides/tiny-whoop-simulator-guide.html">
+  <meta property="og:image" content="https://quadmath.com/og-sim.png">
+  <link rel="canonical" href="https://quadmath.com/content/guides/tiny-whoop-simulator-guide.html">
+  <!-- The HowTo and FAQPage text is the visible text word for word: change both together. -->
+  <script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "Tiny Whoop Simulator Guide", "description": "How to practice tiny whoop freestyle free in your browser with QuadMath — real Betaflight 4.5, your own rates, Radiomaster Pocket/TX16S radio setup, acro training path, and maps.", "url": "https://quadmath.com/content/guides/tiny-whoop-simulator-guide.html", "mainEntityOfPage": "https://quadmath.com/content/guides/tiny-whoop-simulator-guide.html", "image": "https://quadmath.com/og-sim.png", "datePublished": "2026-12-27", "dateModified": "2026-12-27", "author": {"@type": "Person", "name": "RyFly"}, "publisher": {"@type": "Organization", "name": "QuadMath", "url": "https://quadmath.com/"}}</script>
+  <script type="application/ld+json">{"@context": "https://schema.org", "@type": "HowTo", "name": "Set up an EdgeTX radio for the QuadMath simulator", "step": [{"@type": "HowToStep", "position": 1, "name": "Set the radio to USB Joystick", "text": "Plug the radio into the computer with a USB data cable and pick USB Joystick (HID) when EdgeTX asks. If it never asks, look for the USB mode setting on the radio and set it to Joystick or Ask."}, {"@type": "HowToStep", "position": 2, "name": "Open the sim and move a stick", "text": "Open the QuadMath simulator in Chrome or Edge and wiggle a stick. Browsers hide a controller until it sends some input."}, {"@type": "HowToStep", "position": 3, "name": "Check the sticks in the Tune panel", "text": "Press Tab and look at the Radio section. It should show your radio and move with your sticks. If an axis is wrong, use Calibrate Radio / Sticks."}, {"@type": "HowToStep", "position": 4, "name": "Choose how you arm", "text": "With no arm switch set, hold the throttle at the bottom for a second, then raise it. To arm from a switch, pick it under Arm switch, or click Flip a Switch to Pick."}]}</script>
+  <script type="application/ld+json">{"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "What is the best free tiny whoop simulator?", "acceptedAnswer": {"@type": "Answer", "text": "If you want a free sim that opens in a browser and only does whoops, QuadMath is built for that: 65mm, 75mm, and 85mm quads, with real Betaflight 4.5 on the 65 and 75. VelociDrone and Liftoff cover more kinds of quads, and both have micro options, so they are the better pick if you also want to fly 5-inch."}}, {"@type": "Question", "name": "Can I use a Radiomaster Pocket with QuadMath?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. The Pocket runs EdgeTX, so it connects over USB in joystick mode. If the sim does not see it, check the USB joystick setting on the radio first."}}, {"@type": "Question", "name": "Does QuadMath work on a phone?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. Phones and tablets get two on-screen touch sticks in a browser with WebGL. A radio or gamepad gives you finer control for acro."}}, {"@type": "Question", "name": "Do I need an account or download?", "acceptedAnswer": {"@type": "Answer", "text": "No. QuadMath is free, runs in your browser, and needs no account and no install."}}, {"@type": "Question", "name": "Will sim practice transfer to my real whoop?", "acceptedAnswer": {"@type": "Answer", "text": "Stick habits, mode changes, and rates transfer well, because the 65mm and 75mm run real Betaflight. Wind, video breakup, tired packs, and crash damage do not, so keep your first real packs slow and low."}}, {"@type": "Question", "name": "Which map should a beginner start on?", "acceptedAnswer": {"@type": "Answer", "text": "Start in the House in angle mode. Hover in one room, then fly slow circuits through the doorways. Save the Playground for later, and note that it needs the 65mm or 75mm."}}]}</script>
+  <link rel="icon" type="image/png" href="/favicon.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;700&display=optional" rel="stylesheet">
+  <link rel="stylesheet" href="/style.css?v=cc506213e392">
+  <style>.guide ol{margin:0 0 14px 20px;line-height:1.6}.guide h3{font-size:1.0625rem;line-height:1.4;margin:22px 0 6px}</style>
+</head>
+<body>
+  <header>
+  <div class="container header-inner">
+    <a href="/" class="logo" aria-label="QuadMath home">QuadMath<span class="dot">.</span></a>
+    <button class="nav-toggle" id="navToggle" type="button"
+            aria-expanded="false" aria-controls="site-nav" aria-label="Menu">
+      <span class="nav-toggle-bar"></span>
+      <span class="nav-toggle-bar"></span>
+      <span class="nav-toggle-bar"></span>
+    </button>
+    <nav id="site-nav">
+      <a href="/#calculator">Calculator</a>
+      <a href="/sim.html">Sim</a>
+      <a href="/tune-database.html">Tunes</a>
+      <a href="/blackbox.html">Blackbox</a>
+      <a href="/bench.html">Bench</a>
+      <a href="/gear.html">Gear</a>
+      <a href="/guides.html" class="active" aria-current="page">Guides</a>
+      <a href="/hire.html">Hire</a>
+    </nav>
+  </div>
+</header>
+
+  <div class="container">
+<main class="section guide">
+    <h1>Tiny Whoop Simulator Guide</h1>
+
+    <p>
+      A whoop sim lets you crash for free, try new rates before they go on a real quad, and keep flying when it is winter or the house is full. QuadMath is free and runs in your browser, with no download and no account, so you can <a href="/sim.html">fly the free whoop sim</a> now and read this later.
+    </p>
+    <p>
+      Flying a whoop-sized quad matters. A 65mm to 85mm whoop is light, runs small props in ducts, and flies in spaces a 5-inch never would. General sims such as VelociDrone and Liftoff cover many kinds of quads. QuadMath only does whoops.
+    </p>
+
+    <h2>What the QuadMath Betaflight simulator runs in your browser</h2>
+    <ul>
+      <li><strong>65mm and 75mm:</strong> real Betaflight 4.5, compiled to WebAssembly.</li>
+      <li><strong>85mm:</strong> the sim's own classic physics, not Betaflight.</li>
+      <li><strong>Your rates:</strong> paste a Betaflight CLI dump or diff.</li>
+      <li><strong>Flight modes:</strong> acro, horizon, and angle.</li>
+      <li><strong>Whoop feel:</strong> battery sag, ground effect, and duct bounce.</li>
+      <li><strong>Five maps:</strong> the Rig, House, Warehouse, Bando, and Playground. The Playground needs the 65mm or 75mm.</li>
+    </ul>
+
+    <h2>Radiomaster Pocket and TX16S sim setup</h2>
+    <p>
+      Any EdgeTX radio connects the same way. The radio does not need to be bound to a whoop for this.
+    </p>
+    <ol>
+      <li><strong>Set the radio to USB Joystick.</strong> Plug the radio into the computer with a USB data cable and pick USB Joystick (HID) when EdgeTX asks. If it never asks, look for the USB mode setting on the radio and set it to Joystick or Ask.</li>
+      <li><strong>Open the sim and move a stick.</strong> Open the QuadMath simulator in Chrome or Edge and wiggle a stick. Browsers hide a controller until it sends some input.</li>
+      <li><strong>Check the sticks in the Tune panel.</strong> Press Tab and look at the Radio section. It should show your radio and move with your sticks. If an axis is wrong, use Calibrate Radio / Sticks.</li>
+      <li><strong>Choose how you arm.</strong> With no arm switch set, hold the throttle at the bottom for a second, then raise it. To arm from a switch, pick it under Arm switch, or click Flip a Switch to Pick.</li>
+    </ol>
+    <h3>If the sticks do not register</h3>
+    <ul>
+      <li><strong>No radio at all:</strong> check the USB joystick (HID) setting on the radio before you assume the sim is broken. This catches Pocket owners in particular. Then try another cable, since some only charge.</li>
+      <li><strong>Radio found, but no throttle:</strong> on the radio, open Model Settings, set USB Joystick to Classic, then replug.</li>
+      <li><strong>Sticks move, but it will not arm:</strong> lower the throttle fully first. If an arm switch is set, auto-arm is off, so use the switch.</li>
+      <li><strong>On a Mac:</strong> use Chrome or Edge. Safari does not see radios.</li>
+    </ul>
+    <h3>No radio? Use a gamepad, keyboard, or touch</h3>
+    <p>
+      A gamepad works too. Phones and tablets get two touch sticks. On a keyboard:
+    </p>
+    <table>
+      <tr><th>Keys</th><th>What they do</th></tr>
+      <tr><td>W / S</td><td>Throttle</td></tr>
+      <tr><td>A / D</td><td>Yaw</td></tr>
+      <tr><td>Arrow keys</td><td>Pitch and roll</td></tr>
+      <tr><td>1 / 2 / 3</td><td>Angle, horizon, acro</td></tr>
+      <tr><td>Space</td><td>Arm or disarm (in the air, it drops the quad)</td></tr>
+    </table>
+    <p>
+      If the radio works here but will not talk to your real whoop, that is a bind problem. Use the <a href="/content/guides/expresslrs-binding-radio-setup.html">ExpressLRS binding guide</a>.
+    </p>
+
+    <h2>Learn acro mode in the simulator: angle, horizon, then acro</h2>
+    <p>
+      Keep sessions to 10 to 15 minutes and work on one skill in each. Move on when the current step feels boring.
+    </p>
+    <ol>
+      <li><strong>Angle, in the House.</strong> The quad levels itself when you let go. Hover in one room, then fly slow circuits through the doorways. Keyboard and touch start in this mode.</li>
+      <li><strong>Horizon, for banked turns.</strong> It levels near center stick and flips at full stick. Practice holding height through a turn.</li>
+      <li><strong>Acro, on a radio if you have one.</strong> Nothing levels the quad for you. Start with throttle control, then drop into short dives and catch them before the floor.</li>
+      <li><strong>Powerloops and slides, on the Playground.</strong> Get the dive catch steady first, because a powerloop ends with one.</li>
+    </ol>
+    <p>
+      The sim shows a short tip card on your first flight. For set drills, open Coach from the in-flight menu or press C. Those drills are on the Rig and thread tight gaps, so try them once hovering is easy.
+    </p>
+    <p>
+      You can <a href="/sim.html">practice acro in your browser</a> until it stops feeling frantic, then follow <a href="/content/guides/sim-to-first-pack.html">From Sim to First Real Pack</a> for the step to a real quad.
+    </p>
+
+    <h2>Test your real rates</h2>
+    <p>
+      Copy a diff from Betaflight, or pick a card from the <a href="/tune-database.html">tune database</a>. In the <a href="/sim.html">QuadMath simulator</a>, press Tab, paste it under <em>Paste Betaflight CLI dump</em>, and click <strong>Import CLI</strong>. To compare, switch between the built-in presets: Beginner, Cruise, Freestyle, Race, and RyFly.
+    </p>
+    <p>
+      Rates carry over because the 65mm and 75mm run the same Betaflight rate code as a real flight controller. Change one thing, fly the same line again, and keep it only if the line gets easier.
+    </p>
+    <p>
+      Some things do not carry over: how sag varies between your real packs, wind, video breakup, and crash damage. The sim also flies its own modeled quads, so do not treat it as proof that a PID tune is safe on yours. Check that with short, low hops.
+    </p>
+
+    <h2>Sim vs real whoop: the honest limits</h2>
+    <ul>
+      <li><strong>No setup work.</strong> You never bind a receiver, check a failsafe, or charge and store packs.</li>
+      <li><strong>No radio or video problems.</strong> The picture never breaks up behind a wall.</li>
+      <li><strong>Crashes cost nothing.</strong> That is great for learning and bad for judgment. Gaps you would hit ten times in the sim can break props at home.</li>
+    </ul>
+    <p>
+      Keep your first real packs slow and low. If you do not own a whoop yet, start with the <a href="/content/guides/first-tiny-whoop-setup.html">first tiny whoop setup guide</a>.
+    </p>
+
+    <h2>Tiny whoop simulator FAQ</h2>
+    <h3>What is the best free tiny whoop simulator?</h3>
+    <p>If you want a free sim that opens in a browser and only does whoops, QuadMath is built for that: 65mm, 75mm, and 85mm quads, with real Betaflight 4.5 on the 65 and 75. VelociDrone and Liftoff cover more kinds of quads, and both have micro options, so they are the better pick if you also want to fly 5-inch.</p>
+    <h3>Can I use a Radiomaster Pocket with QuadMath?</h3>
+    <p>Yes. The Pocket runs EdgeTX, so it connects over USB in joystick mode. If the sim does not see it, check the USB joystick setting on the radio first.</p>
+    <h3>Does QuadMath work on a phone?</h3>
+    <p>Yes. Phones and tablets get two on-screen touch sticks in a browser with WebGL. A radio or gamepad gives you finer control for acro.</p>
+    <h3>Do I need an account or download?</h3>
+    <p>No. QuadMath is free, runs in your browser, and needs no account and no install.</p>
+    <h3>Will sim practice transfer to my real whoop?</h3>
+    <p>Stick habits, mode changes, and rates transfer well, because the 65mm and 75mm run real Betaflight. Wind, video breakup, tired packs, and crash damage do not, so keep your first real packs slow and low.</p>
+    <h3>Which map should a beginner start on?</h3>
+    <p>Start in the House in angle mode. Hover in one room, then fly slow circuits through the doorways. Save the Playground for later, and note that it needs the 65mm or 75mm.</p>
+
+    <h2>Start flying</h2>
+    <p>
+      <a href="/sim.html">Open the free tiny whoop simulator</a>, pick the House, and fly one slow lap. After that, find rates in the <a href="/tune-database.html">tune database</a> or plan a real build in the <a href="/#calculator">build calculator</a>.
+    </p>
+
+    <nav class="guide-related" aria-label="Related tools">
+      <ul>
+        <li><a href="/sim.html">Whoop sim — free, in your browser</a></li>
+        <li><a href="/content/guides/sim-to-first-pack.html">Sim to first pack — the step to a real quad</a></li>
+        <li><a href="/tune-database.html">Tune database — rates to paste into the sim</a></li>
+        <li><a href="/#calculator">Build calculator — plan the real whoop</a></li>
+      </ul>
+    </nav>
+  </main>
+</div>
+
+<footer>
+  <div class="container header-inner" style="width: 100%;">
+    <div class="footer-logo">QuadMath<span class="dot">.</span></div>
+    <div>Measured where it says measured. Fly safe.</div>
+  </div>
+</footer>
+
+<script src="/nav.js?v=0a5aa631939b" defer></script>
+
+<!-- Cloudflare Web Analytics --><script defer src='https://static.cloudflareinsights.com/beacon.min.js' data-cf-beacon='{"token": "be6e968cd24841ff879306637e3656bc"}'></script><!-- End Cloudflare Web Analytics -->
+</body>
+</html>

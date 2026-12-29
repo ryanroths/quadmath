@@ -16,11 +16,11 @@ import {
   AUTOARM_KEY, ARM_SWITCH_PREFIX, loadAutoArm, saveAutoArm,
   loadArmSwitch, saveArmSwitch, mergeArmSwitch, hasArmSwitch,
   listArmCandidates, detectArmSwitch, snapshotArmInputs,
-  armSwitchValue, stepArmSwitch,
+  armSwitchValue, stepArmSwitch, createSwitchWizard, stepSwitchWizard,
   isEdgeTxUsb, isEdgeTxRadio, looksLikeRadio, classifyPad, usablePad, provenPad, rankPads, forgetDevice,
   createPadTracker, EDGETX_CLASSIC_MIN_AXES,
   radioIssuePad, RADIO_CLASSIC_MSG, RADIO_PRESETS, PAD_STALE_MS,
-  calibAxisChoices, calibPickAxis,
+  calibAxisChoices, calibPickAxis, needsCalibration,
 } from '../sim-touch.js';
 import { bfRatesDefaultId } from '../sim-rates.js';
 import { QuadPhysics, PRESETS } from '../quadphysics.js';
@@ -580,6 +580,96 @@ test('TX16S aux rest at -1 is never auto-picked; detect waits for a flip', () =>
   assert.deepEqual(cands.axes.map((c) => c.i), [4, 5, 6, 7]);
 });
 
+// ExpressLRS's Bluetooth joystick (devBLE.cpp): setAxes(ch1, ch2, ch5, ch6,
+// ch3, ch4, ch7, ch8), so the sticks are axes 0, 1, 4, 5 and CH5 (arm) is
+// axis 2. The second layout has a switch between the sticks too.
+const elrsMap = (r, p, t, y) => ({
+  r: { i: r, sign: 1 }, p: { i: p, sign: 1 }, t: { i: t, min: -1, max: 1 }, y: { i: y, sign: 1 }, n: 8, ver: AXIS_MAP_VER,
+});
+const ELRS_LAYOUTS = [
+  { name: 'sticks on 0,1,4,5', map: elrsMap(0, 1, 4, 5), free: [2, 3, 6, 7] },
+  { name: 'sticks on 0,1,3,4', map: elrsMap(0, 1, 3, 4), free: [2, 5, 6, 7] },
+];
+const elrsPad = (axes) => ({
+  id: 'ELRS Joystick', index: 0, mapping: '', axes: axes.slice(),
+  buttons: Array.from({ length: 8 }, () => ({ pressed: false, value: 0 })),
+});
+// At rest: the throttle and every switch low, the other sticks centred.
+const elrsRest = (map) => Array.from({ length: 8 }, (_, i) =>
+  ([map.r.i, map.p.i, map.y.i].includes(i) ? 0 : -1));
+const withAxis = (axes, i, v) => axes.map((a, k) => (k === i ? v : a));
+// Past the wizard's hold (0.12 s), at the page's poll.
+function wizardHold(w, axes, map) {
+  for (let t = 0; t < 0.3; t += 0.004) stepSwitchWizard(w, elrsPad(axes), map, 0.004);
+}
+
+for (const { name, map, free } of ELRS_LAYOUTS) {
+  test(`ELRS Bluetooth, ${name}: the arm switch on axis 2 is found by the wizard, FLIP A SWITCH and the dropdown`, () => {
+    const rest = elrsRest(map);
+    const on = withAxis(rest, 2, 1);
+
+    const w = createSwitchWizard(elrsPad(rest));
+    wizardHold(w, rest, map);
+    assert.equal(w.step, 0, 'at rest nothing is a flip');
+    wizardHold(w, on, map);
+    assert.equal(w.step, 1, 'the wizard takes it');
+    assert.deepEqual(w.picks.arm, { i: 2, sign: 1 });
+
+    const prev = snapshotArmInputs(elrsPad(rest));
+    assert.equal(detectArmSwitch(prev, elrsPad(rest), map), null);
+    assert.deepEqual(detectArmSwitch(prev, elrsPad(on), map), { i: 2, sign: 1 });
+
+    assert.deepEqual(listArmCandidates(elrsPad(rest), map).axes.map((c) => c.i), free);
+  });
+
+  test(`ELRS Bluetooth, ${name}: a mapped stick is never picked`, () => {
+    const rest = elrsRest(map);
+    const prev = snapshotArmInputs(elrsPad(rest));
+    const listed = listArmCandidates(elrsPad(rest), map).axes.map((c) => c.i);
+    for (const k of ['r', 'p', 'y', 't']) {
+      const i = map[k].i;
+      assert.ok(!listed.includes(i), `${k} (axis ${i}) is not in the dropdown`);
+      for (const v of [-1, 1]) {
+        const moved = withAxis(rest, i, v);
+        assert.equal(detectArmSwitch(prev, elrsPad(moved), map), null, `${k} to ${v}: FLIP A SWITCH`);
+        const w = createSwitchWizard(elrsPad(rest));
+        wizardHold(w, moved, map);
+        assert.equal(w.step, 0, `${k} to ${v}: the wizard`);
+        assert.equal(w.cand, null);
+      }
+    }
+  });
+}
+
+test('a map without all four sticks: axes 0-3 may be sticks, and are never the arm switch', () => {
+  const full = ELRS_LAYOUTS[0].map;
+  const without = (k) => { const m = Object.assign({}, full); delete m[k]; return m; };
+  const rest = elrsRest(full);
+  const prev = snapshotArmInputs(elrsPad(rest));
+  for (const map of [null, {}, { arm: { i: 6, sign: 1 } }, ...['r', 'p', 'y', 't'].map(without)]) {
+    const what = JSON.stringify(map);
+    for (let i = 0; i < 4; i++) {
+      const moved = withAxis(rest, i, 1);
+      assert.equal(detectArmSwitch(prev, elrsPad(moved), map), null, `${what}: axis ${i}, FLIP A SWITCH`);
+      const w = createSwitchWizard(elrsPad(rest));
+      wizardHold(w, moved, map);
+      assert.equal(w.step, 0, `${what}: axis ${i}, the wizard`);
+    }
+    assert.ok(listArmCandidates(elrsPad(rest), map).axes.every((c) => c.i >= 4), `${what}: the dropdown`);
+    assert.deepEqual(detectArmSwitch(prev, elrsPad(withAxis(rest, 6, 1)), map), { i: 6, sign: 1 }, `${what}: a switch past them still is`);
+  }
+});
+
+test('Classic EdgeTX: the wizard still takes AUX on 4-7 only', () => {
+  const rest = [0, 0, -1, 0, -1, -1, -1, -1];
+  for (let i = 0; i < 8; i++) {
+    const w = createSwitchWizard(tx16sPad(rest));
+    for (let t = 0; t < 0.3; t += 0.004) stepSwitchWizard(w, tx16sPad(withAxis(rest, i, 1)), AETR_MAP, 0.004);
+    if (i < 4) assert.equal(w.step, 0, `axis ${i} is a stick`);
+    else assert.deepEqual(w.picks.arm, { i, sign: 1 });
+  }
+});
+
 test('TX16S replay: auto-arm on throttle rise, switch overlay persists', () => {
   const rest = [0, 0, -1, 0, -1, -1, -1, -1];
   const full = [0, 0, 1, 0, -1, -1, -1, -1];
@@ -1131,6 +1221,90 @@ test('calibration: what it cannot pick up, the pilot picks from the axis list', 
   assert.equal(done.done, true);
   assert.ok(simSrc.includes('<div id="calibPick"></div>'));
   assert.ok(simSrc.includes('const out=calibPickAxis(calib,gp,Number(b.dataset.ax));'));
+});
+
+// ---- ELRS Bluetooth: calibrated first, and calibrated right ----
+// The whole calibration at the page's 4 ms polls, the throttle at thr0 at
+// CENTER. Each stick moves at 2.5 a second.
+function calibrateAt4ms(id, map, thr0) {
+  const axes = elrsRest(map);
+  axes[map.t.i] = thr0;
+  const gp = { id, index: 0, mapping: '', axes, buttons: [] };
+  const c = createCalibState();
+  const hold = (s) => { for (let t = 0; t < s && c.step < CAL_STEPS.length; t += 0.004) stepCalib(c, gp, 0.004); };
+  const move = (i, to) => {
+    while (axes[i] !== to && c.step < CAL_STEPS.length) {
+      axes[i] = Math.abs(to - axes[i]) <= 0.01 ? to : axes[i] + 0.01 * Math.sign(to - axes[i]);
+      stepCalib(c, gp, 0.004);
+    }
+  };
+  hold(1.2);
+  for (const k of ['r', 'p', 'y']) { move(map[k].i, 1); hold(0.8); move(map[k].i, 0); hold(0.3); }
+  move(map.t.i, 1); hold(0.5);
+  const atTop = CAL_STEPS[c.step] && CAL_STEPS[c.step].key;
+  move(map.t.i, -1); hold(0.5);
+  return { c, atTop };
+}
+
+for (const { name, map } of ELRS_LAYOUTS) {
+  for (const [who, id] of [['ELRS Joystick', 'ELRS Joystick'], ['a pad nothing names', 'Bluetooth Pad (Vendor: e502 Product: abcd)']]) {
+    for (const [where, thr0] of [['low', -1], ['mid', 0]]) {
+      test(`calibration, ${who}, ${name}, throttle ${where} at CENTER: the whole travel, -1 to 1`, () => {
+        const { c, atTop } = calibrateAt4ms(id, map, thr0);
+        assert.equal(atTop, 'tlo', 'full up taken');
+        assert.equal(c.step, CAL_STEPS.length, 'finished');
+        assert.deepEqual(c.result.t, { i: map.t.i, min: -1, max: 1 });
+        for (const k of ['r', 'p', 'y']) assert.deepEqual(c.result[k], { i: map[k].i, sign: 1 }, k);
+        assert.equal(c.result.n, 8);
+      });
+    }
+  }
+}
+
+test('calibration, a pad nothing names: FULL DOWN tapped with the throttle low is its low, not the mid-stick CENTER', () => {
+  const axes = [0, 0, -1, -1, 0, 0, -1, -1];   // the throttle on ax4, mid
+  const gp = { id: 'Bluetooth Pad (Vendor: e502 Product: abcd)', index: 0, mapping: '', axes, buttons: [] };
+  const c = createCalibState();
+  for (let i = 0; i < 300; i++) stepCalib(c, gp, 0.004);
+  for (const i of [0, 1, 5]) calibPickAxis(c, gp, i);
+  axes[4] = 1;
+  calibPickAxis(c, gp, 4);
+  assert.equal(CAL_STEPS[c.step].key, 'tlo');
+  axes[4] = -1;
+  assert.equal(calibPickAxis(c, gp, 4).done, true);
+  assert.deepEqual(c.result.t, { i: 4, max: 1, min: -1 });
+});
+
+test('ELRS by name: a radio at any stick position, and never flown before it is calibrated', () => {
+  // Every axis centred: nothing in its shape says radio.
+  const gp = elrsPad([0, 0, 0, 0, 0, 0, 0, 0]);
+  assert.deepEqual([classifyPad(gp).how, classifyPad(gp).radio, classifyPad(gp).edgetx, classifyPad(gp).issue], ['name', true, false, null]);
+  assert.equal(radioShortName(gp), 'ELRS');
+  assert.equal(needsCalibration(gp, null), true);
+  assert.equal(needsCalibration(gp, ELRS_LAYOUTS[0].map), false);
+  assert.equal(needsCalibration(tx16sPad(), null), false, 'an EdgeTX radio flies its default map');
+
+  for (const { name, map } of ELRS_LAYOUTS) {
+    for (const preset of [null, 'aetr', 'radiomaster']) {   // a guess saved by an earlier version is not a calibration
+      const store = memStore(preset ? { [RADIO_PRESET_PREFIX + sanitizeId('ELRS Joystick')]: preset } : {});
+      let axes = elrsRest(map);
+      const router = createRadioRouter({ storage: store, getGamepads: () => [elrsPad(axes)] });
+      router.pick();
+      assert.equal(router.radioPreset, preset || 'auto', `${name}: no preset guessed`);
+      for (let i = 0; i < 8; i++) {
+        axes = withAxis(elrsRest(map), i, 1);
+        const out = router.readStick();
+        assert.equal(out.needsCalibration, true);
+        assert.deepEqual(out.stick, { r: 0, p: 0, y: 0, t: 0 }, `${name}, preset ${preset}: axis ${i} moves nothing`);
+      }
+      // Calibrated: it flies, now and the next time it is plugged in.
+      saveAxisMap('ELRS Joystick', map, store);
+      const again = createRadioRouter({ storage: store, getGamepads: () => [elrsPad(axes)] });
+      again.pick();
+      axes = withAxis(elrsRest(map), map.t.i, 1);
+      assert.equal(again.readStick().stick.t, 1);
+    }
+  }
 });
 
 // ---- Review fixes (each failed on 8dc4113) ----

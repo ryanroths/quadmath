@@ -95,7 +95,8 @@ function pace(track, extra) {
 function humanRun(track, extra) {
   const g = pace(track, extra);
   g.name = (extra && extra.name) || 'RYAN';
-  for (let i = 0; i < g.samples.length; i++) {
+  // Not the finish frame: raised, it can leave the last gate's sphere.
+  for (let i = 0; i < g.samples.length - 1; i++) {
     g.samples[i][2] = g.samples[i][2] + 0.08 + (i % 3) * 0.01;
   }
   return g;
@@ -1010,7 +1011,7 @@ test('sim.html wires Daily / Boards / skins and keeps ghost paste', () => {
   assert.ok(simSrc.includes('Resets 5 PM Phoenix'));
   assert.ok(simSrc.includes('issuePilotToken'));
   assert.ok(simSrc.includes('syncDailyStreak'));
-  assert.ok(!simSrc.includes('content/guides/'), 'do not edit guide HTML');
+  assert.deepEqual(simSrc.match(/content\/guides\/[^"']*/g), ['content/guides/tiny-whoop-simulator-guide.html'], 'the one guide link in sim.html is the simulator guide');
   assert.ok(retSrc.includes('copied from WebFPV') || retSrc.includes('Nothing here is copied from WebFPV'));
 });
 
