@@ -3409,15 +3409,17 @@ function loopFlush(g, s) {
 }
 
 // A Powerloop comes round and leaves nose first. One still waiting for its next loop
-// that then went back under the object backwards (over it last at tO) was no Powerloop:
-// its back flip is the Anti Matty's, and pays once. The loops before it stay.
-function loopBackOut(g, tO) {
+// that then went back under the object backwards was no Powerloop: its back flip is the
+// Anti Matty's (begun at ta, before the loop was half round), and pays once. The loops
+// before it stay. Till the Anti Matty is called or is none, the loop waits (antiWaits).
+function loopBackOut(g, ta) {
   const p = g.pend;
-  if (!p || p.tU2 <= tO) return;
+  if (!p || ta > (p.v.tO + p.tU2) / 2) return;
   if (p.loops > 1) { p.loops--; return; }
   p.v.result = null; p.v.why = 'back under it backwards: an Anti Matty';
   g.pend = null;
 }
+function antiWaits(g) { return !!g.way && g.way.id === 'antimatty'; }
 
 // U2: the loop's verdict.
 function loopJudge(g, s, vd) {
@@ -3825,7 +3827,7 @@ const LONG_WAYS = Object.freeze({ powermatty: 1, doubledutch: 1 });
 function wayCall(g, s, w) {
   const m = g.mt, B = g.B, f = w.f;
   if (m.base > f.ta + SETTLE_S) { if (w.sl && m.base <= w.sl.tFrom + SETTLE_S) sidePay(g, s, w.sl); return; }
-  if (w.id === 'antimatty') loopBackOut(g, w.tO);
+  if (w.id === 'antimatty') loopBackOut(g, f.ta);
   if (g.pend) loopFlush(g, s);
   loopVerdict(g, w.id, w.why, s, {
     tFrom: r3l(f.ta), tRun: r3l(f.ta), t1: r3l(f.ta), tO: w.tO >= 0 ? r3l(w.tO) : null, t2: r3l(w.t2), z2: r3l(w.z2), obj: w.obj,
@@ -4681,7 +4683,7 @@ export function loopStep(g) {
     // A touch voids the loop; a Powerloop already flown is called now.
     if (g.on && !g.run && g.over) loopVerdict(g, null, 'a touch', s, null);
     g.on = 0; g.run = 0;
-    if (g.pend) loopFlush(g, s);
+    if (g.pend && !antiWaits(g)) loopFlush(g, s);
   } else {
     if (g.on) {
       for (let k = 0; k < g.upN; k++) loopSee(g, g.up[k]);
@@ -4763,7 +4765,7 @@ export function loopStep(g) {
     }
     // The Powerloop waiting: called LOOP.chainS after its U2 unless the next
     // loop round the object is over it upside down by then.
-    if (g.pend && !(g.on && g.chainFrom === g.pend.seq && (s.t - g.pend.tU2 <= L.chainS || (g.over && g.upMin <= L.inv)))) loopFlush(g, s);
+    if (g.pend && !antiWaits(g) && !(g.on && g.chainFrom === g.pend.seq && (s.t - g.pend.tU2 <= L.chainS || (g.over && g.upMin <= L.inv)))) loopFlush(g, s);
   }
   if (g.queue.length && s.t >= g.queue[0].due - 1e-9) {
     g.last = g.queue.shift().v;
