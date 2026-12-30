@@ -6546,6 +6546,19 @@ export function createTricks(opts) {
     onPay: (pts, kind, row) => pushPop(angleRowName(row), nowFn(), 0),
     onAgain: (row) => pushPop(angleRowName(row), nowFn(), 0),
   });
+  // Free Fly (setNamesOnly, from the page: 'acro' or 'angle', the mode flown; ''
+  // out of it): held where a finished run leaves it, so every trick is called by
+  // name and scores nothing, no run begins and no best is kept. No score line.
+  let namesOnly = '';
+  function setNamesOnly(mode) {
+    const next = mode ? String(mode) : '';
+    if (!next && !namesOnly) return;
+    if (next && !namesOnly) { voidRun('free'); bank('free'); bankFlashUntil = 0; }
+    namesOnly = next;
+    run.state = next ? 'done' : 'idle';
+    run.score = 0;
+    run.key = next === 'angle' ? '....angle' : ''; // the mode's trick rules (angleRules); no board
+  }
   // Armed with no run live, what starts one (setNoRun, from the page): the
   // run's line says it until it is done.
   let noRun = '';
@@ -6653,6 +6666,7 @@ export function createTricks(opts) {
   // AGAIN' after it; between runs 'BEST 420 · SILVER · GOLD AT 450' (or
   // 'BRONZE AT 80' before a first).
   function runLine() {
+    if (namesOnly) return '';
     if (run.state === 'running') {
       return runClock(RUN_S - run.t) + ' · ' + formatScoreFull(run.score + (combo.live ? combo.points : 0));
     }
@@ -6681,7 +6695,7 @@ export function createTricks(opts) {
       hudEls.hud.className = hudCls;
     }
     // .wait: no run live until the pilot lands, loud (the CSS) in the clock's place.
-    const scoreCls = on ? (runHud && (run.state === 'done' || (run.state === 'idle' && noRun)) ? 'on wait' : 'on') : '';
+    const scoreCls = on && !namesOnly ? (runHud && (run.state === 'done' || (run.state === 'idle' && noRun)) ? 'on wait' : 'on') : '';
     if (scoreCls !== lastScoreCls) { lastScoreCls = scoreCls; hudEls.score.className = scoreCls; }
     if (on) {
       const remain = comboRemain(combo, simT);
@@ -7149,6 +7163,7 @@ export function createTricks(opts) {
     setAngleFlight: (on) => { angleFlight = !!on; },
     setAngleMode: (on) => { angleMode = !!on; },
     setAcroFlight: (on) => { acroFlight = !!on; },
+    setNamesOnly,
     setNoRun: (why) => { noRun = why ? String(why) : ''; },
     freeLog: () => freeLine.log(),
     popText: () => popName,

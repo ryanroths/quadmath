@@ -1790,3 +1790,32 @@ test('an Immelmann whose roll hesitates: called at once on Angle, as before (the
   assert.deepEqual(out.map((c) => c[0]), ['immelmann']);
   assert.ok(out[0][1] < 2.2 + 0.25, String(out[0][1])); // the roll ends at 2.2 s
 });
+
+// Free Fly (createTricks setNamesOnly): the same flights through the same
+// detector call the same tricks, for nothing.
+test('setNamesOnly: every clip calls what it calls in free flight, in the same order, each named, with no points and nothing stored', () => {
+  let called = 0;
+  for (const { name } of CLIPS) {
+    const S = samples(name);
+    const play = (free) => {
+      const kept = [], evs = [];
+      const tr = createTricks({ document: null, storage: { getItem: () => null, setItem: (k, v) => kept.push(v), removeItem() {} }, muted: () => true, now: () => tr.simTime() });
+      tr.setActive(true, 'depot'); tr.setAcroFlight(true); tr.setAngleMode(false);
+      if (free) tr.setNamesOnly('acro');
+      kept.length = 0;
+      tr.resetDetector(S[0].s);
+      for (const { s, dt } of S) {
+        const ev = tr.step(s, dt);
+        if (!TRICK_BY_ID[ev]) continue;
+        evs.push(ev);
+        if (free) assert.ok(tr.popQueue().some(Boolean) && !tr.popQueue().some((p) => /[+]/.test(p)), name + ': ' + tr.popQueue());
+      }
+      return { evs, kept, points: [tr.comboPoints(), tr.session(), tr.runScore()] };
+    };
+    const free = play(true);
+    assert.deepEqual(free.evs, play(false).evs, name);
+    assert.deepEqual([free.kept, free.points], [[], [0, 0, 0]], name);
+    called += free.evs.length;
+  }
+  assert.ok(called > 50, 'tricks called: ' + called);
+});

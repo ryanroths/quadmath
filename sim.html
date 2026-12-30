@@ -2268,7 +2268,7 @@ import {
 import {
   TRICKS_KEY, RUN_S, createTricks, trickLineupText, trickName,
   MEDAL_NAMES, medalRank, nextMedal, geoHash, runBoardKey, medalKey, formatScoreFull,
-} from "./sim-tricks.js?v=0c0ec79a62ee";
+} from "./sim-tricks.js?v=0425fadb9071";
 import {
   DAILY_KEY, DAILY_LINE_KEY, BOARD_KEY, SKIN_KEY, SHARE_PREFIX as QM2_PREFIX, DUEL_KIND,
   utcDateId, utcWeekId, dailyTrackFor, weeklyTrackFor, trackFromRetentionId,
@@ -5570,7 +5570,7 @@ function resetQuad(){
   const pad=resetSpawnPos();
   // A flown pack with timed runs on would swap at the next rest anyway
   // (fsPackTick): fresh here, one reboot, the next run's start not held.
-  if(freestyleOnBf()&&packFlown&&tricks&&tricks.isActive())placeQuadAt(pad.x,pad.y,pad.z,pad.yaw,AUTO_FRESH);
+  if(freestyleOnBf()&&packFlown&&tricks&&tricks.isActive()&&!fsRun.free)placeQuadAt(pad.x,pad.y,pad.z,pad.yaw,AUTO_FRESH);
   else if(freestyleOnBf())placeQuadAt(pad.x,pad.y,pad.z,pad.yaw);
   else{
     placeQuadAt(pad.x,pad.y,pad.z,pad.yaw,FRESH);
@@ -5615,7 +5615,7 @@ function newPack(){
 // instead, on the board it flew its 60 s on. The result is a toast: nothing
 // waits on the pilot, and the race offer waits for the run (tickRaceOffer).
 const FS_READY_LAND_MS=500;
-const fsRun={landMs:0,acro:false,map:'',build:null,core:'',shown:null,geoMap:'',geo:'',info:'',stale:false,staleSaid:false,staleWhy:'armed',downOff:false,restMs:0,landed:false,free:false}; // free: Free Fly (flyDoor), no trick names, score, clock or automatic packs, until the next map set
+const fsRun={landMs:0,acro:false,map:'',build:null,core:'',shown:null,geoMap:'',geo:'',info:'',stale:false,staleSaid:false,staleWhy:'armed',downOff:false,restMs:0,landed:false,free:false}; // free: Free Fly (flyDoor), trick names but no score, clock or automatic packs, until the next map set
 // No timed run begins from a held, lined-up flying start (rulings
 // 2026-12-08, 2026-12-14): once any clock-holder has held the flight off the
 // ground (holdBegins, watchTuneHold, openNamedBoard), neither the 60 s
@@ -5699,7 +5699,7 @@ function fsKey(mode){return runBoardKey(currentMap,fsGeo(),classId(currentBuild&
 function fsRunShow(){const r=tricks.runResult();if(r&&r!==fsRun.shown){fsRun.shown=r;fsRunResult(r);}}
 function fsRunTick(ms){
   if(!tricks)return;
-  if(fsRun.free&&tricks.isActive())tricks.setActive(false);
+  tricks.setNamesOnly(fsRun.free?fsMode():''); // Free Fly: names, and no run below
   fsRunShow();
   // Angle flown on the bf core: with no run live its elements are called all
   // the same (free flight), for no points.
@@ -5710,6 +5710,7 @@ function fsRunTick(ms){
   tricks.setAcroFlight(!coached&&!threeD&&fsMode()==='acro');
   if(!tricks.isActive()||coached)tricks.setNoRun('');
   if(!tricks.isActive())return;
+  if(fsRun.free)return;
   const st=tricks.runState();
   if(coached){if(st==='running')tricks.voidRun('coach');return;}
   if(st==='running'){
@@ -14814,7 +14815,7 @@ function afterFirstRunCard(kind){
 }
 // ---------- The front door (sim-front-door.js) ----------
 // The main screen: FREESTYLE RUN (startFreestyle, scored) and FREE FLY (the
-// same flight with fsRun.free: no names, score, clock or automatic packs) on
+// same flight with fsRun.free: trick names, no score, clock or automatic packs) on
 // the tile's map, and before it, once per browser, the pilot's name.
 const DOOR_MODE_KEY='quadmathDoorMode';
 let doorMode=(()=>{try{return localStorage.getItem(DOOR_MODE_KEY)==='free'?'free':'run';}catch(e){return 'run';}})();
@@ -15061,7 +15062,7 @@ window._tricks=tricks;
 // the file is never fetched.
 try{
   if(new URLSearchParams(location.search).get('tricks')==='debug'){
-    import('./sim-tricks-debug.js?v=d64018dd8dfb').then((m)=>{
+    import('./sim-tricks-debug.js?v=1d6022ddd7ef').then((m)=>{
       trickDebug=m.createTrickDebug({document,tricks,now:()=>performance.now()*0.001,info:()=>({core:cs.kind,map:currentMap,camDeg:CFG.camDeg})});
       window._trickDebug=trickDebug;
       trickDebug.paint();
@@ -15075,7 +15076,7 @@ try{
 function loadTrickLog(){
   if(trickLogAsked||!tricks||!tricks.debugOn())return;
   trickLogAsked=true;
-  import('./sim-trick-log.js?v=89e784f6cb1e').then((m)=>{
+  import('./sim-trick-log.js?v=f59115051f45').then((m)=>{
     let idb=null;
     try{idb=window.indexedDB;}catch(e){} // refused: only the last run is held
     const dbg=document.getElementById('cbTrickDebug');
@@ -15088,7 +15089,7 @@ loadTrickLog();
 // ?tricklab=1: labelled reps of one trick saved to a file (sim-trick-lab.js),
 // Acro on the bf core. Without the flag the file is never fetched.
 if(new URLSearchParams(location.search).get('tricklab')==='1'){
-  import('./sim-trick-lab.js?v=ea7531244010').then((m)=>{
+  import('./sim-trick-lab.js?v=8d91776bdf16').then((m)=>{
     window._trickLab=m.createTrickLab({document,window,tricks,
       save:(parts,name)=>downloadBlob(new Blob(parts,{type:'application/json'}),name),
       ready:()=>core.kind!=='bf'?'BETAFLIGHT CORE ONLY':threeD||fsMode()!=='acro'||camMode()==='horizon'?'ACRO ONLY':replayOn||builderOn||!trickSampling()?'FREESTYLE ONLY':'',

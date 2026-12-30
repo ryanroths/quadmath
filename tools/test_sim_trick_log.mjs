@@ -310,6 +310,12 @@ test('the button over the view: down out of freestyle, and not back for a run al
   p.tricks.voidRun('track');
   p.tricks.setActive(false, 'rig');
   assert.equal(b().className, '', 'a race');
+  b().className = 'on';
+  p.tricks.setNamesOnly('');
+  assert.equal(b().className, 'on');
+  p.tricks.setNamesOnly('acro');
+  assert.equal(b().className, '', 'Free Fly');
+  p.tricks.setNamesOnly('');
   p.parts().save.onclick();
   assert.equal(b().className, '', 'saved from the panel: still down');
   assert.equal(flown(p.files[0]), 1);

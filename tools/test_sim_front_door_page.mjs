@@ -8,6 +8,7 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { openPage, serveRoot, phoneStorage, sleep, SEEN, TX } from './phone_page_kit.mjs';
 import { closeBrowsers } from './browser_guard.mjs';
+import { testClock } from './sim_test_clock.mjs';
 import { saveRadioSwitches } from '../sim-touch.js';
 import { pilotNameProblem } from '../sim-pilot-names.js';
 
@@ -92,21 +93,21 @@ test('the tile picks a map and comes back; FREE FLY scores nothing, FREESTYLE RU
     const name = await P.evaluate(`document.getElementById('nameIn').value`);
     await click(P, 'nameSave');
     assert.equal(await text(P, 'doorName'), name);
-    // Free Fly: no scoring, through R and a landing; a map or the run turns it back on.
+    // Free Fly: nothing scored, through R; a map or the run turns it back on.
     await click(P, 'menuFree');
     await sleep(600);
     d = await door(P);
-    assert.deepEqual([d.up, d.free, d.tricksOn], [false, true, false]);
+    assert.deepEqual([d.up, d.free, await P.evaluate(`window._tricks.runState()`)], [false, true, 'done']);
     assert.equal(await text(P, 'osdLap'), 'FREE FLY');
     await key(P, 'r', 'KeyR'); await sleep(400);
     d = await door(P);
-    assert.deepEqual([d.free, d.tricksOn], [true, false], 'R keeps it');
+    assert.deepEqual([d.free, await P.evaluate(`window._tricks.runState()`)], [true, 'done'], 'R keeps it');
     await key(P, 'Escape'); await sleep(200);
     await click(P, 'menuHome');
     await click(P, 'menuFreestyle');
     await sleep(600);
     d = await door(P);
-    assert.deepEqual([d.up, d.free, d.tricksOn], [false, false, true]);
+    assert.deepEqual([d.up, d.free, d.tricksOn, await P.evaluate(`window._tricks.runState()`)], [false, false, true, 'idle']);
   }));
 
 const radioPage = (axes, storage, extra = {}) => ({ view: [1280, 720], storage: { quadmathSimFirstFlight: SEEN, ...storage }, init: PADS(axes), ...extra });
@@ -218,7 +219,11 @@ const PILOT = `(() => {
       const e = F.h - c.position.z;
       F.I = Math.max(-0.35, Math.min(0.35, F.I + e * 0.01));
       let r = 0, t = Math.max(0.05, Math.min(0.95, 0.4 + F.I + 0.3 * e - 0.25 * c.velocity.z));
-      if (F.roll) { F.turned += Math.abs(c.omega.x) * dt; r = F.turned < 5.2 ? 1 : 0; if (r) t = 0.3; else F.roll = false; }
+      // Full stick past inverted, then to level by the attitude: a frame here can be a quarter turn long.
+      const q = c.quaternion, bank = Math.atan2(2 * (q.w * q.x + q.y * q.z), 1 - 2 * (q.x * q.x + q.y * q.y));
+      if (F.roll) { F.turned += Math.abs(c.omega.x) * dt; r = 1; if (F.turned > 2 && bank < 0) F.roll = false; }
+      if (!F.roll && F.turned) r = Math.max(-1, Math.min(1, -0.42 * bank));
+      if (Math.abs(bank) > 1) t = 0.3;
       s.setTestStick(c.armed ? { r, p: 0, y: 0, t } : { r: 0, p: 0, y: 0, t: 0 });
     } catch (e) { F.err = String(e); }
     requestAnimationFrame(tick);
@@ -284,4 +289,62 @@ test("a closed map's link before its tracks are in: the tile is the Rig already,
     await P.evaluate(`(window.__go.splice(0).forEach((g)=>g()), true)`);
     await P.until(`window._simQueryBooted`, 20000, 'landed');
     assert.equal(await map(P), 'rig');
+  }));
+
+test('Free Fly in Acro: a flown roll is named, with no points, combo, run or best; no race offer counts down; a run after it scores', { skip, timeout: 300000 }, () =>
+  // Short frames: one of 249 ms or more is a pause (sim-core-adapter.js), and a pause mid-roll starts the trick detector over.
+  page({ ...DESK, query: 'map=playground&mode=acro', init: testClock(100) }, async (P) => {
+    await P.until(`window._sim.core()==='bf'`, 60000, 'Betaflight');
+    await key(P, 'Escape'); await sleep(200);
+    await click(P, 'menuHome'); await click(P, 'menuFree');
+    await sleep(800);
+    await P.evaluate(PILOT);
+    // High over the open Playground: the roll drops metres.
+    await P.evaluate(`(window.__fly.h=9, true)`);
+    const before = (await state(P)).store;
+    await arm(P);
+    await P.until(`window.__fly.up && window._sim.coreState().position.z>6`, 30000, 'up');
+    await P.evaluate(`(window.__fly.turned=0, window.__fly.roll=true, window.__seen=[], setInterval(()=>{const n=window._tricks.popText();if(n&&!window.__seen.includes(n))window.__seen.push(n);},10), true)`);
+    await P.until(`window.__seen.some((n)=>/^Roll/.test(n))`, 15000, 'Roll named: ' + JSON.stringify(await state(P)));
+    const s = await state(P);
+    assert.equal(s.mode, 'acro');
+    assert.ok(!/\d/.test(JSON.parse(await P.evaluate(`JSON.stringify(window.__seen)`)).join()), 'no points in a name');
+    assert.deepEqual([s.run, s.combo, s.points, s.session, s.line, s.lineOn], ['done', 0, 0, 0, '', '']);
+    assert.equal(s.store, before, 'nothing stored');
+    assert.deepEqual([s.offer.airMs, s.offer.due, s.offer.shown], [0, false, false], 'the race offer does not count this air');
+    // The run after it, from the main screen: begins at the takeoff, and scores.
+    await key(P, 'Escape'); await sleep(200);
+    await click(P, 'menuHome'); await click(P, 'menuFreestyle');
+    await sleep(800);
+    await P.evaluate(`(window.__fly.up=false, window.__fly.I=0, true)`);
+    await arm(P);
+    await P.until(`window._tricks.runState()==='running' && window._sim.raceOffer().airMs>0`, 20000, 'a run, and the offer counts: ' + JSON.stringify(await state(P)));
+    assert.match((await state(P)).line, /^\d:\d\d · 0$/, 'the clock and the score');
+    assert.ok(await P.evaluate(`window._tricks._award('roll')`) > 0, 'scored');
+  }));
+
+test('Free Fly in Angle: names on the HUD, no points', { skip, timeout: 240000 }, () =>
+  page(DESK, async (P) => {
+    await P.until(`window._sim.core()==='bf'`, 60000, 'Betaflight');
+    await click(P, 'menuFree'); await sleep(800);
+    assert.equal(await P.evaluate(`window._qp.flightMode`), 'angle');
+    assert.equal(await P.evaluate(`window._tricks._award('yawspin')`), 0);
+    await P.until(`document.getElementById('trickPop').className==='show'`, 3000, 'shown');
+    const pop = await text(P, 'trickPop');
+    assert.ok(/spin/i.test(pop) && !/\d/.test(pop), pop);
+    assert.equal(await P.evaluate(`getComputedStyle(document.getElementById('trickScore')).display`), 'none', 'no score line');
+  }));
+
+test('Free Fly on a phone: the trick name in view, over nothing else, with no score line', { skip, timeout: 240000 }, () =>
+  page({ view: [360, 677], mobile: true, storage: phoneStorage() }, async (P) => {
+    await P.until(`window._sim.core()==='bf'`, 60000, 'Betaflight');
+    await P.tap('#menuFree');
+    await sleep(10000); // the toasts gone
+    for (const [w, h] of [[360, 677], [412, 915], [768, 1024], [844, 390], [667, 375]]) {
+      await P.resize(w, h); await sleep(500);
+      await P.evaluate(`window._tricks._award('yawspin')`); await sleep(350);
+      const r = JSON.parse(await P.evaluate(`JSON.stringify({ why: window.__lh.inView('#trickPop'), name: document.getElementById('trickPop').textContent, line: window.__lh.shown(document.getElementById('trickScore')) })`));
+      assert.deepEqual([r.why, r.line], [null, false], `${w}x${h}: ${JSON.stringify(r)}`);
+      assert.ok(r.name.length > 3 && !/\d/.test(r.name), r.name);
+    }
   }));
