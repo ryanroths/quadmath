@@ -30,6 +30,7 @@ import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { LEADERBOARD_URL } from '../sim-retention.js';
 import { KEYS_CEIL_CLEAR_M } from '../sim-3d.js';
+import { PILOT_SEED } from './sim_test_clock.mjs';
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 const HOST = 'sim.quadmath.test';
@@ -152,6 +153,7 @@ test('keyboard first flight: card keys, Esc, the dimmed menu, the ceiling, quiet
     assert.ok(first, 'no CDP page');
     const P = await connect(first.webSocketDebuggerUrl, pings, 'none');
     opened.push(P);
+    await P.cdp('Page.addScriptToEvaluateOnNewDocument', { source: PILOT_SEED });
     const events = (label) => pings.filter((p) => p.page === label).map((p) => p.event);
     // A fresh first visit (storage cleared), or a returning one (storage set).
     const load = async (label, { storage = null, query = '?quality=low' } = {}) => {
@@ -176,7 +178,7 @@ test('keyboard first flight: card keys, Esc, the dimmed menu, the ceiling, quiet
       for (let i = 0; i < 20; i++) { await sleep(50); await P.cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: 'w', code: 'KeyW', windowsVirtualKeyCode: 87, autoRepeat: true }); }
       await P.until(`window._sim.coreState().armed`, 15000, 'held W arms (Easy mode)');
       await P.key('keyUp', ...W);
-      assert.equal(await P.ev(`window._sim.map()`), 'rig', 'a first visit flies the Rig');
+      assert.equal(await P.ev(`window._sim.map()`), 'playground', 'a first visit flies the Playground');
       const t0 = Date.now();
       while (Date.now() - t0 < 5000 && !events('card-key').includes('kbd')) await sleep(100);
       const ev = events('card-key');
@@ -209,7 +211,7 @@ test('keyboard first flight: card keys, Esc, the dimmed menu, the ceiling, quiet
       assert.equal(after.inFlightMenu, false, 'never the flight menu');
       await P.ev(`document.getElementById('feelKeys').click(), 1`);
       await P.until(flying, 3000, 'Fly with keyboard after Esc: flying');
-      assert.equal(await P.ev(`window._sim.map()`), 'rig');
+      assert.equal(await P.ev(`window._sim.map()`), 'playground');
     });
 
     await t.test('3. the launch menu under the card is dimmed; a click off the card focuses and nudges Fly with keyboard', async () => {
@@ -248,7 +250,7 @@ test('keyboard first flight: card keys, Esc, the dimmed menu, the ceiling, quiet
       await P.ev(`document.activeElement && document.activeElement.blur && document.activeElement.blur(), 1`);
       await P.key('keyDown', ...W); await P.key('keyUp', ...W);
       await P.until(flying, 3000, 'W on the launch menu flies');
-      assert.equal(await P.ev(`window._sim.map()`), 'rig');
+      assert.equal(await P.ev(`window._sim.map()`), 'playground');
       assert.deepEqual(events('look').filter((e) => e === 'kbd'), [], 'no kbd: the card was not answered with the keyboard');
       // The next visit (storage kept): the card again; then the guide link.
       await P.cdp('Page.navigate', { url: site + '/sim.html?quality=low&again=1' });
@@ -271,7 +273,7 @@ test('keyboard first flight: card keys, Esc, the dimmed menu, the ceiling, quiet
       // from the flight on nothing is drawn: the page's own loop, keys, spring
       // and core run as they are, at a pilot's frame rate.
       await P.cdp('Emulation.setDeviceMetricsOverride', { width: 480, height: 270, deviceScaleFactor: 1, mobile: false });
-      await load('ceiling');
+      await load('ceiling', { query: '?quality=low&map=rig' });
       await P.until(card, 30000, 'the card');
       await P.ev(`document.getElementById('feelKeys').click(), 1`);
       await P.until(flying, 3000, 'flying');
@@ -340,7 +342,7 @@ test('keyboard first flight: card keys, Esc, the dimmed menu, the ceiling, quiet
       await P.ev(`document.activeElement && document.activeElement.blur && document.activeElement.blur(), 1`);
       await P.key('keyDown', ...W); await P.key('keyUp', ...W);
       await P.until(flying, 3000, 'W on the launch screen flies');
-      assert.equal(await P.ev(`window._sim.map()`), 'rig', 'the last map flown (none yet: the Rig)');
+      assert.equal(await P.ev(`window._sim.map()`), 'playground', 'the last map flown (none yet: the Playground)');
       assert.equal(await P.ev(`window._sim.coreState().armed`), false, 'flies, does not arm');
     });
 

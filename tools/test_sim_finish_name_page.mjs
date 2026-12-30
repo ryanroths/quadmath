@@ -1179,7 +1179,7 @@ async function nameAndPost(P, { mobile, input, press, name, taken, firstVisit })
     await P.open(null);
     await P.click('feelKeys');
     await P.until(async () => !(await P.evaluate(`document.body.classList.contains('menu-open')`)), 10000, 'flying from the first screen');
-    await P.until(() => P.evaluate(`window._sim.map() === 'rig'`), 10000, 'The Rig');
+    await P.until(() => P.evaluate(`window._sim.map() === 'playground'`), 10000, 'the first visit\'s Playground');
   } else await P.open(input);
   // Desktop: a flight key (A, yaw) held through the finish. (Not W: the
   // throttle would lift the quad off its path between frames.)
@@ -1267,7 +1267,7 @@ async function nameAndPost(P, { mobile, input, press, name, taken, firstVisit })
     s = await P.until(async () => { const x = await P.state(); return /Another pilot has that name/.test(x.why) ? x : null; }, 15000, 'the taken name refused');
     assert.equal(s.card.posted, false);
     assert.equal(s.card.paused, true, 'still waiting');
-    assert.equal(s.name || '', '', 'the taken name not kept');
+    assert.equal(s.name, 'PILOT', 'the taken name not kept');
     assert.equal(postsNow(), ++posts, 'sent once, refused');
     await P.evaluate(`(document.getElementById('rcName').value = '', true)`);
   }
@@ -1353,7 +1353,7 @@ test('desktop, keyboard: a fresh visitor finishes the Rig Loop, names, posts (En
     s = await P.until(async () => { const x = await P.state(); return !x.card.up ? x : null; }, 5000, 'Not now closed it');
     assert.equal(s.later, '1', 'for the tab session');
     assert.equal(s.card.paused, false);
-    assert.equal(s.name, null, 'no name');
+    assert.equal(s.name, 'PILOT', 'no name of the pilot\'s');
     assert.match(s.lap, /RESULT [\s\S]*PB \d/, 'the time kept on this browser: ' + s.lap);
     // The next finish asks nothing.
     const fin = await P.flyRig(5);
@@ -1371,6 +1371,7 @@ test('desktop, keyboard: a fresh visitor finishes the Rig Loop, names, posts (En
     await P.click('menuName');
     await P.until(() => P.evaluate(`!!document.getElementById('nameIn')`), 5000, 'the Pilot name card');
     await P.click('nameIn');
+    await P.evaluate(`(document.getElementById('nameIn').select(), true)`);
     await P.type('Menu Pilot');
     await P.click('nameSave');
     s = await P.until(async () => { const x = await P.state(); return x.name === 'Menu Pilot' ? x : null; }, 5000, 'the name saved');
@@ -1675,12 +1676,12 @@ test('phone on its side, 751x260, an unnamed pilot: the name typed in Tune stick
   try {
     // Tune: the name typed, Tune closed; kept, and there after a reload.
     await P.open('touch');
-    assert.equal((await P.state()).name, null, 'unnamed to start');
+    assert.equal((await P.state()).name, 'PILOT', 'unnamed to start');
     await P.tap('menuBtn');
     await P.until(() => P.evaluate(`document.body.classList.contains('menu-open')`), 5000, 'the menu');
     await P.evaluate(`(document.getElementById('menuTune').click(), true)`);
     await P.until(() => P.evaluate(`document.getElementById('panel').classList.contains('open')`), 5000, 'Tune open: ' + await P.evaluate(`JSON.stringify([...document.querySelectorAll('#startMenu button')].map((e) => [e.id, e.getAttribute('aria-disabled'), Math.round(e.getBoundingClientRect().top)]))`));
-    await P.evaluate(`(document.getElementById('pilotName').focus(), true)`);
+    await P.evaluate(`(document.getElementById('pilotName').select(), true)`);
     await P.type('joey');
     await P.evaluate(`(document.getElementById('panelClose').click(), true)`);
     await P.until(() => P.evaluate(`!document.getElementById('panel').classList.contains('open')`), 5000, 'Tune closed');

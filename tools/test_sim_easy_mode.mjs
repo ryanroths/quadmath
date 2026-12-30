@@ -35,6 +35,7 @@ import {
 import { switchAux, radioAux, auxRanges, createBfCore, armingFlagNames, WS } from '../sim-core-adapter.js';
 import { SimCore } from '../vendor/sim-core/sim-core.js';
 import { saveBfRates, bfRatesPreset } from '../sim-rates.js';
+import { PILOT_SEED } from './sim_test_clock.mjs';
 
 // The bf core flies the rates these flights were written on, the class diffs'
 // own (RyFly (stock)), saved in every pass's profile: not Tune's default,
@@ -1011,7 +1012,7 @@ test('Easy mode in Chrome', { timeout: 10 * 60 * 1000 }, async (t) => {
       // SIM_CPU_THROTTLE=4: the page's CPU slowed 4x (DevTools' throttling), to
       // run as on a slow CI runner.
       if (process.env.SIM_CPU_THROTTLE) await cdp(ws, 'Emulation.setCPUThrottlingRate', { rate: +process.env.SIM_CPU_THROTTLE });
-      await cdp(ws, 'Page.addScriptToEvaluateOnNewDocument', { source: FAKE_PADS });
+      await cdp(ws, 'Page.addScriptToEvaluateOnNewDocument', { source: PILOT_SEED + FAKE_PADS });
       const url = `http://127.0.0.1:${port}/sim.html?quality=low${query ? '&' + query : ''}`;
       // Same origin first, for localStorage and sessionStorage before the page's scripts.
       await cdp(ws, 'Page.navigate', { url: `http://127.0.0.1:${port}/robots.txt` });
@@ -1057,7 +1058,7 @@ test('Easy mode in Chrome', { timeout: 10 * 60 * 1000 }, async (t) => {
 
   try {
     await t.test('a fresh profile, a TX16S with ARM on AUX4: flying in the Rig with no menu, arm by throttle, disarm, crash, turtle', async () => {
-      await pass('', { pad: tx() }, async ({ js }) => {
+      await pass('map=rig', { pad: tx() }, async ({ js }) => {
         let r = await js(`return JSON.stringify(E.state());`);
         console.log('fresh: ' + JSON.stringify({ ...r, radio: undefined }));
         assert.deepEqual(r.menus, { start: false, looks: false, layer: false, prompt: false, picker: false }, 'no menu in the way');
@@ -1078,7 +1079,7 @@ test('Easy mode in Chrome', { timeout: 10 * 60 * 1000 }, async (t) => {
           await E.wait(100);
           document.getElementById('menuHome').click();
           await E.wait(100);
-          document.getElementById('menuFly').click();
+          document.getElementById('menuFreestyle').click();
           await E.wait(400);
           return JSON.stringify({ st: E.state() });`);
         assert.deepEqual(r.st.menus, { start: false, looks: false, layer: false, prompt: false, picker: false }, 'Fly, no map menu');
@@ -1214,7 +1215,7 @@ test('Easy mode in Chrome', { timeout: 10 * 60 * 1000 }, async (t) => {
     });
 
     await t.test('the wizard on the TX16S: channel and direction, skip, saved per radio, flown on the switches', async () => {
-      await pass('', { pad: tx([0, 0, -1, 0, 1, -1, 1, -1]) }, async ({ js, reload }) => {
+      await pass('map=rig', { pad: tx([0, 0, -1, 0, 1, -1, 1, -1]) }, async ({ js, reload }) => {
         let r = await js(`
           await E.until(() => document.querySelector('#panel .cb-radio-switches'), 1000);
           const cb = document.querySelector('#panel .cb-radio-switches');
@@ -1493,7 +1494,7 @@ test('Easy mode in Chrome', { timeout: 10 * 60 * 1000 }, async (t) => {
       });
     });
 
-    await t.test('a radio that wakes after Fly was pressed: the map menu closes and it flies the Rig', async () => {
+    await t.test('a radio that wakes over the map picker: the main screen stays, the picker with it', async () => {
       await pass('', {}, async ({ js }) => {
         let r = await js(`
           document.getElementById('menuFly').click();
@@ -1512,8 +1513,8 @@ test('Easy mode in Chrome', { timeout: 10 * 60 * 1000 }, async (t) => {
         assert.equal(r.st.flight, 'acro', 'the radio: Acro');
         assert.equal(r.unplugged, 'angle', 'unplugged: Angle again');
         assert.equal(r.before.layer, true, 'no radio seen yet: the map menu');
-        assert.deepEqual(r.st.menus, { start: false, looks: false, layer: false, prompt: false, picker: false }, 'closed by the radio');
-        assert.equal(r.st.map, 'rig');
+        assert.deepEqual(r.st.menus, { start: true, looks: true, layer: true, prompt: false, picker: false }, 'the radio closes nothing');
+        assert.equal(r.st.map, 'playground');
         assert.match(r.st.radio, /TX16S/);
       });
     });
@@ -1527,7 +1528,7 @@ test('Easy mode in Chrome', { timeout: 10 * 60 * 1000 }, async (t) => {
         quadmathSimInputChoice: 'radio',
         quadmathSimFlightMode: 'angle',
       };
-      await pass('', { storage: saved, pad: tx([0, 0, -1, 0, -1, -1, -1, -1]) }, async ({ js, reload }) => {
+      await pass('map=rig', { storage: saved, pad: tx([0, 0, -1, 0, -1, -1, -1, -1]) }, async ({ js, reload }) => {
         let r = await js(`await E.wait(800); return JSON.stringify(E.state());`);
         console.log('saved profile: ' + JSON.stringify(r.switches) + ' ' + r.rc);
         assert.deepEqual(r.switches, { on: false, arm: null, turtle: null, angle: null }, 'switches off');
@@ -1560,7 +1561,7 @@ test('Easy mode in Chrome', { timeout: 10 * 60 * 1000 }, async (t) => {
     });
 
     await t.test('the radio on ?core=js: arms by throttle, disarms, turtles by stick', async () => {
-      await pass('core=js', { core: 'js', pad: tx() }, async ({ js }) => {
+      await pass('core=js&map=rig', { core: 'js', pad: tx() }, async ({ js }) => {
         let r = await js(`await E.wait(600); return JSON.stringify(E.state());`);
         assert.equal(r.kind, 'js');
         assert.equal(r.easy, true);
@@ -1636,7 +1637,7 @@ test('Easy mode in Chrome', { timeout: 10 * 60 * 1000 }, async (t) => {
     });
 
     // Every rest, on both surfaces, in one session: no respawn between them.
-    for (const [core, query] of [['bf', ''], ['js', 'core=js']]) {
+    for (const [core, query] of [['bf', 'map=rig'], ['js', 'core=js&map=rig']]) {
       await t.test(`on the ${core} core: at rest on each side and its back, floor and slab, the stick recovers it with no restart`, async () => {
         await pass(query, { core, pad: tx([0, 0, -1, 0, -1, -1, -1, -1]) }, async ({ js }) => {
           const where = await js(`return JSON.stringify(E.spots(${WS}));`);
@@ -2362,7 +2363,7 @@ test('Easy mode in Chrome', { timeout: 10 * 60 * 1000 }, async (t) => {
         assert.equal(r.flying, true, 'Space on the launch screen flies ' + JSON.stringify(r));
         assert.equal(r.armedSoon, false, 'Space on the launch screen does not arm ' + JSON.stringify(r));
         assert.equal(r.armed, false, 'not armed from the launch screen');
-        assert.equal(r.map, 'rig', 'the last map flown: none yet, so the class\'s (the Rig)');
+        assert.equal(r.map, 'playground', 'the last map flown: none yet, so the Playground');
         const before = r;
         await space();
         r = await js(`const armed = await E.untilSim(() => E.s.coreState().armed, 1500);

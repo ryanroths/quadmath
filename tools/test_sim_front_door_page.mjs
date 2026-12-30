@@ -1,0 +1,207 @@
+// The front door in headless Chrome (sim.html, sim-front-door.js): the name
+// box and its dice, once per browser; the two buttons, with the run scored and
+// Free Fly not; the first visit's Playground on the tile, and a picked map
+// back on the two buttons; a radio's roll and arm on the main screen, with an
+// arm switch already on launching nothing; a link; a phone both ways up.
+//   node --test tools/test_sim_front_door_page.mjs   (SKIP_CHROME_BOOT=1 skips)
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { openPage, serveRoot, phoneStorage, sleep, SEEN, TX } from './phone_page_kit.mjs';
+import { closeBrowsers } from './browser_guard.mjs';
+import { saveRadioSwitches } from '../sim-touch.js';
+import { pilotNameProblem } from '../sim-pilot-names.js';
+
+const skip = process.env.SKIP_CHROME_BOOT === '1' && 'SKIP_CHROME_BOOT';
+let web = null;
+before(async () => { if (!skip) web = await serveRoot(); });
+after(() => { if (web) web.server.close(); closeBrowsers(); });
+
+// The seeded name (tools/sim_test_clock.mjs) taken off again, on the first load only.
+const NO_NAME = `try{if(/sim\.html/.test(location.pathname)&&!sessionStorage.getItem('qmNoName')){sessionStorage.setItem('qmNoName','1');localStorage.removeItem('quadmath_pilotName');}}catch(e){}`;
+// Pads the test moves: window.__pads, one TX16S when plugged. Axes AETR: 0
+// roll, 1 pitch, 2 throttle, 3 yaw, 4 the arm switch.
+const PADS = (axes) => `window.__pads=${JSON.stringify(axes ? [axes] : [])};
+  Object.defineProperty(Navigator.prototype,'getGamepads',{configurable:true,value(){const out=[null,null,null,null];
+    window.__pads.forEach((a,i)=>{out[i]={id:${JSON.stringify(TX)},index:i,mapping:'',connected:true,timestamp:performance.now(),axes:a.slice(),
+      buttons:Array.from({length:17},()=>({pressed:false,touched:false,value:0}))};});return out;}});`;
+const REST = [0, 0, -1, 0, -1, -1, -1, -1];
+const switches = () => { const s = {}; saveRadioSwitches(TX, { on: true, arm: { i: 4, sign: 1 }, turtle: null, angle: null }, { setItem: (k, v) => { s[k] = v; }, getItem: (k) => s[k] || null }); return s; };
+const DESK = { view: [1280, 720], storage: { quadmathSimInputChoice: 'keyboard', quadmathSimFirstFlight: SEEN } };
+const door = (P) => P.evaluate(`JSON.stringify(window._sim.door())`).then(JSON.parse);
+const text = (P, id) => P.evaluate(`document.getElementById('${id}').textContent`);
+const click = (P, id) => P.evaluate(`(document.getElementById('${id}').click(), true)`);
+const key = (P, k, code = k) => P.evaluate(`((document.activeElement||document.body).dispatchEvent(new KeyboardEvent('keydown',{key:${JSON.stringify(k)},code:${JSON.stringify(code)},bubbles:true,cancelable:true})), true)`);
+const axis = (P, over) => P.evaluate(`(Object.entries(${JSON.stringify(over)}).forEach(([i,v])=>{window.__pads[0][i]=v;}), true)`);
+const map = (P) => P.evaluate(`window._sim.map()`);
+async function page(opts, flow) {
+  const P = await openPage(web.port, opts);
+  try { await flow(P); } finally { await P.close(); }
+}
+
+test('a first visit: the name box, required, with its dice; then the main screen on the Playground; never asked again', { skip, timeout: 240000 }, () =>
+  page({ ...DESK, init: NO_NAME }, async (P) => {
+    assert.equal((await door(P)).nameAsk, true, 'asked');
+    assert.equal(await P.evaluate(`document.activeElement.id`), 'askName');
+    await click(P, 'askGo');
+    assert.match(await text(P, 'askWhy'), /Type a name/, 'an empty box is refused, and says why');
+    await key(P, 'Escape'); await key(P, 'w', 'KeyW');
+    await P.evaluate(`(document.activeElement.blur(), true)`);
+    await key(P, 'Escape'); await key(P, 'w', 'KeyW'); await key(P, 'Tab');
+    let d = await door(P);
+    assert.deepEqual([d.nameAsk, d.up], [true, true], 'no key gets past it');
+    const rolled = [];
+    for (let i = 0; i < 6; i++) { await click(P, 'askDice'); rolled.push(await P.evaluate(`document.getElementById('askName').value`)); }
+    rolled.forEach((n, i) => { assert.equal(pilotNameProblem(n), null, n); if (i) assert.notEqual(n, rolled[i - 1]); });
+    await click(P, 'askGo');
+    d = await door(P);
+    assert.deepEqual([d.nameAsk, d.up], [false, true]);
+    assert.equal(await P.evaluate(`localStorage.getItem('quadmath_pilotName')`), rolled[5]);
+    assert.equal(await text(P, 'doorName'), rolled[5]);
+    assert.equal(await text(P, 'doorMapName'), 'The Playground');
+    assert.equal(await map(P), 'playground', 'and behind the card');
+    assert.equal(await text(P, 'doorRunLen'), '60 s, scored');
+    await P.evaluate(`(window.__old=1, true)`);
+    await P.cdp('Page.reload');
+    await P.until(`!window.__old&&!!(window._sim&&window._simQueryBooted&&window._sim.door)`, 60000, 'loaded again');
+    assert.equal((await door(P)).nameAsk, false, 'not asked again');
+  }));
+
+test('the 85 can be picked from that untouched screen, and the tile follows the class', { skip, timeout: 240000 }, () =>
+  page(DESK, async (P) => {
+    assert.equal(await P.evaluate(`(()=>{const s=document.getElementById('droneType');s.value='whoop85';s.onchange();return s.value;})()`), 'whoop85');
+    await P.until(`window._sim.map()==='depot' && document.getElementById('doorMapName').textContent==='The Warehouse'`, 5000, 'the Warehouse');
+  }));
+
+test('the tile picks a map and comes back; FREE FLY scores nothing, FREESTYLE RUN scores; MENU, Home and the name', { skip, timeout: 300000 }, () =>
+  page(DESK, async (P) => {
+    await click(P, 'menuFly');
+    await P.evaluate(`(document.querySelector('#menuLayer [data-fly-map="rig"]').click(), true)`);
+    let d = await door(P);
+    assert.equal(d.up, true, 'back on the two buttons');
+    assert.equal(await P.evaluate(`document.getElementById('menuLayer').classList.contains('show')`), false);
+    assert.deepEqual([await map(P), await text(P, 'doorMapName')], ['rig', 'The Rig']);
+    // MENU, before a flight: no Resume, no New pack; Esc comes back.
+    await click(P, 'doorMenu');
+    const seen = (id) => P.evaluate(`!!document.getElementById('${id}').offsetParent`);
+    assert.deepEqual([await seen('menuResume'), await seen('menuPack'), await seen('menuDaily'), await seen('menuBoards'), await seen('menuTune'), await seen('menuFreestyle')],
+      [false, false, true, true, true, false]);
+    await key(P, 'Escape');
+    assert.deepEqual([await seen('menuFreestyle'), await seen('menuTune')], [true, false], 'Esc: the main screen');
+    await click(P, 'doorName');
+    await click(P, 'nameDice');
+    const name = await P.evaluate(`document.getElementById('nameIn').value`);
+    await click(P, 'nameSave');
+    assert.equal(await text(P, 'doorName'), name);
+    // Free Fly: no scoring, through R and a landing; a map or the run turns it back on.
+    await click(P, 'menuFree');
+    await sleep(600);
+    d = await door(P);
+    assert.deepEqual([d.up, d.free, d.tricksOn], [false, true, false]);
+    assert.equal(await text(P, 'osdLap'), 'FREE FLY');
+    await key(P, 'r', 'KeyR'); await sleep(400);
+    d = await door(P);
+    assert.deepEqual([d.free, d.tricksOn], [true, false], 'R keeps it');
+    await key(P, 'Escape'); await sleep(200);
+    await click(P, 'menuHome');
+    await click(P, 'menuFreestyle');
+    await sleep(600);
+    d = await door(P);
+    assert.deepEqual([d.up, d.free, d.tricksOn], [false, false, true]);
+  }));
+
+const radioPage = (axes, storage, extra = {}) => ({ view: [1280, 720], storage: { quadmathSimFirstFlight: SEEN, ...storage }, init: PADS(axes), ...extra });
+
+test('a radio on its switches: the screen stays; roll lights a button; a switch already on launches nothing, off then on flies it armed', { skip, timeout: 300000 }, () =>
+  page(radioPage([0, 0, -1, 0, 1, -1, -1, -1], switches()), async (P) => {
+    await P.until(`document.getElementById('doorPad').textContent.length>0 && !document.getElementById('doorPad').hidden`, 15000, 'the line');
+    await sleep(3000);
+    let d = await door(P);
+    assert.deepEqual([d.up, d.mode, d.why], [true, 'run', 'switch-on'], 'on since the load: still here');
+    assert.match(await text(P, 'doorPad'), /flip it off first/);
+    await axis(P, { 4: -1 });
+    await P.until(`document.getElementById('doorPad').textContent==='Arm to fly · roll to switch'`, 3000, 'the line, disarmed');
+    await axis(P, { 0: 0.9 }); await sleep(200); await axis(P, { 0: 0 }); await sleep(200);
+    assert.equal((await door(P)).mode, 'free');
+    assert.equal(await P.evaluate(`document.getElementById('menuFree').classList.contains('on') && !document.getElementById('menuFreestyle').classList.contains('on')`), true);
+    await axis(P, { 0: -0.9 }); await sleep(200); await axis(P, { 0: 0 }); await sleep(200);
+    assert.equal((await door(P)).mode, 'run');
+    // Not under a picker, and a switch thrown there has to come off first.
+    await click(P, 'menuFly'); await axis(P, { 4: 1 }); await sleep(300);
+    await click(P, 'layerClose'); await sleep(300);
+    d = await door(P);
+    assert.deepEqual([d.up, d.why], [true, 'switch-on']);
+    await axis(P, { 4: -1, 0: 0.9 }); await sleep(200); await axis(P, { 0: 0 }); await sleep(200);
+    await axis(P, { 4: 1 });
+    await P.until(`!window._sim.door().up`, 3000, 'flying');
+    await P.until(`!!window._sim.coreState().armed`, 6000, 'armed by that same flip');
+    d = await door(P);
+    assert.deepEqual([d.free, await map(P)], [true, 'playground']);
+    assert.equal(await P.evaluate(`localStorage.getItem('quadmathDoorMode')`), 'free', 'remembered');
+  }));
+
+test('a radio in Easy mode (no arm switch): throttle down a second, then up', { skip, timeout: 240000 }, () =>
+  page(radioPage(REST, {}), async (P) => {
+    await P.until(`/throttle down 1 s, then up/.test(document.getElementById('doorPad').textContent)`, 15000, 'the line');
+    assert.equal((await door(P)).up, true, 'detection does not close it');
+    // The second of throttle down as the screen counts it: at most 0.1 s a tick,
+    // so a slow software frame is not a long hold.
+    await P.evaluate(`(()=>{let was=performance.now();window.__heldS=0;setInterval(()=>{const now=performance.now();window.__heldS+=Math.min(0.1,(now-was)/1000);was=now;},20);return true;})()`);
+    await P.until(`window.__heldS>1.3`, 30000, 'held down a second');
+    assert.equal((await door(P)).up, true, 'throttle down alone flies nothing');
+    // The first armed step, read on the page: down off the spawn drop.
+    await P.evaluate(`(()=>{const t=setInterval(()=>{const c=window._sim.coreState();if(c.armed){window.__armedAt={clearance:c.clearance,airborne:c.airborne};clearInterval(t);}},4);return true;})()`);
+    await axis(P, { 2: -0.6 });
+    await P.until(`!window._sim.door().up`, 3000, 'flying');
+    await P.until(`!!window.__armedAt`, 6000, 'armed by that same raise');
+    const at = JSON.parse(await P.evaluate(`JSON.stringify(window.__armedAt)`));
+    assert.ok(at.clearance <= 0.1, 'armed on the pad, not in the drop onto it: ' + JSON.stringify(at));
+    const d = await door(P);
+    assert.deepEqual([d.free, d.tricksOn], [false, true]);
+  }));
+
+test('a radio plugged in over MENU or Tune, before a flight: nothing flies, and the main screen comes back', { skip, timeout: 240000 }, () =>
+  page(radioPage(null, { quadmathSimInputChoice: 'keyboard' }), async (P) => {
+    const plug = (on) => P.evaluate(`(window.__pads=${on ? JSON.stringify([REST]) : '[]'}, window.dispatchEvent(new Event('${on ? 'gamepadconnected' : 'gamepaddisconnected'}')), true)`);
+    await click(P, 'doorMenu'); await plug(true); await sleep(600);
+    assert.equal(await P.evaluate(`document.body.classList.contains('menu-open')`), true, 'MENU still up');
+    await key(P, 'Escape'); await sleep(200);
+    assert.equal((await door(P)).up, true, 'Esc: the main screen');
+    await plug(false); await sleep(300);
+    await click(P, 'doorMenu'); await click(P, 'menuTune'); await plug(true); await sleep(600);
+    assert.equal(await P.evaluate(`document.getElementById('panel').classList.contains('open')`), true, 'Tune still open');
+    await click(P, 'panelClose'); await sleep(200);
+    assert.equal((await door(P)).up, true, 'CLOSE: the main screen');
+  }));
+
+test('a link with a radio flies as before, scored; with no name saved it asks first', { skip, timeout: 240000 }, () =>
+  page(radioPage(REST, {}, { query: 'map=rig', init: NO_NAME + PADS(REST) }), async (P) => {
+    let d = await door(P);
+    assert.deepEqual([d.nameAsk, d.up], [true, false]);
+    const t0 = await P.evaluate(`window._sim.simClockMs?window._sim.simClockMs():0`);
+    await axis(P, { 2: 0.5 }); await sleep(1500);
+    assert.equal(await P.evaluate(`!!window._sim.coreState().armed`), false, 'held behind the box');
+    assert.equal(await P.evaluate(`window._sim.simClockMs?window._sim.simClockMs():0`), t0);
+    await axis(P, { 2: -1 });
+    await click(P, 'askDice'); await click(P, 'askGo');
+    d = await door(P);
+    assert.deepEqual([d.nameAsk, d.up, d.free, d.tricksOn, await map(P)], [false, false, false, true, 'rig']);
+  }));
+
+test('a phone, upright and on its side: the name box at the top, both buttons and the tile on screen and thumb-sized, a tap flies', { skip, timeout: 300000 }, () =>
+  page({ view: [390, 844], mobile: true, storage: phoneStorage(), init: NO_NAME }, async (P) => {
+    const box = (id) => P.evaluate(`JSON.stringify(document.getElementById('${id}').getBoundingClientRect())`).then(JSON.parse);
+    assert.ok((await box('askGo')).bottom < 844 / 2, 'clear of the keyboard');
+    await P.tap('#askDice'); await P.tap('#askGo');
+    for (const [w, h] of [[390, 844], [844, 390], [667, 375]]) {
+      await P.resize(w, h);
+      const a = await box('menuFreestyle'), b = await box('menuFree');
+      for (const id of ['menuFreestyle', 'menuFree', 'menuFly', 'doorMenu', 'doorName']) {
+        const r = await box(id);
+        assert.ok(r.height >= 44 && r.top >= 0 && r.left >= 0 && r.right <= w && r.bottom <= h, `${w}x${h} ${id}: ${JSON.stringify(r)}`);
+      }
+      if (w > h) assert.ok(Math.abs(a.top - b.top) < 1 && b.left >= a.right, `${w}x${h}: side by side`);
+      else assert.ok(b.top >= a.bottom, 'stacked');
+    }
+    await P.tap('#menuFree');
+    await P.until(`!window._sim.door().up && window._sim.door().free`, 5000, 'Free Fly');
+  }));

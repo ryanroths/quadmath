@@ -18,6 +18,7 @@ import {
   speedUnitsDefault, loadSpeedUnits, saveSpeedUnits, speedUnitsOn, speedText,
 } from '../sim-feel.js';
 import { WS } from '../sim-core-adapter.js';
+import { PILOT_SEED } from './sim_test_clock.mjs';
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 const read = (p) => readFileSync(join(root, p), 'utf8');
@@ -324,6 +325,7 @@ test('speed units in Chrome: the default by language, each option, the stored ch
       await new Promise((res, rej) => { ws.onopen = res; ws.onerror = () => rej(new Error('ws')); });
       await cdp(ws, 'Runtime.enable');
       await cdp(ws, 'Page.enable');
+      await cdp(ws, 'Page.addScriptToEvaluateOnNewDocument', { source: PILOT_SEED });
       // A desktop screen (the headless window's own viewport is under the phone breakpoint's 500 px).
       await cdp(ws, 'Emulation.setDeviceMetricsOverride', { width: 1280, height: 720, deviceScaleFactor: 1, mobile: false });
       // The browser's language, whatever the machine's: navigator.language follows the

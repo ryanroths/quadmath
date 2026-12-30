@@ -29,6 +29,7 @@ import { dirname, join, extname } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { GP_ID_KEY, AXIS_MAP_PREFIX, RADIO_PRESET_PREFIX, RADIO_CLASSIC_MSG, SWITCHES_PREFIX, sanitizeId } from '../sim-touch.js';
+import { PILOT_SEED } from './sim_test_clock.mjs';
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 const EDGETX = 'Unknown Gamepad (Vendor: 1209 Product: 4f54)';
@@ -177,7 +178,7 @@ test('radio detection and device picking in Chrome: USB id, headset, Classic mes
       };
       await send('Runtime.enable');
       await send('Page.enable');
-      await send('Page.addScriptToEvaluateOnNewDocument', { source: FAKE_PADS });
+      await send('Page.addScriptToEvaluateOnNewDocument', { source: PILOT_SEED + FAKE_PADS });
       await send('Page.navigate', { url: `${origin}/robots.txt` });
       await sleep(250);
       await evaluate(`(() => {

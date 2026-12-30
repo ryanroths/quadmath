@@ -44,6 +44,7 @@ import {
   KEYS_HOVER_SEED, KEYS_HOVER_SEED_ANY, armHintText, keysCeilingCap, KEYS_CEIL_CLEAR_M, keysCeilingSurface, KEYS_CEIL_SURFACE_M,
 } from '../sim-3d.js';
 import { HOTKEYS, legendHtml, FIRST_FLIGHT_KEYS_ALT, FIRST_FLIGHT_KEYS_IMG } from '../sim-feel.js';
+import { PILOT_SEED } from './sim_test_clock.mjs';
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 // LF whatever the checkout (a Windows one is CRLF): the pins below span lines.
@@ -288,7 +289,7 @@ test('the page: the spring on the keys in Easy mode, 2D, not Acro, armed only; f
   assert.ok(html.includes('if(armed&&inTheAir())raceOffer.airMs+=ms;') && html.includes('if(!countPings.has(\'arm\')||!inTheAir()||countPings.has(\'flew30\'))return;'), 'both counts use it');
   assert.ok(html.includes('body.prompt-open #toast,body.prompt-open #hudArmHint{visibility:hidden}'));
   assert.ok(html.includes('<div id="startMenu" class="open wait">'));
-  for (const id of ['menuFly', 'menuDaily', 'menuBoards', 'menuTune', 'menuControls']) assert.ok(html.includes(`id="${id}" aria-disabled="true">`), id + ' waits');
+  for (const id of ['menuFreestyle', 'menuFree', 'menuFly', 'doorMenu', 'doorName']) assert.ok(html.includes(`id="${id}" aria-disabled="true"`), id + ' waits');
   assert.ok(html.includes('wireLooksUI();\nwireBuilderUI();\nmenuWired();\n'), 'wired, then no longer waiting');
   // The early click's capture: on the document, from the head, before the menu's markup.
   const capture = html.indexOf("e.target.closest('#startMenu.wait button.menu-launch')");
@@ -514,7 +515,7 @@ test('keyboard first flights in Chrome: the hover spring flown by a novice, the 
       await cdp(ws, 'Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 1, mobile: false });
       if (process.env.SIM_CPU_THROTTLE) await cdp(ws, 'Emulation.setCPUThrottlingRate', { rate: +process.env.SIM_CPU_THROTTLE });
       if (opts.watch) await cdp(ws, 'Page.addScriptToEvaluateOnNewDocument', { source: WATCH });
-      await cdp(ws, 'Page.addScriptToEvaluateOnNewDocument', { source: CLICKLOG });
+      await cdp(ws, 'Page.addScriptToEvaluateOnNewDocument', { source: PILOT_SEED + CLICKLOG });
       await cdp(ws, 'Page.navigate', { url: `http://127.0.0.1:${port}/robots.txt` });
       await sleep(300);
       await evaluate(ws, `(() => { localStorage.clear(); const seed = ${JSON.stringify(opts.storage || {})}; for (const k of Object.keys(seed)) localStorage.setItem(k, seed[k]); return true; })()`);
@@ -584,7 +585,7 @@ test('keyboard first flights in Chrome: the hover spring flown by a novice, the 
       await K.until(() => K.state().clr <= 0.05, 4000);
       return JSON.stringify({ flying, st: K.state(), choice: localStorage.getItem('quadmathSimInputChoice'), watch: window.__watch });`);
     assert.equal(r.flying, true, `${label}: Fly with keyboard flies at once, no launch menu`);
-    assert.equal(r.st.map, 'rig', `${label}: the Rig`);
+    assert.equal(r.st.map, 'playground', `${label}: the first visit's Playground`);
     assert.equal(r.choice, 'keyboard');
     assert.equal(r.st.armed, false, 'on the pad, not armed');
     assert.ok(r.st.clr <= 0.05, `${label}: on the pad (${r.st.clr})`);
@@ -874,7 +875,7 @@ test('keyboard first flights in Chrome: the hover spring flown by a novice, the 
       console.log(id + ' before wiring: ' + JSON.stringify(b));
       assert.equal(b.wait, true, 'the launch menu waits for the module');
       assert.equal(b.aria, 'true');
-      assert.match(b.after, /Loading/, 'it reads Loading…');
+      if (id !== 'menuFly') assert.match(b.after, /Loading/, 'it reads Loading…');
       assert.ok(b.opacity < 0.6 && b.cursor === 'progress', 'and looks it');
       // The card moves while it loads (the fonts, the stylesheet): clicked
       // where the button is, on two reads 50 ms apart, as a visitor clicks
@@ -926,32 +927,32 @@ test('keyboard first flights in Chrome: the hover spring flown by a novice, the 
       });
     });
 
-    await t.test('an early Boards at 1.6 Mbps on a first visit: kept through the No controller card; Fly with keyboard then opens Boards, not a flight', async () => {
+    await t.test('an early map tile at 1.6 Mbps on a first visit: kept through the No controller card; Fly with keyboard then opens the map picker, not a flight', async () => {
       await pass({ view: [1366, 768], net: SLOW, boot: false }, async (api) => {
-        await earlyClick(api, 'menuBoards');
+        await earlyClick(api, 'menuFly');
         await api.boot();
         let r = await api.js(`await K.until(() => window._feel && window._feel.promptOpen, 20000); return JSON.stringify({ prompt: window._feel.promptOpen, layer: document.getElementById('menuLayer').classList.contains('show') });`);
         assert.equal(r.prompt, true, 'the card first');
-        assert.equal(r.layer, false, 'Boards waits for it');
+        assert.equal(r.layer, false, 'the picker waits for it');
         await api.enter();
         r = await api.js(`await K.until(() => document.getElementById('menuLayer').classList.contains('show'), 5000);
           return JSON.stringify({ layer: document.getElementById('menuLayer').classList.contains('show'), text: document.getElementById('menuLayer').innerText.slice(0, 60), st: K.state() });`);
-        console.log('early Boards: ' + JSON.stringify({ layer: r.layer, text: r.text, menu: r.st.menu }));
-        assert.equal(r.layer, true, 'Boards opens');
-        assert.match(r.text, /board/i);
+        console.log('early tile: ' + JSON.stringify({ layer: r.layer, text: r.text, menu: r.st.menu }));
+        assert.equal(r.layer, true, 'the picker opens');
+        assert.match(r.text, /map/i);
         assert.equal(r.st.menu, true, 'on the launch screen, not flying');
       });
     });
 
-    await t.test('an early Fly at 1.6 Mbps on a first visit: Fly with keyboard is that Fly, the Rig at once', async () => {
+    await t.test('an early FREESTYLE RUN at 1.6 Mbps on a first visit: Fly with keyboard is that run, on the Playground at once', async () => {
       await pass({ view: [1366, 768], net: SLOW, boot: false }, async (api) => {
-        await earlyClick(api, 'menuFly');
+        await earlyClick(api, 'menuFreestyle');
         await api.boot();
         await api.js(`await K.until(() => window._feel && window._feel.promptOpen, 20000); return 1;`);
         await api.enter();
         const r = await api.js(`await K.until(() => !document.body.classList.contains('menu-open'), 5000); return JSON.stringify(K.state());`);
         assert.equal(r.menu, false, 'flying');
-        assert.equal(r.map, 'rig');
+        assert.equal(r.map, 'playground');
       });
     });
 

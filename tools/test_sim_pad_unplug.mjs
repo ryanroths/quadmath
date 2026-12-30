@@ -26,6 +26,7 @@ import { dirname, join, extname } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { shouldEnableTouch } from '../sim-touch.js';
+import { PILOT_SEED } from './sim_test_clock.mjs';
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 const TX = 'RM TX16S Joystick (Vendor: 1209 Product: 4f54)';
@@ -184,7 +185,7 @@ test('a radio unplugged in Chrome: the keyboard or touch at once, nothing left b
       };
       await send('Runtime.enable');
       await send('Page.enable');
-      await send('Page.addScriptToEvaluateOnNewDocument', { source: FAKE_PADS });
+      await send('Page.addScriptToEvaluateOnNewDocument', { source: PILOT_SEED + FAKE_PADS });
       if (seed.phone) {
         // A phone: its user agent and touch points (sim-touch.js detectMobile).
         await send('Emulation.setUserAgentOverride', { userAgent: 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Mobile Safari/537.36' });

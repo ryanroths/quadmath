@@ -26,6 +26,7 @@ import { dirname, join, extname } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { SWITCH_WIZARD_STEPS, createSwitchWizard, stepSwitchWizard } from '../sim-touch.js';
+import { PILOT_SEED } from './sim_test_clock.mjs';
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 const TX = 'RM TX16S Joystick (Vendor: 1209 Product: 4f54)';
@@ -230,7 +231,7 @@ test('input-timed things in Chrome take their time with sparse input polls', { t
       };
       await send('Runtime.enable');
       await send('Page.enable');
-      await send('Page.addScriptToEvaluateOnNewDocument', { source: BEFORE });
+      await send('Page.addScriptToEvaluateOnNewDocument', { source: PILOT_SEED + BEFORE });
       await send('Page.navigate', { url: `${origin}/robots.txt` });
       for (let i = 0; i < 50; i++) { await sleep(100); try { if (await evaluate(`location.origin === ${JSON.stringify(origin)}`)) break; } catch (e) { /* loading */ } }
       await evaluate(`(() => {
@@ -272,7 +273,7 @@ test('input-timed things in Chrome take their time with sparse input polls', { t
           for (let i = 0; i < 20 && (U.open().prompt || U.open().menu); i++) {
             if (U.open().prompt) window._feel.hideFirstRun();
             const rig = document.querySelector('#menuLayer.show [data-fly-map="rig"]');
-            if (rig) rig.click();
+            if (rig) { rig.click(); document.getElementById('menuFreestyle').click(); }
             else if (U.open().menu) { const f = document.getElementById('menuFly'); if (f) f.click(); }
             await U.wait(200);
           }

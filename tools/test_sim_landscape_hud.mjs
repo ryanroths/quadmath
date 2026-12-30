@@ -155,7 +155,7 @@ test('the FLIPPED / STUCK hint is marked flip-toast and drawn at 14 px on a phon
 test('Android fullscreen: only the go-fly taps ask, only on a phone on its side on Android; a pilot who leaves is not asked again; the sim leaves it with the layout', () => {
   const taps = html.match(/const FS_TAPS='([^']+)';/);
   assert.ok(taps, 'FS_TAPS');
-  assert.deepEqual(taps[1].split(','), ['#menuFly', '#menuResume', '#menuPack', '#menuFreestyle', '#menuFreestyleMap', '#menuLayer [data-fly-map]']);
+  assert.deepEqual(taps[1].split(','), ['#menuFreestyle', '#menuFree', '#menuResume', '#menuPack', '#menuFreestyleMap']);
   assert.doesNotMatch(taps[1], /touch|stick|Arm|Respawn|Board|Tune|gear/i, 'no tap on the sticks, ARM, RESPAWN, Boards or Tune');
   // One request, in fsRequest, read only: gated on the layout, the visit, Android, the API.
   assert.equal((html.match(/requestFullscreen\(/g) || []).length, 1, 'requestFullscreen called once');

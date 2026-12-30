@@ -33,4 +33,19 @@ export const testClock = (maxMs) => `(() => {
     cb(frame);
   });
 })();`;
-export const TEST_CLOCK = testClock(TEST_FRAME_MS);
+
+// A pilot name saved before the page looks, so a test starts where a returning
+// pilot does and not on the name box (tools/test_sim_front_door_page.mjs tests
+// that). PILOT is the boards' own word for no name. Runs before the page's
+// scripts at every load, so a test may clear the storage and load again. It is
+// in TEST_CLOCK; a suite on the real clock puts it in front of its own script.
+export const PILOT_SEED = `try{if(/^http/.test(location.protocol)&&!localStorage.getItem('quadmath_pilotName'))localStorage.setItem('quadmath_pilotName','PILOT');}catch(e){}\n`;
+// The same for a suite whose browser starts on the page's own address, with no
+// script before it. Put in for new documents (Chrome may still be on a blank
+// one) and evaluated on this one: it saves the name, and answers the box if the
+// page had already looked.
+export const PILOT_PASS = `(()=>{${PILOT_SEED}const t=setInterval(()=>{const b=document.getElementById('nameAsk');
+  if(!b||!(window._sim&&window._sim.door&&window._feel))return; // the page's own look is done in that same step
+  if(b.classList.contains('show')){document.getElementById('askName').value='TestPilot';document.getElementById('askGo').click();}
+  clearInterval(t);},20);return true;})()`;
+export const TEST_CLOCK = PILOT_SEED + testClock(TEST_FRAME_MS);

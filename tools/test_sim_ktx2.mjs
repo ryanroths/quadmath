@@ -11,6 +11,7 @@ import { readFile, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, extname, join, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { PILOT_SEED } from './sim_test_clock.mjs';
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 const chrome = process.env.CHROME || ['C:/Program Files (x86)/Google/Chrome/Application/chrome.exe', 'C:/Program Files/Google/Chrome/Application/chrome.exe', '/usr/bin/google-chrome', '/usr/bin/chromium-browser'].find((p) => existsSync(p)) || 'google-chrome';
@@ -159,6 +160,7 @@ async function boot(query, opts) {
     });
     const ev = async (expression) => (await cdp('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true })).result?.result?.value;
     await cdp('Page.enable');
+    await cdp('Page.addScriptToEvaluateOnNewDocument', { source: PILOT_SEED });
     await cdp('Runtime.enable');
     await cdp('Page.navigate', { url: `http://127.0.0.1:${port}/sim.html?map=rig&look=rigWhoop&quality=low&menu=1&fpv=1${query}` });
     const read = `(()=>{const S=window._sim;if(!S||!S.scene)return null;const seen=new Map();

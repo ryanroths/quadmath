@@ -27,6 +27,7 @@ import { fileURLToPath } from 'node:url';
 import { encodeShare, decodeShare } from '../sim-tracks.js';
 import { escapeHtml, encodeDuel, decodeQm2, shareTrackPayload, ghostFromObj } from '../sim-retention.js';
 import { packLine, lineLink, decodeLineCode } from '../sim-share.js';
+import { PILOT_SEED } from './sim_test_clock.mjs';
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 
@@ -289,7 +290,7 @@ test('names as text in Chrome', { timeout: 8 * 60 * 1000 }, async (t) => {
       await new Promise((res, rej) => { ws.onopen = res; ws.onerror = () => rej(new Error('ws')); });
       await cdp(ws, 'Runtime.enable');
       await cdp(ws, 'Page.enable');
-      await cdp(ws, 'Page.addScriptToEvaluateOnNewDocument', { source: FAKE_PADS });
+      await cdp(ws, 'Page.addScriptToEvaluateOnNewDocument', { source: PILOT_SEED + FAKE_PADS });
       // Same origin first, for localStorage and sessionStorage before the page's scripts.
       await cdp(ws, 'Page.navigate', { url: `http://127.0.0.1:${port}/robots.txt` });
       await sleep(250);

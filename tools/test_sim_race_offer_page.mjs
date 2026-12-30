@@ -212,7 +212,7 @@ const PAGE = `(() => {
         go: g ? { w: Math.round(g.width), h: Math.round(g.height), uncovered: uncovered(go) } : null };
     },
     launch() {
-      const ids = ['menuFly', 'menuDaily', 'menuBoards', 'menuTune', 'menuControls'];
+      const ids = ['menuFreestyle', 'menuFree', 'menuFly', 'doorMenu', 'doorName'];
       const t = document.querySelector('.menu-tracks'), l = document.querySelector('.menu-lead.menu-launch');
       return { buttons: ids.map((id) => { const b = document.getElementById(id); return { id, shown: shown(b), uncovered: shown(b) && uncovered(b) }; }),
         tracks: shown(t) ? t.textContent.trim() : null, lead: shown(l) ? l.textContent.trim() : null };
@@ -904,9 +904,10 @@ test('desktop, keyboard: T armed before 30 s does nothing; the offer at 30 s; on
   const at1280 = async (fn) => { await P.size(1280, 720); await sleep(250); await P.frames(); try { return await fn(); } finally { await P.size(640, 360); } };
   try {
     await P.open();
-    // As a visitor: the keyboard on the first-run prompt flies the Rig.
+    // As a visitor: the keyboard on the first-run prompt flies (the Playground); then the Rig.
     await P.click('#feelKeys');
     await P.until(async () => !(await P.evaluate(`document.body.classList.contains('menu-open')`)), 10000, 'flying');
+    await P.evaluate(`(window._sim.startFreestyle('rig'), true)`); // a first visit is on the Playground
     await P.until(() => P.evaluate(`window._sim.map() === 'rig'`), 10000, 'The Rig');
     await P.cdp('Page.bringToFront');
     const space = () => P.key(' ', 'Space', 32);
@@ -1038,7 +1039,7 @@ test('desktop, gamepad: the offer at 30 s; T while it is up, from the air: the R
     await P.evaluate(`window._feel && window._feel.hideFirstRun && window._feel.hideFirstRun(), true`);
     await P.click('#menuFly');
     await sleep(700);
-    if (await P.evaluate(`!!document.querySelector('#menuLayer .fly-map.on') && window.__ro.shown(document.querySelector('#menuLayer .fly-map.on'))`)) await P.click('#menuLayer .fly-map.on');
+    await P.click('#menuLayer [data-fly-map="rig"]'); await P.click('#menuFreestyle');
     await P.until(async () => !(await P.evaluate(`document.body.classList.contains('menu-open')`)), 10000, 'flying');
     await P.cdp('Page.bringToFront');
     // A pad starts in Acro; the pilot flies Angle (1).
@@ -1118,7 +1119,7 @@ test('phone, touch: the launch line about tracks; the offer with RACE, clear at 
     await P.frames();
     await P.tap('#menuFly');
     await sleep(700);
-    await P.tap('#menuLayer .fly-map.on');
+    await P.tap('#menuLayer [data-fly-map="rig"]'); await P.tap('#menuFreestyle');
     await P.until(async () => !(await P.evaluate(`document.body.classList.contains('menu-open')`)), 10000, 'flying');
     const arm = () => P.tap('#touchArm');
     await flyUntilOffer(P, arm);
@@ -1222,6 +1223,7 @@ test('desktop, keyboard, the Worker in the test: a fresh visitor takes the offer
     await P.open();
     await P.click('#feelKeys');
     await P.until(async () => !(await P.evaluate(`document.body.classList.contains('menu-open')`)), 10000, 'flying');
+    await P.evaluate(`(window._sim.startFreestyle('rig'), true)`); // a first visit is on the Playground
     await P.until(() => P.evaluate(`window._sim.map() === 'rig'`), 10000, 'The Rig');
     await P.cdp('Page.bringToFront');
     const space = () => P.key(' ', 'Space', 32);
@@ -1317,7 +1319,7 @@ test('phone, touch, 812x375, the Worker in the test: a fresh visitor taps RACE, 
     await P.open();
     await P.tap('#menuFly');
     await sleep(700);
-    await P.tap('#menuLayer .fly-map.on');
+    await P.tap('#menuLayer [data-fly-map="rig"]'); await P.tap('#menuFreestyle');
     await P.until(async () => !(await P.evaluate(`document.body.classList.contains('menu-open')`)), 10000, 'flying');
     const arm = () => P.tap('#touchArm');
     await P.hoverUntilOffer(arm);
@@ -1385,7 +1387,7 @@ test('phone, touch, 812x375, the Worker in the test, a named pilot: TUNE mid-spr
     await P.open();
     await P.tap('#menuFly');
     await sleep(700);
-    await P.tap('#menuLayer .fly-map.on');
+    await P.tap('#menuLayer [data-fly-map="rig"]'); await P.tap('#menuFreestyle');
     await P.until(async () => !(await P.evaluate(`document.body.classList.contains('menu-open')`)), 10000, 'flying');
     // A named pilot: a finish would post at once, with no card to stop it.
     await P.evaluate(`(() => { const el = document.getElementById('pilotName'); el.value = 'TunePilot'; el.dispatchEvent(new Event('input')); return true; })()`);
@@ -1486,7 +1488,7 @@ test('phone, touch, 375x812 portrait, the Worker in the test: the sprint\'s meda
     await P.open();
     await P.tap('#menuFly');
     await sleep(700);
-    await P.tap('#menuLayer .fly-map.on');
+    await P.tap('#menuLayer [data-fly-map="rig"]'); await P.tap('#menuFreestyle');
     await P.until(async () => !(await P.evaluate(`document.body.classList.contains('menu-open')`)), 10000, 'flying');
     await P.until(() => P.evaluate(`window._sim.map() === 'rig'`), 10000, 'The Rig');
     const arm = () => P.tap('#touchArm');
@@ -1557,6 +1559,7 @@ test('probe: the Rig Sprint against another checkout\'s Worker (RO_WORKER_ROOT):
   try {
     await P.open();
     await P.click('#feelKeys');
+    await P.evaluate(`(window._sim.startFreestyle('rig'), true)`); // a first visit is on the Playground
     await P.until(() => P.evaluate(`window._sim.map() === 'rig'`), 10000, 'The Rig');
     await P.cdp('Page.bringToFront');
     const space = () => P.key(' ', 'Space', 32);
