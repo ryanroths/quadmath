@@ -243,6 +243,10 @@ const STATE = `JSON.stringify((() => { const s = window._sim, T = window._tricks
     line: sc ? sc.textContent : '', lineOn: sc ? sc.className : '', offer: s.raceOffer(), store: localStorage.getItem('quadmathSimTricks'), err: window.__fly.err, mode: window._qp.flightMode }; })())`;
 const state = (P) => P.evaluate(STATE).then(JSON.parse);
 async function arm(P) {
+  // Down off the spawn drop first: armed in it is no takeoff, and starts no run.
+  await P.until(`(()=>{const c=window._sim.coreState();return c.clearance<=0.05&&Math.abs(c.velocity.z)<0.05;})()`, 20000, 'on the pad');
+  const landed = await P.evaluate(`window._sim.simClockMs()`);
+  await P.until(`window._sim.simClockMs()>${landed + 700}`, 20000, 'landed half a second (FS_READY_LAND_MS)');
   for (let i = 0; i < 6 && !(await state(P)).armed; i++) { await key(P, ' ', 'Space'); await sleep(1500); }
   const s = await state(P);
   assert.equal(s.armed, true, JSON.stringify(s));
@@ -330,8 +334,9 @@ test('Free Fly in Acro: a flown roll is named, with no points, combo, run or bes
     assert.ok(await P.evaluate(`window._tricks._award('roll')`) > 0, 'scored');
   }));
 
+// A name is up for 1.05 s of the page's clock: on short frames it is always drawn (testClock).
 test('Free Fly in Angle: names on the HUD, no points', { skip, timeout: 240000 }, () =>
-  page(DESK, async (P) => {
+  page({ ...DESK, init: testClock(100) }, async (P) => {
     await P.until(`window._sim.core()==='bf'`, 60000, 'Betaflight');
     await click(P, 'menuFree'); await runIs(P, 'done');
     assert.equal(await P.evaluate(`window._qp.flightMode`), 'angle');
@@ -343,15 +348,24 @@ test('Free Fly in Angle: names on the HUD, no points', { skip, timeout: 240000 }
   }));
 
 test('Free Fly on a phone: the trick name in view, over nothing else, with no score line', { skip, timeout: 240000 }, () =>
-  page({ view: [360, 677], mobile: true, storage: phoneStorage() }, async (P) => {
+  page({ view: [360, 677], mobile: true, storage: phoneStorage(), init: testClock(100) }, async (P) => {
     await P.until(`window._sim.core()==='bf'`, 60000, 'Betaflight');
     await P.tap('#menuFree');
     await sleep(10000); // the toasts gone
     await runIs(P, 'done');
     for (const [w, h] of [[360, 677], [412, 915], [768, 1024], [844, 390], [667, 375]]) {
       await P.resize(w, h); await sleep(500);
-      await P.evaluate(`window._tricks._award('yawspin')`); await sleep(350);
-      const r = JSON.parse(await P.evaluate(`JSON.stringify({ why: window.__lh.inView('#trickPop'), name: document.getElementById('trickPop').textContent, line: window.__lh.shown(document.getElementById('trickScore')) })`));
+      // Read once the name is drawn at this size: the reason it is not in view, if it never is.
+      const r = JSON.parse(await P.evaluate(`(async () => {
+        const end = Date.now() + 15000;
+        window._tricks._award('yawspin');
+        for (;;) {
+          await window.__lh.frames(1);
+          const why = window.__lh.inView('#trickPop');
+          if (!why || Date.now() > end) return JSON.stringify({ why, name: document.getElementById('trickPop').textContent, line: window.__lh.shown(document.getElementById('trickScore')) });
+          if (!window._tricks.popBusy()) window._tricks._award('yawspin');
+        }
+      })()`));
       assert.deepEqual([r.why, r.line], [null, false], `${w}x${h}: ${JSON.stringify(r)}`);
       assert.ok(r.name.length > 3 && !/\d/.test(r.name), r.name);
     }
