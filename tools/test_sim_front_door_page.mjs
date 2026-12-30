@@ -34,6 +34,15 @@ const click = (P, id) => P.evaluate(`(document.getElementById('${id}').click(), 
 const key = (P, k, code = k) => P.evaluate(`((document.activeElement||document.body).dispatchEvent(new KeyboardEvent('keydown',{key:${JSON.stringify(k)},code:${JSON.stringify(code)},bubbles:true,cancelable:true})), true)`);
 const axis = (P, over) => P.evaluate(`(Object.entries(${JSON.stringify(over)}).forEach(([i,v])=>{window.__pads[0][i]=v;}), true)`);
 const map = (P) => P.evaluate(`window._sim.map()`);
+// The run's state follows a button at the next drawn frame, and a slow runner's
+// first one on a map can take longer than any fixed wait.
+const runIs = (P, st) => P.until(`window._tricks.runState()==='${st}'`, 20000, 'the run ' + st);
+// The roll stick over and back, each held until the screen has read it.
+async function rollTo(P, v, mode) {
+  await axis(P, { 0: v });
+  await P.until(`window._sim.door().mode==='${mode}'`, 5000, 'the ' + mode + ' button');
+  await axis(P, { 0: 0 }); await sleep(300);
+}
 async function page(opts, flow) {
   const P = await openPage(web.port, opts);
   try { await flow(P); } finally { await P.close(); }
@@ -95,7 +104,7 @@ test('the tile picks a map and comes back; FREE FLY scores nothing, FREESTYLE RU
     assert.equal(await text(P, 'doorName'), name);
     // Free Fly: nothing scored, through R; a map or the run turns it back on.
     await click(P, 'menuFree');
-    await sleep(600);
+    await runIs(P, 'done');
     d = await door(P);
     assert.deepEqual([d.up, d.free, await P.evaluate(`window._tricks.runState()`)], [false, true, 'done']);
     assert.equal(await text(P, 'osdLap'), 'FREE FLY');
@@ -105,7 +114,7 @@ test('the tile picks a map and comes back; FREE FLY scores nothing, FREESTYLE RU
     await key(P, 'Escape'); await sleep(200);
     await click(P, 'menuHome');
     await click(P, 'menuFreestyle');
-    await sleep(600);
+    await runIs(P, 'idle');
     d = await door(P);
     assert.deepEqual([d.up, d.free, d.tricksOn, await P.evaluate(`window._tricks.runState()`)], [false, false, true, 'idle']);
   }));
@@ -121,17 +130,15 @@ test('a radio on its switches: the screen stays; roll lights a button; a switch 
     assert.match(await text(P, 'doorPad'), /flip it off first/);
     await axis(P, { 4: -1 });
     await P.until(`document.getElementById('doorPad').textContent==='Arm to fly · roll to switch'`, 3000, 'the line, disarmed');
-    await axis(P, { 0: 0.9 }); await sleep(200); await axis(P, { 0: 0 }); await sleep(200);
-    assert.equal((await door(P)).mode, 'free');
+    await rollTo(P, 0.9, 'free');
     assert.equal(await P.evaluate(`document.getElementById('menuFree').classList.contains('on') && !document.getElementById('menuFreestyle').classList.contains('on')`), true);
-    await axis(P, { 0: -0.9 }); await sleep(200); await axis(P, { 0: 0 }); await sleep(200);
-    assert.equal((await door(P)).mode, 'run');
+    await rollTo(P, -0.9, 'run');
     // Not under a picker, and a switch thrown there has to come off first.
     await click(P, 'menuFly'); await axis(P, { 4: 1 }); await sleep(300);
     await click(P, 'layerClose'); await sleep(300);
     d = await door(P);
     assert.deepEqual([d.up, d.why], [true, 'switch-on']);
-    await axis(P, { 4: -1, 0: 0.9 }); await sleep(200); await axis(P, { 0: 0 }); await sleep(200);
+    await axis(P, { 4: -1 }); await rollTo(P, 0.9, 'free');
     await axis(P, { 4: 1 });
     await P.until(`!window._sim.door().up`, 3000, 'flying');
     await P.until(`!!window._sim.coreState().armed`, 6000, 'armed by that same flip');
@@ -326,7 +333,7 @@ test('Free Fly in Acro: a flown roll is named, with no points, combo, run or bes
 test('Free Fly in Angle: names on the HUD, no points', { skip, timeout: 240000 }, () =>
   page(DESK, async (P) => {
     await P.until(`window._sim.core()==='bf'`, 60000, 'Betaflight');
-    await click(P, 'menuFree'); await sleep(800);
+    await click(P, 'menuFree'); await runIs(P, 'done');
     assert.equal(await P.evaluate(`window._qp.flightMode`), 'angle');
     assert.equal(await P.evaluate(`window._tricks._award('yawspin')`), 0);
     await P.until(`document.getElementById('trickPop').className==='show'`, 3000, 'shown');
@@ -340,6 +347,7 @@ test('Free Fly on a phone: the trick name in view, over nothing else, with no sc
     await P.until(`window._sim.core()==='bf'`, 60000, 'Betaflight');
     await P.tap('#menuFree');
     await sleep(10000); // the toasts gone
+    await runIs(P, 'done');
     for (const [w, h] of [[360, 677], [412, 915], [768, 1024], [844, 390], [667, 375]]) {
       await P.resize(w, h); await sleep(500);
       await P.evaluate(`window._tricks._award('yawspin')`); await sleep(350);
