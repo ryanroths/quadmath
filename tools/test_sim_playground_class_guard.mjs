@@ -421,16 +421,16 @@ return {r,currentBuild};`);
 });
 
 test('Fly: a refused hint says so and flies nothing; a refused saved map is passed over for the class\'s map; a closed map still goes to the Rig', () => {
-  const fly = ({ hint, saved = null, dev = true, type = 'whoop85', core = 'bf', refuseAll = false }) => {
+  const fly = ({ hint, saved = null, dev = true, type = 'whoop85', core = 'bf', refuseAll = false, on = null }) => {
     const calls = [];
     const g = guard({ type, core });
     if (refuseAll) g.mapRefusal = () => 'NO';
     const r = run(['savedSelection', 'mapOpen', 'DEV_UI', 'knownMapId', 'mapRefusal', 'sayRefused', 'freestyleIdFor', 'resolveFly', 'DEFAULT_MAP', 'classMap',
-      'hideMenuLayer', 'leaveRace', 'coach', 'setMap', 'resetQuad', 'toggleStartMenu', 'panel', 'toast', 'ARCHIVE_TOAST', 'calls'],
+      'hideMenuLayer', 'leaveRace', 'coach', 'setMap', 'resetQuad', 'toggleStartMenu', 'panel', 'toast', 'ARCHIVE_TOAST', 'calls', 'currentMap'],
     [() => saved, mapOpen, dev, knownMapId, g.mapRefusal, (m, t, no) => calls.push(['sayRefused', m, t, no]), freestyleIdFor,
       ({ map }) => ({ map, track: freestyleIdFor(map) }), DEFAULT_MAP, () => classDefaultMap(+type.slice(5)),
-      () => {}, () => {}, null, (m) => calls.push(['setMap', m]), () => {}, () => {}, { classList: { remove() {} } }, (m) => calls.push(['toast', m]), 'ARCHIVED', calls],
-    `let sessionLive=false;\n${pick('startFreestyle')}\nreturn startFreestyle(${JSON.stringify(hint)});`);
+      () => {}, () => {}, null, (m) => calls.push(['setMap', m]), () => {}, () => {}, { classList: { remove() {} } }, (m) => calls.push(['toast', m]), 'ARCHIVED', calls, on || classDefaultMap(+type.slice(5))],
+    `let sessionLive=false,queryBooted=true;\n${pick('landedMap')}${pick('startFreestyle')}\nreturn startFreestyle(${JSON.stringify(hint)});`);
     return { r, calls };
   };
   assert.deepEqual(fly({ hint: PG }), { r: null, calls: [['sayRefused', PG, freestyleIdFor(PG), RYAN_85]] });
@@ -441,14 +441,20 @@ test('Fly: a refused hint says so and flies nothing; a refused saved map is pass
   assert.deepEqual(fly({ hint: 'gym', dev: false }).calls, [['setMap', 'rig'], ['toast', 'ARCHIVED']], 'a closed map without ?dev=1: the archive rule');
   assert.deepEqual(fly({ hint: 'gym', dev: false, refuseAll: true }).calls, [['setMap', 'rig'], ['toast', 'ARCHIVED']], 'a closed map that is also refused: the archive rule, not the refusal');
   assert.deepEqual(fly({ hint: PG, type: 'whoop65', core: 'js' }).calls, [['sayRefused', PG, freestyleIdFor(PG), guard({ core: 'js' }).PG_NEEDS_BF_CORE]]);
+  // Nothing saved: the map the page landed on, the Rig after a closed link; one refused, the class's own.
+  assert.deepEqual(fly({ hint: undefined, on: 'rig' }).calls[0], ['setMap', 'rig']);
+  assert.deepEqual(fly({ hint: undefined, on: PG }).calls[0], ['setMap', 'depot']);
+  assert.deepEqual(fly({ hint: undefined, on: 'garage', dev: false }).calls[0], ['setMap', 'depot'], 'never a closed one');
   // The Fly picker: a refused map is never the marked one.
-  const choices = (type, saved) => run(['MAPS', 'mapOpen', 'savedSelection', 'DEV_UI', 'classMap', 'mapRefusal'],
-    [MAPS, mapOpen, () => saved, true, () => classDefaultMap(+type.slice(5)), guard({ type }).mapRefusal], `${pick('flyMapChoices')}\nreturn flyMapChoices();`);
+  const choices = (type, saved, on = classDefaultMap(+type.slice(5))) => run(['currentMap', 'MAPS', 'mapOpen', 'savedSelection', 'DEV_UI', 'classMap', 'mapRefusal'],
+    [on, MAPS, mapOpen, () => saved, true, () => classDefaultMap(+type.slice(5)), guard({ type }).mapRefusal], `let queryBooted=true;\n${pick('landedMap')}${pick('flyMapChoices')}\nreturn flyMapChoices();`);
   const c85 = choices('whoop85', { map: PG });
   assert.ok(c85.maps.some((m) => m.id === PG), 'still shown, greyed');
   assert.deepEqual([c85.last, c85.flown], ['depot', false]);
   const c65 = choices('whoop65', { map: PG });
   assert.deepEqual([c65.last, c65.flown], [PG, true]);
+  const landed = choices('whoop65', null, 'rig');
+  assert.deepEqual([landed.last, landed.flown], ['rig', false], 'nothing saved: the map landed on, not called flown');
 });
 
 test('a shared track link naming the Playground: the class\'s own map, the track kept for FLY THE 75; a closed map still goes to the Rig', () => {

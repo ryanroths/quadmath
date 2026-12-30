@@ -252,3 +252,36 @@ test('Free Fly: the race offer does not count its air; a run after it does', { s
     await arm(P);
     await P.until(`window._tricks.runState()==='running' && window._sim.raceOffer().airMs>0`, 20000, 'a run, and the offer counts');
   }));
+
+test("a closed map's link with nothing saved: the Rig, on the tile and under both buttons", { skip, timeout: 300000 }, async () => {
+  for (const button of ['menuFreestyle', 'menuFree']) {
+    await page({ ...DESK, query: 'map=garage' }, async (P) => {
+      assert.equal(await map(P), 'rig', 'where the link lands');
+      await key(P, 'Escape'); await sleep(200);
+      await click(P, 'menuHome'); await sleep(200);
+      assert.equal(await text(P, 'doorMapName'), 'The Rig');
+      await click(P, 'menuFly');
+      assert.equal(await P.evaluate(`document.querySelector('#menuLayer .fly-map.on').dataset.flyMap`), 'rig', 'marked in the picker');
+      await click(P, 'layerClose');
+      await click(P, button); await sleep(300);
+      assert.deepEqual([await map(P), (await door(P)).free], ['rig', button === 'menuFree']);
+    });
+  }
+});
+
+
+test("a closed map's link before its tracks are in: the tile is the Rig already, and a button waits for the link", { skip, timeout: 240000 }, () =>
+  page({ ...DESK, query: 'map=garage' }, async (P) => {
+    await P.cdp('Page.addScriptToEvaluateOnNewDocument', { source: `(()=>{const f=window.fetch;window.fetch=(u,...a)=>/tracks[/].*[.]json/.test(String(u&&u.url||u))?new Promise((r)=>{window.__go=window.__go||[];window.__go.push(()=>r(f(u,...a)));}):f(u,...a);})()` });
+    await P.evaluate(`(window.__old=1, true)`);
+    await P.cdp('Page.reload');
+    await P.until(`!window.__old && !!(window._sim && window._sim.door) && !!window.__go && !document.querySelector('#startMenu.wait')`, 60000, 'the main screen, tracks held');
+    await sleep(500);
+    assert.equal(await P.evaluate(`!!window._simQueryBooted`), false, 'not landed yet');
+    assert.deepEqual([await map(P), await text(P, 'doorMapName')], ['rig', 'The Rig']);
+    await click(P, 'menuFree'); await sleep(200);
+    assert.deepEqual([(await door(P)).free, await map(P), await P.evaluate(`localStorage.getItem('quadmathSimTrack')`)], [false, 'rig', null]);
+    await P.evaluate(`(window.__go.splice(0).forEach((g)=>g()), true)`);
+    await P.until(`window._simQueryBooted`, 20000, 'landed');
+    assert.equal(await map(P), 'rig');
+  }));

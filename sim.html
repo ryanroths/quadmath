@@ -8865,11 +8865,16 @@ function leaveRace(){
   updateGateUI();
   if(typeof updateGateHighlight==='function')updateGateHighlight();
 }
+// With no saved map to fly: the one the page landed on (a closed map's link
+// lands on the Rig, unsaved), so the main screen's tile and buttons are the map
+// behind them; one this class or core can't fly gives way to classMap.
+function landedMap(){
+  return mapOpen(currentMap,DEV_UI)&&!mapRefusal(currentMap)?currentMap:classMap();
+}
 function startFreestyle(mapHint){
   const saved=savedSelection();
   // Fly: the last map, if it is open (mapOpen: the open maps, PUBLIC_MAPS,
-  // or any map with ?dev=1), else the class's map (classMap: the
-  // 65 the Rig, the 75 and 85 The Warehouse). A hint (Freestyle this map, the
+  // or any map with ?dev=1), else the map the page landed on (landedMap). A hint (Freestyle this map, the
   // picker) flies its map if open; a closed one (the pilot is on it from an
   // archive link) goes to the Rig, with ARCHIVE_TOAST. A map the class or
   // core can't fly (mapRefusal): a hint of it is refused and says why, a
@@ -8879,7 +8884,7 @@ function startFreestyle(mapHint){
   const archived=!!hint&&!mapOpen(hint,DEV_UI);
   const refused=archived?'':mapRefusal(hint);
   if(refused){sayRefused(hint,freestyleIdFor(hint),refused);return null;}
-  const fly=resolveFly({map:(archived?DEFAULT_MAP:hint)||last||classMap()});
+  const fly=resolveFly({map:(archived?DEFAULT_MAP:hint)||last||landedMap()});
   hideMenuLayer();
   leaveRace();
   if(coach&&coach.isActive())coach.cancel();
@@ -8942,7 +8947,7 @@ function syncMenuShare(){
 // House, The Warehouse, The Bando, The Playground), each with its thumbnail; with ?dev=1 an archived map
 // flown last is offered too. The last map flown (the saved selection) is
 // marked and has the focus, so Fly then Enter flies it again; with none saved,
-// the class's map (classMap), marked and focused but not labelled Last flown
+// the map landed on (landedMap), marked and focused but not labelled Last flown
 // (a first visit has flown nothing). A tap flies that map. A map this class
 // or core can't fly (mapRefusal) is greyed, says why, and is never the
 // marked one; a tap on it says it in full. A pick goes back to the main
@@ -8954,7 +8959,9 @@ function flyMapChoices(){
   const own=saved&&MAPS.find(m=>m.id===saved.map);
   if(own&&mapOpen(own.id,DEV_UI)&&!maps.includes(own))maps.push(own);
   const flown=!!(own&&maps.includes(own)&&!mapRefusal(own.id));
-  return {maps,last:flown?own.id:classMap(),flown};
+  const last=flown?own.id:landedMap(),on=MAPS.find(m=>m.id===last);
+  if(on&&!maps.includes(on))maps.push(on);
+  return {maps,last,flown};
 }
 function openFlyPicker(){
   const {maps,last,flown}=flyMapChoices();
@@ -14827,7 +14834,14 @@ function preMenuUp(){
 function frontDoorUp(){
   return calFromDoor||doorCardUp()||(document.body.classList.contains('menu-open')&&document.getElementById('startMenu').classList.contains('from-door'))||(tuneFromLaunch&&panel.classList.contains('open'));
 }
+// A link still loading its tracks lands its own map, over anything flown first.
+function linkLanding(){
+  if(!BOOT_LINKED||queryBooted)return false;
+  toast('LOADING THE LINK — ONE MOMENT');
+  return true;
+}
 function flyDoor(mode){
+  if(linkLanding())return null;
   const free=mode==='free';
   doorMode=free?'free':'run';
   try{localStorage.setItem(DOOR_MODE_KEY,doorMode);}catch(e){}
@@ -14840,6 +14854,7 @@ function flyDoor(mode){
 function pickDoorMap(id){
   const no=mapRefusal(id);
   if(no){sayRefused(id,freestyleIdFor(id),no);return;}
+  if(linkLanding())return;
   hideMenuLayer();
   leaveRace();
   if(coach&&coach.isActive())coach.cancel();
