@@ -5511,6 +5511,8 @@ function finishManeuver(d) {
         orbObj = d.orbitObj || orbObj;
       }
       d.orbitEnd = d.clock; d.orbitSg = sg; d.orbitObj = orbObj;
+      // Acro: what it turned after it had gone round is the next trick's.
+      if (d.acro && d.histN > 1) d.lastEnd = d.clock - (d.hist[(d.histN - 1) * HIST_W] - d.hist[Math.min(d.orb2B, d.histN - 1) * HIST_W]);
     } else if ((!id || id === 'yawspin') && on) {
       const sp = d.orbitSg > 0 ? lf.slowUp : lf.slowDn, st = d.orbitSg > 0 ? lf.slowUpT : lf.slowDnT;
       if (sp >= Math.PI && st > 0 && sp >= ORBIT_RATE * TRIPPY_HOLD * st && lf.orbit2Sweep >= Math.PI) {
@@ -6257,7 +6259,7 @@ export function stepDetector(d, sample, dt) {
     d.callAt = d.hitAt >= 0 ? d.hitAt : d.clock;
     // What a call paid for is no part of a Matty after it.
     if (hit !== 'dive' && hit !== 'prox') {
-      d.lg.mt.base = Math.max(d.lg.mt.base, d.acro && (hit === 'flip' || hit === 'roll') && d.hitEnd >= 0 ? Math.min(d.hitEnd, d.callAt) : d.callAt);
+      d.lg.mt.base = Math.max(d.lg.mt.base, d.acro && (hit === 'flip' || hit === 'roll' || hit === 'orbit') && d.hitEnd >= 0 ? Math.min(d.hitEnd, d.callAt) : d.callAt);
       // Nor of a Side Loop: the roll it paid. A Flip or a Yaw Spin pays none.
       const u = d.lg.mt.side, till = hit === 'roll' ? (d.hitEnd >= 0 ? d.hitEnd : d.callAt) - SIDE_LEND_S : d.callAt - SETTLE_S - 0.02;
       if (hit !== 'flip' && hit !== 'yawspin') for (let j = u.length - 1; j >= 0; j--) if (u[j].t < till) u.splice(j, 1);

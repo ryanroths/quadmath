@@ -14,7 +14,7 @@ import { COLS, sampleAt, unpackF32 } from '../sim-trick-log.js';
 
 const DEG = Math.PI / 180, WS = 3.5;
 // The morning's two flights, the three flown on the first build, those of the second, the reps of 2026-12-28, four whole runs of 2026-12-29, an earlier try of one of the reps, and that afternoon's reps and two runs.
-const CLIPS = ['acro-20261223', 'acro-20261223b', 'acro-20261223c', 'acro-20261223d', 'acro-20261223e', 'acro-20261223f', 'acro-20261228', 'acro-20261228b', 'acro-20261228c', 'acro-20261229', 'acro-20261229b', 'acro-20261229c', 'acro-20261229d'].flatMap((f) => JSON.parse(gunzipSync(readFileSync(new URL('./fixtures/' + f + '.clips.json.gz', import.meta.url))).toString()).clips);
+const CLIPS = ['acro-20261223', 'acro-20261223b', 'acro-20261223c', 'acro-20261223d', 'acro-20261223e', 'acro-20261223f', 'acro-20261228', 'acro-20261228b', 'acro-20261228c', 'acro-20261229', 'acro-20261229b', 'acro-20261229c', 'acro-20261229d', 'acro-20261230'].flatMap((f) => JSON.parse(gunzipSync(readFileSync(new URL('./fixtures/' + f + '.clips.json.gz', import.meta.url))).toString()).clips);
 
 // A clip's samples, on its boxes: [{ s, dt, t }], t the run's seconds.
 function samples(name) {
@@ -807,6 +807,10 @@ const ANGLE_BEFORE = [
   ['Ham Spin 5', 'ham 8.8, flip 11.2', 0],
   ['run 1416', 'flip 9.8, flip 21.2, rubik 26.4, splits 31.4, immelmann 39.3, disarm 46.0, land 46.1, roll 57.3', 125],
   ['run 1417', 'sideloop 31.5, disarm 32.5, disarm 33.7, land 33.9, flip 43.3, splits 56.4', 90],
+  ['loop-floated-house', 'powerloop 28.0', 0],
+  ['loop-floated-playground', 'powerloop 40.9', 50],
+  ['crash-no-splits', 'splits 45.7, disarm 46.6', 0],
+  ['orbit-then-power', 'orbit 12.4', 0],
   ['turns 0', 'yawspin 5.7, roll 6.8, roll 8.5, yawspin 14.5', 75],
   ['turns 1', 'roll 1.3, flip 2.4, ham 8.9, ham 11.7', 0],
   ['turns 2', 'flip 2.5, roll 3.8', 0],
@@ -1073,8 +1077,9 @@ test('flown in runs and not as reps, the tricks keep their names: six whole runs
     for (let id = takeWaiting(d); id; id = takeWaiting(d)) all.push('end ' + (id === 'flip' ? (d.lastDir > 0 ? 'front flip' : 'back flip') : id));
     return all;
   };
+  // 15.9: over, and into something: a crash, no Split-S.
   // 5.4: drifted over the bar and fell back under it 0.1 m past: no Mavvy Roll. 34.8: leaned 52 degrees past level.
-  assert.deepEqual(run('0827'), ['5.4 ejectroll', '10.2 back flip', '14.4 ejectroll', '15.9 splits', '28.7 back flip', '34.8 antimatty', '40.6 back flip', '44.7 splits', '50.4 back flip', 'end back flip']);
+  assert.deepEqual(run('0827'), ['5.4 ejectroll', '10.2 back flip', '14.4 ejectroll', '28.7 back flip', '34.8 antimatty', '40.6 back flip', '44.7 splits', '50.4 back flip', 'end back flip']);
   // 36.0: yawed 267 upside down, from 49 degrees nose down.
   assert.deepEqual(run('0841'), ['8.8 antimatty', '24.1 ejectroll', '31.3 powermatty', '36.0 forani', '39.8 front flip', '50.6 back flip', '51.1 front flip', 'end powerloop']);
   // 8.9: leaned 59 degrees past level. 44.1: yawed 248, but drifted back under the bar 2.3 s after: no Forani.
@@ -1789,4 +1794,12 @@ test('an Immelmann whose roll hesitates: called at once on Angle, as before (the
   }
   assert.deepEqual(out.map((c) => c[0]), ['immelmann']);
   assert.ok(out[0][1] < 2.2 + 0.25, String(out[0][1])); // the roll ends at 2.2 s
+});
+
+test('the all-out runs of 2026-12-30: one back flip pays once, a crash is no Split-S, an Orbit leaves the flips after it', () => {
+  assert.deepEqual(fly(samples('loop-floated-house')).ids, ['powerloop'], 'House 25.7 s, held upside down over the object');
+  assert.deepEqual(fly(samples('loop-floated-playground')).ids, ['powerloop'], 'Playground 40.8 s');
+  assert.ok(!fly(samples('crash-no-splits')).ids.includes('splits'), 'Playground 45.7 s: a banked turn, a wall, and down on its side');
+  // Two front flips over the bar straight out of an Orbit, all one segment cut at its cap.
+  assert.deepEqual(fly(samples('orbit-then-power')).ids.slice(-2), ['orbit', 'powermatty'], 'Playground 12.4 and 13.2 s');
 });
