@@ -560,7 +560,7 @@ test('the Bando pays outdoor points on Acro; Angle\'s Bando, and every other map
     assert.equal(tr.beginRun(runBoardKey(map, '0a0b0c0d', core === 'js' ? 85 : 65, mode, 9), { core }), true);
     return Math.round(tr._award(id, { dt: 1, obj: 1 }));
   };
-  const want = { flip: [50, 75], roll: [50, 75], yawspin: [50, 75], sideloop: [200, 225], juicyflick: [200, 225], snapback: [200, 225], rubik: [325, 450], cubik: [350, 450], orbit: [75, 100], barani: [750, 800] }, acroOnly = { flipinvert: [75, 100], rollinvert: [75, 100], knifeedge: [150, 150], uhuh: [325, 475], opentrippy: [250, 250], antimatty: [250, 275], ejectroll: [200, 225], mattytwister: [350, 375], powermatty: [300, 325], forani: [475, 500], jumprope: [100, 125], doubledutch: [300, 325] };
+  const want = { flip: [50, 75], roll: [50, 75], yawspin: [50, 75], sideloop: [200, 225], juicyflick: [200, 225], snapback: [200, 225], rubik: [325, 450], cubik: [350, 450], orbit: [75, 100] }, acroOnly = { flipinvert: [75, 100], rollinvert: [75, 100], knifeedge: [150, 150], uhuh: [325, 475], opentrippy: [250, 250], antimatty: [250, 275], ejectroll: [200, 225], mattytwister: [350, 375], powermatty: [300, 325], forani: [475, 500], jumprope: [100, 125], doubledutch: [300, 325] };
   for (const id of Object.keys(acroOnly)) {
     assert.equal(pay('bando', 'acro', 'bf', id), acroOnly[id][0], id + ' outdoors');
     assert.equal(pay('depot', 'acro', 'bf', id), acroOnly[id][1], id + ' indoors');
@@ -572,6 +572,7 @@ test('the Bando pays outdoor points on Acro; Angle\'s Bando, and every other map
   }
   assert.equal(pay('bando', 'angle', 'bf', 'yawspin'), 75);
   assert.deepEqual([pay('bando', 'acro', 'bf', 'immelmann'), pay('depot', 'acro', 'bf', 'immelmann')], [250, 275]);
+  assert.deepEqual([pay('bando', 'acro', 'bf', 'barani'), pay('depot', 'acro', 'bf', 'barani'), pay('bando', 'angle', 'js', 'barani'), pay('bando', 'angle', 'bf', 'barani')], [400, 425, 800, 0], 'a Barani: twice a Matty Flip on Acro; Angle as it was');
   assert.equal(pay('bando', 'acro', 'bf', 'matty'), 200);
 });
 

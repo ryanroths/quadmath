@@ -418,14 +418,14 @@ export const PROX_TOUCH_M = 0.05;
 // tricks only the Yaw Spin (once a run), the Cradle and the Dive. Its lines
 // (round 4, re-pooled on the fixed ledger in commit 625911c): bronze
 // where a new phone pilot earns it about one run in four, silver just above
-// every decent run, gold what a very good run reaches. Acro's from its tiers (notes/freestyle-board): bronze the basic
-// tricks with variety, silver chains of 3 to 5 of them, gold an object or a
-// hard trick in each combo; the House, with one tight post, lower. The
-// Playground scores on the outdoor points column (mapIsIndoor), so its lines
-// are the same routes scored there. A map with none has no medals yet. Every
-// line is provisional, priced on scored routes, not flown runs: lines may move
-// (no line moves until a map has 200 runs); a medal earned is kept
-// (recordMedal never lowers one).
+// every decent run, gold what a very good run reaches. Those are provisional, priced on scored
+// routes, not flown runs. Acro's are from flown runs (2026-12-30): 14 all-out
+// runs of one pilot, two or three a map, scored at ACRO_SCORE_VER 3; bronze,
+// silver and gold are 25, 55 and 85 % of the best one on the map, to the
+// nearest 50. They replaced lines set before the scorer knew most of its
+// tricks, and some bronzes and silvers went up: once only. From here on an Acro
+// line only gets easier (owner, 2026-12-30). A map with none has no medals yet.
+// A medal earned is kept (recordMedal never lowers one).
 export const MEDAL_LINES = Object.freeze({
   angle: Object.freeze({
     rig: Object.freeze([110, 400, 500]),
@@ -435,11 +435,11 @@ export const MEDAL_LINES = Object.freeze({
     playground: Object.freeze([130, 275, 400]),   // gold 400 ruled 2026-12-14
   }),
   acro: Object.freeze({
-    rig: Object.freeze([600, 2000, 5000]),
-    house: Object.freeze([600, 2000, 4000]),
-    depot: Object.freeze([600, 2000, 5000]),
-    bando: Object.freeze([600, 2000, 5000]),
-    playground: Object.freeze([500, 1700, 4500]),
+    rig: Object.freeze([700, 1550, 2350]),
+    house: Object.freeze([450, 1000, 1550]),
+    depot: Object.freeze([1100, 2400, 3700]),
+    bando: Object.freeze([500, 1050, 1650]),
+    playground: Object.freeze([750, 1650, 2550]),
   }),
 });
 export const MEDAL_NAMES = Object.freeze(['', 'BRONZE', 'SILVER', 'GOLD']);
@@ -498,8 +498,9 @@ export const SCORE_VER = 1;
 // before it is on the old key (kept in the store, never shown), so Acro bests
 // start empty; Angle bests and every medal are untouched. 2 (2026-12-23): the
 // Acro trick rules (det.acro: a Matty ends flying backwards, slow and stalled
-// Flips pay); bests start empty again, Angle and medals untouched again.
-export const ACRO_SCORE_VER = 2;
+// Flips pay); bests start empty again, Angle and medals untouched again. 3
+// (2026-12-30): a Barani pays 400 / 425 (ACRO_POINTS), not 750 / 800; the same again.
+export const ACRO_SCORE_VER = 3;
 // A run board's key (the run's best): map, geometry, class, mode, physics
 // (and on Angle the scoring version). A medal's key: map and mode only, so
 // neither a map edit nor a physics release takes one away.
@@ -608,8 +609,11 @@ export function mapIsIndoor(id, acro) {
 }
 
 // Acro's own points, over TRICK_LIST's: an Immelmann, the weak ones too, pays
-// more than the Snapback it used to be called (owner, 2026-12-17).
+// more than the Snapback it used to be called (owner, 2026-12-17). A Barani pays
+// twice a Matty Flip, near a Power Matty (the pilot's ruling, 2026-12-30), not
+// the 750 / 800 it had from the Tricktionary's tier.
 export const ACRO_POINTS = Object.freeze({
+  barani: Object.freeze({ points: 400, pointsIn: 425 }),
   immelmann: Object.freeze({ points: 250, pointsIn: 275 }),
 });
 
@@ -1025,6 +1029,15 @@ export function recordMedal(state, key, rank) {
   if (r < 1 || r > 3 || r <= (state.medals[key] || 0)) return false;
   state.medals[key] = r;
   return true;
+}
+
+// The medal an Acro board's saved best earns on the lines as they are now,
+// kept: a line made easier pays a run flown before it. key: the run board's
+// (its scoring version is in it, so a best scored on older rules is never
+// read), medal: the medal's. Acro only: false on an Angle board.
+export function medalFromBest(state, key, medal, map) {
+  if (boardMode(key) !== 'acro' || !/\.a\d+$/.test(key)) return false;
+  return recordMedal(state, medal, medalRank(map, 'acro', runBest(state, key)));
 }
 
 export function bestLine(state, mapId) {
@@ -5725,7 +5738,7 @@ function finishLoop(d) {
     const id = v ? v.result : 'powerloop';
     const def = BY_ID[id];
     d.lastId = id;
-    d.lastWhy = def.name + '  ' + def.tier + '  ' + def.points + (v ? '\n  ' + v.why : '');
+    d.lastWhy = def.name + '  ' + def.tier + '  ' + trickPoints(id, false, !!d.acro) + (v ? '\n  ' + v.why : '');
     d.lastDir = id === 'powerloop' ? -1 : 1;
     d.lastLoops = id === 'powerloop' ? Math.max(1, (v && v.loops) || 1) : 0;
     d.lastPole = 0; d.lastObj = 0; d.lastSloppy = 0; d.lastBump = 0;
@@ -7198,6 +7211,7 @@ export function createTricks(opts) {
       runInfo.medal = v.medal ? String(v.medal) : '';
       runInfo.map = v.map ? String(v.map) : '';
       runInfo.mode = v.mode === 'angle' ? 'angle' : 'acro';
+      if (runInfo.mode === 'acro' && medalFromBest(store, runInfo.key, runInfo.medal, runInfo.map)) saveStore(store, storage);
     },
     runBest: function (key) { return runBest(store, key || run.key || mapId); },
     medalFor: function (key) { return medalFor(store, key); },
