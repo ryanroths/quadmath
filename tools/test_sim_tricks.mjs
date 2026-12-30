@@ -2242,7 +2242,7 @@ test('a Powerloop flown and waiting for its next loop is paid before a crash, a 
     assert.ok(done, 'it waited');
     return tr.runState() === 'done' ? tr.runResult().score : tr.endRun('end').score;
   };
-  for (const how of ['crash', 'respawn', 'disarm', 'end']) assert.equal(cut(how, 'f.city.0a0b0c0d.65.acro.p9.a2'), pts, how);
+  for (const how of ['crash', 'respawn', 'disarm', 'end']) assert.equal(cut(how, 'f.city.0a0b0c0d.65.acro.p9.a3'), pts, how);
   assert.equal(cut('crash', 'f.city.0a0b0c0d.65.angle.p9.s1'), 0);
 });
 
@@ -2252,7 +2252,7 @@ test('a Roll flown after a Powerloop, while that waits for its next loop, is pai
     tr.setActive(true, 'city');
     tr.setDebugOn(true);
     const log = createTrickLog({ document: null, tricks: tr, save: () => {} });
-    assert.equal(tr.beginRun('f.city.0a0b0c0d.65.' + mode + '.p9' + (mode === 'acro' ? '.a2' : '.s1'), { core: 'bf' }), true);
+    assert.equal(tr.beginRun('f.city.0a0b0c0d.65.' + mode + '.p9' + (mode === 'acro' ? '.a3' : '.s1'), { core: 'bf' }), true);
     const calls = [];
     let last = null;
     const step = (s, dt) => { const ev = tr.step(s, dt); if (ev) calls.push(ev); last = s; };
@@ -2288,7 +2288,7 @@ test('a Roll flown after a Powerloop, while that waits for its next loop, is pai
 function partsRun(parts, mode = 'acro', crash = false) {
   const tr = createTricks({ document: null, storage: memStore(), muted: () => true, now: () => 1 });
   tr.setActive(true, 'city');
-  assert.equal(tr.beginRun('f.city.0a0b0c0d.65.' + mode + '.p9' + (mode === 'acro' ? '.a2' : '.s1'), { core: 'bf' }), true);
+  assert.equal(tr.beginRun('f.city.0a0b0c0d.65.' + mode + '.p9' + (mode === 'acro' ? '.a3' : '.s1'), { core: 'bf' }), true);
   const colliders = barAt(-0.15, 0.45, 6.5, 6.8), dt = 0.004, calls = [], at = [];
   let q = { x: 0, y: 0, z: 0, w: 1 }, px = -1.5, pz = 5;
   for (const g of [{ s: 0.5, v: 3 }, ...parts, { s: crash ? 0.25 : 3, v: 2 }]) {
