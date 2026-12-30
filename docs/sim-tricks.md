@@ -81,7 +81,7 @@ Angle, as before.
 | `ham` | Ham Spin | Intermediate | 300 | 300 | **Inverted yaw spin**: **≥300° of yaw counted only while inverted** (up-Z below −0.5, tilted more than 120° from level). The yaw is the turn about the vertical. A **half flip in and a half flip out are allowed** and the whole maneuver is one Ham, not a Flip: the flips turn little about the vertical. A flip or roll that only passes through inverted, and upright yaw, are not Ham; a full Roll stays a Roll, and an inverted orbit is a Trippy. Also called ham. |
 | `trippy` | Trippy Spin | Intermediate | 500 | 500 | **≥360° of yaw at ≥150°/s while the path orbits a centre ≥360°**, radius **0.3 m or more** (the path's curvature), its direction turning a **full 360°** one way over the whole spin, at ≥1 m/s, **the tail to the centre or the body inverted** for **≥70 %** of the orbit: tilted back round it (nose up, away from the centre, within 0.7 of the plane through it) or upside down. Tilt-independent: the body's attitude, not the camera's. Yaw is the turn about the vertical, so a tilted spin counts in full. The body may roll as it spins (the owner's rolls 600–1490°). An upright orbit with the nose on the centre is an Orbit, never a Trippy. A nearby pole/post at the centre (within 0.5 m) is a bonus: 1.25× points. **On Acro one spin pays once**, however long it is held round the pole; it ends as an Open Trippy's does. A spin first called a Yaw Spin, an Orbit or a Ham Spin that goes on to be a better one is called again by that name, and pays only what that has over the first (`spinUp`). |
 | `orbit` | Orbit | Beginner | 75 | 100 | **An upright orbit**: **≥360° of yaw inside 4.4 s at ≥90°/s** while the path orbits a centre ≥360° (0.3 m or more, at ≥1 m/s, as Trippy's), the tail to the centre or inverted **≤30 %** of it (the nose on the centre, or the nose all round). One orbit scores once, however long it goes on: a piece after the 4.5 s cap that goes on orbiting the same way scores nothing. The same pole bonus as the Trippy's. |
-| `barani` | Barani | **Master** | **750** | **800** | **The loop gate** (below), the Tricktionary's: **under an object**, a **half loop back to upside down over the same object**, the **horizon in view before the yaw** (where the yaw begins, the camera no more than half the vertical FOV above the horizon: 45° at the default 90°), **120–225° of yaw upside down** (each step's yaw times up-Z, counted while up-Z is below −0.5), then the **Matty back under the same object**: ≥90° forward, **upright**, **flying backwards** (velocity·nose ≤ −0.3), inside **4 s** of the first pass. Pulled back ≥135° before the yaw. A touch voids it. The roll measure (a twist about the flight path) no longer counts: a flip with a twist in open air is no Barani. |
+| `barani` | Barani | **Master** | **750** (Acro **400**) | **800** (Acro **425**) | **The loop gate** (below), the Tricktionary's: **under an object**, a **half loop back to upside down over the same object**, the **horizon in view before the yaw** (where the yaw begins, the camera no more than half the vertical FOV above the horizon: 45° at the default 90°), **120–225° of yaw upside down** (each step's yaw times up-Z, counted while up-Z is below −0.5), then the **Matty back under the same object**: ≥90° forward, **upright**, **flying backwards** (velocity·nose ≤ −0.3), inside **4 s** of the first pass. Pulled back ≥135° before the yaw. A touch voids it. The roll measure (a twist about the flight path) no longer counts: a flip with a twist in open air is no Barani. |
 | `slide` (disarm) | Slide Disarm | Acro (ruled 2026-12-18) | 250 | 250 | **The Playground's slides** (the open slide and the tube), either way down: **disarmed on the bed ≥0.4 s and ≥1.0 m**, **re-armed while still on it**, ridden out armed, still flying 0.3 s on. `ACRO_SLIDE_DISARM`, one constant. Below. |
 | `slide` (ride) | Slide Ride | Acro | 25 | 25 | The same slide ridden out armed with no such disarm. `ACRO_SLIDE_RIDE`. |
 
@@ -723,14 +723,34 @@ bed counts as one on it), nothing else of that line. The rule:
   flight (no run) the name pops for no points.
 
 **Acro score version** (`ACRO_SCORE_VER`, `sim-tricks.js`). An Acro run's
-board key carries `.a<ACRO_SCORE_VER>` (`f.<map>.<geo>.<class>.acro.p<PHYS>.a2`, `<geo>` the map's collider hash),
+board key carries `.a<ACRO_SCORE_VER>` (`f.<map>.<geo>.<class>.acro.p<PHYS>.a3`, `<geo>` the map's collider hash),
 as an Angle key carries `.s<SCORE_VER>`. Slide Disarm went in at `.a1`: Acro
 bests from before it start empty on the new key; the old ones stay in the
 store, unread, never deleted. Angle keys, the medals (`m.<map>.<mode>`, no
 version) and every other setting are untouched, and `STORE_VER` is not
 bumped. `.a2` (2026-12-23) is the Acro trick rules (next section): Acro bests
-start empty again. A later change to what an Acro run can score bumps it
+start empty again. `.a3` (2026-12-30): a Barani pays 400 / 425 on Acro, twice a
+Matty Flip and near a Power Matty (the pilot's ruling), not 750 / 800; Acro
+bests start empty again. A later change to what an Acro run can score bumps it
 again.
+
+**Acro medal lines** (`MEDAL_LINES.acro`, 2026-12-30). 25, 55 and 85 % of the
+best of 14 all-out runs, two or three a map, to the nearest 50:
+
+| Map | Bronze | Silver | Gold | Best run |
+|---|---|---|---|---|
+| Rig | 700 | 1,550 | 2,350 | 2,781 |
+| House | 450 | 1,000 | 1,550 | 1,840 |
+| Playground | 750 | 1,650 | 2,550 | 3,005 |
+| Warehouse | 1,100 | 2,400 | 3,700 | 4,377 |
+| Bando | 500 | 1,050 | 1,650 | 1,928 |
+
+Some bronzes and silvers went up from the lines before, once only: those were
+set before the scorer knew most of its tricks. From here on an Acro line only
+gets easier. A medal earned is kept. An Acro best saved on the current score
+version earns its medal on the lines of now without a new run
+(`medalFromBest`), so a line made easier pays at once; an Angle medal still
+comes from a finished run only.
 
 **The Acro trick rules** (`det.acro`). Angle and Acro share the detector;
 what `.a2` changed is behind `det.acro`, which `createTricks` sets every

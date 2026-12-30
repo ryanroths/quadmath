@@ -68,21 +68,23 @@ test('medal lines per mode and map: Angle the round-4 Angle line (Playground 130
   assert.equal(medalRank('house', 'angle', 575), 3);
   assert.equal(medalRank('house', 'angle', 574), 2);
   assert.equal(medalRank('city', 'angle', 9000), 0);
-  // Acro has its own lines (600 / 2,000 / 5,000; House 4,000), above
-  // Angle's on every map; a map without them has no medal.
-  for (const map of ['rig', 'depot', 'bando']) assert.deepEqual([...medalLines(map, 'acro')], [600, 2000, 5000], map);
-  assert.deepEqual([...medalLines('house', 'acro')], [600, 2000, 4000]);
-  assert.deepEqual([...medalLines('playground', 'acro')], [500, 1700, 4500]);
+  // Acro has its own lines (25, 55 and 85 % of the best all-out run flown on
+  // each, 2026-12-30), above Angle's on every map; a map without them has no
+  // medal. From here on they only get easier: no number below may go up.
+  const acro = { rig: [700, 1550, 2350], house: [450, 1000, 1550], depot: [1100, 2400, 3700], bando: [500, 1050, 1650], playground: [750, 1650, 2550] };
+  for (const map of Object.keys(acro)) assert.deepEqual([...medalLines(map, 'acro')], acro[map], map);
+  const best = { rig: 2781, house: 1840, depot: 4377, bando: 1928, playground: 3005 };
+  for (const map of Object.keys(best)) assert.deepEqual([0.25, 0.55, 0.85].map((x) => Math.round(best[map] * x / 50) * 50), acro[map], map + ': from its best run');
   for (const map of ['rig', 'house', 'depot', 'bando', 'playground']) {
     const a = medalLines(map, 'angle'), c = medalLines(map, 'acro');
     for (let i = 0; i < 3; i++) assert.ok(c[i] > a[i], map + ' Acro above Angle');
   }
   assert.equal(medalRank('city', 'acro', 9000), 0, 'no lines, no medal');
   assert.deepEqual([129, 130, 274, 275, 399, 400].map((v) => medalRank('playground', 'angle', v)), [0, 1, 1, 2, 2, 3]);
-  assert.deepEqual([499, 500, 1699, 1700, 4499, 4500].map((v) => medalRank('playground', 'acro', v)), [0, 1, 1, 2, 2, 3]);
-  assert.deepEqual([599, 600, 1999, 2000, 4999, 5000].map((v) => medalRank('depot', 'acro', v)), [0, 1, 1, 2, 2, 3]);
-  assert.equal(medalRank('house', 'acro', 4000), 3);
-  assert.deepEqual(nextMedal('bando', 'acro', 700, 1), { rank: 2, at: 2000 });
+  assert.deepEqual([749, 750, 1649, 1650, 2549, 2550].map((v) => medalRank('playground', 'acro', v)), [0, 1, 1, 2, 2, 3]);
+  assert.deepEqual([1099, 1100, 2399, 2400, 3699, 3700].map((v) => medalRank('depot', 'acro', v)), [0, 1, 1, 2, 2, 3]);
+  assert.equal(medalRank('house', 'acro', 1550), 3);
+  assert.deepEqual(nextMedal('bando', 'acro', 700, 1), { rank: 2, at: 1050 });
 });
 
 test('the next medal counts from the one held, never below it', () => {
@@ -117,10 +119,10 @@ test('board and medal keys: store keys; the board moves with map, geometry, clas
   assert.equal(k, 'f.playground.deadbeef.85.angle.p8.s1');
   assert.equal(runBoardKey('playground', 'deadbeef', 65, 'angle', 9), 'f.playground.deadbeef.65.angle.p9.s1');
   // ACRO_SCORE_VER on the Acro key only: 1 (SLIDE DISARM / SLIDE RIDE, 2026-12-18), 2 (the Acro
-  // trick rules, 2026-12-23). Acro bests start empty at each.
-  assert.equal(ACRO_SCORE_VER, 2);
-  assert.equal(runBoardKey('playground', 'deadbeef', 65, 'acro', 9), 'f.playground.deadbeef.65.acro.p9.a2');
-  assert.equal(runBoardKey('rig', '0a0b0c0d', 65, 'horizon', 9), 'f.rig.0a0b0c0d.65.acro.p9.a2', 'anything but Angle is Acro');
+  // trick rules, 2026-12-23), 3 (the Barani's points, 2026-12-30). Acro bests start empty at each.
+  assert.equal(ACRO_SCORE_VER, 3);
+  assert.equal(runBoardKey('playground', 'deadbeef', 65, 'acro', 9), 'f.playground.deadbeef.65.acro.p9.a3');
+  assert.equal(runBoardKey('rig', '0a0b0c0d', 65, 'horizon', 9), 'f.rig.0a0b0c0d.65.acro.p9.a3', 'anything but Angle is Acro');
   assert.equal(medalKey('depot', 'angle'), 'm.depot.angle');
   assert.equal(medalKey('depot', 'acro'), 'm.depot.acro');
   const s = emptyStore();
@@ -128,6 +130,31 @@ test('board and medal keys: store keys; the board moves with map, geometry, clas
   assert.equal(runBest(s, k), 640);
   assert.equal(recordMedal(s, medalKey('playground', 'angle'), 2), true);
   assert.equal(medalFor(s, 'm.playground.angle'), 2);
+});
+
+test('an Acro best saved on the scoring of now earns its medal without a new run; an older best, an Angle one and a lower one do not', () => {
+  const fly = (runs, medals, info) => {
+    const storage = memStore();
+    const s = emptyStore();
+    for (const [k, v] of Object.entries(runs)) recordRun(s, k, v);
+    for (const [k, v] of Object.entries(medals)) recordMedal(s, k, v);
+    storage.setItem(T.TRICKS_KEY, JSON.stringify(s));
+    const make = () => { const tr = createTricks({ document: null, storage, muted: () => true, now: () => 1, runs: true }); tr.setActive(true, info.map); return tr; };
+    const tr = make();
+    tr.setRunInfo(info);
+    return { tr, medal: tr.medalFor(info.medal), kept: make().medalFor(info.medal) };
+  };
+  const key = (mode, map = 'rig') => runBoardKey(map, '0a0b0c0d', 75, mode, 9);
+  const info = (mode, map = 'rig') => ({ key: key(mode, map), medal: medalKey(map, mode), map, mode });
+  let r = fly({ [key('acro')]: 2781 }, { 'm.rig.acro': 2 }, info('acro'));
+  assert.deepEqual([r.medal, r.kept], [3, 3], 'gold, and still there on the next page');
+  assert.equal(r.tr.runHudLine(), 'BEST 2,781 · GOLD');
+  assert.equal(fly({ [key('acro')]: 700 }, {}, info('acro')).medal, 1);
+  assert.equal(fly({ [key('acro')]: 699 }, {}, info('acro')).medal, 0);
+  assert.equal(fly({ [key('acro')]: 800 }, { 'm.rig.acro': 3 }, info('acro')).medal, 3, 'never lowered');
+  assert.equal(fly({ [key('acro').replace(/a\d+$/, 'a2')]: 2781 }, {}, info('acro')).medal, 0, 'a best on the old scoring is not read');
+  assert.equal(fly({ [key('angle')]: 9000 }, {}, info('angle')).medal, 0, 'Angle: a finished run only, as before');
+  assert.equal(fly({ [key('acro', 'city')]: 9000 }, {}, info('acro', 'city')).medal, 0, 'no lines, no medal');
 });
 
 test('runClock: m:ss left, rounded up', () => {

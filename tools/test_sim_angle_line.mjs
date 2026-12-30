@@ -712,7 +712,7 @@ test('a mode switch mid-run (voidRun mode): an Angle run is voided, its waiting 
 });
 
 // A run begun in Acro scores the same after an Angle run voided by a mode
-// switch: 34360. It was 34038 (acrolens/pure.mjs) until Acro's Immelmann went
+// switch: 30614 (34360 until a Barani paid 425, not 800, 2026-12-30). It was 34038 (acrolens/pure.mjs) until Acro's Immelmann went
 // from 100 to 275 indoors (2026-12-23), and 34902 until the Building Dive left
 // Acro and this list (2026-12-24).
 test('an Acro run scores the same also after an Angle run voided by a switch to Acro', () => {
@@ -730,8 +730,8 @@ test('an Acro run scores the same also after an Angle run voided by a switch to 
     assert.equal(tr.beginRun(acro, { core: 'bf' }), true);
     for (const [i, id] of ids.entries()) { clock += 0.7; tr._award(id, { dt: 0.7 + (i % 3) * 0.6, pole: i % 4 === 0, obj: 1, face: 'z+0', loops: i % 5 === 0 ? 2 : 0 }); }
     tr.step(null, 60);
-    assert.equal(tr.runResult().score, 34360, pre ? 'after a voided Angle run' : 'pure');
-    assert.equal(tr.runBest(acro), 34360);
+    assert.equal(tr.runResult().score, 30614, pre ? 'after a voided Angle run' : 'pure');
+    assert.equal(tr.runBest(acro), 30614);
   }
 });
 
@@ -760,7 +760,7 @@ test('R1 / R4: on an Angle run (bf) every old trick but the Yaw Spin, Cradle and
     }
     for (const [mode, core] of [['acro', 'bf'], ['angle', 'js']]) {
       const b = award(mode, core, id);
-      assert.equal(Math.round(b.got), mode === 'acro' && id === 'immelmann' ? 250 : mode === 'acro' && id === 'dive' ? 0 : want[id], id + ' on ' + mode + ' ' + core);
+      assert.equal(Math.round(b.got), mode === 'acro' && id === 'immelmann' ? 250 : mode === 'acro' && id === 'dive' ? 0 : mode === 'acro' && id === 'barani' ? 400 : want[id], id + ' on ' + mode + ' ' + core);
       assert.equal(b.tr.popText(), T.trickName(id, 1, 1), id + ': the old pop');
     }
   }
@@ -1058,7 +1058,7 @@ test('it is registered as sim-tricks.js is: imported by it, stamped, published',
 test('the Angle board key carries SCORE_VER; Acro keys carry ACRO_SCORE_VER', () => {
   assert.equal(T.SCORE_VER, 1);
   assert.equal(T.runBoardKey('bando', '0a0b0c0d', 75, 'angle', 9), 'f.bando.0a0b0c0d.75.angle.p9.s1');
-  assert.equal(T.runBoardKey('bando', '0a0b0c0d', 75, 'acro', 9), 'f.bando.0a0b0c0d.75.acro.p9.a2');
+  assert.equal(T.runBoardKey('bando', '0a0b0c0d', 75, 'acro', 9), 'f.bando.0a0b0c0d.75.acro.p9.a3');
   const s = T.emptyStore();
   assert.equal(T.recordRun(s, T.runBoardKey('playground', 'deadbeef', 65, 'angle', 9), 130), true, 'a key the store keeps');
   assert.deepEqual({ playground: [...T.medalLines('playground', 'angle')], rig: [...T.medalLines('rig', 'angle')], depot: [...T.medalLines('depot', 'angle')], house: [...T.medalLines('house', 'angle')], bando: [...T.medalLines('bando', 'angle')] },
