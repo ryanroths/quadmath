@@ -1042,6 +1042,11 @@ test('Ham Spin counts only the turn about the vertical while inverted; a full Ro
   assert.equal(classifyFeat(hamFeat({ yaw: 5.4, pathY: 5.4, upMax: 1, invYaw: 5.3 })).id, 'ham');
   assert.notEqual(classifyFeat(hamFeat({ yaw: 6.0, pathY: 6.0, upMax: 1, invYaw: 5.1 })).id, 'ham');
   assert.equal(classifyFeat(hamFeat({ yaw: 4.0, pathY: 4.0, upMax: 1, invYaw: 5.5 })).id, 'ham');
+  // On Acro (f.cube is not 0) from exactly 290 degrees; on Angle that is still none.
+  const at = (invYaw, cube) => classifyFeat(Object.assign(hamFeat({ yaw: 5.4, pathY: 5.4, upMax: 1, invYaw }), { cube })).id;
+  assert.equal(at(290 * Math.PI / 180, -1), 'ham');
+  assert.notEqual(at(289.9 * Math.PI / 180, -1), 'ham');
+  assert.notEqual(at(290 * Math.PI / 180, 0), 'ham');
   // A flip in and out does not make it a Flip.
   const fyf = hamFeat({ yaw: 5.9, pathY: 5.9, pitch: -5.85, pathP: 5.85, upMax: 1, upMin: -1, inv: 0.61, invYaw: 5.32 });
   fyf.flipDn = 5.25;

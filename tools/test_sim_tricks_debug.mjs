@@ -238,6 +238,21 @@ function randFeat(r) {
   return f;
 }
 
+test('the copy picks what classifyFeat picks on Acro too: 40k random segments', () => {
+  const r = rng(0xac20), seen = {};
+  let crash = 0;
+  for (let i = 0; i < 40000; i++) {
+    const f = randFeat(r);
+    f.cube = r() < 0.8 ? -1 : r() < 0.5 ? 1 : 2;
+    if (i % 20 === 0) { f.phSplits = 1; f.bump = 1; f.upEnd = 2 * r() - 1; }
+    if (f.bump && f.upEnd < 0.5 && f.phSplits > 0.42) crash++;
+    const cls = classifyFeat(f, { id: null, why: '', best: 0, second: 0, secondId: '' }), ex = explainFeat(f);
+    if (ex.mismatch || ex.id !== cls.id) assert.fail('segment ' + i + ': classifyFeat ' + cls.id + ', copy ' + ex.id + '\n' + JSON.stringify(f));
+    if (cls.id) seen[cls.id] = (seen[cls.id] || 0) + 1;
+  }
+  assert.ok(seen.ham >= 30 && crash >= 10, 'Ham Spins ' + seen.ham + ', crashed Split-S ' + crash);
+});
+
 test('the copy picks what classifyFeat picks (id, best, second) on 150k random segments', () => {
   const r = rng(0x5eed);
   const seenTop = Object.create(null);

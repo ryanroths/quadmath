@@ -136,6 +136,13 @@ export const DIVE_ROLL = Object.freeze({ nose: -0.5, in: 0.785, inHi: 2.793, lo:
 // one too, but asked only where DIVE_ROLL's own finds none. (Asked first, it takes a
 // bank on the way up for the roll's start, and loses one of the five.)
 export const TWIST = Object.freeze({ nose: -0.42, lo: 4.014, hi: 7.33, side: 1.047, straight: 0.87, maxS: 3 });
+// Ham Spin (the inverted yaw spin): HAM_MIN or more of turn about the vertical
+// (290 degrees: a rep of 2026-12-29 turned 292; on Angle still 300),
+// counted only while inverted, up-Z below HAM_UPZ (tilted more than 120
+// degrees). The half flips in and out turn little about the vertical and
+// count only while past HAM_UPZ, so they are allowed and score no Flip.
+export const HAM_UPZ = -0.5;
+export const HAM_MIN = 290 * Math.PI / 180;
 // The Forani (foraniShape): a front flip with half a yaw spin in it while upside
 // down, and out backwards under a freestanding object (mattyExit, free: the owner's five never flew over
 // it first, and went on the way they came). From right side up (up), in or more forwards to
@@ -144,11 +151,11 @@ export const TWIST = Object.freeze({ nose: -0.42, lo: 4.014, hi: 7.33, side: 1.0
 // over, each at most. lateS: from upside down to the pass. The five (2026-12-28) yawed 192-219
 // degrees, had turned 297-324 at the pass, and took 0.4-0.9 s to it. In runs he
 // yaws further and starts with the nose lower (2026-12-29: 267 degrees, from 49 of
-// tilt, and 261 in a try before one of the five): up to 290, from 53. A Ham Spin is
-// called from 300 about the vertical, less than that on the yaw axis when flown
-// leaning (263 at least, scripted): check yawHi again when there are reps of it. A flip
+// tilt, and 261 in a try before one of the five): under 290, from 53. From 290 about the
+// vertical it is a Ham Spin (HAM_MIN), which can be less than that on the yaw axis when flown
+// leaning. A flip
 // done, then a slow drift back under something (2.3 s), is a Front Flip.
-export const FORANI = Object.freeze({ up: 0.6, in: 0.698, invS: 2, deep: -0.8, yaw: 2.618, yawHi: 5.061, slack: 0.349, lo: 4.014, hi: 7.33, side: 1.047, leadS: 1, lateS: 1.5 });
+export const FORANI = Object.freeze({ up: 0.6, in: 0.698, invS: 2, deep: -0.8, yaw: 2.618, yawHi: HAM_MIN, slack: 0.349, lo: 4.014, hi: 7.33, side: 1.047, leadS: 1, lateS: 1.5 });
 // The Eject Roll on Acro (ejectStep): up climb or more in front of an object
 // (beside m or less from it, on its level), nose over at the top (nose: its
 // height through the roll), a whole roll in the dive (DIVE_ROLL), then pulled back up out of it, back
@@ -256,7 +263,7 @@ export const INVERT = Object.freeze({
 // came (end), rolling side at most. Called stillS after, if nothing was
 // touched. The owner's five (2026-12-24) swung 69-124, 135-184 and 47-74 degrees,
 // upside down 1.1-1.4 s; the third swing of three bad ones was 28, 34 and 34.
-export const UHUH = Object.freeze({ lo: 1.745, hi: 3.75, deep: -0.7, invS: 0.7, swing: 0.698, ham: 5.236, slack: 0.14, swings: 3, side: 1.047, end: 0.873, stillS: 0.3 });
+export const UHUH = Object.freeze({ lo: 1.745, hi: 3.75, deep: -0.7, invS: 0.7, swing: 0.698, ham: HAM_MIN, slack: 0.14, swings: 3, side: 1.047, end: 0.873, stillS: 0.3 });
 // The Knife Edge on Acro (knifeStep): rolled onto its side to go between two
 // things and rolled back. Tilted from up-Z up to up-Z up again, maxS at most, with
 // the roll back within back of where it was, pitch and yaw side at most, never
@@ -346,12 +353,6 @@ export const BARANI_HD_LO = 2.094;
 // nearest the flight path, roll when the nose is along it, yaw when the up
 // axis is; slower than TWIST_SPD (m/s), whichever of the two turns faster.
 export const TWIST_SPD = 3;
-// Ham Spin (the inverted yaw spin): >= HAM_MIN of turn about the vertical
-// counted only while inverted, up-Z below HAM_UPZ (tilted more than 120
-// degrees). The half flips in and out turn little about the vertical and
-// count only while past HAM_UPZ, so they are allowed and score no Flip.
-export const HAM_UPZ = -0.5;
-export const HAM_MIN = 5.236;
 // The phase matcher (PHASE_SPECS, measureSpec): outside a trick's phases,
 // pitch and roll each turn at most PH_SLOP (rad), and inside a phase the
 // other one at most PH_CROSS. One segment of at most MANEUVER_MAX_S, scanned
@@ -2480,6 +2481,8 @@ export function classifyFeat(f, out) {
     _sc.ham = mul(
       atLeast(v.invYaw, 5.236, 0),
     );
+    // Acro (f.cube is 0 on Angle only): from 290 degrees.
+    if (f.cube) _sc.ham = v.invYaw >= HAM_MIN ? 1 : 0;
   }
   _sc.sideloop = mul(
     atLeast(Math.max(absR, v.pathR), 3.2, 0.7),
@@ -3984,7 +3987,7 @@ function foraniShape(g, s, part) {
     if (y > y1) y1 = y;
   }
   const yaw = Math.abs(at(i1, 3) - at(i0, 3));
-  if (up(i0) < 0 || at(i0, 0) < from || deep > S.deep || yaw < S.yaw || yaw > S.yawHi || y1 - y0 > yaw + S.slack) return null;
+  if (up(i0) < 0 || at(i0, 0) < from || deep > S.deep || yaw < S.yaw || yaw >= S.yawHi || y1 - y0 > yaw + S.slack) return null;
   let a = i0;
   for (let k = i0; k >= k0 && at(i0, 0) - at(k, 0) <= S.leadS && at(k, 0) >= from; k--) if (at(k, 1) < at(a, 1)) a = k;
   const p0 = at(a, 1), turn = m.P - p0;
@@ -5408,12 +5411,12 @@ function spinStep(d, dv, all, step, upZ) {
 }
 
 // Is this just the called spin going on? A segment begun before the spin ended, without
-// a whole turn (a Ham Spin's 300 degrees) made since.
+// a whole turn (a Ham Spin's 290 degrees) made since.
 function spinGoesOn(d, id) {
   const p = d.spin;
   if (!p || d.clock - d.lastFeat.dur > p.last) return false;
   if (!SPIN_IDS[id]) return false;
-  return p.hi - p.lo < (id === 'ham' ? 5.236 : TAU);
+  return p.hi - p.lo < (id === 'ham' ? HAM_MIN : TAU);
 }
 
 // Is the segment a Trippy Spin but for how its path wanders (OPEN_TURN)?

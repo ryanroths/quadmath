@@ -8,7 +8,7 @@ import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import {
   makeDetector, resetDetector, stepDetector, createTricks, TRICK_BY_ID, SLOW_FLIP, MATTY, makeLoopGate, loopStep, loopReset, RUN_S, runBoardKey, slowFlip, HIST_W,
-  LOCKOUT_S, LOCKOUT_ACRO_S, HOLD_ACRO_S, takeWaiting, mergeFeat, treesOf, simBoxes, ACRO_TRICKS, TRICK_LIST, trickPoints, trickLineupText,
+  LOCKOUT_S, LOCKOUT_ACRO_S, HOLD_ACRO_S, takeWaiting, mergeFeat, treesOf, simBoxes, ACRO_TRICKS, TRICK_LIST, trickPoints, trickLineupText, FORANI, HAM_MIN,
 } from '../sim-tricks.js';
 import { COLS, sampleAt, unpackF32 } from '../sim-trick-log.js';
 
@@ -1043,8 +1043,17 @@ test('a front flip with half a yaw spin upside down, and out backwards under an 
 
 // The thirteen reps of 2026-12-29 pin what each is called now, the wrong ones too.
 test('a yaw spin upside down is a Ham Spin and no Forani: five reps', () => {
-  // They turned 317, 357, 291, 379 and 334 degrees upside down: the third is short of the 300 asked for. After the fifth, a flip.
-  assert.deepEqual(reps('Ham Spin', 5), [['ham'], ['ham'], [], ['ham'], ['ham', 'front flip']]);
+  // They turned 317, 357, 292, 379 and 334 degrees upside down: from 290 it is one. After the fifth, a flip.
+  assert.deepEqual(reps('Ham Spin', 5), [['ham'], ['ham'], ['ham'], ['ham'], ['ham', 'front flip']]);
+});
+
+test('a Forani ends where a Ham Spin begins, at 290 degrees, and one flight is never both', () => {
+  assert.equal(FORANI.yawHi, HAM_MIN);
+  assert.ok(Math.abs(HAM_MIN - 290 * DEG) < 1e-9);
+  const spin = (yaw, lean = 0) => scripted([[0.5, 0, 0, (yaw - 180) * 2, 2.6, 0], [(180 + lean) / 600, 0, 600, 0, 2.6, 0], [yaw / 600, 0, 0, 600, 2.6, -2], [(180 - lean) / 600, 0, 600, 0, 2.6, -3], [0.8, 0, 0, 0, 3.5, 0]], { z: 5.8, cols: [slab(5.2, -3, 4.6, 5.5, 3, 4.8)] });
+  assert.deepEqual([286, 288, 289, 290, 291, 294].map((y) => spin(y).join()), ['forani', 'forani', 'forani', 'ham', 'ham', 'ham']);
+  // Leaned either way the two are measured apart: still one trick.
+  for (const lean of [-30, -20, -10, 10, 20, 30]) for (let y = 270; y <= 310; y += 4) assert.ok(spin(y, lean).length <= 1, y + ' degrees, leaned ' + lean);
 });
 
 test('half a back flip, a whole roll and the other half is a Rubik\'s Cube, and none of the tricks near it: five reps', () => {
@@ -1084,8 +1093,8 @@ test('flown in runs and not as reps, the tricks keep their names: six whole runs
   assert.deepEqual(run('0841'), ['8.8 antimatty', '24.1 ejectroll', '31.3 powermatty', '36.0 forani', '39.8 front flip', '50.6 back flip', '51.1 front flip', 'end powerloop']);
   // 8.9: leaned 59 degrees past level. 44.1: yawed 248, but drifted back under the bar 2.3 s after: no Forani.
   assert.deepEqual(run('0842'), ['8.9 antimatty', '17.1 sideloop', '20.7 roll', '29.8 matty', '34.7 powermatty', '37.8 splits', '44.1 front flip', '47.8 sideloop', '53.2 matty', '57.6 flipinvert']);
-  // 11.4 and 18.4: rolled with the nose 28 degrees down.
-  assert.deepEqual(run('0843'), ['11.4 mattytwister', '18.4 mattytwister', '21.6 splits', '27.3 ejectroll', '33.2 front flip', '40.2 flipinvert', '53.3 orbit']);
+  // 11.4 and 18.4: rolled with the nose 28 degrees down. 45.4: turned 293 upside down, a Ham Spin from 290.
+  assert.deepEqual(run('0843'), ['11.4 mattytwister', '18.4 mattytwister', '21.6 splits', '27.3 ejectroll', '33.2 front flip', '40.2 flipinvert', '45.4 ham', '53.3 orbit']);
   // The afternoon's two, flown on the build with the wider Forani.
   assert.deepEqual(run('1416'), ['9.8 back flip', '22.0 antimatty', '26.4 rubik', '31.4 splits', '36.0 mattytwister', '39.3 immelmann', '57.3 roll']);
   // 4.3: meant as an Eject Roll, but flown under the bar, over it with a roll, 0.76 m clear, and under it again: a Mavvy Roll.
@@ -1134,7 +1143,7 @@ test('an Eject Roll needs the object, the climb and a whole roll; a Forani half 
   assert.ok(!eject(180).includes('ejectroll'), 'half a roll');
   // Turned beforehand so that it comes out tail first, however far it yaws.
   const forani = (yaw) => scripted([[0.5, 0, 0, yaw ? (yaw - Math.sign(yaw) * 180) * 2 : 0, 2.6, 0], [0.3, 0, 600, 0, 2.6, 0], [Math.abs(yaw) / 600, 0, 0, Math.sign(yaw) * 600, 2.6, -2], [0.3, 0, 600, 0, 2.6, -3], [0.8, 0, 0, 0, 3.5, 0]], { z: 5.8, cols: [slab(5.2, -3, 4.6, 5.5, 3, 4.8)] });
-  assert.deepEqual([0, 120, 160, -200, 230, 260, -280, 295, 330, 360].map((y) => forani(y).join()), ['front', 'front', 'forani', 'forani', 'forani', 'forani', 'forani', 'front', 'ham', 'ham']);
+  assert.deepEqual([0, 120, 160, -200, 230, 260, -280, 295, 330, 360].map((y) => forani(y).join()), ['front', 'front', 'forani', 'forani', 'forani', 'forani', 'forani', 'ham', 'ham', 'ham']);
 });
 
 test('a Jump Rope goes either way over, turned side on and leaned towards the object', () => {

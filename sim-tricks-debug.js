@@ -26,9 +26,9 @@ import {
   classifyFeat, featView, makeFeat, copyFeat, upZParts, trickName,
   RATE_START, TRICK_BY_ID, mapIsIndoor,
   GAP_SIDE_K, GAP_MIN_DEPTH_M, GAP_NEAR_M, FRAME_W_M, TRIPPY_POLE_MUL, MAV_GAP_MUL, phaseSpec,
-  HIST_W, BH_W, PH_ROWS,
+  HIST_W, BH_W, PH_ROWS, HAM_MIN,
   CRADLE, groupBoxes, simBoxes, cradlePostList, LOOP, SLOW_FLIP, MATTY, WAY, ANTI, DIVE_ROLL, TWIST, POWER, FORANI, EJECT, ROPE, DUTCH, HALF_MATTY, HALF_MATTY_540, MAVVY, OWN_START, REWIND, SEG as SEGMENTED, SIDE_LOOP, WHIP, INVERT, UHUH, KNIFE,
-} from './sim-tricks.js?v=9aa136570620';
+} from './sim-tricks.js?v=595994bd467f';
 
 // classifyFeat's candidate order and specificity bonus (sim-tricks.js
 // CLASS_IDS, SPEC), and the score a pick needs. Barani, Powerloop and
@@ -493,6 +493,14 @@ export function explainFeat(f, lp) {
       ctx.sc[id] = g.f; evals[id] = [g];
       continue;
     }
+    // A Ham Spin from 290 degrees there (HAM_MIN).
+    if (f.cube && id === 'ham') {
+      const g = evalGate(ge('v.invYaw', HAM_MIN, 0), ctx.val);
+      ctx.sc[id] = g.f; evals[id] = [g];
+      continue;
+    }
+    // A Split-S that a touch ends before it is right side up is a crash.
+    if (f.cube && id === 'splits' && f.bump && f.upEnd < 0.5) { ctx.sc[id] = 0; evals[id] = []; continue; }
     // Nor is a Side Loop a segment's label there: the loop gate calls it.
     if (f.cube && id === 'sideloop') { ctx.sc[id] = 0; evals[id] = []; continue; }
     ctx.sc[id] = p;
