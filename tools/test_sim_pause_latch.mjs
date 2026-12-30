@@ -308,7 +308,7 @@ test('the hold sits where each clock-holder opens, not in the Esc handler; no mi
   const ask = fn('openResultAsk');
   assert.ok(ask.includes('if(timedRunLive()){resultAskWait={run,view,why};return false;}'));
   assert.match(fn('tickResultAskWait'), /if\(!resultAskWait\|\|timedRunLive\(\)\|\|resultAsk\|\|simPaused\(\)\)return;/);
-  assert.ok(fn('onGapFound').includes('if(timedRunLive()){toast('), 'the gap hunt card over a live 60 s run');
+  assert.ok(fn('onGapFound').includes('if(timedRunLive()||fsRun.free){toast('), 'the gap hunt card over a live 60 s run, or in Free Fly');
   // The reasons, as ruled.
   for (const why of ['MENU', 'REPLAY', 'TAB HIDDEN', 'CONTROLLER CHANGED', 'PAUSED'])
     assert.ok(html.includes("'" + why + "'"), why);

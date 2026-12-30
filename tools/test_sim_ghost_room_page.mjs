@@ -30,6 +30,7 @@ import { fileURLToPath } from 'node:url';
 import { openRoom, createRoom, POSE_HZ, ROOMS_URL } from '../sim-ghost-rooms.js';
 import { remoteLevel } from '../sim-audio.js';
 import { findWrangler, startRoomsDev, trustCert, sleep } from './sim_rooms_dev.mjs';
+import { PILOT_PASS } from './sim_test_clock.mjs';
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 const WS = 3.5;   // world units per metre (sim-core-adapter.js CORE_WS)
@@ -180,6 +181,9 @@ test('ghost room in the page: same map, late join, ghost and voice, no collision
     ws = new WebSocket(target.webSocketDebuggerUrl);
     await new Promise((res, rej) => { ws.onopen = res; ws.onerror = () => rej(new Error('ws')); });
     await cdp(ws, 'Runtime.enable');
+    await cdp(ws, 'Page.enable');
+    await cdp(ws, 'Page.addScriptToEvaluateOnNewDocument', { source: PILOT_PASS });
+    await cdp(ws, 'Runtime.evaluate', { expression: PILOT_PASS });
     let ready = false;
     for (let i = 0; i < 200 && !ready; i++) {
       await sleep(250);
@@ -202,7 +206,7 @@ test('ghost room in the page: same map, late join, ghost and voice, no collision
       // moment after it first flies: click until the map chooser is up.
       const chooser = await page(ws, `for (let i = 0; i < 100; i++) {
           const rig = document.querySelector('#menuLayer [data-fly-map="rig"]');
-          if (rig) { rig.click(); return JSON.stringify(true); }
+          if (rig) { rig.click(); document.getElementById('menuFreestyle').click(); return JSON.stringify(true); }
           document.getElementById('menuFly').click();
           await new Promise((r) => setTimeout(r, 100));
         }

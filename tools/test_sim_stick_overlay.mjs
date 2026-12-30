@@ -19,6 +19,7 @@ import {
   loadStickOverlay, saveStickOverlay, stickOverlayDefault, stickOverlayOn, stickDots, stickDotRadius,
   stickOverlayPlacement, createStickOverlay,
 } from '../sim-feel.js';
+import { PILOT_SEED } from './sim_test_clock.mjs';
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 const read = (p) => readFileSync(join(root, p), 'utf8');
@@ -503,7 +504,7 @@ test('the stick overlay in Chrome: keyboard, radio, gamepad, touch', { timeout: 
         // A desktop screen (the headless window's own viewport is under the phone breakpoint's 500 px).
         await cdp(ws, 'Emulation.setDeviceMetricsOverride', { width: 1280, height: 720, deviceScaleFactor: 1, mobile: false });
       }
-      await cdp(ws, 'Page.addScriptToEvaluateOnNewDocument', { source: FAKE_PADS });
+      await cdp(ws, 'Page.addScriptToEvaluateOnNewDocument', { source: PILOT_SEED + FAKE_PADS });
       // Same origin first, for localStorage and sessionStorage before the page's scripts.
       await cdp(ws, 'Page.navigate', { url: `${origin}/robots.txt` });
       await sleep(250);

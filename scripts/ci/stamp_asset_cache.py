@@ -85,6 +85,7 @@ FIRST_PARTY_ASSETS = (
     "sim-gif-encode.js",
     "sim-gif.js",
     "sim-pilot-names.js",
+    "sim-front-door.js",
     "sim-csp.js",
     "style.css",
     "script.js",

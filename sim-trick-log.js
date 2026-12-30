@@ -365,6 +365,14 @@ export function createTrickLog(opts) {
     if (btn && !tricks.isActive()) paint('', '');
     return r;
   };
+  // In Free Fly too: no score on that screen (Tune's SAVE LAST RUN still has it).
+  if (tricks.setNamesOnly) {
+    was.setNamesOnly = tricks.setNamesOnly;
+    tricks.setNamesOnly = function (mode) {
+      was.setNamesOnly.call(tricks, mode);
+      if (mode && btn && btn.className !== '') paint('', '');
+    };
+  }
   // Trick debug turned off: the button goes, and the memory with it. The runs in the store stay.
   was.setDebugOn = tricks.setDebugOn;
   tricks.setDebugOn = function (v) {

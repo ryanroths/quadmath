@@ -24,6 +24,7 @@ import {
   huntCounts, huntComplete, huntList, loadHuntProgress, saveHuntProgress, fmtHuntTime, huntShareText,
 } from '../sim-gap-hunt.js';
 import { mapGaps, HOUSE_WS } from '../sim-maps.js';
+import { PILOT_SEED } from './sim_test_clock.mjs';
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 const SKIP = process.env.SKIP_CHROME_BOOT === '1';
@@ -484,6 +485,7 @@ async function bootPage(url, core, map) {
   });
   await cdp(ws, 'Runtime.enable');
   await cdp(ws, 'Page.enable');
+  await cdp(ws, 'Page.addScriptToEvaluateOnNewDocument', { source: PILOT_SEED });
   // SIM_CPU_THROTTLE=6: the page's CPU slowed 6x, to run as on a slow CI runner.
   if (process.env.SIM_CPU_THROTTLE) await cdp(ws, 'Emulation.setCPUThrottlingRate', { rate: +process.env.SIM_CPU_THROTTLE });
   await cdp(ws, 'Page.navigate', { url });

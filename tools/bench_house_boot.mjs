@@ -60,6 +60,7 @@ import { readFileSync, existsSync, writeFileSync, mkdtempSync, rmSync, statSync 
 import { dirname, join, extname, resolve, sep } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
+import { PILOT_SEED } from './sim_test_clock.mjs';
 
 const HERE_ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 const DEFAULT_QUERY = 'map=house&menu=1&fpv=1&quality=med';
@@ -453,7 +454,7 @@ async function oneRun(chromePath, srv, opts, label, doCalls) {
     await cdp.send('Page.navigate', { url: `http://127.0.0.1:${srv.port}/__bench_blank` });
     await warmLoad;
     await sleep(300);
-    await cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: probeSource(wantMap) });
+    await cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: PILOT_SEED + probeSource(wantMap) });
     await cdp.send('Page.navigate', { url });
     const t0 = Date.now();
     let b = null;

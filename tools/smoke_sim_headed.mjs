@@ -39,6 +39,7 @@ import { readFileSync, existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { dirname, join, extname } from 'node:path';
 import { tmpdir, cpus } from 'node:os';
 import { fileURLToPath } from 'node:url';
+import { PILOT_SEED } from './sim_test_clock.mjs';
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 const BUDGET_MS = 180_000;
@@ -329,7 +330,7 @@ async function main() {
 
     await send('Runtime.enable');
     await send('Page.enable');
-    await send('Page.addScriptToEvaluateOnNewDocument', { source: FAKE_PADS });
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: PILOT_SEED + FAKE_PADS });
     await send('Page.navigate', { url: `${origin}/robots.txt` });
     await sleep(300);
 
@@ -488,6 +489,7 @@ async function main() {
           const card = document.querySelector('#menuLayer [data-fly-map="${id}"]');
           const refused = card.classList.contains('refused'), was = U.s.map();
           card.click();
+          if (!refused) document.getElementById('menuFreestyle').click();
           if (refused) {
             await U.wait(500);
             const stayed = U.s.map() === was, no = card.querySelector('small.no');

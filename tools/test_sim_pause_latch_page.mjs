@@ -25,7 +25,7 @@ import { dirname, join, extname } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { spawnBrowser } from './browser_guard.mjs';
-import { TEST_CLOCK } from './sim_test_clock.mjs';
+import { TEST_CLOCK, PILOT_SEED } from './sim_test_clock.mjs';
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -320,7 +320,7 @@ async function openPage(port, opts) {
     await cdp('Runtime.enable');
     await cdp('Page.enable');
     const pads = JSON.stringify(opts.pads || []);
-    await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `(() => { const pads = ${pads};
+    await cdp('Page.addScriptToEvaluateOnNewDocument', { source: PILOT_SEED + `(() => { const pads = ${pads};
       Object.defineProperty(Navigator.prototype, 'getGamepads', { configurable: true, value() { const out = [null, null, null, null];
         pads.forEach((p, i) => { out[i] = { id: p.id, index: i, mapping: p.mapping || '', connected: true, timestamp: performance.now(), axes: p.axes.slice(),
           buttons: Array.from({ length: p.buttons || 17 }, () => ({ pressed: false, touched: false, value: 0 })) }; }); return out; } }); })();` });

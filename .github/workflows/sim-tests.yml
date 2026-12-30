@@ -177,6 +177,10 @@ jobs:
           # autopilot (and at held frame rates) skip here: they need even
           # frames and a GPU, local only. About 8 minutes on a Windows desktop.
           - { suite: page, label: 'finish and name', tests: 'tools/test_sim_finish_name_page.mjs' }
+          # The front door: the name box and its dice, the two buttons (the
+          # run scored, Free Fly not), the map tile, a radio's roll and arm on
+          # the main screen, a phone both ways up.
+          - { suite: page, label: 'front door', tests: 'tools/test_sim_front_door_page.mjs' }
           # A phone on its side on the touch sticks (body.land-touch): 751x260
           # (Ryan's S25+ in Brave) and each phone's size less its browser bar,
           # sticks 72/112/168, Mode 2 and 1; a race, the cards; untouched on a

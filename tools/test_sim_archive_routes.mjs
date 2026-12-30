@@ -24,6 +24,7 @@ import { readFileSync, existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { dirname, join, extname } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
+import { PILOT_PASS } from './sim_test_clock.mjs';
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 const ARCHIVE = 'THAT MAP IS IN THE ARCHIVE (?dev=1)';
@@ -136,12 +137,15 @@ test('without ?dev=1 Daily, Boards, Freestyle this map, builder Import and duel 
     ws = new WebSocket(page.webSocketDebuggerUrl);
     await new Promise((res, rej) => { ws.onopen = res; ws.onerror = () => rej(new Error('ws')); });
     await cdp(ws, 'Runtime.enable');
+    await cdp(ws, 'Page.enable');
+    await cdp(ws, 'Page.addScriptToEvaluateOnNewDocument', { source: PILOT_PASS });
+    await cdp(ws, 'Runtime.evaluate', { expression: PILOT_PASS });
     let ready = false;
     for (let i = 0; i < 160 && !ready; i++) {
       await sleep(250);
-      ready = await evaluate(ws, `!!(window._sim && window._sim.map && window._sim.map() === 'rig' && window._sim.looks && window._sim.looks.fps && window._sim.looks.fps.ready && window._sim.tracks().length > 0)`);
+      ready = await evaluate(ws, `!!(window._sim && window._sim.map && window._sim.map() === 'playground' && window._sim.looks && window._sim.looks.fps && window._sim.looks.fps.ready && window._sim.tracks().length > 0)`);
     }
-    assert.ok(ready, 'the page booted on the Rig');
+    assert.ok(ready, 'the page booted on the Playground');
     assert.equal(await evaluate(ws, `document.body.classList.contains('dev')`), false, 'no ?dev=1');
 
     // Daily: the day's map, the Rig or the House.
@@ -217,10 +221,11 @@ test('without ?dev=1 Daily, Boards, Freestyle this map, builder Import and duel 
     let fly = JSON.parse(await evaluate(ws, chooser));
     assert.deepEqual(fly.maps, ['rig', 'house', 'depot', 'bando', 'playground'], 'Fly offers the Rig, the House, The Warehouse, The Bando and The Playground');
     assert.deepEqual(fly.thumbs, [480, 480, 480, 480, 480], 'each with its thumbnail');
-    assert.deepEqual(fly.on, ['rig'], 'the last map flown is marked');
+    // The map saved last is the gym (setMap above), closed here: the map the pilot is on is marked (landedMap).
+    assert.deepEqual(fly.on, ['rig'], 'a closed last map: the map loaded, the Rig, is marked');
     assert.equal(fly.focus, 'rig', 'and has the focus');
     r = JSON.parse(await evaluate(ws, after(`document.querySelector('#menuLayer [data-fly-map="house"]').click();`)));
-    assert.equal(r.map, 'house', 'the House card flies the House');
+    assert.equal(r.map, 'house', 'the House card picks the House');
     fly = JSON.parse(await evaluate(ws, chooser));
     assert.deepEqual(fly.on, ['house'], 'Fly remembers the House');
     await evaluate(ws, `document.getElementById('layerClose').click(), true`);

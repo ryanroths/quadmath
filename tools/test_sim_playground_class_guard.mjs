@@ -125,6 +125,7 @@ ${pick('unsayRefused')}
 ${pick('refusedToClassMap')}
 ${pick('refusedLanding')}
 ${pick('flyThe75')}
+${pick('classRefusal')}
 ${pick('syncClassGuardUI')}
 return {sayRefused,unsayRefused,refusedToClassMap,flyThe75,syncClassGuardUI,mapRefusal,PG_NEEDS_BF_CORE,PG_BF_FAILED,
   type:()=>droneType,target:()=>refusedTarget,landed:()=>refusedLanded,setCurrentMap:(m)=>{currentMap=m;},
@@ -271,6 +272,26 @@ test('Drone type greys what the map refuses: the 85 on the Playground; nothing e
   assert.ok(!pick('syncClassGuardUI').includes('droneSel'));
 });
 
+test('the untouched first map (nothing asked, saved or flown): the 85 can be picked there, and the map follows the class', () => {
+  const at = (over) => {
+    const s = { back: PG, session: false, armed: false, saved: false, map: PG, track: freestyleIdFor(PG), ...over };
+    return run(['mapRefusal', 'coreArmed', 'hasSelected', 'freestyleIdFor', 's'], [guard().mapRefusal, () => s.armed, () => s.saved, freestyleIdFor, s],
+      `const classBackdrop=s.back,sessionLive=s.session,currentMap=s.map,activeTrackId=s.track;
+${pick('onBackdrop')}${pick('classRefusal')}return classRefusal('whoop85');`);
+  };
+  assert.equal(at({}), '');
+  for (const over of [{ back: null }, { session: true }, { armed: true }, { saved: true }, { track: 'playground-loop' }]) assert.equal(at(over), RYAN_85, JSON.stringify(over));
+});
+
+test('classMap: the Playground on a class and core that fly it, else the class\'s own map', () => {
+  const at = (type, core = 'bf', failed = []) => run(['mapRefusal', 'classDefaultMap', 'DEFAULT_MAP', 'droneType', 'DRONE_TYPES'],
+    [guard({ core, type, failed }).mapRefusal, classDefaultMap, DEFAULT_MAP, type, { whoop65: { frame: 65 }, whoop75: { frame: 75 }, whoop85: { frame: 85 } }],
+    `${pick('classMap')}return classMap();`);
+  assert.deepEqual(TYPES.map((t) => at(t)), [PG, PG, 'depot']);
+  assert.deepEqual(TYPES.map((t) => at(t, 'js')), ['rig', 'depot', 'depot']);
+  assert.equal(at('whoop65', 'bf', ['whoop65']), 'rig', 'Betaflight did not load');
+});
+
 test('setMap: the one choke point; a refused map goes to the class\'s own map before anything is set', () => {
   const src = pick('setMap');
   const guardLine = '  {const no=mapRefusal(knownMapId(mapId));if(no)return refusedToClassMap(knownMapId(mapId),trackId,no);}\n';
@@ -299,6 +320,7 @@ test('Drone type: a class the map refuses is refused and the picker put back; an
         () => calls.push('selectCore'), () => calls.push('followClassMap'), { setItem: (k, v) => calls.push(['save', v]) },
         () => calls.push('syncBuildUI'), () => { calls.push('classSwitchEndsRun'); return running; }, calls],
       `let droneType=${JSON.stringify(from)};const currentMap=${JSON.stringify(map)},activeTrackId='t1';const droneSel={value:${JSON.stringify(to)}};
+${pick('classRefusal')}
 ${body}
 droneSel.onchange();return {droneType,value:droneSel.value};`);
     return { ...api, calls };
@@ -344,6 +366,7 @@ test('the Quad buttons: the class flying pressed, a refused class greyed with it
   const sync = (map, type) => run(['mapRefusal', 'refusalShort', 'DRONE_TYPES', 'document'],
     [g.mapRefusal, (m) => 'short:' + m, { whoop65: {}, whoop75: {}, whoop85: {} }, doc],
     `let droneType=${JSON.stringify(type)};const currentMap=${JSON.stringify(map)};
+${pick('classRefusal')}
 ${pick('syncBuildUI')}
 syncBuildUI();return true;`);
   sync(PG, 'whoop75');
@@ -371,6 +394,7 @@ test('applyBuild: a pilot\'s class change the map refuses is refused before anyt
       [g.mapRefusal, (m, t, no) => calls.push(['sayRefused', m, no]), (b) => ({ ...b }), (b) => ({ droneType: 'whoop' + b.frameMm }),
         (b) => calls.push(['saveBuild', b.frameMm]), () => { throw PAST; }, () => calls.push('syncBuildUI'), calls],
       `let currentBuild={frameMm:65};const currentMap=${JSON.stringify(map)},activeTrackId='t1';
+${pick('classRefusal')}
 ${pick('applyBuild')}
 let r;try{r=applyBuild(${JSON.stringify(raw)},${JSON.stringify(opts)});}catch(e){if(e.message!=='past the guard')throw e;r='past';}
 return {r,currentBuild};`);
@@ -390,22 +414,23 @@ return {r,currentBuild};`);
     '    // (a 75\'s Playground link opened on the 85): the link\'s map after all,\n' +
     '    // unsaved, the refusal unsaid.\n' +
     '    const no=decoded?mapRefusal(currentMap):\'\';\n' +
-    '    if(no){refusedToClassMap(currentMap,activeTrackId,no);resetQuad();}\n'));
+    '    if(no&&classBackdrop&&currentMap===classBackdrop){const m=refusedLanding();classBackdrop=m;setMap(m,freestyleIdFor(m),{save:false});resetQuad();} // nothing asked for that map: the class\'s own, unsaid (not onBackdrop: a radio awake at load has the session live)\n' +
+    '    else if(no){refusedToClassMap(currentMap,activeTrackId,no);resetQuad();}\n'));
   assert.equal(html.split('applyBuild(').length - 1, 4, 'applyBuild\'s callers: the definition and three calls (Drone type, the boot, ?build=), only the boot\'s two with boot:true');
   assert.equal(html.split('boot:true}').length - 1, 2);
 });
 
 test('Fly: a refused hint says so and flies nothing; a refused saved map is passed over for the class\'s map; a closed map still goes to the Rig', () => {
-  const fly = ({ hint, saved = null, dev = true, type = 'whoop85', core = 'bf', refuseAll = false }) => {
+  const fly = ({ hint, saved = null, dev = true, type = 'whoop85', core = 'bf', refuseAll = false, on = null }) => {
     const calls = [];
     const g = guard({ type, core });
     if (refuseAll) g.mapRefusal = () => 'NO';
     const r = run(['savedSelection', 'mapOpen', 'DEV_UI', 'knownMapId', 'mapRefusal', 'sayRefused', 'freestyleIdFor', 'resolveFly', 'DEFAULT_MAP', 'classMap',
-      'hideMenuLayer', 'leaveRace', 'coach', 'setMap', 'resetQuad', 'toggleStartMenu', 'panel', 'toast', 'ARCHIVE_TOAST', 'calls'],
+      'hideMenuLayer', 'leaveRace', 'coach', 'setMap', 'resetQuad', 'toggleStartMenu', 'panel', 'toast', 'ARCHIVE_TOAST', 'calls', 'currentMap'],
     [() => saved, mapOpen, dev, knownMapId, g.mapRefusal, (m, t, no) => calls.push(['sayRefused', m, t, no]), freestyleIdFor,
       ({ map }) => ({ map, track: freestyleIdFor(map) }), DEFAULT_MAP, () => classDefaultMap(+type.slice(5)),
-      () => {}, () => {}, null, (m) => calls.push(['setMap', m]), () => {}, () => {}, { classList: { remove() {} } }, (m) => calls.push(['toast', m]), 'ARCHIVED', calls],
-    `let sessionLive=false;\n${pick('startFreestyle')}\nreturn startFreestyle(${JSON.stringify(hint)});`);
+      () => {}, () => {}, null, (m) => calls.push(['setMap', m]), () => {}, () => {}, { classList: { remove() {} } }, (m) => calls.push(['toast', m]), 'ARCHIVED', calls, on || classDefaultMap(+type.slice(5))],
+    `let sessionLive=false,queryBooted=true;\n${pick('landedMap')}${pick('startFreestyle')}\nreturn startFreestyle(${JSON.stringify(hint)});`);
     return { r, calls };
   };
   assert.deepEqual(fly({ hint: PG }), { r: null, calls: [['sayRefused', PG, freestyleIdFor(PG), RYAN_85]] });
@@ -416,14 +441,20 @@ test('Fly: a refused hint says so and flies nothing; a refused saved map is pass
   assert.deepEqual(fly({ hint: 'gym', dev: false }).calls, [['setMap', 'rig'], ['toast', 'ARCHIVED']], 'a closed map without ?dev=1: the archive rule');
   assert.deepEqual(fly({ hint: 'gym', dev: false, refuseAll: true }).calls, [['setMap', 'rig'], ['toast', 'ARCHIVED']], 'a closed map that is also refused: the archive rule, not the refusal');
   assert.deepEqual(fly({ hint: PG, type: 'whoop65', core: 'js' }).calls, [['sayRefused', PG, freestyleIdFor(PG), guard({ core: 'js' }).PG_NEEDS_BF_CORE]]);
+  // Nothing saved: the map the page landed on, the Rig after a closed link; one refused, the class's own.
+  assert.deepEqual(fly({ hint: undefined, on: 'rig' }).calls[0], ['setMap', 'rig']);
+  assert.deepEqual(fly({ hint: undefined, on: PG }).calls[0], ['setMap', 'depot']);
+  assert.deepEqual(fly({ hint: undefined, on: 'garage', dev: false }).calls[0], ['setMap', 'depot'], 'never a closed one');
   // The Fly picker: a refused map is never the marked one.
-  const choices = (type, saved) => run(['MAPS', 'mapOpen', 'savedSelection', 'DEV_UI', 'classMap', 'mapRefusal'],
-    [MAPS, mapOpen, () => saved, true, () => classDefaultMap(+type.slice(5)), guard({ type }).mapRefusal], `${pick('flyMapChoices')}\nreturn flyMapChoices();`);
+  const choices = (type, saved, on = classDefaultMap(+type.slice(5))) => run(['currentMap', 'MAPS', 'mapOpen', 'savedSelection', 'DEV_UI', 'classMap', 'mapRefusal'],
+    [on, MAPS, mapOpen, () => saved, true, () => classDefaultMap(+type.slice(5)), guard({ type }).mapRefusal], `let queryBooted=true;\n${pick('landedMap')}${pick('flyMapChoices')}\nreturn flyMapChoices();`);
   const c85 = choices('whoop85', { map: PG });
   assert.ok(c85.maps.some((m) => m.id === PG), 'still shown, greyed');
   assert.deepEqual([c85.last, c85.flown], ['depot', false]);
   const c65 = choices('whoop65', { map: PG });
   assert.deepEqual([c65.last, c65.flown], [PG, true]);
+  const landed = choices('whoop65', null, 'rig');
+  assert.deepEqual([landed.last, landed.flown], ['rig', false], 'nothing saved: the map landed on, not called flown');
 });
 
 test('a shared track link naming the Playground: the class\'s own map, the track kept for FLY THE 75; a closed map still goes to the Rig', () => {
@@ -474,7 +505,8 @@ test('every other way onto a map: the refusal after the closed-map gate (line li
   assert.ok(picker.includes('flyPickedTrack(pickerMap,id)'), 'its rows: flyPickedTrack\'s refusal');
   const flyPicker = pick('openFlyPicker');
   assert.ok(flyPicker.includes("(no?' refused':'')") && flyPicker.includes("'<small class=\"no\">'+refusalShort(no)+'</small>'"), 'Fly: the card greyed, its line');
-  assert.ok(flyPicker.includes('b.onclick=()=>startFreestyle(b.dataset.flyMap)'), 'a tap: startFreestyle\'s refusal');
+  assert.ok(flyPicker.includes('b.onclick=()=>pickDoorMap(b.dataset.flyMap)'), 'a tap: pickDoorMap');
+  assert.ok(pick('pickDoorMap').startsWith("function pickDoorMap(id){\n  const no=mapRefusal(id);\n  if(no){sayRefused(id,freestyleIdFor(id),no);return;}\n"), 'its refusal, before anything moves');
   const boot = pick('applyQueryBoot');
   // The early boot (before the tracks and ?build=) lands a refused hint quietly; applyQueryBoot says it.
   assert.ok(html.includes('  let m=bootMapHint();\n') && html.includes('  if(mapRefusal(m))m=refusedLanding();\n  if(m===currentMap)return;\n'), 'the early boot: quiet');
@@ -482,14 +514,14 @@ test('every other way onto a map: the refusal after the closed-map gate (line li
   assert.ok(boot.includes('  if(refusedTimer&&refusedLanded&&(currentMap!==refusedLanded.map||String(activeTrackId)!==String(refusedLanded.track)))unsayRefused();\n  applyTrackLink();\n'), 'later steps: theirs the last word');
   // ?build=: the boot map judged with the saved class first; a link whose build flies it lands there after all.
   assert.ok(boot.includes('  const bootRefused=mapRefusal(boot.map);\n  if(map||trackRaw||!already){\n'), 'the boot map judged before the build');
-  assert.ok(boot.includes("    if(no){refusedToClassMap(currentMap,activeTrackId,no);resetQuad();}\n    else if(decoded&&bootRefused&&!mapRefusal(boot.map)){unsayRefused();setMap(boot.map,boot.track,{save:false});resetQuad();}\n"), 'the link\'s build flies it: its map after all');
+  assert.ok(boot.includes("    else if(no){refusedToClassMap(currentMap,activeTrackId,no);resetQuad();}\n    else if(decoded&&bootRefused&&!mapRefusal(boot.map)){unsayRefused();setMap(boot.map,boot.track,{save:false});resetQuad();}\n"), 'the link\'s build flies it: its map after all');
   assert.ok(boot.includes("  const sparkNo=(sparkQ||secretQ)&&mapOpen(sparkMap,DEV_UI)?mapRefusal(sparkMap):'';\n" +
     '  if(sparkNo){refusedToClassMap(sparkMap,freestyleIdFor(sparkMap),sparkNo);resetQuad();}\n' +
     '  if((sparkQ||secretQ)&&secrets&&mapOpen(sparkMap,DEV_UI)&&!sparkNo){\n'), 'spot links');
   const core = pick('selectCore');
   const caught = core.slice(core.indexOf('.catch(e=>{'));
   assert.ok(caught.includes("toast('BETAFLIGHT DID NOT LOAD — FLYING CLASSIC PHYSICS',{ms:3500});"), 'the load failure\'s own toast stays');
-  assert.ok(caught.includes("    syncClassGuardUI();\n    const no=droneType===type?mapRefusal(currentMap):'';\n    if(no){refusedToClassMap(currentMap,activeTrackId,no);resetQuad();}\n"),
+  assert.ok(caught.includes("    syncClassGuardUI();\n    const no=droneType===type?mapRefusal(currentMap):'';\n    if(no){const free=fsRun.free;refusedToClassMap(currentMap,activeTrackId,no);fsRun.free=free;resetQuad();}\n"),
     'a failed load on the Playground: the class\'s own map');
   // FLY THE 75 is wired in toast() as the other buttons are.
   assert.ok(pick('toast').includes("const fly75Btn=document.getElementById('toastFly75');\n    if(fly75Btn)fly75Btn.onclick=function(e){e.preventDefault();fly75Btn.blur();flyThe75();};"));

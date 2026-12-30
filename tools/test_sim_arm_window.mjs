@@ -27,6 +27,7 @@ import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { createBfCore, armingFlagNames } from '../sim-core-adapter.js';
 import { SimCore } from '../vendor/sim-core/sim-core.js';
+import { PILOT_SEED } from './sim_test_clock.mjs';
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 const WATCH_MS = 300;            // sim.html bfArmWatch: Betaflight's time to arm
@@ -214,7 +215,7 @@ test('Space on the bf core arms however late the poll carries the switch to Beta
 
     await send('Runtime.enable');
     await send('Page.enable');
-    await send('Page.addScriptToEvaluateOnNewDocument', { source: BEFORE });
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: PILOT_SEED + BEFORE });
     // A fresh profile: nothing saved, the first-run prompt up.
     await send('Page.navigate', { url: `${origin}/robots.txt` });
     for (let i = 0; i < 50; i++) { await sleep(100); try { if (await evaluate(`location.origin === ${JSON.stringify(origin)}`)) break; } catch (e) { /* loading */ } }
@@ -236,7 +237,7 @@ test('Space on the bf core arms however late the poll carries the switch to Beta
         if (U.open().prompt && keys) keys.click();
         else if (U.open().prompt) window._feel.hideFirstRun();
         const rig = document.querySelector('#menuLayer.show [data-fly-map="rig"]');
-        if (rig) rig.click();
+        if (rig) { rig.click(); document.getElementById('menuFreestyle').click(); }
         else if (U.open().menu) { const f = document.getElementById('menuFly'); if (f) f.click(); }
         await U.wait(200);
       }

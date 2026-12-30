@@ -563,3 +563,45 @@ test('stale flags: a reset clears a segment\'s sloppy and bump (Proximity and Di
   assert.equal(d.lastSloppy, 0);
   assert.equal(d.lastBump, 0);
 });
+
+// Free Fly (sim.html flyDoor): the tricks called by name, and nothing kept.
+for (const mode of ['acro', 'angle']) {
+  test(`setNamesOnly, ${mode}: names, no points, no combo, no run, nothing stored`, () => {
+    const storage = memStore();
+    const tr = mk('rig', storage);
+    const before = storage.keys().map((k) => storage.getItem(k)).join();
+    tr.setAngleMode(mode === 'angle');
+    tr.setNamesOnly(mode);
+    for (const [id, name] of [['roll', 'Roll'], ['roll', 'Roll'], ['powerloop', 'Powerloop'], ['prox', 'Proximity'], ['orbit', 'Orbit']]) {
+      assert.equal(tr._award(id, { dt: 2, face: 'x+1' }), 0);
+      assert.ok(tr.popQueue().some((p) => p.includes(name)), `${id}: ${tr.popQueue()}`);
+      assert.ok(!/[+\d]|SAME|NO OBJECT/.test(tr.popQueue().join()), 'a name and no more: ' + tr.popQueue());
+    }
+    assert.deepEqual([tr.comboPoints(), tr.comboN(), tr.session(), tr.runScore(), tr.runHudLine()], [0, 0, 0, 0, '']);
+    assert.equal(tr.beginRun('rig.g.c.bf.acro'), false, 'no run begins');
+    tr.step(null, RUN_S + 1); tr.noteReset(); tr.noteCrash();
+    assert.equal(tr.runResult(), null);
+    assert.equal(storage.keys().map((k) => storage.getItem(k)).join(), before, 'the store as it was');
+  });
+}
+
+test('setNamesOnly off again: the next run scores as one never through Free Fly', () => {
+  const fly = [{ t: 2, e: 'roll' }, { t: 5, e: 'powerloop' }, { t: 9, e: 'yawspin' }];
+  const tr = mk('rig');
+  tr.setNamesOnly('acro');
+  tr._award('roll', { dt: 1 }); tr._award('powerloop', { dt: 1 });
+  tr.setNamesOnly('');
+  assert.equal(tr.runState(), 'idle');
+  const { result } = playRun(fly, { tricks: tr });
+  assert.ok(result.score > 0);
+  assert.equal(result.score, playRun(fly).result.score);
+});
+
+test('setNamesOnly with a run flying: that run is void, its live combo banked as on leaving', () => {
+  const tr = mk('rig');
+  tr.beginRun('rig.test'); tr._award('roll', { dt: 1 });
+  tr.setNamesOnly('acro');
+  assert.deepEqual([tr.runResult(), tr.comboN()], [null, 0]);
+  tr.setNamesOnly(''); tr.setNamesOnly('');
+  assert.equal(tr.runState(), 'idle');
+});

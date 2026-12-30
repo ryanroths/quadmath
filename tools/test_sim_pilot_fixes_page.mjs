@@ -26,6 +26,7 @@ import { dirname, join, extname } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { FIRST_FLIGHT_PACK_TEXT, FIRST_FLIGHT_TEXT } from '../sim-feel.js';
+import { PILOT_SEED } from './sim_test_clock.mjs';
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 const read = (p) => readFileSync(join(root, p), 'utf8');
@@ -368,7 +369,7 @@ async function launch(opts = {}) {
   } else {
     await cdp(ws, 'Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 1, mobile: false });
   }
-  await cdp(ws, 'Page.addScriptToEvaluateOnNewDocument', { source: TOASTS });
+  await cdp(ws, 'Page.addScriptToEvaluateOnNewDocument', { source: PILOT_SEED + TOASTS });
   return { ws, child, profile, thrown };
 }
 async function close(b) {

@@ -646,6 +646,52 @@
   #startMenu, #startMenu *, #panel, #panel *, footer, .osd { text-shadow: none; }
   .menu-brand{font-size:13px;font-weight:600;letter-spacing:.16em;text-transform:uppercase;color:var(--orange)}
   .menu-card .menu-title{font-size:42px;font-weight:700;letter-spacing:-.04em;margin:6px 0 8px;color:var(--txt)}
+  /* The main screen (.menu-launch of the card): MENU and the pilot's name on
+     top, the two buttons, a radio's line, the map. On a landscape phone the
+     two sit side by side in a wider card. */
+  .door-top{display:flex;justify-content:space-between;gap:10px;margin-bottom:14px}
+  .menu-card .door-top button{width:auto;min-width:64px;margin:0;padding:7px 12px;font-size:12px;border-color:var(--line);color:var(--txt)}
+  .menu-card #doorName{flex:0 1 auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .door-go{display:flex;flex-direction:column;gap:10px}
+  .menu-card .door-go button{flex:1 1 0;min-width:0;min-height:72px;margin:0;font-size:18px;font-weight:700;letter-spacing:.02em;
+    border:2px solid var(--line);color:var(--txt)}
+  .door-go button small,.door-map small{display:block;font-size:12px;font-weight:500;letter-spacing:0}
+  .menu-card .door-go button.on{background:var(--orange);border-color:var(--orange);color:#140802}
+  .door-pad{margin:10px 0 0;font-size:13px;line-height:1.35;color:var(--txt)}
+  .menu-card .door-map{display:flex;align-items:center;gap:12px;margin:12px 0 14px;padding:6px;min-height:56px;text-align:left;
+    border-color:var(--line);color:var(--txt)}
+  .door-map img{display:block;width:80px;height:45px;object-fit:cover;border-radius:8px;background:#111}
+  .door-map img[hidden]{display:none}
+  .door-map small{color:var(--orange)}
+  /* MENU before anything was flown: nothing to resume, no pack to change. */
+  #startMenu.pre #menuResume,#startMenu.pre #menuPack,#startMenu.pre .menu-paused,#startMenu:not(.pre) .menu-pre{display:none!important}
+  /* The name box, once: over the menu and the No controller card. */
+  #nameAsk{position:fixed;inset:0;z-index:50;display:none;align-items:center;justify-content:center;overflow:auto;
+    padding:max(16px, env(safe-area-inset-top, 0px)) 16px 16px;background:rgba(8,10,14,.92)}
+  #nameAsk.show{display:flex}
+  html.no-webgl #nameAsk{display:none}
+  .name-card{width:min(420px,100%);padding:24px;background:var(--glass);border:1px solid var(--line);border-radius:20px;color:var(--txt)}
+  .name-card h2{margin:0 0 6px;font-size:22px}
+  .name-card p{margin:0 0 10px;font-size:14px;line-height:1.45;color:var(--dim)}
+  .name-row{display:flex;gap:8px;margin:8px 0}
+  .name-row input{flex:1 1 auto;min-width:0;height:48px;padding:0 12px;font-size:18px;font-family:inherit;
+    background:rgba(8,9,12,.55);border:1px solid var(--line);border-radius:10px;color:var(--txt)}
+  .name-card .name-row button,.menu-layer .name-row button{flex:0 0 auto;width:auto;min-width:48px;height:48px;margin:0;padding:0 12px;font-size:20px}
+  .name-card p.name-why{min-height:20px;margin:0 0 8px;color:var(--orange)}
+  .name-card #askGo{width:100%;min-height:48px;margin:0;font-size:16px;font-weight:700;background:var(--orange);color:#140802;border-color:var(--orange)}
+  /* A phone's keyboard takes the lower half: the box stays at the top. */
+  @media (pointer:coarse){#nameAsk{align-items:flex-start}}
+  @media (max-height:430px){
+    .name-card{padding:12px 16px}
+    .name-card h2{font-size:18px}
+    .door-top{margin-bottom:6px}
+    .menu-card .door-map{margin:8px 0 6px}
+    .menu-card .door-go button{min-height:60px;padding:6px 10px}
+  }
+  @media (max-height:500px) and (min-width:560px){
+    .door-go{flex-direction:row}
+    #startMenu:not(.in-flight) .menu-card{width:min(600px,92vw)}
+  }
   /* The page's own words (its one h1, the intro, the FAQ): static text on a row
      under the launch card, reached by scrolling the launch screen. Hidden in
      flight (.menu-launch) and while anything else is over the menu. */
@@ -930,7 +976,7 @@
      its label, reads Loading…, and looks inert; a click on one is kept
      (the click capture in the head) and done once they are wired. */
   #startMenu.wait .menu-card button.menu-launch{opacity:.45;cursor:progress;box-shadow:none;filter:grayscale(.6)}
-  #startMenu.wait .menu-card button.menu-launch::after{content:" \00b7  Loading\2026";font-weight:500;opacity:.8}
+  #startMenu.wait .menu-card .door-go button.menu-launch::after{content:" \00b7  Loading\2026";font-weight:500;opacity:.8}
   #startMenu.wait .menu-card button.menu-launch.picked{opacity:.75;outline:1px dashed var(--orange);outline-offset:2px}
   /* No WebGL (the boot watchdog's check): the reason, and no buttons. */
   #noWebgl{display:none;font-size:15px;line-height:1.5;color:var(--txt)}
@@ -1086,7 +1132,8 @@
   .whoop-shapes{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 8px}
   .whoop-shapes button{width:auto;flex:1;min-width:64px;margin:0;padding:6px 8px;font-size:11px;border-color:var(--line);color:var(--txt)}
   .whoop-shapes button.on{border-color:var(--orange);color:var(--orange);background:rgba(255,77,26,.12)}
-  #replayHud{display:none;position:fixed;left:50%;bottom:18px;transform:translateX(-50%);z-index:20;
+  /* Over the footer, which is two lines tall on a map with a credit. */
+  #replayHud{display:none;position:fixed;left:50%;bottom:max(18px, calc(var(--footer-h, 0px) + 3px));transform:translateX(-50%);z-index:20;
     width:min(520px,94vw);padding:8px 10px;background:var(--glass);border:1px solid var(--line);
     border-radius:14px;pointer-events:auto;backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px)}
   #replayHud.show{display:block}
@@ -1102,7 +1149,7 @@
     .whoop-preview .skin-mini{width:56px;height:56px}
     .whoop-swatches button{width:22px;height:22px}
     .whoop-label{margin:4px 0 2px}
-    #replayHud{bottom:8px;padding:6px 8px;width:min(560px,96vw)}
+    #replayHud{bottom:max(8px, calc(var(--footer-h, 0px) - 7px));padding:6px 8px;width:min(560px,96vw)}
   }
   @media (max-height:500px) and (orientation:landscape){
     .menu-layer.daily-line{padding:12px 14px;width:min(340px,86vw)}
@@ -1491,25 +1538,46 @@ document.addEventListener('click',function(e){
 </head>
 <body class="menu-open">
 <canvas id="c"></canvas>
+<div id="nameAsk" role="dialog" aria-modal="true" aria-labelledby="askTitle">
+  <form class="name-card" id="askForm" novalidate autocomplete="off">
+    <h2 id="askTitle">Pilot name</h2>
+    <p>3 to 16 letters or numbers. The dice rolls one for you.</p>
+    <div class="name-row">
+      <input type="text" id="askName" maxlength="16" aria-label="Pilot name" aria-describedby="askWhy" autocomplete="nickname" autocapitalize="off" spellcheck="false" enterkeyhint="go">
+      <button type="button" id="askDice" aria-label="Roll a name" title="Roll a name">&#127922;</button>
+    </div>
+    <p class="name-why" id="askWhy" aria-live="polite"></p>
+    <button type="submit" id="askGo">GO</button>
+  </form>
+</div>
 <div id="startMenu" class="open wait">
   <div class="menu-card">
     <div class="menu-brand">QuadMath</div>
     <div class="menu-title">Sim</div>
     <p id="noWebgl">This sim needs WebGL, and this browser has it turned off or does not have it. Turn on hardware acceleration in the browser's settings, or open the sim in a current Chrome, Edge, Firefox or Safari.</p>
-    <!-- One card, two screens: the launch screen (menu-launch: Fly, Daily,
-         Boards, Tune, Controls) until the pilot first leaves it, then the
-         in-flight menu (menu-flight) on Esc or MENU. dev-only shows with
-         ?dev=1; menu-hide never shows. Nothing here is removed, only hidden. -->
-    <p class="menu-lead menu-launch">Browser FPV whoop sim. Fly is free flight — no gates, no timer. In flight, <span class="key-hint">Esc or </span>MENU opens tracks, coach, the track builder and replays. Paste your Betaflight rates. No install.</p>
-    <p class="menu-tracks menu-launch">In flight, MENU opens tracks, coach, the track builder and replays.</p>
-    <p class="menu-lead menu-flight">Paused. Opening the menu ends a race run. Resume<span class="key-hint"> (or Esc)</span> flies on; Home goes back to the start screen.</p>
-    <button class="primary menu-launch" id="menuFly" aria-disabled="true">Fly</button>
+    <!-- One card, two screens: the main screen (menu-launch: the two buttons,
+         the map, the name), and the menu (menu-flight) on its MENU button, and
+         on Esc or MENU in flight. dev-only shows with ?dev=1; menu-hide never
+         shows. Nothing here is removed, only hidden. -->
+    <div class="door-top menu-launch">
+      <button type="button" class="menu-launch" id="doorMenu" aria-disabled="true">MENU</button>
+      <button type="button" class="menu-launch" id="doorName" aria-disabled="true" title="Change pilot name">Pilot name</button>
+    </div>
+    <div class="door-go menu-launch">
+      <button type="button" class="menu-launch on" id="menuFreestyle" aria-disabled="true">FREESTYLE RUN<small id="doorRunLen">60 s, scored</small></button>
+      <button type="button" class="menu-launch" id="menuFree" aria-disabled="true">FREE FLY<small>no score, no clock</small></button>
+    </div>
+    <p class="door-pad menu-launch" id="doorPad" aria-live="polite" hidden></p>
+    <button type="button" class="door-map menu-launch" id="menuFly" aria-disabled="true"><img id="doorMapImg" alt="" width="80" height="45" hidden><span><span id="doorMapName">Map</span><small>Change map</small></span></button>
+    <p class="menu-lead menu-launch">Browser FPV whoop sim. In flight, <span class="key-hint">Esc or </span>MENU opens tracks, races, coach, boards, Tune, the track builder and replays. Paste your Betaflight rates. No install.</p>
+    <p class="menu-tracks menu-launch">MENU opens tracks, races, coach, boards and Tune.</p>
+    <p class="menu-lead menu-flight menu-pre">Everything else is here. Home goes back to the two buttons.</p>
+    <p class="menu-lead menu-flight menu-paused">Paused. Opening the menu ends a race run. Resume<span class="key-hint"> (or Esc)</span> flies on; Home goes back to the start screen.</p>
     <button class="primary menu-flight" id="menuResume">Resume</button>
     <button class="menu-flight" id="menuPack">New pack<span class="key-hint"> [P]</span></button>
-    <button class="menu-hide" id="menuFreestyle">Freestyle</button>
-    <button class="menu-launch" id="menuDaily" aria-disabled="true">Daily</button>
-    <button class="menu-launch dev-only" id="menuDailyLine">Daily Line</button>
-    <button class="menu-launch" id="menuBoards" aria-disabled="true">Boards</button>
+    <button class="menu-flight" id="menuDaily">Daily</button>
+    <button class="menu-flight dev-only" id="menuDailyLine">Daily Line</button>
+    <button class="menu-flight" id="menuBoards">Boards</button>
     <button class="menu-flight" id="menuTracks">Tracks</button>
     <button class="menu-flight" id="menuName">Pilot name</button>
     <button class="menu-flight" id="menuCoach">Coach</button>
@@ -1527,11 +1595,11 @@ document.addEventListener('click',function(e){
     <button class="menu-flight" id="menuControlsFlight">Controls</button>
     <button class="menu-flight" id="menuRecalib">Recalibrate</button>
     <button class="menu-hide" id="menuWhoop">Whoop</button>
-    <button class="menu-launch" id="menuTune" aria-disabled="true">Tune</button>
-    <button class="menu-launch" id="menuControls" aria-disabled="true">Controls</button>
-    <button class="menu-launch dev-only" id="menuHowTo">How to</button>
+    <button class="menu-flight" id="menuTune">Tune</button>
+    <button class="menu-hide" id="menuControls">Controls</button>
+    <button class="menu-flight dev-only" id="menuHowTo">How to</button>
     <button class="menu-flight" id="menuHome">Home</button>
-    <div class="menu-quality menu-launch dev-only" id="qualityBtns">
+    <div class="menu-quality menu-flight dev-only" id="qualityBtns">
       <button type="button" data-q="auto">Auto</button>
       <button type="button" data-q="low">Low</button>
       <button type="button" data-q="med">Med</button>
@@ -2090,6 +2158,7 @@ import {
   BF_CLASS_TUNES, bfClassDiff,
 } from "./sim-core-adapter.js?v=1152001cb818";
 import {LINE_URL_MAX,LINE_ID_RE,lineForLink,lineLink,lineFromHash,decodeLineCode,lineBannerText} from "./sim-share.js?v=c7b112319e28";
+import {rollPilotName,stepDoorPad,doorPadLine} from "./sim-front-door.js?v=677d1ba3ab7d";
 import {pilotNameProblem,pilotNameKey} from "./sim-pilot-names.js?v=265d8504aeef";
 import {openRoom,createRoom,roomsUrl,normalizeRoomCode,roomPilotName,POSE_HZ,ROOM_MAX} from "./sim-ghost-rooms.js?v=11abf898ae0b";
 import {createSimAudio,airframeBlades,DISARM_BEEPER_MUTE_S} from "./sim-audio.js?v=37e419c76236";
@@ -2197,9 +2266,9 @@ import {
   COACH_KEY, createCoach, drillById, roomDoorway,
 } from "./sim-coach.js?v=95ae4e528061";
 import {
-  TRICKS_KEY, createTricks, trickLineupText, trickName,
+  TRICKS_KEY, RUN_S, createTricks, trickLineupText, trickName,
   MEDAL_NAMES, medalRank, nextMedal, geoHash, runBoardKey, medalKey, formatScoreFull,
-} from "./sim-tricks.js?v=0c0ec79a62ee";
+} from "./sim-tricks.js?v=0425fadb9071";
 import {
   DAILY_KEY, DAILY_LINE_KEY, BOARD_KEY, SKIN_KEY, SHARE_PREFIX as QM2_PREFIX, DUEL_KIND,
   utcDateId, utcWeekId, dailyTrackFor, weeklyTrackFor, trackFromRetentionId,
@@ -2393,6 +2462,7 @@ function mapRace(mapId){
   return s||mapLoop(mapId);
 }
 function raceOfferTrack(){
+  if(fsRun.free)return null; // Free Fly: no offers
   if(raceOffer.raceStarted||testPilotUsed||builderOn||replayOn||(coach&&coach.isActive())||ghostRoom)return null;
   if(!isFreeFlight(currentTrackObj,activeTrackId))return null;
   return mapRace(currentMap);
@@ -5081,6 +5151,7 @@ async function setMap(mapId,trackId,opts){
   lastPassedGate=null;
   updateGateUI();updateGateHighlight();
   if(persist)saveSelected({map:currentMap,track:activeTrackId,mode:isFreeFlight(currentTrackObj,activeTrackId)?'free':'race'});
+  fsRun.free=false; // scored, unless FREE FLY says otherwise after this (flyDoor)
   try{if(tricks){tricks.setMap(currentMap);tricks.setActive(isFreeFlight(currentTrackObj,activeTrackId),currentMap);tricks.angleWarm(colliders,trickGaps,WS);}}catch(e){}
   const k=trackStatId(activeTrackId);
   if(ghosts[k]==null)ghosts[k]=loadGhost(k);
@@ -5135,8 +5206,8 @@ function onGapFound(ev){
   if(ev.hidden)toast('HIDDEN GAP! '+ev.gap.toUpperCase()+' · '+n,{ms:3200,cls:'gap-secret'});
   else toast('GAP '+ev.gap.toUpperCase()+' · '+n,{ms:2200,cls:'gap-toast'});
   if(ev.complete)setTimeout(()=>{
-    // Opening the menu ends a timed run: mid-run, the card waits in the menu.
-    if(timedRunLive()){toast('ALL '+ev.total+' GAPS FOUND · MENU → GAPS',{ms:3500,cls:'gap-secret'});return;}
+    // Opening the menu ends a timed run: mid-run, the card waits in the menu. In Free Fly too: no card pops up.
+    if(timedRunLive()||fsRun.free){toast('ALL '+ev.total+' GAPS FOUND · MENU → GAPS',{ms:3500,cls:'gap-secret'});return;}
     toggleStartMenu(true);openGapHuntDone();
   },1400);
 }
@@ -5499,7 +5570,7 @@ function resetQuad(){
   const pad=resetSpawnPos();
   // A flown pack with timed runs on would swap at the next rest anyway
   // (fsPackTick): fresh here, one reboot, the next run's start not held.
-  if(freestyleOnBf()&&packFlown&&tricks&&tricks.isActive())placeQuadAt(pad.x,pad.y,pad.z,pad.yaw,AUTO_FRESH);
+  if(freestyleOnBf()&&packFlown&&tricks&&tricks.isActive()&&!fsRun.free)placeQuadAt(pad.x,pad.y,pad.z,pad.yaw,AUTO_FRESH);
   else if(freestyleOnBf())placeQuadAt(pad.x,pad.y,pad.z,pad.yaw);
   else{
     placeQuadAt(pad.x,pad.y,pad.z,pad.yaw,FRESH);
@@ -5544,7 +5615,7 @@ function newPack(){
 // instead, on the board it flew its 60 s on. The result is a toast: nothing
 // waits on the pilot, and the race offer waits for the run (tickRaceOffer).
 const FS_READY_LAND_MS=500;
-const fsRun={landMs:0,acro:false,map:'',build:null,core:'',shown:null,geoMap:'',geo:'',info:'',stale:false,staleSaid:false,staleWhy:'armed',downOff:false,restMs:0,landed:false};
+const fsRun={landMs:0,acro:false,map:'',build:null,core:'',shown:null,geoMap:'',geo:'',info:'',stale:false,staleSaid:false,staleWhy:'armed',downOff:false,restMs:0,landed:false,free:false}; // free: Free Fly (flyDoor), trick names but no score, clock or automatic packs, until the next map set
 // No timed run begins from a held, lined-up flying start (rulings
 // 2026-12-08, 2026-12-14): once any clock-holder has held the flight off the
 // ground (holdBegins, watchTuneHold, openNamedBoard), neither the 60 s
@@ -5628,6 +5699,7 @@ function fsKey(mode){return runBoardKey(currentMap,fsGeo(),classId(currentBuild&
 function fsRunShow(){const r=tricks.runResult();if(r&&r!==fsRun.shown){fsRun.shown=r;fsRunResult(r);}}
 function fsRunTick(ms){
   if(!tricks)return;
+  tricks.setNamesOnly(fsRun.free?fsMode():''); // Free Fly: names, and no run below
   fsRunShow();
   // Angle flown on the bf core: with no run live its elements are called all
   // the same (free flight), for no points.
@@ -5638,6 +5710,7 @@ function fsRunTick(ms){
   tricks.setAcroFlight(!coached&&!threeD&&fsMode()==='acro');
   if(!tricks.isActive()||coached)tricks.setNoRun('');
   if(!tricks.isActive())return;
+  if(fsRun.free)return;
   const st=tricks.runState();
   if(coached){if(st==='running')tricks.voidRun('coach');return;}
   if(st==='running'){
@@ -6041,8 +6114,13 @@ let calib=null;
 // throttle LOW, so full-up is the big detectable delta (a radio's -1-rest
 // throttle axis shows ~+2). The old order asked FULL DOWN first, whose delta
 // from the throttle-low center is ~0 — undetectable on radios.
+let calFromDoor=false; // the calibration or the switch wizard was opened from the main screen: it ends there
 function setCalibrating(on){
   document.body.classList.toggle('calibrating',!!on);
+  if(!on&&calFromDoor){
+    calFromDoor=false;leftLaunch=false;toggleStartMenu(true);
+    document.getElementById('startMenu').classList.remove('in-flight','pre','from-door'); // Esc under the overlay may have opened the in-flight menu
+  }
 }
 function startCalib(){
   const pads=navigator.getGamepads&&navigator.getGamepads();
@@ -6057,6 +6135,7 @@ function startCalib(){
   if(feel&&feel.hideFirstRun)feel.hideFirstRun();
   if(gpPickerEl){gpPickerEl.remove();gpPickerEl=null;}
   // The input poll does not run under the menu: the steps would never come.
+  calFromDoor=frontDoorUp();
   hideMenuLayer();
   toggleStartMenu(false);
   calibIssue=!!radioIssuePad([gp]);
@@ -6177,6 +6256,7 @@ function startSwitchWizard(){
   enableTouchLayer(false);
   if(feel&&feel.hideFirstRun)feel.hideFirstRun();
   if(gpPickerEl){gpPickerEl.remove();gpPickerEl=null;}
+  calFromDoor=frontDoorUp();
   hideMenuLayer();
   toggleStartMenu(false);
   switchWiz=createSwitchWizard(gp);
@@ -6585,6 +6665,9 @@ function menuLayerUp(){const l=document.getElementById('menuLayer');return !!l&&
 addEventListener('keydown',e=>{
   if(e.target&&(e.target.tagName==='TEXTAREA'||(e.target.tagName==='INPUT'&&(e.target.type==='text'||e.target.type==='range'||e.target.type==='number'))))return; // typing in the CLI/ghost/pilot-name boxes (or a Tune number: 3 is acro) must not trigger R/M/F/G hotkeys
   if(e.target&&e.target.tagName==='SELECT'&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&SIM_KEYS.has(e.key.toLowerCase()))e.preventDefault();
+  // The name box up (askName): no key flies, opens or closes anything; its
+  // own keys are in wireNameAsk.
+  if(nameAskOn)return;
   // The first-run card up (sim-feel.js showFirstRun): Esc does nothing (it
   // hid the launch menu behind the card, then opened the flight menu there,
   // and Fly with keyboard left the pilot on it). On the No controller card,
@@ -6638,6 +6721,7 @@ addEventListener('keydown',e=>{
       toggleStartMenu(true);
       return;
     }
+    if(preMenuUp()){document.getElementById('menuHome').click();return;} // MENU before a flight: back to the main screen
     toggleStartMenu();
     return;
   }
@@ -6961,15 +7045,22 @@ function announcePlugAndFly(gp){
 }
 // "Change preset": Tune open at the radio preset.
 function openRadioPreset(){
+  const launch=frontDoorUp();
   hideMenuLayer();toggleStartMenu(false);
+  tuneFromLaunch=launch;tuneLaunchArmed=coreArmed(); // closing Tune goes back there, as menuTune
   panel.classList.add('open');syncBuildUI();
   presetSel.scrollIntoView({block:'center'});
   try{presetSel.focus({preventScroll:true});}catch(e){presetSel.focus();}
 }
+// A radio or gamepad taken. On the main screen (or its MENU, or Tune from
+// it) it stays there and drives the two buttons (tickFrontDoor); on a link,
+// before it has landed, it flies.
 function flyWithRadio(){
-  sessionLive=true;
-  hideMenuLayer();
-  toggleStartMenu(false);
+  if(!frontDoorUp()||(BOOT_LINKED&&!queryBooted)){
+    sessionLive=true;
+    hideMenuLayer();
+    toggleStartMenu(false);
+  }
   enableTouchLayer(false);
   if(feel){
     feel.hideFirstRun();
@@ -8352,7 +8443,7 @@ function updateLapOSD(){
   if(isFreestyleTrackId(activeTrackId)||!trackGates(activeTrackId).length){
     landLapState('free');
     lapOsdHtml=null;
-    osdLap.textContent=secretsLive()?'FREESTYLE · '+sparksLabel(currentMap, loadSecrets()):'FREESTYLE';
+    osdLap.textContent=fsRun.free?'FREE FLY':secretsLive()?'FREESTYLE · '+sparksLabel(currentMap, loadSecrets()):'FREESTYLE';
     return;
   }
   const id=ensureTrackStats(activeTrackId);
@@ -8726,6 +8817,7 @@ function setActiveTrack(id){
   const tid=trackRefId(t);
   activeTrackId=tid;
   currentTrackObj=t;
+  fsRun.free=false;
   // Another track on this map (a duel's, the tutorial's lap): a freestyle
   // run flying is voided, as on a map change (not ended by the respawn
   // below), and tricks only in free flight.
@@ -8774,11 +8866,16 @@ function leaveRace(){
   updateGateUI();
   if(typeof updateGateHighlight==='function')updateGateHighlight();
 }
+// With no saved map to fly: the one the page landed on (a closed map's link
+// lands on the Rig, unsaved), so the main screen's tile and buttons are the map
+// behind them; one this class or core can't fly gives way to classMap.
+function landedMap(){
+  return mapOpen(currentMap,DEV_UI)&&!mapRefusal(currentMap)?currentMap:classMap();
+}
 function startFreestyle(mapHint){
   const saved=savedSelection();
   // Fly: the last map, if it is open (mapOpen: the open maps, PUBLIC_MAPS,
-  // or any map with ?dev=1), else the class's map (classMap: the
-  // 65 the Rig, the 75 and 85 The Warehouse). A hint (Freestyle this map, the
+  // or any map with ?dev=1), else the map the page landed on (landedMap). A hint (Freestyle this map, the
   // picker) flies its map if open; a closed one (the pilot is on it from an
   // archive link) goes to the Rig, with ARCHIVE_TOAST. A map the class or
   // core can't fly (mapRefusal): a hint of it is refused and says why, a
@@ -8788,7 +8885,7 @@ function startFreestyle(mapHint){
   const archived=!!hint&&!mapOpen(hint,DEV_UI);
   const refused=archived?'':mapRefusal(hint);
   if(refused){sayRefused(hint,freestyleIdFor(hint),refused);return null;}
-  const fly=resolveFly({map:(archived?DEFAULT_MAP:hint)||last||classMap()});
+  const fly=resolveFly({map:(archived?DEFAULT_MAP:hint)||last||landedMap()});
   hideMenuLayer();
   leaveRace();
   if(coach&&coach.isActive())coach.cancel();
@@ -8808,6 +8905,11 @@ function archivedToRig(){
 // The card is the launch screen until the pilot first leaves it; from then on,
 // opening it (Esc, MENU, a picker) shows the in-flight menu. Home goes back.
 let leftLaunch=false;
+// The link in the address has landed (applyQueryBoot), once the tracks are in.
+// Here, above the boot: a radio awake at load reads it (flyWithRadio).
+let queryBooted=false;
+let tracksReady=false;
+let nameAskOn=false; // the name box is up (askName): the sim holds, and no key or stick acts
 // Tune opened from the launch card (menuTune): closing it (CLOSE, Tab, Esc)
 // brings the card back, as Home does, until the pilot arms there (a quad
 // armed before Home, held, does not count) or a duel picks the track. Any
@@ -8820,7 +8922,7 @@ function toggleStartMenu(force){
   const next=force==null?!cur:!!force;
   const fromTune=tuneFromLaunch&&panel.classList.contains('open');tuneFromLaunch=false;
   if(next&&!cur)el.classList.toggle('in-flight',leftLaunch&&!fromTune);
-  if(!next)leftLaunch=true;
+  if(!next){leftLaunch=true;el.classList.remove('pre','from-door');}
   if(looks)looks.setMenuOpen(next);
   else{el.classList.toggle('open',next);document.body.classList.toggle('menu-open',next);}
   if(next){panel.classList.remove('open');syncMenuSparks();syncMenuShare();if(gifCap)gifCap.flush();syncMenuGif();syncMenuGaps();
@@ -8846,10 +8948,11 @@ function syncMenuShare(){
 // House, The Warehouse, The Bando, The Playground), each with its thumbnail; with ?dev=1 an archived map
 // flown last is offered too. The last map flown (the saved selection) is
 // marked and has the focus, so Fly then Enter flies it again; with none saved,
-// the class's map (classMap), marked and focused but not labelled Last flown
+// the map landed on (landedMap), marked and focused but not labelled Last flown
 // (a first visit has flown nothing). A tap flies that map. A map this class
 // or core can't fly (mapRefusal) is greyed, says why, and is never the
-// marked one; a tap on it says it in full.
+// marked one; a tap on it says it in full. A pick goes back to the main
+// screen, the map behind it (pickDoorMap).
 const FLY_THUMBS={rig:'assets/sim-thumbs/rig.jpg',house:'assets/sim-thumbs/house.jpg',depot:'assets/sim-thumbs/depot.jpg',bando:'assets/sim-thumbs/bando.jpg',playground:'assets/sim-thumbs/playground.jpg'};
 function flyMapChoices(){
   const maps=MAPS.filter(m=>mapOpen(m.id,false));
@@ -8857,17 +8960,19 @@ function flyMapChoices(){
   const own=saved&&MAPS.find(m=>m.id===saved.map);
   if(own&&mapOpen(own.id,DEV_UI)&&!maps.includes(own))maps.push(own);
   const flown=!!(own&&maps.includes(own)&&!mapRefusal(own.id));
-  return {maps,last:flown?own.id:classMap(),flown};
+  const last=flown?own.id:landedMap(),on=MAPS.find(m=>m.id===last);
+  if(on&&!maps.includes(on))maps.push(on);
+  return {maps,last,flown};
 }
 function openFlyPicker(){
   const {maps,last,flown}=flyMapChoices();
-  showMenuLayer('<h2>Fly</h2><p>Free flight: no gates, no timer. Pick a map.</p><div class="fly-maps'+(maps.length>2?' many':'')+(maps.length===4?' four':'')+(maps.length>4?' five':'')+'">'+
+  showMenuLayer('<h2>Map</h2><p>Pick a map.</p><div class="fly-maps'+(maps.length>2?' many':'')+(maps.length===4?' four':'')+(maps.length>4?' five':'')+'">'+
     maps.map(m=>{const no=mapRefusal(m.id);return '<button type="button" class="fly-map'+(m.id===last?' on':'')+(no?' refused':'')+'" data-fly-map="'+m.id+'">'+
       (FLY_THUMBS[m.id]?'<img src="'+FLY_THUMBS[m.id]+'" alt="" width="480" height="270">':'')+
       '<span>'+escapeHtml(m.name)+'</span>'+(no?'<small class="no">'+refusalShort(no)+'</small>':m.id===last&&flown?'<small>Last flown</small>':'')+'</button>';}).join('')+
     '</div><button type="button" id="layerClose">Close</button>');
   document.getElementById('menuLayer').classList.add('wide');
-  document.querySelectorAll('#menuLayer [data-fly-map]').forEach(b=>{b.onclick=()=>startFreestyle(b.dataset.flyMap);});
+  document.querySelectorAll('#menuLayer [data-fly-map]').forEach(b=>{b.onclick=()=>pickDoorMap(b.dataset.flyMap);});
   document.getElementById('layerClose').onclick=hideMenuLayer;
   const on=document.querySelector('#menuLayer .fly-map.on');
   if(on)on.focus({preventScroll:true});
@@ -9540,15 +9645,18 @@ function wireBuilderUI(){
 
 function wireLooksUI(){
   const fly=document.getElementById('menuFly');
-  // A first flight with a radio plugged in goes straight to the class's map
-  // (the Rig, on the 65): no menu beyond Fly.
-  if(fly)fly.onclick=()=>{if(gpConnected&&!savedSelection())startFreestyle();else openFlyPicker();};
-  const menuFree=document.getElementById('menuFreestyle');
-  if(menuFree)menuFree.onclick=()=>startFreestyle();
+  if(fly)fly.onclick=()=>openFlyPicker(); // the main screen's map
+  document.getElementById('menuFreestyle').onclick=()=>flyDoor('run');
+  document.getElementById('menuFree').onclick=()=>flyDoor('free');
+  document.getElementById('doorMenu').onclick=()=>{hideMenuLayer();const c=document.getElementById('startMenu').classList;
+    c.toggle('pre',!sessionLive&&!heldStart.flown&&!BOOT_LINKED);c.add('in-flight','from-door');};
+  document.getElementById('doorName').onclick=()=>openNameCard();
+  document.getElementById('doorRunLen').textContent=RUN_S+' s, scored';
+  wireNameAsk();
   const panelFree=document.getElementById('btnFreestyle');
   if(panelFree)panelFree.onclick=()=>startFreestyle(currentMap);
   document.getElementById('menuTune').onclick=()=>{
-    const launch=document.body.classList.contains('menu-open')&&!document.getElementById('startMenu').classList.contains('in-flight');
+    const launch=frontDoorUp();
     hideMenuLayer();toggleStartMenu(false);tuneFromLaunch=launch;tuneLaunchArmed=coreArmed();panel.classList.add('open');syncBuildUI();
   };
   document.getElementById('menuTracks').onclick=()=>openTrackPicker();
@@ -9577,7 +9685,7 @@ function wireLooksUI(){
   on('menuResume',()=>{hideMenuLayer();toggleStartMenu(false);});
   // A new pack, then back to flying (landed; in flight it says land first).
   on('menuPack',()=>{hideMenuLayer();toggleStartMenu(false);newPack();});
-  on('menuHome',()=>{hideMenuLayer();document.getElementById('startMenu').classList.remove('in-flight');});
+  on('menuHome',()=>{hideMenuLayer();document.getElementById('startMenu').classList.remove('in-flight','pre','from-door');});
   on('menuReplay',()=>{hideMenuLayer();startReplay();});
   on('menuShare',()=>{shareLine();});
   on('menuClip',()=>{hideMenuLayer();if(startReplay())recordReplayClip();});
@@ -9990,13 +10098,15 @@ if(!DRONE_TYPES[droneType])droneType='whoop65';
   const t=savedBuild&&Object.keys(DRONE_TYPES).find(k=>DRONE_TYPES[k].frame===savedBuild.frameMm);
   if(t)droneType=t;
 }
-// The class's own map (sim-tracks.js classDefaultMap): the 65 the Rig, the 75
-// and 85 The Warehouse. A pilot with nothing saved
+// Where a pilot starts: the Playground, on a class and core that fly it
+// (mapRefusal: the 65 and 75 on Betaflight); else the class's own map
+// (sim-tracks.js classDefaultMap): the 65 the Rig, the 75 and 85 The
+// Warehouse. A pilot with nothing saved
 // (savedSelection null) boots there and Fly marks it; an explicit ?map= or
 // ?track= and a saved map win, and every archive or unknown-map fallback is
 // still the Rig (DEFAULT_MAP). A saved build sets droneType before the boot.
 function classMap(){
-  try{const d=DRONE_TYPES[droneType];return classDefaultMap(d&&d.frame);}catch(e){return DEFAULT_MAP;}
+  try{if(!mapRefusal('playground'))return 'playground';const d=DRONE_TYPES[droneType];return classDefaultMap(d&&d.frame);}catch(e){return DEFAULT_MAP;}
 }
 // ---------- The Playground's class and core guard ----------
 // The Playground is flown on the Betaflight core only (sim-retention.js
@@ -10076,7 +10186,7 @@ function flyThe75(){
 function syncClassGuardUI(){
   const sel=document.getElementById('droneType');
   if(!sel||!sel.options.length)return;
-  for(const o of sel.options)o.disabled=!!mapRefusal(currentMap,o.value);
+  for(const o of sel.options)o.disabled=!!classRefusal(o.value);
   syncBuildUI();
 }
 // The saved selection, or null when the pilot has none (loadSelected() alone
@@ -10086,14 +10196,22 @@ function savedSelection(){return hasSelected()?loadSelected():null;}
 // nothing saved), until the pilot flies: a session (sessionLive), an arm (the
 // frame loop clears it) or any other map or track (followClassMap).
 let classBackdrop=null;
+function onBackdrop(){
+  return !!classBackdrop&&!sessionLive&&!coreArmed()&&!hasSelected()&&currentMap===classBackdrop&&String(activeTrackId)===freestyleIdFor(currentMap);
+}
+// Why a class can't be picked here: its refusal of this map (mapRefusal), but
+// on that untouched backdrop, which moves to the class's own map, none.
+function classRefusal(type){
+  try{if(onBackdrop())return '';}catch(e){/* a setMap before this line has run */}
+  return mapRefusal(currentMap,type);
+}
 // A class switch before the first flight (Tune's or the menu's Quad
 // buttons) moves that backdrop to the new class's map, unsaved, the
 // quad on its pad. A pilot who chose a map, or is flying, stays put.
 function followClassMap(){
-  if(!classBackdrop||sessionLive||coreArmed())return;
-  if(currentMap!==classBackdrop||String(activeTrackId)!==freestyleIdFor(currentMap))return;
+  if(!onBackdrop())return;
   const m=classMap();
-  if(m===currentMap||hasSelected())return;
+  if(m===currentMap)return;
   classBackdrop=m;
   setMap(m,freestyleIdFor(m),{save:false}).then(function(){
     const pad=resetSpawnPos();
@@ -10149,7 +10267,7 @@ function classSwitchEndsRun(){
 // A class the map refuses (mapRefusal: the 85 on the Playground): refused,
 // the picker put back. The class flying already: nothing to do.
 droneSel.onchange=()=>{
-  const no=mapRefusal(currentMap,droneSel.value);
+  const no=classRefusal(droneSel.value);
   if(no){droneSel.value=droneType;sayRefused(currentMap,activeTrackId,no);syncBuildUI();return;}
   if(droneSel.value===droneType)return;
   const ended=classSwitchEndsRun();
@@ -10227,7 +10345,7 @@ function syncBuildUI(){
   for(const b of document.querySelectorAll('.class-pick [data-class]')){
     const t=b.dataset.class;
     let no='';
-    try{no=DRONE_TYPES[t]?mapRefusal(currentMap,t):'';}catch(e){no='';}
+    try{no=DRONE_TYPES[t]?classRefusal(t):'';}catch(e){no='';}
     b.setAttribute('aria-pressed',String(t===droneType));
     b.classList.toggle('refused',!!no);
     if(no){b.setAttribute('aria-disabled','true');b.title=refusalShort(no);}
@@ -10241,7 +10359,7 @@ function applyBuild(raw,opts){
   // boot's (o.boot: the saved class, ?build=) applies, and the map gives way
   // after (applyQueryBoot).
   if(!o.boot){
-    const no=mapRefusal(currentMap,physicsFromBuild(normalizeBuild(raw)).droneType);
+    const no=classRefusal(physicsFromBuild(normalizeBuild(raw)).droneType);
     if(no){sayRefused(currentMap,activeTrackId,no);syncBuildUI();return null;}
   }
   currentBuild=normalizeBuild(raw);
@@ -11581,7 +11699,7 @@ function gifChipEnd(){
 }
 function gifOffer(){
   const b=document.getElementById('gifChip');
-  if(!b||(gifChip.state&&gifChip.state!=='offer')||!touchCtl||!touchCtl.enabled||runActive||replayOn||document.body.classList.contains('menu-open'))return;
+  if(fsRun.free||!b||(gifChip.state&&gifChip.state!=='offer')||!touchCtl||!touchCtl.enabled||runActive||replayOn||document.body.classList.contains('menu-open'))return;
   clearInterval(gifChip.timer);
   gifChip.state='offer';gifChip.until=performance.now()+GIF_CHIP_MS;
   b.textContent='GIF';b.hidden=false;
@@ -11589,7 +11707,7 @@ function gifOffer(){
   tickGifChip();
 }
 function tickGifChip(){
-  if(!touchCtl||!touchCtl.enabled||(gifChip.state==='offer'&&runActive)||(gifChip.state!=='busy'&&performance.now()>=gifChip.until)){gifChipEnd();return;}
+  if(!touchCtl||!touchCtl.enabled||(gifChip.state==='offer'&&(runActive||fsRun.free))||(gifChip.state!=='busy'&&performance.now()>=gifChip.until)){gifChipEnd();return;}
   // The menu's own entry takes over while it is open.
   if(!document.body.classList.contains('menu-open'))placeGifChip();
 }
@@ -12809,8 +12927,9 @@ function openNamedBoard(){
 // name the boards show, checked by the boards' own rules as it is saved.
 function openNameCard(){
   showMenuLayer('<h2>Pilot name</h2>'+
-    '<p>Your runs go on the online boards under this name: 3 to 16 letters or numbers.</p>'+
-    '<input type="text" id="nameIn" maxlength="16" placeholder="PILOT" autocomplete="nickname" autocapitalize="off" spellcheck="false" enterkeyhint="done">'+
+    '<p>Your runs go on the online boards under this name: 3 to 16 letters or numbers. Times already posted stay under the old name.</p>'+
+    '<div class="name-row"><input type="text" id="nameIn" maxlength="16" placeholder="PILOT" autocomplete="nickname" autocapitalize="off" spellcheck="false" enterkeyhint="done">'+
+    '<button type="button" id="nameDice" aria-label="Roll a name" title="Roll a name">&#127922;</button></div>'+
     '<p id="nameWhy" class="daily-meta" aria-live="polite"></p>'+
     '<button type="button" class="primary" id="nameSave">Save</button>'+
     '<button type="button" id="layerClose">Close</button>');
@@ -12822,10 +12941,12 @@ function openNameCard(){
     if(why){document.getElementById('nameWhy').textContent=nameWhyText(why);return;}
     savePilotName(name);
     hideMenuLayer();
+    paintDoor();
     toast('PILOT NAME SAVED');
   };
   input.addEventListener('keydown',(e)=>{if(e.key==='Enter'){e.preventDefault();save();}});
   document.getElementById('nameSave').onclick=save;
+  document.getElementById('nameDice').onclick=()=>{input.value=rollPilotName(Math.random,input.value);document.getElementById('nameWhy').textContent='';};
   document.getElementById('layerClose').onclick=hideMenuLayer;
 }
 async function exportDuel(){
@@ -13189,7 +13310,7 @@ let last=performance.now();
 // covers the right stick and the battery card, so nothing flies under it.
 // Keyboard, radio and gamepad fly on with Tune open, as before.
 function tuneHolds(){return stickPanelEl.classList.contains('open')&&stickInputKind()==='touch';}
-function simPaused(){return replayOn||tuneThumbWait||(looks&&looks.menuOpen)||builderOn||(feel&&feel.promptOpen)||tuneHolds()||!!resultAsk;}
+function simPaused(){return replayOn||tuneThumbWait||(looks&&looks.menuOpen)||builderOn||nameAskOn||(feel&&feel.promptOpen)||tuneHolds()||!!resultAsk;}
 // Every clock-holder during a timed run (a race, the sprint, a Daily, a
 // line, a loop, a builder track, the 60 s freestyle run, a Coach drill) ends
 // that run: no post, no best, no medal. Its clock is the sim clock, so a hold
@@ -13885,7 +14006,7 @@ function selectCore(){
     // pilot on it goes to the class's own map.
     syncClassGuardUI();
     const no=droneType===type?mapRefusal(currentMap):'';
-    if(no){refusedToClassMap(currentMap,activeTrackId,no);resetQuad();}
+    if(no){const free=fsRun.free;refusedToClassMap(currentMap,activeTrackId,no);fsRun.free=free;resetQuad();}
     // Another release's core: that outranks the refusal's toast.
     if(stale)tellCoreMismatchLast();
   });
@@ -14140,7 +14261,7 @@ function loop(now){
   }
   let dt=(now-last)/1000;last=now;dt=Math.min(dt,.05);
   countReadyWatch();
-  if(classBackdrop&&coreArmed())classBackdrop=null; // armed: this map is the pilot's now (followClassMap)
+  if(classBackdrop&&coreArmed()){classBackdrop=null;syncClassGuardUI();} // armed: this map is the pilot's now (followClassMap)
   if(tuneFromLaunch){const a=coreArmed();if(a&&!tuneLaunchArmed)tuneFromLaunch=false;tuneLaunchArmed=a;} // armed under the launch card's Tune: closing it flies on
   watchTuneHold(); // before this frame steps: a timed run ends as Tune holds, the thumb wait starts as it closes
   watchHolds();tickResultAskWait();
@@ -14592,7 +14713,7 @@ if(typeof ResizeObserver==='function'){
 // fullscreen; a tap on it asks even after the back gesture (fsDeclined
 // stays: the go-fly taps still don't). It goes once fullscreen; out is
 // the back gesture or the phone upright, as before.
-const FS_TAPS='#menuFly,#menuResume,#menuPack,#menuFreestyle,#menuFreestyleMap,#menuLayer [data-fly-map]';
+const FS_TAPS='#menuFreestyle,#menuFree,#menuResume,#menuPack,#menuFreestyleMap';
 var fsOurs=false,fsSelfExit=false,fsDeclined=false;
 function fsCan(){
   const d=document,el=d.documentElement;
@@ -14622,6 +14743,7 @@ document.addEventListener('fullscreenchange',()=>{
   if(fsOurs&&!fsSelfExit)fsDeclined=true;
   fsOurs=false;fsSelfExit=false;
 });
+Object.assign(window._sim,{door:()=>({up:doorCardUp(),nameAsk:nameAskOn,mode:doorMode,free:fsRun.free,why:doorWhy,arm:doorArm,hold:yardSt.armHold,tricksOn:!!(tricks&&tricks.isActive())})});
 Object.assign(window._sim,{fullscreen:()=>({ours:fsOurs,declined:fsDeclined,on:!!document.fullscreenElement})});
 // ?vp=1 (step 0 of a phone pass): the page's size, its DPR, the screen and
 // the layout, at the view's centre, for 10 s after the load and after each
@@ -14656,7 +14778,7 @@ function bootTouchLayer(){
 // the head) is done then, or once the No controller card is answered.
 // firstVisitCard: that card came up at boot (no input picked yet in this
 // browser). Fly with keyboard there flies at once, on the pad: the class's map
-// (startFreestyle: nothing flown yet, so classMap, the Rig on the 65), unless
+// (startFreestyle: nothing flown yet, so classMap), unless
 // the visit came by a link that flies something (BOOT_LINKED) or an early
 // click asked for something else.
 let firstVisitCard=false;
@@ -14674,7 +14796,7 @@ function menuWired(){
   const id=window.__menuEarly;
   window.__menuEarly=null;
   if(!id)return;
-  if(feel&&feel.promptOpen)menuEarlyPending=id;
+  if(nameAskOn||(feel&&feel.promptOpen))menuEarlyPending=id;
   else menuEarlyClick(id);
 }
 function menuEarlyClick(id){
@@ -14682,18 +14804,201 @@ function menuEarlyClick(id){
   if(b&&launchScreenUp())b.click();
 }
 // The card answered (keyboard or touch sticks): the early click, if any; on a
-// first visit, the keyboard flies the Rig (an early Fly too: that is its Fly).
+// first visit, the keyboard flies a run (an early tap on it too).
 function afterFirstRunCard(kind){
   const early=menuEarlyPending;
   menuEarlyPending=null;
   const first=firstVisitCard;
   firstVisitCard=false;
-  if(first&&kind==='keyboard'&&!BOOT_LINKED&&(!early||early==='menuFly')){startFreestyle();return;}
+  if(first&&kind==='keyboard'&&!BOOT_LINKED&&(!early||early==='menuFreestyle')){startFreestyle();return;}
   if(early)menuEarlyClick(early);
+}
+// ---------- The front door (sim-front-door.js) ----------
+// The main screen: FREESTYLE RUN (startFreestyle, scored) and FREE FLY (the
+// same flight with fsRun.free: trick names, no score, clock or automatic packs) on
+// the tile's map, and before it, once per browser, the pilot's name.
+const DOOR_MODE_KEY='quadmathDoorMode';
+let doorMode=(()=>{try{return localStorage.getItem(DOOR_MODE_KEY)==='free'?'free':'run';}catch(e){return 'run';}})();
+let doorPad={},doorPadAt=0,doorWhy=null,doorHasSwitch=false,doorPainted='';
+let doorArm=null; // an arm made on the main screen, waiting for the core (doorArmTick): {sw, atMs}
+// The main screen's card is up (a picker may be over it); the menu opened from
+// it before anything was flown.
+function doorCardUp(){
+  return document.body.classList.contains('menu-open')&&!document.getElementById('startMenu').classList.contains('in-flight');
+}
+function preMenuUp(){
+  const c=document.getElementById('startMenu').classList;
+  return document.body.classList.contains('menu-open')&&c.contains('in-flight')&&c.contains('pre');
+}
+// Either of those, the main screen's MENU after a flight, Tune opened from
+// any of them, or a calibration that ends there.
+function frontDoorUp(){
+  return calFromDoor||doorCardUp()||(document.body.classList.contains('menu-open')&&document.getElementById('startMenu').classList.contains('from-door'))||(tuneFromLaunch&&panel.classList.contains('open'));
+}
+// A link still loading its tracks lands its own map, over anything flown first.
+function linkLanding(){
+  if(!BOOT_LINKED||queryBooted)return false;
+  toast('LOADING THE LINK — ONE MOMENT');
+  return true;
+}
+function flyDoor(mode){
+  if(linkLanding())return null;
+  const free=mode==='free';
+  doorMode=free?'free':'run';
+  try{localStorage.setItem(DOOR_MODE_KEY,doorMode);}catch(e){}
+  if(tricks)fsRunShow(); // a run the menu ended in its close: its result said and kept now, not in Free Fly
+  const fly=startFreestyle();
+  if(fly&&free){fsRun.free=true;toast('FREE FLY — NO SCORE, NO CLOCK');}
+  return fly;
+}
+// The picker's tap: that map, saved, behind the main screen again.
+function pickDoorMap(id){
+  const no=mapRefusal(id);
+  if(no){sayRefused(id,freestyleIdFor(id),no);return;}
+  if(linkLanding())return;
+  hideMenuLayer();
+  leaveRace();
+  if(coach&&coach.isActive())coach.cancel();
+  if(coreArmed())coreDisarm();
+  setMap(id,freestyleIdFor(id));
+  const pad=resetSpawnPos();
+  placeQuadAt(pad.x,pad.y,pad.z,pad.yaw);
+  paintDoor();
+  document.getElementById('menuFly').focus({preventScroll:true});
+}
+function savedPilotName(){
+  try{return String(localStorage.getItem('quadmath_pilotName')||'').trim();}catch(e){return pilotNameEl?pilotNameEl.value.trim():'';}
+}
+// What the card shows, drawn only when something it shows has changed.
+function paintDoor(){
+  const map=flyMapChoices().last,name=savedPilotName();
+  const m=MAPS.find(x=>x.id===map);
+  const pad=gpConnected,lit=pad?doorMode:'run'; // no pad: the run is the plain first button, as W flies it
+  const line=pad?doorPadLine({calibrate:padNeedsCal(),loading:bfLoadPending(),why:doorWhy,hasSwitch:doorHasSwitch,autoArm:autoArmOn}):'';
+  const sig=[map,name,lit,line].join('|');
+  if(sig===doorPainted)return;
+  doorPainted=sig;
+  document.getElementById('doorName').textContent=name||'Pilot name';
+  document.getElementById('doorMapName').textContent=m?m.name:map;
+  const img=document.getElementById('doorMapImg');
+  img.hidden=!FLY_THUMBS[map];
+  if(FLY_THUMBS[map]&&img.getAttribute('src')!==FLY_THUMBS[map])img.src=FLY_THUMBS[map];
+  document.getElementById('menuFreestyle').classList.toggle('on',lit==='run');
+  document.getElementById('menuFree').classList.toggle('on',lit==='free');
+  const p=document.getElementById('doorPad');
+  p.hidden=!line;
+  p.textContent=line;
+}
+// Every 20 ms. The input poll stops under the menu, so the main screen reads
+// the radio itself: roll lights a button, an arm flies it (stepDoorPad). With
+// anything over the card, or the page hidden, what it has seen is forgotten:
+// an arm switch thrown meanwhile has to come off first.
+function tickFrontDoor(){
+  const now=performance.now(),dt=Math.min(0.1,Math.max(0,(now-doorPadAt)/1000));
+  doorPadAt=now;
+  doorArmTick();
+  if(!doorCardUp()){doorPad={};doorWhy=null;return;}
+  if(!gpConnected&&!(BOOT_LINKED&&!queryBooted))watchPadsHeld();
+  const pads=navigator.getGamepads&&navigator.getGamepads();
+  if(gpConnected)padTracker.see(pads,now);
+  let gp=gpConnected&&pads?pads[gpIndex]:null;
+  if(gp&&(gp.connected===false||gp.id!==gpName))gp=null;
+  // As readInput: the same radio at a new index is taken there (its switch
+  // has to be seen off again), and one missing for PAD_GONE_MS is gone.
+  if(gpConnected&&!gp){
+    const same=listPads().find((p)=>p.id===gpName);
+    if(same){gpIndex=same.index;gp=same;doorPad={};}
+  }
+  if(!gpConnected||gp||document.hidden)padMissingSince=null;
+  else if(padMissingSince===null)padMissingSince=now;
+  else if(now-padMissingSince>=PAD_GONE_MS)dropPad('CONTROLLER GONE');
+  const busy=nameAskOn||menuLayerUp()||(feel&&feel.promptOpen)||calib||switchWiz||panel.classList.contains('open')||builderOn||replayOn||
+    resultAsk||gpPickerEl||document.hidden||(BOOT_LINKED&&!queryBooted)||document.querySelector('#startMenu.wait');
+  if(gpConnected&&!gp&&!busy)return paintDoor(); // Chrome's empty poll: as it was
+  if(!gp||busy||padNeedsCal()||bfLoadPending()){
+    doorPad={};doorWhy=null;
+    paintDoor();
+    return;
+  }
+  const map=liveAxisMap(gp),st=applyAxisMap(gp.axes,map,{threeD});
+  doorHasSwitch=hasArmSwitch(map);
+  const out=stepDoorPad(doorPad,{r:st.r,t:st.t,threeD,dt,autoArm:autoArmOn,
+    unsafe:!!sticksUnsafe(st,threeD,padIsRadio(gp)?RADIO_CENTRE_TOL:PAD_CENTRE_TOL),
+    sw:doorHasSwitch?armSwitchValue(gp,map.arm):null});
+  doorPad=out.state;doorWhy=out.why;
+  if(out.pick)doorMode=out.pick;
+  if(out.go){
+    const radio=core.kind==='bf'&&switchesOn()&&padIsRadio(gp); // not bfRadioAux: null in a stick turtle, which the respawn ends
+    if(!flyDoor(doorMode))return;
+    // The sticks were seen safe here (stepDoorPad): the connect-time gate is met.
+    armGate=false;armGateWhy=null;
+    doorArm={sw:doorHasSwitch,atMs:simClockMs};
+    // Betaflight refuses a switch that is on as it boots, so ARM goes out off
+    // until it is ready (yardHoldArm), and then as the radio has it.
+    yardSt.armHold=radio; // this launch's own: one left from a splash goes
+    return;
+  }
+  paintDoor();
+}
+// That arm, handed to the arming code once the quad is down off its drop onto
+// the pad (a run starts from a landed takeoff) and the core can take it: on
+// Betaflight when it shows no arming flag (just placed, or rebooted; Easy
+// mode's raised throttle is tryArm's to hold low, so its flag is no bar), or
+// after DOOR_ARM_MS, for its own refusal to be said. Off again before that,
+// or back in a menu, there is no arm to hand over.
+const DOOR_ARM_MS=2500;
+function doorArmTick(){
+  if(!doorArm)return;
+  if(!gpConnected||document.body.classList.contains('menu-open')||coreArmed()){doorArm=null;return;}
+  if(simPaused())return;
+  const ms=simClockMs-doorArm.atMs;
+  const sw=doorArm.sw;
+  const down=ms>=100&&downStill()&&!heldStart.on; // 100 ms: cs is this flight's by then, not the last one's
+  const ready=core.kind!=='bf'||(core.link.up&&!armingFlagNames(cs.armingDisableFlags|0).some(f=>sw||f!=='THROTTLE'));
+  if(ms<DOOR_ARM_MS&&!(down&&ready))return;
+  doorArm=null;
+  if(!sw)easyArmState={lowS:EASY_ARM_HOLD_S};
+  else if(yardSt.armHold)yardSt.armHold=false;
+  else armSwState={prev:-1};
+}
+// The name box: up once, before anything else, on a browser with no name
+// saved. A name the boards refuse says why, under the box.
+function askName(){
+  nameAskOn=true;
+  document.getElementById('nameAsk').classList.add('show');
+  document.getElementById('askName').focus({preventScroll:true});
+}
+function wireNameAsk(){
+  const box=document.getElementById('nameAsk'),input=document.getElementById('askName'),why=document.getElementById('askWhy');
+  const dice=document.getElementById('askDice'),go=document.getElementById('askGo');
+  dice.onclick=()=>{input.value=rollPilotName(Math.random,input.value);why.textContent='';};
+  input.addEventListener('input',()=>{why.textContent='';});
+  document.getElementById('askForm').onsubmit=(e)=>{
+    e.preventDefault();
+    if(!nameAskOn)return;
+    const name=String(input.value||'').trim().replace(/\s+/g,' '),no=pilotNameProblem(name);
+    if(no){why.textContent=nameWhyText(no);input.focus({preventScroll:true});return;}
+    savePilotName(name);
+    nameAskOn=false;
+    box.classList.remove('show');
+    input.blur();
+    paintDoor();
+    // What waited under it: the No controller card, or a button tapped early.
+    const card=feel&&feel.promptOpen&&document.querySelector('#feelPrompt button.primary');
+    if(card)card.focus({preventScroll:true});
+    else{const early=menuEarlyPending;menuEarlyPending=null;menuEarlyClick(early);}
+  };
+  // Tab goes round the box, not to the buttons under it.
+  box.addEventListener('keydown',(e)=>{
+    if(e.key!=='Tab')return;
+    e.preventDefault();
+    const all=[input,dice,go],i=all.indexOf(document.activeElement);
+    all[(i+(e.shiftKey?-1:1)+3)%3].focus();
+  });
 }
 feel=createFeel({
   THREE,scene,toast:feelToast,decorateGate,LIGHTING,
-  onCalibrate(){sessionLive=true;toggleStartMenu(false);startCalib();enableTouchLayer(false);},
+  onCalibrate(){startCalib();enableTouchLayer(false);},
   onRadio(){flyWithRadio();if(gpConnected)announcePlugAndFly(activePad()||{id:gpName});else{toast('PLUG A RADIO — USB JOYSTICK');armRadioHelp();}},
   onKeyboard(){countKbd();toast('KEYBOARD');enableTouchLayer(false);afterFirstRunCard('keyboard');},
   onTouch(){
@@ -14705,7 +15010,7 @@ feel=createFeel({
     setFlightMode(defaultFlightMode(),false);toast('TOUCH STICKS — THROTTLE UP TO FLY');enableTouchLayer(true);
     afterFirstRunCard('touch');
   },
-  // The launch menu, nothing flown: an early click kept for the card is dropped.
+  // The main screen, nothing flown: an early click kept for the card is dropped.
   onLook(){menuEarlyPending=null;firstVisitCard=false;},
   onToggleAcro(){setFlightMode(toggleAcro(qp.flightMode||flightMode));},
   onToggleThreeD(){setThreeD(!threeD);},
@@ -14757,7 +15062,7 @@ window._tricks=tricks;
 // the file is never fetched.
 try{
   if(new URLSearchParams(location.search).get('tricks')==='debug'){
-    import('./sim-tricks-debug.js?v=d64018dd8dfb').then((m)=>{
+    import('./sim-tricks-debug.js?v=1d6022ddd7ef').then((m)=>{
       trickDebug=m.createTrickDebug({document,tricks,now:()=>performance.now()*0.001,info:()=>({core:cs.kind,map:currentMap,camDeg:CFG.camDeg})});
       window._trickDebug=trickDebug;
       trickDebug.paint();
@@ -14771,7 +15076,7 @@ try{
 function loadTrickLog(){
   if(trickLogAsked||!tricks||!tricks.debugOn())return;
   trickLogAsked=true;
-  import('./sim-trick-log.js?v=89e784f6cb1e').then((m)=>{
+  import('./sim-trick-log.js?v=f59115051f45').then((m)=>{
     let idb=null;
     try{idb=window.indexedDB;}catch(e){} // refused: only the last run is held
     const dbg=document.getElementById('cbTrickDebug');
@@ -14784,7 +15089,7 @@ loadTrickLog();
 // ?tricklab=1: labelled reps of one trick saved to a file (sim-trick-lab.js),
 // Acro on the bf core. Without the flag the file is never fetched.
 if(new URLSearchParams(location.search).get('tricklab')==='1'){
-  import('./sim-trick-lab.js?v=ea7531244010').then((m)=>{
+  import('./sim-trick-lab.js?v=8d91776bdf16').then((m)=>{
     window._trickLab=m.createTrickLab({document,window,tricks,
       save:(parts,name)=>downloadBlob(new Blob(parts,{type:'application/json'}),name),
       ready:()=>core.kind!=='bf'?'BETAFLIGHT CORE ONLY':threeD||fsMode()!=='acro'||camMode()==='horizon'?'ACRO ONLY':replayOn||builderOn||!trickSampling()?'FREESTYLE ONLY':'',
@@ -14830,17 +15135,18 @@ window._feel=feel;
 bootCoreSelected=true;
 selectCore();
 window._touch=touchCtl;
+if(!savedPilotName())askName();
 wireLooksUI();
 wireBuilderUI();
 menuWired();
+paintDoor();
+setInterval(tickFrontDoor,20);
 customTracks=loadCustomTracks();
 issuePilotToken();
 try{
   const dailyBoot=syncDailyStreak();
   if(dailyBoot&&dailyBoot.reset)toast('STREAK RESET — MISSED A DAY');
 }catch(e){}
-let queryBooted=false;
-let tracksReady=false;
 function applyQueryBoot(){
   if(queryBooted||!tracksReady)return;
   queryBooted=true;
@@ -14863,6 +15169,7 @@ function applyQueryBoot(){
   const saved=savedSelection();
   const boot=resolveSimBoot({map,track},saved,builtinTracks.concat(customTracks).concat(extraGenerated),{dev:DEV_UI,defaultMap:classMap()});
   classBackdrop=!map&&!trackRaw&&!saved?boot.map:null;
+  syncClassGuardUI();
   // An unknown ?map= still lands on the boot map (the page is built on City),
   // unsaved.
   const already=currentMap===boot.map&&String(activeTrackId)===String(boot.track);
@@ -14885,7 +15192,8 @@ function applyQueryBoot(){
     // (a 75's Playground link opened on the 85): the link's map after all,
     // unsaved, the refusal unsaid.
     const no=decoded?mapRefusal(currentMap):'';
-    if(no){refusedToClassMap(currentMap,activeTrackId,no);resetQuad();}
+    if(no&&classBackdrop&&currentMap===classBackdrop){const m=refusedLanding();classBackdrop=m;setMap(m,freestyleIdFor(m),{save:false});resetQuad();} // nothing asked for that map: the class's own, unsaid (not onBackdrop: a radio awake at load has the session live)
+    else if(no){refusedToClassMap(currentMap,activeTrackId,no);resetQuad();}
     else if(decoded&&bootRefused&&!mapRefusal(boot.map)){unsayRefused();setMap(boot.map,boot.track,{save:false});resetQuad();}
   }
   const threeDRaw=parseThreeDQuery(q.get('3d'));

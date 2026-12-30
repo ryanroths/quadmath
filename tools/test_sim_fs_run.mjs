@@ -1060,7 +1060,7 @@ test('sim.html: fsPackTick each step after fsRunTick; no pack hint while a timed
   assert.ok(src.includes('  if(!(opts&&opts.auto))easyArmState={};'), 'the swap keeps Easy\'s throttle-low count');
   assert.ok(src.includes("syncPackHint((CFG.battSimOn||cs.kind==='bf')&&battV<=BATT_WARN&&!replayOn&&!(tricks&&tricks.runState()==='running'));"), 'the hint gated on a running run');
   assert.ok(src.includes('  if(opts&&opts.freshPack)packFlown=false;'), 'any fresh placement');
-  assert.ok(src.includes('  if(freestyleOnBf()&&packFlown&&tricks&&tricks.isActive())placeQuadAt(pad.x,pad.y,pad.z,pad.yaw,AUTO_FRESH);\n  else if(freestyleOnBf())placeQuadAt(pad.x,pad.y,pad.z,pad.yaw);'), 'R on a flown pack in bf free flight: the swap there, one reboot; a pack never flown kept');
+  assert.ok(src.includes('  if(freestyleOnBf()&&packFlown&&tricks&&tricks.isActive()&&!fsRun.free)placeQuadAt(pad.x,pad.y,pad.z,pad.yaw,AUTO_FRESH);\n  else if(freestyleOnBf())placeQuadAt(pad.x,pad.y,pad.z,pad.yaw);'), 'R on a flown pack in bf free flight: the swap there, one reboot; a pack never flown kept');
   assert.ok(src.includes('  if(world)packFlown=false; // a world sent is a configure: a full pack'), 'a world resend at a respawn');
   assert.ok(src.includes("  packFlown=core.kind==='bf'&&cs.kind==='bf'&&((packFlown&&packCore===core)||(cs.soc!=null&&cs.soc<0.99));\n  packCore=core;"), 'a class core back on a used pack counts as flown; a part changed on the core it was flown on keeps the flag');
   assert.ok(src.includes('  if(cs.armed&&inTheAir()){packFlown=true;packCore=core;fsRun.landed=false;}'), 'flown: on this core');

@@ -1187,7 +1187,7 @@ test('sim.html: the console names the core\'s own release, and another release\'
   // release's gets the update message, not the classic-physics one.
   assert.ok(html.includes("const stale=rel!==null&&coreIsOld(rel,e.coreShape);\n    if(stale)noteCoreMismatch(rel);\n    // Arming waited for it (bfLoadPending): say it is free now, on classic physics.\n    else if(droneType===type)toast('BETAFLIGHT DID NOT LOAD"));
   // Told after a Playground refusal's toast (sayRefused, a 0 ms timer).
-  assert.ok(html.includes("    if(no){refusedToClassMap(currentMap,activeTrackId,no);resetQuad();}\n    // Another release's core: that outranks the refusal's toast.\n    if(stale)tellCoreMismatchLast();\n  });"));
+  assert.ok(html.includes("    if(no){const free=fsRun.free;refusedToClassMap(currentMap,activeTrackId,no);fsRun.free=free;resetQuad();}\n    // Another release's core: that outranks the refusal's toast.\n    if(stale)tellCoreMismatchLast();\n  });"));
 });
 
 // An 85 run flown with any of Tune's Physics controls off its default stays
