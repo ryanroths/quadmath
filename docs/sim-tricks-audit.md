@@ -959,3 +959,82 @@ replay as logged, times the twist and object terms.
     0.44 and 0.28 of the time).
 - The Air65 and Fractal75 replays (`tools/test_sim_tricks_logs.mjs`) give
   the same labels as before.
+
+## 12. The Acro flights of 2026-12-23: false Matties, unpaid flips
+
+Two Acro runs by the owner (Depot, Bando), saved with SAVE TRICK LOG and
+replayed. The moments are in `tools/fixtures/acro-20261223.clips.json.gz`
+(cut by `tools/cut_trick_clips.mjs`) and flown again by
+`tools/test_sim_tricks_acro.mjs`.
+
+| Moment | What it was | Before | Now (Acro) |
+|---|---|---|---|
+| Depot 28.9 s | Matty round the catwalk | Matty | Matty (back under it, backwards) |
+| Depot 48.0 s | front flip stalled over the stairs | Matty | Front Flip (left forwards, never under) |
+| Bando 13.4 s | front flip stalled over nothing | Front Flip | Front Flip |
+| Depot 22.1 s | slow back flip, 300° in 1.50 s | nothing | Back Flip |
+| Bando 58.1 s | slow back flip, 300° in 1.97 s | nothing | Back Flip |
+| Bando 3.9 s | half flip, a full roll, half flip | nothing | nothing, and never a Flip |
+
+Time upside down: clean flips 0.25-0.50 s, stalled 0.65 and 0.70 s, slow 0.67
+and 1.08 s. The cap is 1.2 s. The three maneuvers with a roll or a yaw spin
+inside turned 188-330° on that axis; the slow flips rolled 31° at the most
+in the 300° that made them Flips.
+
+The Bando back flip ended at 9.7 s and popped at 12.9: it had waited for a
+loop round a beam it never flew. On Acro it pops at 11.2 s (1.5 s at the
+most). The rest of the two flights' calls stand.
+
+Three more runs were flown on the first build of these rules (Depot, Bando,
+Playground; `acro-20261223b.clips.json.gz`). That build asked a Matty to leave
+at 1 m/s backwards, and judged it when its segment ended. It called nine Mattys
+Front Flips or nothing: a slow one (near 0 m/s as the flip ended), and those
+flown straight into the next trick, whose segment ended on something else. The
+rule is now the pass back under the object, judged there:
+
+| Moment | Object | Logged | Now |
+|---|---|---|---|
+| Depot 12.0 s | the deck, slowly | Front Flip | Matty |
+| Depot 24.8 s | the hanging wall | Front Flip | Matty |
+| Bando 38.8 s | the upper floor's edge | Front Flip | Matty |
+| Playground 5.9, 49.8 s | the slide | Front Flip | Matty |
+| Playground 17.9 s | the monkey bars | Front Flip | Matty |
+| Playground 36.9, 39.8, 42.5 s | the swing frame | two Front Flips | three Mattys |
+| Playground 56.4 s | over the slide, never under | Front Flip | Front Flip |
+| Bando 19.3 s | none | Front Flip | Front Flip |
+
+From last over the object to back under it: 0.72-1.90 s in all fourteen.
+
+Three more runs on that build (two Playground, one Bando;
+`acro-20261223c.clips.json.gz`). One Matty, back under the parasol's rim at
+5.6 m/s 0.80 s after it, was tilted 60.07 degrees there and the pass asked for
+60 or less, so it was a Front Flip 2.2 s later. The limit is now 70. A
+Front Flip that stopped 0.86 m short of the rim, one that hit a rail 4 cm short
+and one that hit a wall are none, as before.
+
+Bando 15.2 and 17.9 s of the third run are Mattys round the dead tree, whose
+trunk and branches are 13 boxes: under one branch and over another were
+not one object. The tree is now one. Over the eight flights no other call
+moved.
+
+Side Loops: the owner has flown none round an object yet. The one the
+eight flights logged (Bando 9.3 s, third run) was a half loop with a twisted
+roll out of it, then a hit that tumbled the quad; it is nothing now.
+
+The Half Matty rolled or pitched out of at once, and an Immelmann that climbs
+0.5-1 m, come from scripted flights: the eight logs hold neither, and no call in
+them moved. (Since 2026-12-23 that Half Matty is Angle's alone:
+docs/sim-tricks.md, "Split-S vs Half Matty".)
+
+Joined tricks, from the same eight flights (`acro-20261223d.clips.json.gz`):
+
+| Moment | What it was | Before | Now (Acro) |
+|---|---|---|---|
+| Bando 3.9 s | half flip, a full roll, half flip | nothing | Rubik's Cube |
+| Bando 19.3 s (2nd) | a roll with a soft finish, 243°/s to its end | nothing | Roll |
+| Bando 41.6 s (2nd) | the same, then a banked turn of 140° | nothing | Roll |
+| Playground 43.7 s | the same | nothing | Roll |
+| Bando 19.1 s (3rd) | the same | nothing | Roll |
+| Depot 8.0 s (2nd) | a slow back flip straight into a Matty | Matty | Back Flip, Matty |
+| Playground 14.0 s | the same | Matty | Back Flip, Matty |
+| Playground 7.8 s (4th) | a stalled front flip, levelled out late, then a roll | Roll | Front Flip, Roll |

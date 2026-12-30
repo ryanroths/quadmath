@@ -25,10 +25,10 @@
 import {
   classifyFeat, featView, makeFeat, copyFeat, upZParts, trickName,
   RATE_START, TRICK_BY_ID, mapIsIndoor,
-  GAP_SIDE_K, GAP_MIN_DEPTH_M, GAP_NEAR_M, FRAME_W_M, TRIPPY_POLE_MUL, MAV_GAP_MUL, PHASE_SPECS,
+  GAP_SIDE_K, GAP_MIN_DEPTH_M, GAP_NEAR_M, FRAME_W_M, TRIPPY_POLE_MUL, MAV_GAP_MUL, phaseSpec,
   HIST_W, BH_W, PH_ROWS,
-  CRADLE, groupBoxes, simBoxes, cradlePostList, LOOP,
-} from './sim-tricks.js?v=20098a32b47a';
+  CRADLE, groupBoxes, simBoxes, cradlePostList, LOOP, SLOW_FLIP, MATTY, WAY, ANTI, DIVE_ROLL, TWIST, POWER, FORANI, EJECT, ROPE, DUTCH, HALF_MATTY, HALF_MATTY_540, MAVVY, OWN_START, REWIND, SEG as SEGMENTED, SIDE_LOOP, WHIP, INVERT, UHUH, KNIFE,
+} from './sim-tricks.js?v=2567cc380427';
 
 // classifyFeat's candidate order and specificity bonus (sim-tricks.js
 // CLASS_IDS, SPEC), and the score a pick needs. Barani, Powerloop and
@@ -204,8 +204,8 @@ export const OVERRIDES = Object.freeze([
   { from: 'snapback', to: 'splits', text: 'snapback→splits: rollFirst > 0.04, splits > 0.35', when: (c) => c.rollFirst > 0.04 && c.sc.splits > 0.35 },
   { from: 'juicyflick', to: 'rubik', text: 'juicyflick→rubik: rubik > juicyflick + 0.04', when: (c) => c.sc.rubik > c.sc.juicyflick + 0.04 },
   { from: 'snapback', to: 'cubik', text: 'snapback→cubik: cubik > snapback + 0.04', when: (c) => c.sc.cubik > c.sc.snapback + 0.04 },
-  { from: 'rubik', to: 'cubik', max: true, text: 'rubik→cubik: rollFirst > 0.06', when: (c) => c.rollFirst > 0.06 },
-  { from: 'cubik', to: 'rubik', max: true, text: 'cubik→rubik: pitchFirst > 0.06', when: (c) => c.pitchFirst > 0.06 },
+  { from: 'rubik', to: 'cubik', max: true, text: 'rubik→cubik: rollFirst > 0.06', when: (c) => !c.f.cube && c.rollFirst > 0.06 },
+  { from: 'cubik', to: 'rubik', max: true, text: 'cubik→rubik: pitchFirst > 0.06', when: (c) => !c.f.cube && c.pitchFirst > 0.06 },
 ]);
 export const OVERRIDE_TEXT = Object.freeze(OVERRIDES.map((r) => r.text));
 
@@ -361,6 +361,8 @@ function sawOf(f, v, ctx) {
     orbit2R: r3(f.orbit2R), orbit2SweepDeg: degOf(f.orbit2Sweep), orbit2Turn: r3(f.orbit2Turn), orbit2Spd: r3(f.orbit2Spd),
     orbit2Tail: r3(f.orbit2Tail), orbit2Pole: f.orbit2Pole,
     upEnd: r3(f.upEnd),
+    // Acro only: a slow or stalled Flip's turn (deg, + front; 0: none).
+    slowFlipDeg: degOf(f.slowFlip),
     // The segment's twist: its turn about the body axis nearest the flight
     // path, roll or yaw; and the heading's turn (the yaw's own turn about
     // the vertical while inverted: each step's yaw times the body's up-Z
@@ -433,8 +435,8 @@ const SEG_SRC = {
   drop: 'v.drop', inv: 'v.inv', rollFirst: 'rollFirst', follow: 'v.follow', pathR: 'v.pathR', head: 'v.head', upEnd: 'f.upEnd',
   pitch: 'f.pitch', dur: 'f.dur', againstNose: 'Math.max(v.against, v.invAg)', under: 'v.under',
 };
-function phaseMiss(id, val, lp) {
-  const spec = PHASE_SPECS[id];
+function phaseMiss(id, val, lp, acro) {
+  const spec = phaseSpec(id, acro);
   if (!spec) return null;
   const segs = (spec.seg || []).map((g) => evalGate((g[1] === '>=' ? ge : le)(SEG_SRC[g[0]], g[2], g[3]), val));
   const w = weakest(segs, 2).map(gateText);
@@ -485,6 +487,14 @@ export function explainFeat(f, lp) {
     const gates = GATES[id].map((g) => evalGate(g, ctx.val));
     let p = 1;
     for (let i = 0; i < gates.length; i++) p *= gates[i].f;
+    // Acro: a Cube is judged by where its full turn sits (sim-tricks.js cubeOf).
+    if (f.cube && (id === 'rubik' || id === 'cubik')) {
+      const g = evalGate(ge('f.cube', 1, 1), { 'f.cube': f.cube === (id === 'rubik' ? 1 : 2) ? 1 : 0 });
+      ctx.sc[id] = g.f; evals[id] = [g];
+      continue;
+    }
+    // Nor is a Side Loop a segment's label there: the loop gate calls it.
+    if (f.cube && id === 'sideloop') { ctx.sc[id] = 0; evals[id] = []; continue; }
     ctx.sc[id] = p;
     evals[id] = gates;
   }
@@ -505,8 +515,10 @@ export function explainFeat(f, lp) {
   if (best < PICK_MIN || !bestId) {
     // A flip's rotation is never nothing (classifyFeat's flip fallback).
     pick.flipFallback = { feature: 'v.flipSpan', value: r3(v.flipSpan), op: '>=', need: FLIP_FALLBACK, ok: v.flipSpan >= FLIP_FALLBACK };
+    // Nor a slow or stalled one (Acro only: sim-tricks.js slowFlip).
+    pick.slowFlip = { feature: 'f.slowFlip', value: r3(f.slowFlip), ok: !!f.slowFlip };
   }
-  if (pick.flipFallback && pick.flipFallback.ok) {
+  if (pick.flipFallback && (pick.flipFallback.ok || pick.slowFlip.ok)) {
     finalId = 'flip';
   } else if (best < PICK_MIN || !bestId) {
     const fb = [
@@ -518,7 +530,7 @@ export function explainFeat(f, lp) {
       { feature: 'v.pathY', value: r3(v.pathY), op: '<', need: DIVE_FALLBACK.pathY, ok: v.pathY < DIVE_FALLBACK.pathY },
     ];
     pick.fallback = fb;
-    if (fb.every((x) => x.ok)) finalId = 'dive';
+    if (!f.cube && fb.every((x) => x.ok)) finalId = 'dive';
   } else {
     let id = bestId;
     for (let i = 0; i < OVERRIDES.length; i++) {
@@ -551,13 +563,17 @@ export function explainFeat(f, lp) {
       reason = ov ? 're-labelled from ' + ov.from + ' (' + ov.text + ')'
         : (id === 'flip' && pick.flipFallback && pick.flipFallback.ok)
           ? 'no trick reached ' + PICK_MIN + '; ' + degOf(v.flipSpan) + '° of pitch in ' + FLIP_WIN_LABEL + ' is a Flip (fallback)'
-          : 'top score ' + total.toFixed(2) + ' ≥ ' + PICK_MIN;
+          : (id === 'flip' && pick.slowFlip && pick.slowFlip.ok)
+            ? 'no trick reached ' + PICK_MIN + '; ' + Math.abs(degOf(f.slowFlip)) + '° of pitch in ' + SLOW_FLIP.winS + ' s is a slow Flip'
+            : 'top score ' + total.toFixed(2) + ' ≥ ' + PICK_MIN;
     } else if (id === bestId && best >= PICK_MIN) {
       verdict = 'overridden';
       reason = 'top score ' + total.toFixed(2) + ', re-labelled ' + pick.overrides.map((o) => o.from + '→' + o.to).join(', ');
     } else if (total < PICK_MIN) {
       verdict = 'missed';
-      const w = phaseMiss(id, ctx.val, lp) || weakest(gates, 2).map(gateText);
+      const w = phaseMiss(id, ctx.val, lp, f.cube) || (f.cube && (id === 'rubik' || id === 'cubik')
+        ? ['no full ' + (id === 'rubik' ? 'roll between two half flips' : 'flip between two half rolls') + ' the same way']
+        : f.cube && id === 'sideloop' ? ['no roll round an object (the loop gate)'] : weakest(gates, 2).map(gateText));
       reason = 'score ' + total.toFixed(2) + ' < ' + PICK_MIN + (w.length ? ': ' + w.join(' · ') : '');
     } else {
       verdict = 'lost';
@@ -689,8 +705,10 @@ export function createTrickObserver(det, opts) {
     const mg = det.lastMerge;
     // An orbit going on (the one before it scored): the detector's nothing.
     // A segment open at a Cradle's second pass: the detector's Cradle; at a
-    // loop gate's call: its Barani, Powerloop or Maverick.
-    rec.result = mg || det.lastCont || det.lastCradleSeg || det.lastLoopSeg ? (det.lastId || null) : ex.id;
+    // loop gate's call: its Barani, Powerloop, Maverick or (Acro) Matty.
+    // On Acro one segment may hold several joined tricks (split: their names).
+    rec.split = det.lastSplit && !det.lastLoopSeg && !det.lastCradleSeg ? det.lastSplit.slice() : null;
+    rec.result = mg || rec.split || det.lastCont || det.lastCradleSeg || det.lastLoopSeg || det.lastId === 'opentrippy' ? (det.lastId || null) : ex.id;
     rec.cradle = det.lastCradleSeg || 0;
     rec.loop = det.lastLoopSeg || 0;
     rec.merged = mg ? { id: mg.id, segs: mg.segs, t: r3(mg.t), score: r3(mg.score), alone: ex.id } : null;
@@ -708,22 +726,39 @@ export function createTrickObserver(det, opts) {
     try { sideAttach(rec, det.lastMerge); } catch (e) { rec.side = null; }
     rec.phases = phaseRecord(det.lastPhases);
     rec.gapBack = rec.result === 'maverick' && det.lastGapBack ? MAV_GAP_MUL : 0;
+    // On Acro the loop gate calls the Matty, never a segment.
+    if (det.acro) for (const c of ex.candidates) {
+      if (c.id !== 'matty') continue;
+      c.reason = 'the loop gate calls it: a front flip over an object, back under it flying backwards inside ' + MATTY.maxS + ' s';
+      c._gates = null;
+    }
     rec.pick = ex.pick;
     rec.candidates = ex.candidates.map((c) => ({ id: c.id, total: c.total, score: c.score, verdict: c.verdict, reason: c.reason, gates: c.gates }));
     const fb = diveFallbackRow(ex);
-    if (fb) rec.candidates.push({ id: 'dive', fallback: true, verdict: fb.verdict, reason: fb.reason });
+    if (fb && !det.acro) rec.candidates.push({ id: 'dive', fallback: true, verdict: fb.verdict, reason: fb.reason });
     if (ex.pre.short) rec.reason = 'too short to classify (n < 4 or dur < 0.12 s)';
     else if (ex.pre.tiny) rec.reason = 'too small: every axis under ~97° turned and ~92° of path, inverted < 35 %';
     else if (!ex.id) rec.reason = 'no candidate reached ' + PICK_MIN + ' (top ' + (ex.pick.topId || '—') + ' ' + ex.pick.top + ')';
     else rec.reason = ex.candidates.find((c) => c.id === ex.id)?.reason || (ex.id === 'dive' ? 'dive fallback' : '');
     if (mg) rec.reason = 'merged with the ' + (mg.segs - 1) + ' segment(s) before (pauses under 0.8 s): ' + mg.id + '; this one alone: ' + (ex.id || 'nothing');
-    if (det.lastCont) rec.reason = 'the orbit before it goes on (one orbit scores once)';
+    if (rec.split) rec.reason = rec.split.join(', then ') + (rec.split.length > 1 ? ': flown with no pause between, each called' : ': by its own turning; what was flown before and after it does not count') + '; as one movement: ' + (ex.id || 'nothing');
+    if (det.lastSpin && det.spin && det.spin.up) rec.reason += '; the same spin, called again as a better trick: it pays what that has over the first';
+    if (rec.result === 'opentrippy') rec.reason = 'a Trippy Spin round no object; by the old terms: ' + (ex.id || 'nothing');
+    if (det.lastCont) rec.reason = det.lastWhy.startsWith('the spin') ? det.lastWhy : 'the orbit before it goes on (one orbit scores once)';
     if (det.lastCradleSeg) rec.reason = 'closed at a Cradle\'s second pass (the cradle record after this one); this one alone: ' + (ex.id || 'nothing');
-    if (det.lastLoopSeg) rec.reason = 'closed at the loop gate\'s call (the loop record after this one); this one alone: ' + (ex.id || 'nothing');
+    const first = det.lastLoopSeg && det.lastBefore && det.lastBefore.length ? det.lastBefore.slice() : null;
+    if (first) rec.before = first;
+    if (det.lastLoopSeg) {
+      rec.reason = (first ? first.join(', then ') + ' called first, then closed at the loop gate\'s call (the loop record before this one)' : 'closed at the loop gate\'s call (the loop record after this one)')
+        + '; this one alone: ' + (ex.id || 'nothing');
+    }
     // Held for a half-flown Cradle (sim-tricks.js cradleHolds): called when
     // it comes to nothing, or replaced by it.
     rec.held = det.held ? 1 : 0;
-    if (det.held) rec.reason += '; held: a Cradle round a post or a loop round an object is half flown (replaced by it, or called when it comes to nothing)';
+    if (det.held) {
+      rec.reason += det.acro && (det.lg.mt.wait || det.lg.mt.keep < Infinity) ? '; held: it may still pass back under the object, a Matty or its kin, or pull out of an Eject Roll (replaced by it, or called when it does not)'
+        : '; held: a Cradle round a post or a loop round an object is half flown (replaced by it, or called when it comes to nothing)';
+    }
     rec._explain = ex;
     emit(rec);
   }
@@ -1241,7 +1276,7 @@ export function createTrickObserver(det, opts) {
     rec.result = v.result || null;
     rec.reason = (v.result ? v.result + ': ' : 'no loop trick: ') + (v.why || '');
     rec.gate = v;
-    rec.need = LOOP;
+    rec.need = v.result === 'flipinvert' || v.result === 'rollinvert' ? INVERT : v.result === 'uhuh' ? UHUH : v.result === 'knifeedge' ? KNIFE : v.result === 'matty' ? MATTY : v.result === 'antimatty' ? { ...MATTY, ...WAY, ...ANTI } : v.result === 'mattytwister' ? { ...WAY, ...DIVE_ROLL, ...TWIST } : v.result === 'powermatty' ? { ...MATTY, ...WAY, ...POWER } : v.result === 'forani' ? { ...WAY, ...FORANI } : v.result === 'jumprope' ? ROPE : v.result === 'doubledutch' ? { ...ROPE, ...DUTCH } : v.result === 'ejectroll' ? { ...DIVE_ROLL, ...EJECT } : v.result === 'halfmatty' ? { ...MATTY, half: HALF_MATTY } : v.result === 'halfmatty540' ? { ...MATTY, half: HALF_MATTY_540 } : v.result === 'sideloop' ? { ...LOOP, side: SIDE_LOOP } : v.result === 'whiplash' ? WHIP : v.result === 'mavvyroll' ? MAVVY : v.result === 'segflip' || v.result === 'segroll' ? SEGMENTED : v.result === 'rewind' ? { ...SEGMENTED, ...REWIND } : LOOP;
     rec.cam = { camDeg: r3(I.camDeg), vfov: r3(I.vfov), aspect: r3(I.aspect) };
     const ta = v.tFrom - LOOP_LOG.preS, due = v.t2 + LOOP_LOG.postS;
     rec.inputs = { cols: LG_COLS, rows: lgRows(ta, due), from: r3(ta), to: r3(due) };
@@ -1311,11 +1346,11 @@ export function createTrickObserver(det, opts) {
     if (heldLive && !det.live) {
       // Dropped between ticks: noteCrash (it leaves lastWhy 'crash 0') or a
       // reset (respawn, map or mode change: resetDetector).
-      emitAbort(now(), held, det.lastWhy === 'crash 0' ? 'crash (noteCrash) dropped the open segment' : 'reset (respawn, map or mode change) dropped the open segment');
+      emitAbort(now(), held, det.lastLoopSeg && det.lastLoopSeg !== st.loopSeg ? 'closed at the loop gate\'s call, paid before a crash, a respawn or a disarm' : det.lastWhy === 'crash 0' ? 'crash (noteCrash) dropped the open segment' : 'reset (respawn, map or mode change) dropped the open segment');
       heldLive = 0;
     }
     copyFeat(det.feat, pre);
-    st.live = det.live; st.lockout = det.lockout;
+    st.live = det.live; st.lockout = det.lockout; st.loopSeg = det.lastLoopSeg;
     st.diveOn = det.diveOn; st.diveDrop = det.diveDrop; st.diveCd = det.diveCd;
     st.gapOn = det.gapOn; st.gapCd = det.gapCd;
   }
@@ -1371,7 +1406,7 @@ export function createTrickObserver(det, opts) {
       // lastFeat; anything else that ends a segment inside a step would not.
       finished = lf.n === pre.n + 1 && lf.alt0 === pre.alt0 && lf.h0x === pre.h0x && lf.h0z === pre.h0z;
       if (finished) emitManeuver(t, lf, ev);
-      else emitAbort(t, pre, 'the segment ended inside a step without a finish');
+      else emitAbort(t, pre, det.lastLoopSeg && det.lastLoopSeg !== st.loopSeg ? 'closed at the loop gate\'s call, paid before a disarm' : 'the segment ended inside a step without a finish');
     }
     view.live = det.live;
     view.liveT = det.live ? t - segT0 : 0;
@@ -1413,7 +1448,8 @@ export function createTrickObserver(det, opts) {
     // Descents past the detector's diving vz that never armed a dive (not
     // the rest of a descent whose dive was just recorded).
     if (sameDescent && (vz > DIVE.vzCancel || contact)) sameDescent = false;
-    if (!watch && !dive && !sameDescent && !det.diveOn && armed && vz < SEG.divingVz) {
+    if (det.acro) watch = null;
+    else if (!watch && !dive && !sameDescent && !det.diveOn && armed && vz < SEG.divingVz) {
       watch = { t0: t, alt0: alt, altMax: alt, altMin: alt, peakSpeed: speed, minVz: vz, steps: 0, live: 0, cool: 0, both: 0, vzOk: 0, spdOk: 0, altOk: 0 };
     }
     if (watch) {
@@ -1733,15 +1769,23 @@ export function createTrickDebug(opts) {
   function loopLine(t) {
     const det = tricks.detector(), g = det && det.lg;
     const fresh = lastLoop && t - lastLoop.t < 6;
+    // A Matty or a Side Loop just called stays up 2 s: its way back under looks like a next loop.
+    const matty = fresh && OWN_START[lastLoop.result] && t - lastLoop.t < 2;
     let s;
-    if (g && g.on && !g.run) {
+    if (matty) {
+      s = '<span class="ok">fired</span> ' + esc(lastLoop.reason) + '  <span class="d">' + (t - lastLoop.t).toFixed(1) + 's ago</span>';
+    } else if (g && det.acro && g.mt.wait) {
+      s = '<span class="near">front flip over an object</span>: a Matty if it passes back under it, backwards (≤' + MATTY.maxS + ' s)';
+    } else if (g && det.acro && g.mt.keep < Infinity) {
+      s = '<span class="near">' + esc(TRICK_BY_ID[g.mt.keepW.id].name) + '</span>: ' + (g.mt.keepW.id === 'ejectroll' ? 'if it pulls out of the dive' : g.mt.keepW.id === 'doubledutch' ? 'if it comes down beyond the object' : 'if it passes back under the object, backwards at ' + WAY.outMs + ' m/s or more');
+    } else if (g && g.on && !g.run) {
       s = '<span class="near">under</span> box ' + g.anc[0] + '  ' + (g.inp.t - g.t1).toFixed(1) + '/' + LOOP.maxS + ' s  over it ' + mark(g.over)
         + '  up-Z min ' + g.upMin.toFixed(2) + '  yaw upside down ' + Math.round(g.yawV * 180 / Math.PI) + '°'
         + (g.pend ? '  <span class="ok">Powerloop ×' + g.pend.loops + ' waiting</span>' : '');
     } else if (fresh) {
       s = (lastLoop.result ? '<span class="ok">fired</span> ' : '') + esc(lastLoop.reason) + '  <span class="d">' + (t - lastLoop.t).toFixed(1) + 's ago</span>';
     } else {
-      s = '<span class="d">under an object, over it, back under it (≤' + LOOP.maxS + ' s): Barani upside down with 120-225° of yaw, Powerloop upside down, Maverick upright with a fast push at the top</span>';
+      s = '<span class="d">under an object, over it, back under it (≤' + LOOP.maxS + ' s): Barani upside down with 120-225° of yaw, Powerloop upside down, Maverick upright with a fast push at the top' + (det && det.acro ? ', Matty a front flip over it, back under it backwards, Half Matty half a roll and half a flip forwards, out backwards under it, Side Loop a full roll round it; Whiplash whipped round it and out backwards, nose on it; Mavvy Roll a Maverick Loop with a full roll at its top; anywhere, 540 Half Matty 1½ rolls to upside down, then a flip forwards and out backwards, Segmented Flip or Roll one held still upside down (≥' + SEGMENTED.holdS + ' s), Stall Matty Rewind one held past an object, then back past it backwards, Flip or Roll Invert one held upside down (≥' + INVERT.invS + ' s) and turned back, Inverted Uh-uh yaw one way, the other and back while upside down, Knife Edge on its side through a gap (≤' + KNIFE.gapM + ' m)' : '') + '</span>';
     }
     const ok = fresh && !!lastLoop.result;
     return '<span class="' + (ok ? 'ok' : 'no') + '">' + (ok ? '✓' : '✗') + ' ' + pad('Barani/Loop/Mav', 18) + pad('—', 5) + '</span> ' + s;
@@ -1759,7 +1803,7 @@ export function createTrickDebug(opts) {
     const active = tricks.isActive ? tricks.isActive() : true;
     const L = [];
     L.push('<span class="h">TRICKS DEBUG</span>  <span class="d">core</span> ' + esc(i.core || '?') + '  <span class="d">map</span> ' + esc(i.map || '?')
-      + (mapIsIndoor(i.map) ? ' (indoor)' : '') + '  ' + (active ? '' : '<span class="near">inactive (not free flight)</span>'));
+      + (mapIsIndoor(i.map, tricks.detector().acro) ? ' (indoor)' : '') + '  ' + (active ? '' : '<span class="near">inactive (not free flight)</span>'));
     const upZ = upZParts(det.qx, det.qy);
     L.push('<span class="d">segment</span>  armed ' + mark(v.armed) + '  air ' + mark(!v.contact) + '  rate ' + v.rate.toFixed(2) + '≥' + RATE_START + ' ' + mark(v.rate >= RATE_START)
       + '  lockout ' + Math.max(0, v.lockout).toFixed(2) + ' ' + mark(v.lockout <= 0) + '  diving ' + (v.diving ? '✓ blocks' : '✗'));
@@ -1805,7 +1849,7 @@ export function createTrickDebug(opts) {
     const ex = lastEx ? lastEx.ex : null;
     L.push('<span class="d">' + '─'.repeat(6) + (ex ? ' candidates for #' + lastEx.rec.seq + ' ' : ' candidates ') + '─'.repeat(30) + '</span>');
     for (const id of FOCUS) {
-      if (id === 'dive') { L.push(diveLine(t)); continue; }
+      if (id === 'dive') { if (!obs.detector.acro) L.push(diveLine(t)); continue; }
       const c = ex && ex.candidates.find((x) => x.id === id);
       if (c) L.push(candidateLine(c));
       else L.push('<span class="no">· ' + esc(pad(nameOf(id).replace(' (Ham)', ''), 18)) + pad('—', 5) + '</span> <span class="d">no classified maneuver yet</span>');

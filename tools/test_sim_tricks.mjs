@@ -21,6 +21,7 @@ import {
   runBest, medalFor, RUN_S, LOOP, pendingCalls,
 } from '../sim-tricks.js';
 import { QuadPhysics, PRESETS } from '../quadphysics.js';
+import { createTrickLog } from '../sim-trick-log.js';
 import { mapThrottle3d } from '../sim-3d.js';
 import { rateSetpoint, pilotRatesDefault } from '../sim-rates.js';
 import { createBfCore, emptyState, boxToModule } from '../sim-core-adapter.js';
@@ -65,6 +66,7 @@ function qpSample(qp, extra) {
   };
 }
 
+const ON_ANGLE = (d) => { d.acro = 0; };
 function fly(phases, opts) {
   const o = opts || {};
   const qp = new QuadPhysics(PRESETS.whoop65);
@@ -168,6 +170,7 @@ function flyPilot(phases, opts) {
   const dt = 1 / 60;
   resetDetector(d, qpSample(qp, { thr: 0.5, clearance: o.clearance, colliders: o.colliders }));
   d.lockout = 0;
+  if (o.pre) o.pre(d);
   let t = 0, phaseI = 0, phaseT = 0;
   const maxT = o.maxT || 3.6;
   while (t < maxT) {
@@ -230,6 +233,8 @@ const gapAt = (x0, x1, y0, y1) => [{ name: 'test gap', axis: 'x', min: { x: x0 *
 // The js core's Matty climbs over this bar, comes down behind it and back
 // under it; its Half Matty stops inverted behind it.
 const MATTY_BAR = barAt(1.8, 2.3, 3.9, 4.6);
+// The fast one comes down closer: a bar it does not clip.
+const MATTY_FAST_BAR = barAt(1.6, 2.1, 3.9, 4.6);
 // The same, for the bf core's (the Air65 climbs higher).
 const BF_MATTY_BAR = barAt(2.0, 2.4, 5.4, 5.9);
 // Barani, Powerloop and Maverick are loops round one object (sim-tricks.js
@@ -291,12 +296,13 @@ const LIBRARY = [
   // Matty: a punch, then a forward loop up over the bar, down behind it and
   // back under it (the bar is where that path goes round).
   { id: 'matty', name: 'matty-std', phases: [{ t: 0.15, thr: 1.0 }, { t: 0.5, pitch: 6, thr: 0.15 }, { t: 0.45, pitch: 6, thr: 0.95 }, { t: 0.8, thr: 0.55 }], opts: { z0: 4, vx: 5, maxT: 2.4, colliders: MATTY_BAR } },
-  { id: 'matty', name: 'matty-fast', phases: [{ t: 0.15, thr: 1.0 }, { t: 0.45, pitch: 6.6, thr: 0.15 }, { t: 0.42, pitch: 6.6, thr: 0.95 }, { t: 0.8, thr: 0.55 }], opts: { z0: 4, vx: 5, maxT: 2.4, colliders: MATTY_BAR } },
+  { id: 'matty', name: 'matty-fast', phases: [{ t: 0.15, thr: 1.0 }, { t: 0.45, pitch: 6.6, thr: 0.15 }, { t: 0.42, pitch: 6.6, thr: 0.95 }, { t: 0.8, thr: 0.55 }], opts: { z0: 4, vx: 5, maxT: 2.4, colliders: MATTY_FAST_BAR } },
   { id: 'matty', name: 'matty-slow', phases: [{ t: 0.15, thr: 1.0 }, { t: 0.55, pitch: 5.5, thr: 0.15 }, { t: 0.5, pitch: 5.5, thr: 0.95 }, { t: 0.8, thr: 0.55 }], opts: { z0: 4, vx: 5, maxT: 2.5, colliders: MATTY_BAR } },
-  // Half Matty: the Matty's first half over the bar, held inverted behind it.
-  { id: 'halfmatty', name: 'hm-std', phases: [{ t: 0.15, thr: 1.0 }, { t: 0.52, pitch: 6, thr: 0.15 }, { t: 0.9, thr: 0.1 }], opts: { z0: 4, vx: 5, maxT: 2.0, colliders: MATTY_BAR } },
-  { id: 'halfmatty', name: 'hm-fast', phases: [{ t: 0.15, thr: 1.0 }, { t: 0.46, pitch: 6.8, thr: 0.15 }, { t: 0.9, thr: 0.1 }], opts: { z0: 4, vx: 5, maxT: 2.0, colliders: MATTY_BAR } },
-  { id: 'halfmatty', name: 'hm-slow', phases: [{ t: 0.15, thr: 1.0 }, { t: 0.6, pitch: 5.2, thr: 0.15 }, { t: 0.9, thr: 0.1 }], opts: { z0: 4, vx: 5, maxT: 2.1, colliders: MATTY_BAR } },
+  // Half Matty, Angle's: the Matty's first half over the bar, held inverted behind it.
+  // Acro's is another shape (tools/test_sim_tricks_acro.mjs).
+  { id: 'halfmatty', name: 'hm-std', phases: [{ t: 0.15, thr: 1.0 }, { t: 0.52, pitch: 6, thr: 0.15 }, { t: 0.9, thr: 0.1 }], opts: { pre: ON_ANGLE, z0: 4, vx: 5, maxT: 2.0, colliders: MATTY_BAR } },
+  { id: 'halfmatty', name: 'hm-fast', phases: [{ t: 0.15, thr: 1.0 }, { t: 0.46, pitch: 6.8, thr: 0.15 }, { t: 0.9, thr: 0.1 }], opts: { pre: ON_ANGLE, z0: 4, vx: 5, maxT: 2.0, colliders: MATTY_BAR } },
+  { id: 'halfmatty', name: 'hm-slow', phases: [{ t: 0.15, thr: 1.0 }, { t: 0.6, pitch: 5.2, thr: 0.15 }, { t: 0.9, thr: 0.1 }], opts: { pre: ON_ANGLE, z0: 4, vx: 5, maxT: 2.1, colliders: MATTY_BAR } },
   // Half Mavvy, as the owner flies it: a pull-up with full throttle, forward
   // to the nose straight down, a half roll there, forward on to upright,
   // under an object (HMV_CEIL). In open air the same flight is nothing: it
@@ -332,9 +338,9 @@ const LIBRARY = [
   { id: 'orbit', name: 'orbit-nose-down-fast', phases: [{ t: 0.125, pitch: 7, thr: 0.55 }, { t: 2.5, worldYaw: 6.3, thr: 0.7 }, { t: 0.6, thr: 0.5 }], opts: { z0: 5, vy: -1.86, maxT: 3.7 } },
   { id: 'orbit', name: 'orbit-nose-down-cw', phases: [{ t: 0.14, pitch: 7, thr: 0.55 }, { t: 2.5, worldYaw: -6.0, thr: 0.65 }, { t: 0.6, thr: 0.5 }], opts: { z0: 5, vy: 2.4, maxT: 3.7 } },
   // Trippy: the same tilted back (nose up, the tail toward the centre).
-  { id: 'trippy', name: 'trip-tilted-back', phases: [{ t: 0.125, pitch: -7, thr: 0.55 }, { t: 2.5, worldYaw: 5.8, thr: 0.6 }, { t: 0.6, thr: 0.5 }], opts: { z0: 5, vy: 2.03, maxT: 3.7 } },
-  { id: 'trippy', name: 'trip-tilted-back-fast', phases: [{ t: 0.125, pitch: -7, thr: 0.55 }, { t: 2.5, worldYaw: 6.3, thr: 0.7 }, { t: 0.6, thr: 0.5 }], opts: { z0: 5, vy: 1.86, maxT: 3.7 } },
-  { id: 'trippy', name: 'trip-tilted-back-cw', phases: [{ t: 0.14, pitch: -7, thr: 0.55 }, { t: 2.5, worldYaw: -6.0, thr: 0.65 }, { t: 0.6, thr: 0.5 }], opts: { z0: 5, vy: -2.4, maxT: 3.7 } },
+  { id: 'opentrippy', name: 'trip-tilted-back', phases: [{ t: 0.125, pitch: -7, thr: 0.55 }, { t: 2.5, worldYaw: 5.8, thr: 0.6 }, { t: 0.6, thr: 0.5 }], opts: { z0: 5, vy: 2.03, maxT: 3.7 } },
+  { id: 'opentrippy', name: 'trip-tilted-back-fast', phases: [{ t: 0.125, pitch: -7, thr: 0.55 }, { t: 2.5, worldYaw: 6.3, thr: 0.7 }, { t: 0.6, thr: 0.5 }], opts: { z0: 5, vy: 1.86, maxT: 3.7 } },
+  { id: 'opentrippy', name: 'trip-tilted-back-cw', phases: [{ t: 0.14, pitch: -7, thr: 0.55 }, { t: 2.5, worldYaw: -6.0, thr: 0.65 }, { t: 0.6, thr: 0.5 }], opts: { z0: 5, vy: -2.4, maxT: 3.7 } },
   // The Barani (the Tricktionary's, the owner's ruling): under the bar, a
   // half loop back to upside down over it, a half twist by yaw upside down
   // (the horizon in view: the nose about level, the camera below the
@@ -356,9 +362,11 @@ const LIBRARY = [
   // 330 degrees), a half flip out. One Ham, not a Flip.
   { id: 'ham', name: 'ham-flip-yaw-flip', phases: [{ t: 0.3, pitch: -10.5, thr: 0.5 }, { t: 0.8, yaw: 7.2, thr: 0.3 }, { t: 0.26, pitch: -10.5, thr: 0.5 }, { t: 0.7, thr: 0.5 }], opts: { z0: 7, vx: 1, maxT: 2.6 } },
   { id: 'ham', name: 'ham-flip-yaw-flip-front', phases: [{ t: 0.3, pitch: 10.5, thr: 0.5 }, { t: 0.8, yaw: -7.2, thr: 0.3 }, { t: 0.26, pitch: 10.5, thr: 0.5 }, { t: 0.7, thr: 0.5 }], opts: { z0: 7, vx: 1, maxT: 2.6 } },
-  { id: 'sideloop', name: 'sl-std', phases: [{ t: 0.38, yaw: 6.2, thr: 0.55 }, { t: 0.95, roll: 7.0, yaw: 2.4, thr: 0.85 }, { t: 0.32, roll: 6.2, yaw: 1.0, thr: 0.22 }, { t: 0.4, roll: 0, yaw: 0, thr: 0.55 }], opts: { z0: 4.5, vx: 5.5, maxT: 2.8, colliders: OBJ_BAR } },
-  { id: 'sideloop', name: 'sl-fast', phases: [{ t: 0.32, yaw: 7.0, thr: 0.58 }, { t: 0.82, roll: 8.0, yaw: 2.6, thr: 0.88 }, { t: 0.28, roll: 6.5, yaw: 1.1, thr: 0.2 }, { t: 0.4, roll: 0, yaw: 0, thr: 0.55 }], opts: { z0: 4.8, vx: 6.0, maxT: 2.5, colliders: OBJ_BAR } },
-  { id: 'sideloop', name: 'sl-slow', phases: [{ t: 0.48, yaw: 5.4, thr: 0.52 }, { t: 1.1, roll: 6.2, yaw: 2.0, thr: 0.8 }, { t: 0.38, roll: 5.6, yaw: 0.9, thr: 0.24 }, { t: 0.45, roll: 0, yaw: 0, thr: 0.52 }], opts: { z0: 4.2, vx: 5.0, maxT: 3.1, colliders: OBJ_BAR } },
+  // Yawed 90 degrees, then a full roll that goes round nothing: a Roll (the
+  // owner's ruling of 2026-12-23); Angle calls it a Side Loop, as it did.
+  { id: 'roll', angle: 'sideloop', name: 'sl-std', phases: [{ t: 0.38, yaw: 6.2, thr: 0.55 }, { t: 0.95, roll: 7.0, yaw: 2.4, thr: 0.85 }, { t: 0.32, roll: 6.2, yaw: 1.0, thr: 0.22 }, { t: 0.4, roll: 0, yaw: 0, thr: 0.55 }], opts: { z0: 4.5, vx: 5.5, maxT: 2.8, colliders: OBJ_BAR } },
+  { id: 'roll', angle: 'sideloop', name: 'sl-fast', phases: [{ t: 0.32, yaw: 7.0, thr: 0.58 }, { t: 0.82, roll: 8.0, yaw: 2.6, thr: 0.88 }, { t: 0.28, roll: 6.5, yaw: 1.1, thr: 0.2 }, { t: 0.4, roll: 0, yaw: 0, thr: 0.55 }], opts: { z0: 4.8, vx: 6.0, maxT: 2.5, colliders: OBJ_BAR } },
+  { id: 'roll', angle: 'sideloop', name: 'sl-slow', phases: [{ t: 0.48, yaw: 5.4, thr: 0.52 }, { t: 1.1, roll: 6.2, yaw: 2.0, thr: 0.8 }, { t: 0.38, roll: 5.6, yaw: 0.9, thr: 0.24 }, { t: 0.45, roll: 0, yaw: 0, thr: 0.52 }], opts: { z0: 4.2, vx: 5.0, maxT: 3.1, colliders: OBJ_BAR } },
   // No Cradle here: it is two passes round a post (sim-tricks.js CRADLE), read
   // from the positions against the nose and the velocity, and this harness
   // maps positions 90 degrees from the page (qpSample). The Cradles fly on
@@ -375,9 +383,9 @@ const LIBRARY = [
   { id: 'cubik', name: 'ck-std', phases: [{ t: 0.28, roll: 11, pitch: 0, thr: 0.5 }, { t: 0.85, roll: 0, pitch: 8.4, thr: 0.48 }, { t: 0.28, roll: 11, pitch: 0, thr: 0.5 }, { t: 0.4, pitch: 0, roll: 0, thr: 0.45 }], opts: { z0: 6, vx: 2.5, maxT: 2.4 } },
   { id: 'cubik', name: 'ck-fast', phases: [{ t: 0.24, roll: 12, pitch: 0, thr: 0.52 }, { t: 0.75, roll: 0, pitch: 9.2, thr: 0.5 }, { t: 0.24, roll: 12, pitch: 0, thr: 0.5 }, { t: 0.35, pitch: 0, roll: 0, thr: 0.45 }], opts: { z0: 6.2, vx: 2.8, maxT: 2.2 } },
   { id: 'cubik', name: 'ck-slow', phases: [{ t: 0.34, roll: 9.5, pitch: 0, thr: 0.48 }, { t: 1.0, roll: 0, pitch: 7.2, thr: 0.46 }, { t: 0.34, roll: 9.5, pitch: 0, thr: 0.48 }, { t: 0.4, pitch: 0, roll: 0, thr: 0.44 }], opts: { z0: 5.8, vx: 2.2, maxT: 2.7 } },
-  { id: 'dive', name: 'dive-std', phases: [{ t: 0.85, pitch: 1.2, thr: 0.05 }], opts: { z0: 16, vx: 9, vz: -12, maxT: 1.2, clearance: 10, allowFloor: true } },
-  { id: 'dive', name: 'dive-fast', phases: [{ t: 0.7, pitch: 1.4, thr: 0.04 }], opts: { z0: 18, vx: 8, vz: -13, maxT: 1.1, clearance: 12, allowFloor: true } },
-  { id: 'dive', name: 'dive-steep', phases: [{ t: 0.9, pitch: 1.0, thr: 0.06 }], opts: { z0: 17, vx: 10, vz: -11, maxT: 1.25, clearance: 11, allowFloor: true } },
+  { id: '', angle: 'dive', name: 'dive-std', phases: [{ t: 0.85, pitch: 1.2, thr: 0.05 }], opts: { z0: 16, vx: 9, vz: -12, maxT: 1.2, clearance: 10, allowFloor: true } },
+  { id: '', angle: 'dive', name: 'dive-fast', phases: [{ t: 0.7, pitch: 1.4, thr: 0.04 }], opts: { z0: 18, vx: 8, vz: -13, maxT: 1.1, clearance: 12, allowFloor: true } },
+  { id: '', angle: 'dive', name: 'dive-steep', phases: [{ t: 0.9, pitch: 1.0, thr: 0.06 }], opts: { z0: 17, vx: 10, vz: -11, maxT: 1.25, clearance: 11, allowFloor: true } },
   // Through a gap: not a trick (no label), but the detector tracks the pass
   // (pass: the start of its note) for the phase matcher and the Maverick.
   { id: null, pass: 'through test gap', name: 'gap-std', phases: [{ t: 2.3, pitch: 0, thr: 0.36 }], opts: { z0: 0.9, vx: 8, maxT: 2.3, colliders: GAP_COLS, gaps: GAP_VOLS, clearance: 0.9 } },
@@ -407,8 +415,8 @@ const PILOT_LIBRARY = [
   { id: 'yawspin', name: 'pilot-pole-spin-kiss', phases: [{ t: 1.15, yawS: 0.92, thr: 0.5 }, { t: 0.45, yawS: 0, thr: 0.45 }], opts: { ...NEAR_POLE, maxT: 2.1, rates: WHOOP_KISS, seed: 303, noise: 0.04, thrWobble: 0.05 } },
   { id: 'yawspin', name: 'pilot-tree-spin', phases: [{ t: 1.2, yawS: 0.94, thr: 0.5 }, { t: 0.45, yawS: 0, thr: 0.45 }], opts: { ...NEAR_TREE, maxT: 2.2, rates: WHOOP_ACTUAL, seed: 304, noise: 0.04, thrWobble: 0.05 } },
   { id: 'ham', name: 'pilot-ham-actual', phases: [{ t: 1.2, yawS: 0.95, thr: 0.28 }, { t: 0.5, yawS: 0, thr: 0.28 }], opts: { z0: 6, vx: 0.15, maxT: 2.3, threeD: true, quat: { x: 1, y: 0, z: 0, w: 0 }, rates: WHOOP_ACTUAL, seed: 351, noise: 0.03, thrWobble: 0.03 } },
-  { id: 'sideloop', name: 'pilot-side-actual', phases: [{ t: 0.55, yawS: 0.75, thr: 0.55 }, { t: 0.95, rollS: 0.75, yawS: 0.28, thr: 0.84 }, { t: 0.35, rollS: 0.58, yawS: 0.14, thr: 0.22 }, { t: 0.4, rollS: 0.3, thr: 0.68 }, { t: 0.4, rollS: 0, yawS: 0, thr: 0.5 }], opts: { z0: 4.5, vx: 5.0, maxT: 3.4, colliders: OBJ_BAR, rates: WHOOP_ACTUAL, seed: 401, noise: 0.05, thrWobble: 0.07 } },
-  { id: 'sideloop', name: 'pilot-side-kiss', phases: [{ t: 0.38, yawS: 0.72, rollS: 0.08, thr: 0.58 }, { t: 1.05, rollS: 0.70, yawS: 0.38, thr: 0.8 }, { t: 0.35, rollS: 0.35, yawS: 0.1, thr: 0.28 }, { t: 0.4, rollS: 0, yawS: 0, thr: 0.55 }], opts: { z0: 4.8, vx: 5.2, maxT: 3.1, colliders: OBJ_BAR, rates: WHOOP_KISS, seed: 402, noise: 0.06, thrWobble: 0.07 } },
+  { id: 'roll', angle: 'sideloop', name: 'pilot-side-actual', phases: [{ t: 0.55, yawS: 0.75, thr: 0.55 }, { t: 0.95, rollS: 0.75, yawS: 0.28, thr: 0.84 }, { t: 0.35, rollS: 0.58, yawS: 0.14, thr: 0.22 }, { t: 0.4, rollS: 0.3, thr: 0.68 }, { t: 0.4, rollS: 0, yawS: 0, thr: 0.5 }], opts: { z0: 4.5, vx: 5.0, maxT: 3.4, colliders: OBJ_BAR, rates: WHOOP_ACTUAL, seed: 401, noise: 0.05, thrWobble: 0.07 } },
+  { id: 'roll', angle: 'sideloop', name: 'pilot-side-kiss', phases: [{ t: 0.38, yawS: 0.72, rollS: 0.08, thr: 0.58 }, { t: 1.05, rollS: 0.70, yawS: 0.38, thr: 0.8 }, { t: 0.35, rollS: 0.35, yawS: 0.1, thr: 0.28 }, { t: 0.4, rollS: 0, yawS: 0, thr: 0.55 }], opts: { z0: 4.8, vx: 5.2, maxT: 3.1, colliders: OBJ_BAR, rates: WHOOP_KISS, seed: 402, noise: 0.06, thrWobble: 0.07 } },
 ];
 
 test('new storage key only; never writes old ryfly* keys', () => {
@@ -426,7 +434,7 @@ test('new storage key only; never writes old ryfly* keys', () => {
 
 test('trick list has the requested maneuvers and frozen point values', () => {
   const ids = TRICK_LIST.map((t) => t.id);
-  for (const id of ['flip', 'roll', 'yawspin', 'powerloop', 'sideloop', 'splits', 'immelmann', 'matty', 'halfmatty', 'maverick', 'halfmavvy', 'trippy', 'ham', 'dive', 'prox', 'cradle', 'juicyflick', 'snapback', 'rubik', 'cubik', 'barani']) {
+  for (const id of ['flip', 'roll', 'yawspin', 'powerloop', 'sideloop', 'splits', 'immelmann', 'matty', 'halfmatty', 'segflip', 'segroll', 'rewind', 'antimatty', 'jumprope', 'doubledutch', 'forani', 'mattytwister', 'powermatty', 'ejectroll', 'halfmatty540', 'mavvyroll', 'whiplash', 'flipinvert', 'rollinvert', 'uhuh', 'knifeedge', 'opentrippy', 'maverick', 'halfmavvy', 'trippy', 'ham', 'dive', 'prox', 'cradle', 'juicyflick', 'snapback', 'rubik', 'cubik', 'barani']) {
     assert.ok(ids.includes(id), 'missing ' + id);
     assert.ok(TRICK_BY_ID[id].points > 0);
     assert.ok(TRICK_BY_ID[id].name);
@@ -494,7 +502,7 @@ test('docs/sim-tricks.md defines each trick and the confused pairs', () => {
   assert.ok(docs.includes('# QuadMath freestyle trick definitions'));
   assert.ok(docs.includes("Tyrantt's Pro Whooper"));
   assert.ok(docs.includes('prowhooper.com'));
-  for (const id of ['powerloop', 'matty', 'halfmatty', 'maverick', 'halfmavvy', 'immelmann', 'trippy', 'ham', 'sideloop', 'splits', 'juicyflick', 'snapback', 'cradle', 'rubik', 'cubik', 'barani']) {
+  for (const id of ['powerloop', 'matty', 'halfmatty', 'segflip', 'segroll', 'rewind', 'antimatty', 'jumprope', 'doubledutch', 'forani', 'mattytwister', 'powermatty', 'ejectroll', 'halfmatty540', 'mavvyroll', 'whiplash', 'flipinvert', 'rollinvert', 'uhuh', 'knifeedge', 'opentrippy', 'maverick', 'halfmavvy', 'immelmann', 'trippy', 'ham', 'sideloop', 'splits', 'juicyflick', 'snapback', 'cradle', 'rubik', 'cubik', 'barani']) {
     assert.ok(docs.includes('`' + id + '`'), 'doc missing ' + id);
   }
   // Gap is no trick: no row in the table, and the passes it still tracks.
@@ -580,7 +588,7 @@ test('Ryan bug: normal turn, yaw drift, and carve are not a Trippy Spin', () => 
     [{ t: 0.85, roll: 2.4, yaw: 2.0, pitch: -0.25, thr: 0.6 }, { t: 0.55, roll: 0, yaw: 0, thr: 0.46 }],
     { z0: 4, vx: 6.5, maxT: 1.9 },
   );
-  assert.equal(turn.hits.includes('trippy'), false, 'normal turn trippy why=' + (turn.why || ''));
+  assert.equal(turn.hits.some((h) => h === 'trippy' || h === 'opentrippy'), false, 'normal turn trippy why=' + (turn.why || ''));
   const drift = fly(
     [{ t: 0.7, yaw: 1.4, thr: 0.5 }, { t: 0.55, yaw: 0, thr: 0.46 }],
     { z0: 3.5, vx: 2.2, maxT: 1.7 },
@@ -590,19 +598,19 @@ test('Ryan bug: normal turn, yaw drift, and carve are not a Trippy Spin', () => 
     [{ t: 1.1, roll: 2.6, yaw: 1.8, pitch: -0.2, thr: 0.64 }, { t: 0.55, roll: 0, yaw: 0, thr: 0.46 }],
     { z0: 4.5, vx: 7.5, maxT: 2.2 },
   );
-  assert.equal(carve.hits.includes('trippy'), false, 'carve trippy why=' + (carve.why || ''));
+  assert.equal(carve.hits.some((h) => h === 'trippy' || h === 'opentrippy'), false, 'carve trippy why=' + (carve.why || ''));
   const punch = fly(
     [{ t: 1.1, yaw: 7.2, roll: 1.2, thr: 0.7 }, { t: 0.55, yaw: 0, roll: 0, thr: 0.46 }],
     { z0: 4, vx: 3.5, maxT: 2.1 },
   );
-  assert.equal(punch.hits.includes('trippy'), false, 'open-air yaw punch stole trippy why=' + (punch.why || ''));
+  assert.equal(punch.hits.some((h) => h === 'trippy' || h === 'opentrippy'), false, 'open-air yaw punch stole trippy why=' + (punch.why || ''));
 });
 
 test('Trippy and Orbit, flown: yaw about the vertical while the path orbits; tilted back (the tail to the centre) it is a Trippy, nose down on the centre an Orbit; a spin in place is a Yaw Spin', () => {
   // Tilt back, then yaw about the vertical at 5.8 rad/s from the orbit's
   // speed: the thrust swings round and the path circles, the tail inward.
   const trip = fly([{ t: 0.125, pitch: -7, thr: 0.55 }, { t: 2.5, worldYaw: 5.8, thr: 0.6 }, { t: 0.6, thr: 0.5 }], { z0: 5, vy: 2.03, maxT: 3.7 });
-  assert.deepEqual(labels(trip), ['trippy'], 'tilted back why=' + (trip.why || ''));
+  assert.deepEqual(labels(trip), ['opentrippy'], 'tilted back why=' + (trip.why || ''));
   const f = trip.feat, v = trip.view;
   assert.ok(v.yawSpan >= 4 * Math.PI && v.yawRate >= 300 * DEG, 'yaw ' + (v.yawSpan / DEG).toFixed(0) + ' at ' + (v.yawRate / DEG).toFixed(0));
   assert.ok(f.orbitR >= 0.3 && f.orbitR <= 2.5 && f.orbitSpd >= 1 && f.orbitSweep >= Math.PI, 'orbit r ' + f.orbitR.toFixed(2));
@@ -724,8 +732,9 @@ const CITY_TREE_COL = [aabbCyl(CITY_TREE.x, CITY_TREE.z, CITY_TREE.r, CITY_TREE.
 const CITY_POLE_COL = [aabbCyl(CITY_POLE.x, CITY_POLE.z, CITY_POLE.r, CITY_POLE.h)];
 const GARAGE_LAMP_COL = [aabbCyl(-6.2, 8.2, 0.22, 4.4)];
 
-function assertTrippy(r, name) {
-  assert.deepEqual(labels(r), ['trippy'], name + ' why=' + (r.why || '') + ' last=' + r.last);
+// Round a pole a Trippy Spin, round nothing an Open Trippy.
+function assertTrippy(r, name, pole) {
+  assert.deepEqual(labels(r), [pole ? 'trippy' : 'opentrippy'], name + ' why=' + (r.why || '') + ' last=' + r.last);
 }
 
 test('Trippy, scripted: >= 360 deg at >= 150 deg/s on a full orbit of 0.3 m or more at >= 1 m/s, the tail to the centre or the body inverted; a pole at the centre earns the bonus', () => {
@@ -768,7 +777,7 @@ test('Trippy, scripted: >= 360 deg at >= 150 deg/s on a full orbit of 0.3 m or m
   const spins = out.concat(inv);
   for (const spec of spins) {
     const r = flyOrbit(spec);
-    assertTrippy(r, spec.name);
+    assertTrippy(r, spec.name, spec.pole);
     assert.ok(r.feat.orbitSweep >= 2 * Math.PI, spec.name + ' a full orbit ' + r.feat.orbitSweep);
     assert.ok(r.feat.orbitTail >= TRIPPY_TAIL, spec.name + ' tail ' + r.feat.orbitTail);
     if (spec.pole != null) assert.equal(r.pole, spec.pole, spec.name + ' pole bonus');
@@ -794,7 +803,7 @@ test('Trippy is not: an upright orbit with the nose on the centre or spinning on
   ].map((s) => ({ cx: 0, cz: 0, colliders: [], ...s }));
   for (const spec of upright) {
     const r = flyOrbit(spec);
-    assert.equal(r.hits.includes('trippy'), false, spec.name + ' why=' + (r.why || ''));
+    assert.equal(r.hits.some((h) => h === 'trippy' || h === 'opentrippy'), false, spec.name + ' why=' + (r.why || ''));
     assert.ok(r.feat.orbitTail < TRIPPY_TAIL, spec.name + ' tail ' + r.feat.orbitTail);
     assert.deepEqual(labels(r), ['orbit'], spec.name + ' why=' + (r.why || ''));
   }
@@ -805,7 +814,7 @@ test('Trippy is not: an upright orbit with the nose on the centre or spinning on
   ];
   for (const spec of lock) {
     const r = flyOrbit({ ...spec, look: 'out', frac: 1.2 });
-    assert.equal(r.hits.includes('trippy'), false, spec.name + ' why=' + (r.why || ''));
+    assert.equal(r.hits.some((h) => h === 'trippy' || h === 'opentrippy'), false, spec.name + ' why=' + (r.why || ''));
   }
   // Upside down (the tail term passes), each short of another gate.
   const not = [
@@ -824,7 +833,7 @@ test('Trippy is not: an upright orbit with the nose on the centre or spinning on
   for (const s of not) {
     const spec = { ...s, inverted: true };
     const r = flyOrbit(spec);
-    assert.equal(r.hits.includes('trippy'), false, spec.name + ' why=' + (r.why || ''));
+    assert.equal(r.hits.some((h) => h === 'trippy' || h === 'opentrippy'), false, spec.name + ' why=' + (r.why || ''));
     if (spec.sweep) {
       const sw = r.feat.orbitSweep;
       assert.ok(sw >= spec.sweep[0] && sw < spec.sweep[1], spec.name + ' sweep ' + sw);
@@ -866,40 +875,40 @@ test('false triggers: turns, small yaw, tangent circles, half orbits, open air',
     [{ t: 0.85, roll: 2.4, yaw: 2.0, pitch: -0.25, thr: 0.6 }, { t: 0.55, roll: 0, yaw: 0, thr: 0.46 }],
     { z0: 4, vx: 6.5, maxT: 1.9, colliders: FICUS_COL },
   );
-  assert.equal(turn.hits.includes('trippy'), false, 'turn why=' + (turn.why || ''));
+  assert.equal(turn.hits.some((h) => h === 'trippy' || h === 'opentrippy'), false, 'turn why=' + (turn.why || ''));
   const smallYaw = fly(
     [{ t: 0.7, yaw: 1.4, thr: 0.5 }, { t: 0.55, yaw: 0, thr: 0.46 }],
     { z0: 3.5, vx: 2.2, maxT: 1.7, colliders: FICUS_COL },
   );
-  assert.equal(smallYaw.hits.includes('trippy'), false, 'small yaw why=' + (smallYaw.why || ''));
+  assert.equal(smallYaw.hits.some((h) => h === 'trippy' || h === 'opentrippy'), false, 'small yaw why=' + (smallYaw.why || ''));
   const punch = fly(
     [{ t: 1.1, yaw: 7.2, roll: 1.2, thr: 0.7 }, { t: 0.55, yaw: 0, roll: 0, thr: 0.46 }],
     { z0: 4, vx: 3.5, maxT: 2.1 },
   );
-  assert.equal(punch.hits.includes('trippy'), false, 'open-air punch why=' + (punch.why || ''));
+  assert.equal(punch.hits.some((h) => h === 'trippy' || h === 'opentrippy'), false, 'open-air punch why=' + (punch.why || ''));
   const nearPunch = fly(
     [{ t: 1.1, yaw: 7.2, roll: 1.2, thr: 0.7 }, { t: 0.55, yaw: 0, roll: 0, thr: 0.46 }],
     { z0: 4, vx: 3.5, maxT: 2.1, colliders: FICUS_COL, x0: (YARD_FICUS.x - 6) / WS },
   );
-  assert.equal(nearPunch.hits.includes('trippy'), false, 'forward punch near tree why=' + (nearPunch.why || ''));
+  assert.equal(nearPunch.hits.some((h) => h === 'trippy' || h === 'opentrippy'), false, 'forward punch near tree why=' + (nearPunch.why || ''));
   const tangent = flyOrbit({
     name: 'tangent-ficus', R: 6, speed: 5, cx: YARD_FICUS.x, cz: YARD_FICUS.z,
     colliders: FICUS_COL, look: 'tangent',
   });
-  assert.equal(tangent.hits.includes('trippy'), false, 'tangent circle why=' + (tangent.why || ''));
+  assert.equal(tangent.hits.some((h) => h === 'trippy' || h === 'opentrippy'), false, 'tangent circle why=' + (tangent.why || ''));
   const half = flyOrbit({
     name: 'half-ficus', R: 6, speed: 5, cx: YARD_FICUS.x, cz: YARD_FICUS.z,
     colliders: FICUS_COL, frac: 0.55,
   });
-  assert.equal(half.hits.includes('trippy'), false, 'half orbit why=' + (half.why || ''));
+  assert.equal(half.hits.some((h) => h === 'trippy' || h === 'opentrippy'), false, 'half orbit why=' + (half.why || ''));
   const openCircle = flyOrbit({
     name: 'open-air-circle', R: 6, speed: 5, cx: 0, cz: 0, colliders: [],
   });
-  assert.equal(openCircle.hits.includes('trippy'), false, 'open-air circle why=' + (openCircle.why || ''));
+  assert.equal(openCircle.hits.some((h) => h === 'trippy' || h === 'opentrippy'), false, 'open-air circle why=' + (openCircle.why || ''));
   const huge = flyOrbit({
     name: 'huge-yard', R: 18, speed: 6, cx: YARD_FICUS.x, cz: YARD_FICUS.z, colliders: FICUS_COL,
   });
-  assert.equal(huge.hits.includes('trippy'), false, 'huge circle why=' + (huge.why || ''));
+  assert.equal(huge.hits.some((h) => h === 'trippy' || h === 'opentrippy'), false, 'huge circle why=' + (huge.why || ''));
 });
 
 const INV_ROLL = { x: 1, y: 0, z: 0, w: 0 };
@@ -1087,6 +1096,68 @@ test('Ryan lock: Juicy Flick, Roll, Flip, Snapback, Matty stay one-label', () =>
   assert.equal(confuse.length, 0, 'locked tricks regressed:\n' + confuse.join('\n'));
 });
 
+test('what Angle calls otherwise, as before: a yaw, then a roll round nothing (Acro: a Roll) is a Side Loop, and a dive (Acro: nothing) is one', () => {
+  const angle = (d) => { d.acro = 0; };
+  for (const [list, f] of [[LIBRARY, fly], [PILOT_LIBRARY, flyPilot]]) {
+    for (const c of list.filter((x) => x.angle)) {
+      assert.deepEqual(labels(f(c.phases, { ...c.opts, pre: angle })), [c.angle], c.name);
+    }
+  }
+});
+
+// Rolls that go round a bar: yaw rad/s for 0.25 s, roll rad/s, forward m/s,
+// throttle, and the bar inside the loop (x, z, m).
+const ROUND = [
+  [6.28, -4.5, 3, 0.85, 0.1, 7.06], [6.28, -5.5, 5, 0.85, 0.8, 6.84], [6.28, -7.5, 5, 0.85, 1.4, 6.61], [6.28, -9, 7, 0.85, 2.3, 6.52],
+  [-6.28, 4.5, 5, 0.85, 0.4, 7.08], [-6.28, 5.5, 7, 0.85, 1.5, 6.84], [-6.28, 7.5, 3, 0.85, 0.5, 6.57], [-6.28, 9, 5, 0.85, 1.6, 6.53],
+];
+
+test('upside down over an object, then rolled or pitched back out: no Half Matty on Acro, it pays what it does over nothing', () => {
+  const half = [{ t: 0.15, thr: 1 }, { t: 0.52, pitch: 6, thr: 0.15 }], o = { z0: 4, vx: 5, maxT: 3, colliders: MATTY_BAR };
+  const out = { right: { t: 0.35, roll: 9, thr: 0.3 }, left: { t: 0.35, roll: -9, thr: 0.3 }, back: { t: 0.5, pitch: -6, thr: 0.3 }, on: { t: 0.52, pitch: 6, thr: 0.3 } };
+  for (const hold of [0, 0.1, 0.2, 0.3, 0.4, 0.6]) {
+    const run = (way, x) => labels(fly([...half, ...(hold ? [{ t: hold, thr: 0.1 }] : []), out[way], { t: 1, thr: 0.6 }], { ...o, ...x }));
+    for (const way of ['right', 'left', 'back']) {
+      const got = run(way);
+      assert.ok(!got.includes('halfmatty'), way + ' after ' + hold + ' s');
+      assert.deepEqual(got, run(way, { colliders: null }), way + ' after ' + hold + ' s, as over nothing');
+    }
+    if (hold < 0.4) assert.deepEqual(run('right'), ['juicyflick'], hold + ' s');
+    if (hold < 0.5) {
+      assert.deepEqual(run('on'), [hold < 0.35 ? 'flip' : 'segflip'], 'pitched on after ' + hold + ' s, never back under');
+      assert.deepEqual(run('right', { pre: ON_ANGLE }), ['juicyflick'], 'Angle as before');
+    }
+  }
+  assert.deepEqual(labels(fly([...half, { t: 0.9, thr: 0.1 }], { ...o, maxT: 2 })), [], 'held upside down');
+});
+
+test('Immelmann (Acro): a weak one, 0.5 m of climb, is an Immelmann at 250 (275 indoors); out lower than in, a Snapback', () => {
+  const angle = (d) => { d.acro = 0; };
+  const imm = (thr, low) => [[{ t: 0.1, thr: 0.8 }, { t: 0.21, pitch: -7.5, thr }, { t: 0.21, pitch: -7.5, thr: low }, { t: 0.26, roll: 12, thr: low }, { t: 0.7, thr: 0.8 }], { z0: 5, vx: 8, maxT: 2 }];
+  const run = (thr, low, x) => { const [ph, o] = imm(thr, low); return labels(fly(ph, { ...o, ...x })); };
+  assert.deepEqual(run(0.5, 0.15), ['immelmann']);
+  assert.deepEqual(run(0.5, 0.15, { pre: angle }), ['snapback'], 'Angle asks 1 m');
+  assert.deepEqual(run(0.3, 0.1), ['snapback'], 'hardly climbs, comes out lower');
+  assert.deepEqual([trickPoints('immelmann', false, true), trickPoints('immelmann', true, true)], [250, 275]);
+  assert.deepEqual([trickPoints('immelmann', false), trickPoints('immelmann', true)], [100, 100], 'Angle');
+  for (const indoor of [false, true]) assert.ok(trickPoints('immelmann', indoor, true) > trickPoints('snapback', indoor, true));
+  assert.equal(scoreTrick('immelmann', 0, 1, 1, { acro: true }), 250);
+});
+
+test('Side Loop (Acro): a full roll under an object, over it and back under it; beside it or without it, a Roll', () => {
+  const bar = (x, z) => [{ min: { x: (x - 0.12) * WS, y: (z - 0.15) * WS, z: -2 * WS }, max: { x: (x + 0.12) * WS, y: (z + 0.15) * WS, z: 2 * WS } }];
+  // Yaw left or right 90 degrees, or none, then roll against the travel.
+  // w rad/s; the bar where the path goes round it (x, z).
+  for (const [yaw, w, vx, thr, x, z] of ROUND) {
+    const T = 2 * Math.PI / Math.abs(w);
+    const ph = [{ t: 0.16, thr: 0.45 }, { t: 0.25, yaw, thr: 0.45 }, { t: T * 0.6, roll: w, thr }, { t: T * 0.4, roll: w, thr: 1 }, { t: 0.9, thr: 0.6 }];
+    const o = { z0: 6, vx, maxT: 0.41 + T + 0.9 }, at = yaw + ' ' + w + ' ' + vx;
+    assert.deepEqual(labels(fly(ph, { ...o, colliders: bar(x, z) })), ['sideloop'], at);
+    assert.deepEqual(labels(fly(ph, { ...o, colliders: bar(x + 4, z) })), ['roll'], at + ', the bar beside it');
+    assert.deepEqual(labels(fly(ph, o)), ['roll'], at + ', no bar');
+  }
+});
+
 test('pilot traces (Actual/KISS, imperfect stick): one label, no Powerloop/Matty steal', () => {
   const confuse = [];
   for (const c of PILOT_LIBRARY) {
@@ -1160,6 +1231,7 @@ async function flyBf(phases, opts) {
   assert.ok(core.getState().armed, 'the bf core armed');
   core.teleport({ x: o.x0 || 0, y: o.y0 || 0, z: o.z0 == null ? 8 : o.z0 }, o.quat || { x: 0, y: 0, z: 0, w: 1 }, { x: o.vx || 0, y: o.vy || 0, z: o.vz || 0 });
   const d = makeDetector();
+  if (o.acro != null) d.acro = o.acro;
   const hits = [];
   const st = emptyState();
   const sample = { ws: WS, colliders: o.colliders || null, gaps: o.gaps || null };
@@ -1211,7 +1283,7 @@ async function flyBf(phases, opts) {
 // matcher's tricks fly their paths a little differently (their objects are
 // placed round the Air65's path).
 const BF_MATTY = { id: 'matty', name: 'bf-matty', phases: [{ t: 0.3, tS: 1.0 }, { t: 0.5, pitch: 6, tS: 0.05 }, { t: 0.45, pitch: 6, tS: 0.9 }, { t: 0.8, tS: 0.45 }], opts: { z0: 4, vx: 5, maxT: 2.5, colliders: BF_MATTY_BAR } };
-const BF_HALFMATTY = { id: 'halfmatty', name: 'bf-halfmatty', phases: [{ t: 0.3, tS: 1.0 }, { t: 0.52, pitch: 6, tS: 0.05 }, { t: 0.9, tS: 0.1 }], opts: { z0: 4, vx: 5, maxT: 2.0, colliders: BF_MATTY_BAR } };
+const BF_HALFMATTY = { id: 'halfmatty', name: 'bf-halfmatty', phases: [{ t: 0.3, tS: 1.0 }, { t: 0.52, pitch: 6, tS: 0.05 }, { t: 0.9, tS: 0.1 }], opts: { acro: 0, z0: 4, vx: 5, maxT: 2.0, colliders: BF_MATTY_BAR } };
 // The Maverick round its bar on the Air65: a pull of about 70 degrees over
 // it, a fast push at the top (about 100 in 0.22 s), the glide down backwards,
 // forward under it again.
@@ -1294,7 +1366,7 @@ test('bf core: every trick type, flown on sim-core and sampled every 4 ms, is it
   assert.equal(confuse.length, 0, 'bf core confusion:\n' + confuse.join('\n'));
   // Trippy and Orbit fly on the bf core in the Rig, in the tests below.
   for (const id of new Set(LIBRARY.map((c) => c.id))) {
-    if (id && id !== 'trippy' && id !== 'orbit') assert.ok(flown.has(id), id + ' flown on the bf core');
+    if (id && id !== 'opentrippy' && id !== 'orbit') assert.ok(flown.has(id), id + ' flown on the bf core');
   }
 });
 
@@ -1500,30 +1572,22 @@ test('bf core, back past a pole nose first is no Cradle: a turnaround by yaw at 
   }
 });
 
-test('bf core, Matty: 250-400 degrees of forward pitch over an object, climbed into from 1 s before, against the nose, upright; no climb before it, or open air, is a Flip', async () => {
+test('bf core, Matty: a front flip over an object and back under it, backwards; over a block it cannot pass under, or in open air, a Flip', async () => {
   const r = await flyBf(BF_MATTY.phases, BF_MATTY.opts);
   assert.deepEqual(r.hits, ['matty'], r.why);
-  const [loop] = r.phases.matty.ms.ph;
-  assert.ok(inDeg(loop.turn, 250, 400) && loop.climb >= 1 && loop.over === 1, phTag(r, 'matty') + ' climb ' + loop.climb.toFixed(2));
-  const v = featView(r.feat);
-  assert.ok(r.feat.upEnd >= 0.5 && Math.max(v.against, v.invAg) >= 0.5, 'upright, against the nose ' + v.against.toFixed(2));
-  // The climb is the punch before the rotation: from 1.0 s before the
-  // segment began (the segment itself climbs too).
-  assert.ok(r.feat.alt1s < r.feat.alt0 - 0.5, 'climbed into it: ' + r.feat.alt1s.toFixed(2) + ' to ' + r.feat.alt0.toFixed(2));
-  // Over a block it cannot pass under: still a Matty (the owner's need not
-  // go under). In open air: a Flip.
+  // Over a block it cannot pass under (Angle's rule still calls that one a
+  // Matty: tools/test_sim_tricks_acro.mjs). In open air: a Flip.
   const solid = await flyBf(BF_MATTY.phases, { ...BF_MATTY.opts, colliders: barAt(2.0, 2.4, 0, 5.9) });
-  assert.deepEqual(solid.hits, ['matty'], 'over a solid block: ' + solid.why);
+  assert.deepEqual(solid.hits, ['flip'], 'over a solid block: ' + solid.why);
   const open = await flyBf(BF_MATTY.phases, { ...BF_MATTY.opts, colliders: null });
   assert.deepEqual(open.hits, ['flip'], 'open air: ' + open.why);
   // No punch: the flip tops out level with its entry, over a block at its
   // top: a Flip.
-  const flat = await flyBf([{ t: 0.3, tS: 0.45 }, { t: 0.5, pitch: 6, tS: 0.05 }, { t: 0.45, pitch: 6, tS: 0.9 }, { t: 0.8, tS: 0.45 }], { ...BF_MATTY.opts, colliders: barAt(1.2, 1.8, 0, 3.0) });
+  const flat = await flyBf([{ t: 0.3, tS: 0.45 }, { t: 0.5, pitch: 6, tS: 0.05 }, { t: 0.45, pitch: 6, tS: 0.9 }, { t: 0.8, tS: 0.45 }], { ...BF_MATTY.opts, colliders: barAt(1.2, 1.8, -9, 3.0) });
   assert.deepEqual(flat.hits, ['flip'], 'no climb before: ' + flat.why);
-  assert.equal(flat.phases.matty.reached, 0);
 });
 
-test('bf core, Half Matty: the Matty\'s first 135-225 degrees climbing 1 m over the bar, inverted behind it; with nothing to go over it is nothing', async () => {
+test('bf core, Half Matty on Angle: the Matty\'s first 135-225 degrees climbing 1 m over the bar, inverted behind it; with nothing to go over it is nothing', async () => {
   const r = await flyBf(BF_HALFMATTY.phases, BF_HALFMATTY.opts);
   assert.deepEqual(r.hits, ['halfmatty'], r.why);
   const [half] = r.phases.halfmatty.ms.ph;
@@ -1889,7 +1953,7 @@ test('bf core in the Rig: a full orbit of the spin pole, upright and spinning on
   // three-quarters of the way round (about 280 deg).
   const part = await orbitFor(2.7);
   assert.equal(part.contacts, 0);
-  assert.equal(part.hits.includes('trippy'), false, 'why ' + part.whys.join(' | '));
+  assert.equal(part.hits.some((h) => h === 'trippy' || h === 'opentrippy'), false, 'why ' + part.whys.join(' | '));
   assert.equal(part.hits.includes('orbit'), false, 'why ' + part.whys.join(' | '));
   assert.ok(featView(part.feat).yawSpan >= 4 * Math.PI, 'the yaw is there');
   assert.ok(part.feat.orbitSweep > Math.PI && part.feat.orbitSweep < 2 * Math.PI, 'short of a full orbit ' + part.feat.orbitSweep);
@@ -2080,6 +2144,7 @@ function feedLoops(o, tick) {
 
 function loopRun(o) {
   const d = makeDetector();
+  if (o.acro != null) d.acro = o.acro;
   resetDetector(d, null);
   d.lockout = 0;
   const hits = [];
@@ -2101,11 +2166,14 @@ test('Powerloop: a loop round the bar (a slow loop is not a Flip\'s 1.2 s); endi
   // 2 m above the entry the way back runs over the bar, not under it: none.
   const high = loopRun({ v: 5, r: 1.8, n: 1, climb: 2.0 });
   assert.equal(high.hits.includes('powerloop'), false, high.why);
-  // The bar 2 m to the side, or none: no Powerloop (nor a Flip: too slow).
-  const side = loopRun({ v: 5, r: 1.8, n: 1, climb: 1.0, colliders: barSide(-0.15, 0.15, 6.5, 6.8) });
-  assert.deepEqual(side.hits, [], side.why);
-  const open = loopRun({ v: 5, r: 1.8, n: 1, climb: 1.0, colliders: null });
-  assert.deepEqual(open.hits, [], open.why);
+  // The bar 2 m to the side, or none: no Powerloop. Too slow for a Flip on
+  // Angle; on Acro a slow Flip (SLOW_FLIP: one way, 300 degrees in 1.9 s).
+  for (const [acro, want] of [[0, []], [1, ['flip']]]) {
+    const side = loopRun({ v: 5, r: 1.8, n: 1, climb: 1.0, acro, colliders: barSide(-0.15, 0.15, 6.5, 6.8) });
+    assert.deepEqual(side.hits, want, side.why);
+    const open = loopRun({ v: 5, r: 1.8, n: 1, climb: 1.0, acro, colliders: null });
+    assert.deepEqual(open.hits, want, open.why);
+  }
 });
 
 test('Double Powerloop: two loops on round the same bar are one Powerloop of 2 loops, named so, each loop scoring as one more Powerloop', () => {
@@ -2129,6 +2197,187 @@ test('Double Powerloop: two loops on round the same bar are one Powerloop of 2 l
     assert.equal(tricks.lastId(), 'powerloop');
     assert.equal(tricks.lastLoops(), loops);
     assert.equal(tricks.comboPoints(), scoreTrick('powerloop', 0, 1, 1, { streak: 1, bonus: mul }), n + ' loop(s)');
+  }
+});
+
+test('bf core, on Acro: a Roll begun after a Cradle is called whenever it was on the longer wait (the Cradle\'s closing push is not the Roll\'s start), and sooner after it', async () => {
+  // The Cradle's flight up to `T` s, then a full roll.
+  const thenRoll = (phases, T) => {
+    const out = [];
+    let left = T;
+    for (const p of phases) { if (left <= 1e-9) break; out.push({ ...p, t: Math.min(p.t, left) }); left -= p.t; }
+    return [...out, { t: 0.52, roll: 12, tS: 0.5 }, { t: 0.8, tS: 0.5 }];
+  };
+  let sooner = 0;
+  for (const c of BF_CRADLES.slice(0, 3)) {
+    const base = await flyBf(c.phases, c.opts);
+    const at = base.hitAt[0];
+    for (const gap of [0.25, 0.35, 0.45, 0.55]) {
+      const run = (acro) => flyBf(thenRoll(c.phases, at + gap), { ...c.opts, maxT: at + gap + 1.3, acro });
+      const [was, now] = [(await run(0)).hits.join(), (await run(1)).hits.join()];
+      if (was === 'cradle,roll') assert.equal(now, 'cradle,roll', c.name + ' ' + gap + ' s after');
+      else if (now === 'cradle,roll') sooner++;
+    }
+  }
+  assert.ok(sooner >= 1, 'a Roll sooner after a Cradle: ' + sooner);
+});
+
+test('a Powerloop flown and waiting for its next loop is paid before a crash, a respawn or a disarm clears it (Acro); on Angle\'s rules it is not', () => {
+  const pts = scoreTrick('powerloop', 0, 1, 1, { streak: 1 });
+  const cut = (how, key) => {
+    const tr = createTricks({ document: null, storage: memStore(), muted: () => true, now: () => 1 });
+    tr.setActive(true, 'city');
+    assert.equal(tr.beginRun(key, { core: 'bf' }), true);
+    let wait = 0, done = false;
+    feedLoops({ v: 5, r: 1.8, n: 1, climb: 0.5 }, (s, dt) => {
+      if (done) return;
+      tr.step(s, dt);
+      if (pendingCalls(tr.detector())) wait += dt;
+      if (wait < 0.3) return;
+      done = true;
+      if (how === 'crash') tr.noteCrash();
+      else if (how === 'respawn') tr.noteReset();
+      else if (how === 'disarm') tr.step({ ...s, armed: false }, dt);
+    });
+    assert.ok(done, 'it waited');
+    return tr.runState() === 'done' ? tr.runResult().score : tr.endRun('end').score;
+  };
+  for (const how of ['crash', 'respawn', 'disarm', 'end']) assert.equal(cut(how, 'f.city.0a0b0c0d.65.acro.p9.a2'), pts, how);
+  assert.equal(cut('crash', 'f.city.0a0b0c0d.65.angle.p9.s1'), 0);
+});
+
+test('a Roll flown after a Powerloop, while that waits for its next loop, is paid too on Acro: in flight, at a crash, and named in the trick log', () => {
+  const flown = (mode, how) => {
+    const tr = createTricks({ document: null, storage: memStore(), muted: () => true, now: () => 1 });
+    tr.setActive(true, 'city');
+    tr.setDebugOn(true);
+    const log = createTrickLog({ document: null, tricks: tr, save: () => {} });
+    assert.equal(tr.beginRun('f.city.0a0b0c0d.65.' + mode + '.p9' + (mode === 'acro' ? '.a2' : '.s1'), { core: 'bf' }), true);
+    const calls = [];
+    let last = null;
+    const step = (s, dt) => { const ev = tr.step(s, dt); if (ev) calls.push(ev); last = s; };
+    // A slow loop (2.8 s: its own turning gets no name), 0.4 s level, a roll.
+    feedLoops({ v: 4, r: 1.8, n: 1, climb: 0.5, tail: 0.4 }, step);
+    const x0 = last.wx, roll = (sec, w) => {
+      for (let i = 0, a = 0; i < sec / 0.004; i++) {
+        a += w * 0.004; dist += 4 * 0.004;
+        step({ ...last, qx: Math.sin(a / 2), qy: 0, qz: 0, qw: Math.cos(a / 2), ox: w, oy: 0, oz: 0, wx: x0 + dist * WS }, 0.004);
+      }
+    };
+    let dist = 0;
+    roll(0.6, TAU / 0.6);
+    roll(0.2, 0);
+    if (how === 'crash') tr.noteCrash();
+    else roll(2.5, 0);
+    tr.endRun('end');
+    return { calls: calls.filter((id) => TRICK_BY_ID[id]), score: tr.runResult().score, log: JSON.parse(log.text()).calls };
+  };
+  const both = scoreTrick('powerloop', 0, 1, 1, { streak: 1 }) + scoreTrick('roll', 0, 1, 1, { streak: 1 });
+  const air = flown('acro', '');
+  assert.deepEqual(air.calls, ['roll', 'powerloop']);
+  assert.ok(air.score >= both, 'both paid: ' + air.score);
+  const crash = flown('acro', 'crash');
+  assert.equal(crash.score, air.score, 'a crash pays the same two');
+  assert.deepEqual(crash.log.filter((c) => c.ev).map((c) => c.ev), ['roll', 'powerloop']);
+  assert.deepEqual(flown('angle', '').calls, ['powerloop'], 'Angle, as it was');
+});
+
+// A path of parts on the city's Acro board (angle: Angle's), 4 ms steps, round
+// a bar 1.5 m over the entry: { s, deg: [roll, pitch, yaw] over it, loop } or
+// level at v m/s. The calls, in order.
+function partsRun(parts, mode = 'acro', crash = false) {
+  const tr = createTricks({ document: null, storage: memStore(), muted: () => true, now: () => 1 });
+  tr.setActive(true, 'city');
+  assert.equal(tr.beginRun('f.city.0a0b0c0d.65.' + mode + '.p9' + (mode === 'acro' ? '.a2' : '.s1'), { core: 'bf' }), true);
+  const colliders = barAt(-0.15, 0.45, 6.5, 6.8), dt = 0.004, calls = [], at = [];
+  let q = { x: 0, y: 0, z: 0, w: 1 }, px = -1.5, pz = 5;
+  for (const g of [{ s: 0.5, v: 3 }, ...parts, { s: crash ? 0.25 : 3, v: 2 }]) {
+    const n = Math.round(g.s / dt), x0 = px, z0 = pz, w = (g.deg || [0, 0, 0]).map((a) => a * Math.PI / 180 / g.s);
+    const a = Math.hypot(...w) * dt / 2, k = a ? Math.sin(a) / (2 * a) * dt : 0, e = { x: w[0] * k, y: w[1] * k, z: w[2] * k, w: Math.cos(a) };
+    for (let i = 1; i <= n; i++) {
+      q = {
+        x: q.w * e.x + q.x * e.w + q.y * e.z - q.z * e.y, y: q.w * e.y - q.x * e.z + q.y * e.w + q.z * e.x,
+        z: q.w * e.z + q.x * e.y - q.y * e.x + q.z * e.w, w: q.w * e.w - q.x * e.x - q.y * e.y - q.z * e.z,
+      };
+      const u0 = TAU * (g.from || 0), u = u0 + TAU * (g.part || 1) * i / n, x = g.loop ? x0 + 1.8 * (Math.sin(u) - Math.sin(u0)) : x0 + g.v * i * dt, z = g.loop ? z0 + 1.8 * (Math.cos(u0) - Math.cos(u)) : z0;
+      const vx = (x - px) / dt, vz = (z - pz) / dt;
+      px = x; pz = z;
+      const ev = tr.step({
+        qx: q.x, qy: q.y, qz: q.z, qw: q.w, ox: w[0], oy: w[1], oz: w[2], wx: x * WS, wy: z * WS, wz: 0, alt: z,
+        speed: Math.hypot(vx, vz), vx, vy: 0, vz, clearance: 2, throttle: 0.6, armed: true, ws: WS, colliders,
+      }, dt);
+      if (TRICK_BY_ID[ev]) { calls.push(ev); at.push(tr.detector().clock); }
+    }
+  }
+  if (crash) tr.noteCrash();
+  tr.endRun('end');
+  return { calls, at, score: tr.runResult().score };
+}
+const loopPart = (s, deg = 360) => ({ s, deg: [0, -deg, 0], loop: 1 }), level = (s, deg, v = 1) => ({ s, deg, v });
+
+test('a Powerloop\'s turning is paid once: a slow way out of it is no Flip', () => {
+  for (const deg of [288, 295, 300]) for (const s of [0.8, 1.2, 1.8]) {
+    for (const out of [level(1.9, [0, deg - 360, 110], 2), level(1.9, [0, -120, 0], 2)]) {
+      assert.deepEqual(partsRun([loopPart(s, deg), level(0.2), out]).calls, ['powerloop'], deg + ' degrees in ' + s + ' s');
+    }
+  }
+});
+
+test('a Flip flown after a Powerloop that waits is paid after it, in flight or at a crash; with the next loop half flown it may be that one\'s, and is not', () => {
+  const flip = level(0.6, [0, 360, 0], 0.2), one = [loopPart(2.8), level(0.3, null, 0.2), flip];
+  const air = partsRun(one);
+  assert.deepEqual(air.calls, ['powerloop', 'flip']);
+  assert.deepEqual(partsRun(one, 'angle').calls, ['powerloop'], 'Angle, as it was');
+  const half = level(0.33, null, 0.2), quickFlip = level(0.32, [0, 360, 0], 0.2);
+  assert.deepEqual(partsRun([loopPart(2.8), half, quickFlip, half, quickFlip]).calls.sort(), ['flip', 'flip', 'powerloop'], 'two of them');
+  assert.equal(partsRun(one, 'acro', true).score, air.score, 'a crash pays the same two');
+  const quick = [loopPart(2.8), level(0.2, null, 0.2), level(0.5, [0, 360, 0], 0.2), level(0.2, null, 0.2)];
+  const into = { s: 0.35, deg: [0, -126, 0], loop: 1, part: 0.35 };
+  assert.equal(partsRun([...quick, into], 'acro', true).score, air.score, 'a crash on the way up the next loop: that one is lost, the Flip is not');
+  assert.equal(partsRun([loopPart(2.8)], 'acro', true).score, partsRun([loopPart(2.8)]).score);
+  assert.deepEqual(partsRun([...one, level(0.6, null, 0.2), loopPart(1)]).calls, ['powerloop', 'flip', 'powerloop'], 'called before the next loop is');
+  for (const gap of [0.3, 0.5]) assert.deepEqual(partsRun([...one, level(gap, null, 0.2), loopPart(1)]).calls, ['powerloop', 'powerloop'], gap + ' s');
+});
+
+test('a Powerloop is not given up for a trick that waits: its turning done early, a flip before it, a hover before the way back under', () => {
+  for (const [turn, rate, s] of [[330, 400, 2.8], [360, 600, 2.4], [310, 300, 3.2], [350, 400, 3.6]]) {
+    // The turn at the start of the circle, the rest of it with none.
+    const t = turn / rate;
+    const run = partsRun([{ s: t, deg: [0, -turn, 0], loop: 1, part: t / s }, { s: s - t, loop: 1, from: t / s, part: 1 - t / s }]);
+    assert.deepEqual(run.calls, ['powerloop'], turn + ' degrees in ' + t.toFixed(2) + ' s of a ' + s + ' s loop');
+  }
+  for (const [hover, s] of [[0.3, 1.6], [0.5, 2.6], [0.7, 2], [0.9, 1.6], [1.1, 1.2], [1.1, 3], [1.3, 2]]) {
+    assert.equal(partsRun([level(0.4, [0, -360, 0], 1.5), level(hover, null, 0), loopPart(s)]).calls.filter((c) => c === 'powerloop').length, 1, 'a flip, ' + hover + ' s, a loop of ' + s + ' s');
+  }
+});
+
+test('a loop over its object keeps its whole time, however far it goes', () => {
+  // Turned and over the bar, then away from it at 3 m/s.
+  const parts = [{ s: 0.6, deg: [0, -360, 0], loop: 1, part: 0.6 }, level(4, null, 3)];
+  const now = partsRun(parts), was = partsRun(parts, 'angle');
+  assert.deepEqual([now.calls, now.at], [was.calls, was.at]);
+  assert.deepEqual(now.calls, ['flip']);
+});
+
+test('two quick Powerloops: neither one\'s turning is paid as a Flip besides', () => {
+  for (const s of [0.8, 1, 1.2, 1.4]) for (const gap of [0.2, 0.3, 0.5, 0.8]) {
+    const run = partsRun([loopPart(s), level(gap, null, 0.2), loopPart(s)]);
+    assert.ok(run.calls.every((c) => c === 'powerloop'), s + ' s, ' + gap + ' s apart: ' + run.calls);
+    assert.equal(run.score, partsRun([loopPart(1), level(0.3, null, 0.2), loopPart(1)]).score);
+  }
+  assert.deepEqual(partsRun([loopPart(1), level(0.5, null, 0.2), loopPart(1)], 'angle').calls, ['flip', 'powerloop'], 'Angle, as it was');
+});
+
+test('a Roll or a Yaw Spin between two Powerloops is paid, and each loop once', () => {
+  for (const [id, deg] of [['roll', [360, 0, 0]], ['yawspin', [0, 0, 360]]]) for (const gap of [0.2, 0.7, 0.8]) for (const s of [0.8, 1]) {
+    const run = partsRun([loopPart(2.8), level(0.2, null, 0.2), level(0.3, deg, 0.2), level(gap, null, 0.2), loopPart(s)]);
+    const n = run.calls.filter((c) => c === 'powerloop').length;
+    assert.deepEqual([...new Set(run.calls)].sort(), ['powerloop', id].sort(), id + ', ' + gap + ' s, loop ' + s + ' s: ' + run.calls);
+    assert.equal(run.calls.filter((c) => c === id).length, 1);
+    assert.ok(n === 1 || n === 2, n + ' calls');
+    const bare = partsRun([loopPart(2.8), level(0.5 + gap, null, 0.2), loopPart(s)]);
+    assert.ok(run.score > bare.score, 'more than the two loops alone: ' + run.score + ' ' + bare.score);
+    assert.deepEqual(run.calls.filter((c) => c === 'powerloop'), bare.calls, 'the loops as without it');
   }
 });
 
@@ -2175,11 +2424,11 @@ test('the run\'s time: a Powerloop flown before it, waiting for its next loop, i
 test('sustained: a Trippy or a Yaw Spin past 4.5 s is one trick while it keeps turning, cut at 10 s; an Orbit scores once however long it goes on', () => {
   const M = WS;
   const long = flyOrbit({ R: 0.8 * M, speed: 2, yawRate: 6, spinT: 7, cx: 0, cz: 0, colliders: [], inverted: true });
-  assert.deepEqual(labels(long), ['trippy'], long.why);
+  assert.deepEqual(labels(long), ['opentrippy'], long.why);
   assert.ok(long.feat.dur > 6.5 && long.feat.dur < MANEUVER_SUSTAIN_S, 'one segment of ' + long.feat.dur + ' s');
-  // 14 s of spin: the first 10 s, then the rest.
+  // 14 s of spin: the first 10 s are paid, the rest is the same spin (below).
   const longer = flyOrbit({ R: 0.8 * M, speed: 2, yawRate: 6, spinT: 14, cx: 0, cz: 0, colliders: [], inverted: true });
-  assert.deepEqual(labels(longer), ['trippy', 'trippy'], longer.why);
+  assert.deepEqual(labels(longer), ['opentrippy'], longer.why);
   // Upright, the same 14 s is one Orbit: the piece after the 10 s cut goes
   // straight on from it and scores nothing.
   const orb = flyOrbit({ R: 0.8 * M, speed: 2, yawRate: 6, spinT: 14, cx: 0, cz: 0, colliders: [] });
@@ -2201,6 +2450,25 @@ test('sustained: a Trippy or a Yaw Spin past 4.5 s is one trick while it keeps t
   const spin = fly([{ t: 6, yaw: 5, thr: 0.5 }, { t: 0.8, yaw: 0, thr: 0.5 }], { z0: 6, maxT: 7.2 });
   assert.deepEqual(labels(spin), ['yawspin'], spin.why);
   assert.ok(spin.feat.dur > MANEUVER_MAX_S, 'one segment of ' + spin.feat.dur + ' s');
+});
+
+test('an Open Trippy pays once a spin, however long: a new one needs the turn to stop or reverse for 0.5 s first', () => {
+  // The tail in, 286 deg/s; rateAt slows, stops or reverses the turn.
+  const O = (spinT, rateAt, more) => labels(flyOrbit({ R: 0.8 * WS, speed: 4, look: 'out', frac: spinT * 5 / TAU, maxT: spinT + 0.8, rateAt, cx: 0, cz: 0, colliders: [], ...more }));
+  for (const sec of [3, 9, 14, 21, 32]) assert.deepEqual(O(sec), ['opentrippy'], sec + ' s of one spin');
+  const gap = (from, len, k) => (t) => (t >= from && t < from + len ? k : 1);
+  for (const from of [4, 9.9, 12]) {
+    assert.deepEqual(O(18, gap(from, 0.35, 0)), ['opentrippy'], 'stopped 0.35 s at ' + from);
+    assert.deepEqual(O(18, gap(from, 1.5, 0.2)), ['opentrippy', 'opentrippy'], 'at 57 deg/s for 1.5 s at ' + from);
+  }
+  assert.deepEqual(O(8, gap(4, 0.7, 0)), ['opentrippy', 'opentrippy'], 'stopped 0.7 s');
+  assert.deepEqual(O(8, (t) => (t < 4 ? 1 : -1)), ['opentrippy', 'opentrippy'], 'reversed');
+  // Held past the 10 s, then straight round the other way: two spins, two pays.
+  for (const sec of [12, 12.4, 13, 13.6]) for (const back of [4, 6, 8, 12]) {
+    assert.deepEqual(O(sec + back, (t) => (t < sec ? 1 : -1)), ['opentrippy', 'opentrippy'], sec + ' s, then ' + back + ' s back');
+  }
+  // Slower than a Trippy Spin after the first 10 s, still the same spin: no Yaw Spin or Orbit of its own.
+  assert.deepEqual(O(20, (t) => (t < 11 ? 1 : 0.45)), ['opentrippy']);
 });
 
 test('scanClearance finds overhead decks and side walls without allocating', () => {
@@ -2514,7 +2782,7 @@ test('roundObject: an Orbit round a post counts, centred or off its fitted centr
   assert.equal(flyOrbit({ R: 1 * M, speed: 2, frac: 1.2, cx: 0, cz: 0, colliders: tall }).obj, 1, 'a box up to the path');
   // The Trippy the same: inverted, open air none, round the post one.
   const tOpen = flyOrbit({ R: 1 * M, speed: 2.5, yawRate: 6.5, spinT: 3.0, cx: 0, cz: 0, colliders: [], inverted: true });
-  assert.deepEqual(labels(tOpen), ['trippy'], tOpen.why);
+  assert.deepEqual(labels(tOpen), ['opentrippy'], tOpen.why);
   assert.equal(tOpen.obj, 0);
   const tPole = flyOrbit({ R: 1 * M, speed: 2.5, yawRate: 6.5, spinT: 3.0, ...P, inverted: true });
   assert.deepEqual(labels(tPole), ['trippy'], tPole.why);
@@ -2530,8 +2798,9 @@ test('Proximity and Dive carry no sloppy or bump from the trick before them (a b
   const stale = (d) => { d.lastSloppy = 1; d.lastBump = 1; };
   for (const name of ['prox-std', 'dive-std']) {
     const c = LIBRARY.find((x) => x.name === name);
-    const r = fly(c.phases, { ...c.opts, pre: stale });
-    assert.ok(r.hits.includes(c.id), name + ': ' + r.why);
+    // The dive is Angle's.
+    const r = fly(c.phases, { ...c.opts, pre: (d) => { stale(d); if (c.angle) d.acro = 0; } });
+    assert.ok(r.hits.includes(c.angle || c.id), name + ': ' + r.why);
     assert.equal(r.sloppy, 0, name + ' sloppy');
     assert.equal(r.bump, 0, name + ' bump');
   }

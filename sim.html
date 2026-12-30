@@ -1877,7 +1877,7 @@ document.addEventListener('click',function(e){
   </select>
   <div class="row"><label>Stick overlay</label><input type="checkbox" id="cbStickOverlay" style="accent-color:var(--orange)" title="Your two sticks as the sim reads them (Mode 2). On for keyboard and touch, off for a radio or gamepad, until you choose. H hides it with the HUD."></div>
   <div class="row"><label>Trick HUD</label><input type="checkbox" id="cbTricksHud" checked style="accent-color:var(--orange)" title="Freestyle combo meter. Hidden in races."></div>
-  <div class="row"><label>Trick debug</label><input type="checkbox" id="cbTrickDebug" style="accent-color:var(--orange)" title="Classifier overlay (Copy last trace), and SAVE TRICK LOG at each freestyle run's end. Also ?trickdebug=1"></div>
+  <div class="row"><label>Trick debug</label><input type="checkbox" id="cbTrickDebug" style="accent-color:var(--orange)" title="Classifier overlay (Copy last trace), and each freestyle run's log: the last 10 are kept in this browser, SAVE LAST RUN downloads one. Also ?trickdebug=1"></div>
 
   <h2>Quality</h2>
   <select id="qualityPanel" class="dev-only">
@@ -2199,7 +2199,7 @@ import {
 import {
   TRICKS_KEY, createTricks, trickLineupText, trickName,
   MEDAL_NAMES, medalRank, nextMedal, geoHash, runBoardKey, medalKey, formatScoreFull,
-} from "./sim-tricks.js?v=20098a32b47a";
+} from "./sim-tricks.js?v=2567cc380427";
 import {
   DAILY_KEY, DAILY_LINE_KEY, BOARD_KEY, SKIN_KEY, SHARE_PREFIX as QM2_PREFIX, DUEL_KIND,
   utcDateId, utcWeekId, dailyTrackFor, weeklyTrackFor, trackFromRetentionId,
@@ -5633,6 +5633,7 @@ function fsRunTick(ms){
   // the same (free flight), for no points.
   const coached=!!(coach&&coach.isActive());
   tricks.setAngleFlight(!coached&&!threeD&&core.kind==='bf'&&fsMode()==='angle');
+  tricks.setAngleMode(fsMode()==='angle');
   // Acro's free calls (SLIDE RIDE, SLIDE DISARM) only when Acro is what is flown.
   tricks.setAcroFlight(!coached&&!threeD&&fsMode()==='acro');
   if(!tricks.isActive()||coached)tricks.setNoRun('');
@@ -5659,7 +5660,7 @@ function fsRunTick(ms){
     // at its top, a rest on the deck) is spent, and the next run waits for the
     // one after it.
     fsRun.landed=false;
-  }else if(cs.armed&&inTheAir()&&!threeD&&!replayOn&&!builderOn&&(fsMode()!=='angle'||core.kind==='bf')){
+  }else if(!tricks.runsOff&&cs.armed&&inTheAir()&&!threeD&&!replayOn&&!builderOn&&(fsMode()!=='angle'||core.kind==='bf')){
     // An Angle run flies the Angle line, on the bf core only (rulings
     // 2026-12-10, R5): on the js core (the 85, or before Betaflight loads)
     // none begins, and nothing says land to start one. Its tricks keep the
@@ -14756,7 +14757,7 @@ window._tricks=tricks;
 // the file is never fetched.
 try{
   if(new URLSearchParams(location.search).get('tricks')==='debug'){
-    import('./sim-tricks-debug.js?v=0b2effdae493').then((m)=>{
+    import('./sim-tricks-debug.js?v=c44080f0fe64').then((m)=>{
       trickDebug=m.createTrickDebug({document,tricks,now:()=>performance.now()*0.001,info:()=>({core:cs.kind,map:currentMap,camDeg:CFG.camDeg})});
       window._trickDebug=trickDebug;
       trickDebug.paint();
@@ -14764,19 +14765,33 @@ try{
     }).catch((e)=>console.warn('tricks debug: failed to load',e));
   }
 }catch(e){}
-// Trick debug's run log (sim-trick-log.js): each freestyle run's samples, and
-// SAVE TRICK LOG at its end. Fetched the first time Trick debug is on (kept
+// Trick debug's run log (sim-trick-log.js): each freestyle run's samples, the last
+// 10 runs kept in this browser, and SAVE TRICK LOG at its end. Fetched the first time Trick debug is on (kept
 // in the store), never without it.
 function loadTrickLog(){
   if(trickLogAsked||!tricks||!tricks.debugOn())return;
   trickLogAsked=true;
-  import('./sim-trick-log.js?v=4da26c548f2e').then((m)=>{
-    window._trickLog=m.createTrickLog({document,tricks,
+  import('./sim-trick-log.js?v=89e784f6cb1e').then((m)=>{
+    let idb=null;
+    try{idb=window.indexedDB;}catch(e){} // refused: only the last run is held
+    const dbg=document.getElementById('cbTrickDebug');
+    window._trickLog=m.createTrickLog({document,tricks,store:idb?m.createRunStore(idb):null,row:dbg&&dbg.closest('.row'),
       save:(text,name)=>downloadBlob(new Blob([text],{type:'application/json'}),name),
       info:()=>({phys:PHYS_VER,core:core.kind,quad:droneType})});
   }).catch((e)=>{trickLogAsked=false;console.warn('trick log: failed to load',e);});
 }
 loadTrickLog();
+// ?tricklab=1: labelled reps of one trick saved to a file (sim-trick-lab.js),
+// Acro on the bf core. Without the flag the file is never fetched.
+if(new URLSearchParams(location.search).get('tricklab')==='1'){
+  import('./sim-trick-lab.js?v=39a90b5d76a0').then((m)=>{
+    window._trickLab=m.createTrickLab({document,window,tricks,
+      save:(parts,name)=>downloadBlob(new Blob(parts,{type:'application/json'}),name),
+      ready:()=>core.kind!=='bf'?'BETAFLIGHT CORE ONLY':threeD||fsMode()!=='acro'||camMode()==='horizon'?'ACRO ONLY':replayOn||builderOn||!trickSampling()?'FREESTYLE ONLY':'',
+      load:(file)=>fetch('./'+file).then((r)=>r.ok?r.json():null),
+      info:()=>({key:fsKey('acro'),phys:PHYS_VER,core:core.kind,quad:droneType})});
+  }).catch((e)=>console.warn('trick lab: failed to load',e));
+}
 const tricksCbBoot=document.getElementById('cbTricksHud');
 if(tricksCbBoot)tricksCbBoot.checked=tricks.hudOn();
 const trickDbgBoot=document.getElementById('cbTrickDebug');

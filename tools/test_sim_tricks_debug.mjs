@@ -87,6 +87,7 @@ test('candidate order, specificity bonus, pick floor and dive fallback match cla
   assert.ok(body.includes("(SPEC[id] || 0) * ((_sc[id] || 0) > 0.15 ? 1 : 0)"));
   assert.ok(body.includes('if (best < 0.42 || !bestId) {'));
   assert.ok(body.includes('if (v.flipSpan >= 5.236) {'), 'the flip fallback');
+  assert.ok(body.includes('if (f.slowFlip) {'), 'the slow flip fallback');
   const fb = DIVE_FALLBACK;
   assert.ok(body.includes(`v.drop >= ${fb.drop} && f.spdPeak > ${fb.spdPeak} && f.vzMin < ${fb.vzMin} && absP < ${fb.absP} && absR < ${fb.absR} && v.pathY < ${fb.pathY.toFixed(1)}`));
   assert.ok(body.includes('if (!f || f.n < 4 || f.dur < 0.12) return o;'));
@@ -208,6 +209,8 @@ function randFeat(r) {
   f.orbit2R = r() < 0.5 ? u(0.1, 3) : u(0.3, 2.5); f.orbit2Sweep = near(6.2832); f.orbit2Turn = u(0.6, 1); f.orbit2Spd = u(0.5, 3);
   f.orbit2Tail = r() < 0.5 ? u(0, 0.5) : u(0, 1);
   f.upEnd = r() < 0.6 ? u(0.5, 1) : u(-1, 1);
+  f.slowFlip = r() < 0.7 ? 0 : (r() < 0.5 ? -1 : 1) * u(5.236, 7);
+  f.backEnd = r() < 0.2 ? null : u(-8, 8);
   if (r() < 0.12) {
     // A yaw spin, upright or inverted: little pitch and roll, a full turn of
     // yaw in place (Yaw Spin, Trippy and Ham live here).
@@ -309,6 +312,7 @@ function qAxis(x, y, z, ang) {
 function run(phases, opts) {
   const o = opts || {};
   const d = makeDetector();
+  if (o.angle) d.acro = 0;
   const recs = [];
   const evs = [];
   let t = 0;
@@ -378,8 +382,11 @@ test('observer: a segment dropped between steps (a reset) is an abort, not a man
   assert.match(ab[0].reason, /reset/);
 });
 
-test('observer: a dive the detector arms and fires is a dive record with its gates', () => {
-  const { recs, evs } = run([{ t: 0.3 }, { t: 1.2, v: [5, 0, -8] }, { t: 0.6, v: [3, 0, 0] }], { pos: { x: 0, y: 0, z: 14 } });
+test('observer: a dive the detector arms and fires on Angle is a dive record with its gates; on Acro there is none', () => {
+  const way = [{ t: 0.3 }, { t: 1.2, v: [5, 0, -8] }, { t: 0.6, v: [3, 0, 0] }];
+  const acro = run(way, { pos: { x: 0, y: 0, z: 14 } });
+  assert.deepEqual([acro.evs, acro.recs.filter((r) => r.type === 'dive')], [[], []]);
+  const { recs, evs } = run(way, { pos: { x: 0, y: 0, z: 14 }, angle: 1 });
   assert.deepEqual(evs, ['dive']);
   const dv = recs.filter((r) => r.type === 'dive');
   assert.equal(dv.length, 1);
@@ -388,7 +395,7 @@ test('observer: a dive the detector arms and fires is a dive record with its gat
 });
 
 test('observer: a slow descent the detector never arms is a dive miss naming the gate', () => {
-  const { recs, evs } = run([{ t: 0.3 }, { t: 1.0, v: [0, 0, -5] }, { t: 0.4 }], { pos: { x: 0, y: 0, z: 12 } });
+  const { recs, evs } = run([{ t: 0.3 }, { t: 1.0, v: [0, 0, -5] }, { t: 0.4 }], { pos: { x: 0, y: 0, z: 12 }, angle: 1 });
   assert.deepEqual(evs, []);
   const dv = recs.filter((r) => r.type === 'dive');
   assert.equal(dv.length, 1);
@@ -455,7 +462,7 @@ function fakeDoc() {
   return doc;
 }
 
-test('createTrickDebug: overlay lists the eight candidates, the Cradle and loop gate lines, then the gap passes (not a trick), and the console gets one JSON line per attempt', () => {
+test('createTrickDebug: overlay lists the seven candidates of Acro (the Dive is on Angle only), the Cradle and loop gate lines, then the gap passes (not a trick), and the console gets one JSON line per attempt', () => {
   const doc = fakeDoc();
   const lines = [];
   const con = { info: (s) => lines.push(s), warn: () => {} };
@@ -495,6 +502,7 @@ test('createTrickDebug: overlay lists the eight candidates, the Cradle and loop 
   assert.equal(dbg.logText().split('\n').length, json.length, 'one line per attempt');
   assert.deepEqual(dbg.logText().split('\n').map((l) => JSON.parse(l).seq), json.map((r) => r.seq));
   for (const id of FOCUS) {
+    if (id === 'dive') { assert.ok(!el.innerHTML.includes('Dive'), 'no Dive on Acro'); continue; }
     const name = { flip: 'Flip', roll: 'Roll', splits: 'Split-S', matty: 'Matty Flip', trippy: 'Trippy Spin', juicyflick: 'Juicy Flick', ham: 'Inverted yaw spin', dive: 'Dive' }[id];
     assert.ok(el.innerHTML.includes(name), 'overlay lists ' + name);
   }
@@ -595,11 +603,11 @@ test('observer: the camera terms (rec.cam) over the orbit, logged only', () => {
   const def = camOrbit({ pitch: 50, toCentre: true, info: {} }).cam;
   assert.equal(def.deg, 30); assert.equal(def.degFrom, 'default');
   // Logged only: the same label as the detector's own (the nose on the
-  // centre, upright: an Orbit; the tail to it, or the body inverted: a
-  // Trippy), and the feature copy carries the window.
+  // centre, upright: an Orbit; the tail to it, or the body inverted: an
+  // Open Trippy), and the feature copy carries the window.
   assert.equal(fwd.result, 'orbit');
-  assert.equal(backRec.result, 'trippy');
-  assert.equal(invRec.result, 'trippy');
+  assert.equal(backRec.result, 'opentrippy');
+  assert.equal(invRec.result, 'opentrippy');
   const f = makeFeat();
   assert.equal(f.orbitTa, 0); assert.equal(f.orbitTb, 0);
   // The page gives the overlay its cam tilt.
@@ -1246,4 +1254,52 @@ test('the Cradle\'s log: a crash between the passes leaves its miss; a flip past
   const cr = flip.recs.filter((x) => x.type === 'cradle');
   assert.equal(cr.length, 1, JSON.stringify(cr.map((x) => x.reason)));
   assert.ok(cr[0].others.length >= 2 && cr[0].gate.why === 'over the top', cr[0].reason);
+});
+
+test('createTrickDebug on Acro: a Matty is the loop gate\'s line and record, and the Matty row says so', () => {
+  const doc = fakeDoc(), lines = [];
+  let t = 0;
+  const tricks = createTricks({ document: null, storage: null, now: () => t });
+  tricks.setActive(true, 'depot');
+  const dbg = createTrickDebug({ document: doc, tricks, now: () => t, info: () => ({ core: 'bf', map: 'depot' }), console: { info: (s) => lines.push(s), warn: (e) => { throw new Error(String(e)); } } });
+  const ws = 3.5, dt = 0.004, bar = [{ min: { x: -3 * ws, y: 3.9 * ws, z: -2.2 * ws }, max: { x: 3 * ws, y: 4.2 * ws, z: -1.8 * ws } }];
+  const evs = [];
+  let waited = '', v = [2.75, 0];
+  // [seconds, x, z, pitch]: a front flip over the bar, down, back under it.
+  const P = [[0, -1, 5, 0], [0.8, 1.2, 5, 0], [0.36, 2.1, 5, 180], [0.36, 3, 5, 360], [0.4, 3, 3, 360], [0.8, 0, 3, 360], [1, -2, 3, 360]];
+  for (let k = 1; k < P.length; k++) {
+    const [, x0, z0, p0] = P[k - 1], [s, x1, z1, p1] = P[k], n = Math.round(s / dt);
+    for (let i = 1; i <= n; i++) {
+      const u = i / n, a = (p0 + (p1 - p0) * u) * Math.PI / 360, x = x0 + (x1 - x0) * u, z = z0 + (z1 - z0) * u;
+      // A corner is turned over a few samples: a jump of 3 m/s in one is a hit.
+      const dv = [(x1 - x0) / s - v[0], (z1 - z0) / s - v[1]], g = Math.min(1, 2 / (Math.hypot(...dv) || 1));
+      v = [v[0] + dv[0] * g, v[1] + dv[1] * g];
+      const smp = {
+        qx: 0, qy: Math.sin(a), qz: 0, qw: Math.cos(a), ox: 0, oy: (p1 - p0) * Math.PI / 180 / s, oz: 0, wx: 0, wy: z * ws, wz: -x * ws, alt: z,
+        vx: v[0], vy: 0, vz: v[1], speed: Math.hypot(...v), clearance: 1, contactFlags: 0, armed: true, throttle: 0.4, ws, colliders: bar, gaps: null,
+      };
+      t += dt;
+      dbg.before(smp, dt);
+      const ev = tricks.tick(smp, dt);
+      dbg.after(smp, dt, ev);
+      if (ev) evs.push(ev);
+      if (!waited && tricks.detector().lg.mt.wait) { dbg.paint(); waited = doc.getElementById('trickXrBody').innerHTML; }
+    }
+    if (evs.length === 1 && k === 5) {
+      dbg.paint();
+      assert.match(doc.getElementById('trickXrBody').innerHTML, /fired<\/span> matty: a front flip of 3\d\d° over the object, back under it backwards at \d\.\d m\/s/);
+    }
+  }
+  assert.deepEqual(evs, ['matty']);
+  assert.match(waited, /a Matty if it passes back under it/);
+  assert.equal(/undefined|NaN/.test(waited + doc.getElementById('trickXrBody').innerHTML), false);
+  const recs = lines.map((l) => JSON.parse(l)), loop = recs.filter((r) => r.type === 'loop' && r.result === 'matty');
+  assert.equal(loop.length, 1);
+  assert.equal(loop[0].need.maxS, 3);
+  assert.ok(loop[0].gate.turnDeg > 350 && loop[0].gate.backMs > 3 && loop[0].inputs.rows.length > 100);
+  const man = recs.filter((r) => r.type === 'maneuver');
+  assert.ok(man.length >= 1);
+  assert.match(man[0].candidates.find((c) => c.id === 'matty').reason, /^the loop gate calls it/);
+  assert.match(man[0].reason, /may still pass back under the object, a Matty/);
+  assert.match(doc.getElementById('trickXrBody').innerHTML, /✗ Matty Flip +0\.00 <\/span> <span class="d">the loop gate calls it/);
 });

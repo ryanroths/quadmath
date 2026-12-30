@@ -711,10 +711,12 @@ test('a mode switch mid-run (voidRun mode): an Angle run is voided, its waiting 
   assert.equal(tr.angleRun(), false);
 });
 
-// A run begun in Acro scores as on origin/main (acrolens/pure.mjs: 34038 on
-// main and on this branch), also after an Angle run voided by a mode switch.
-test('an Acro run scores as on origin/main, also after an Angle run voided by a switch to Acro', () => {
-  const ids = ['flip', 'roll', 'yawspin', 'yawspin', 'maverick', 'splits', 'immelmann', 'dive', 'cradle', 'orbit', 'prox', 'powerloop', 'sideloop', 'matty', 'juicyflick', 'snapback', 'halfmatty', 'halfmavvy', 'ham', 'trippy', 'barani', 'flip', 'flip'];
+// A run begun in Acro scores the same after an Angle run voided by a mode
+// switch: 34360. It was 34038 (acrolens/pure.mjs) until Acro's Immelmann went
+// from 100 to 275 indoors (2026-12-23), and 34902 until the Building Dive left
+// Acro and this list (2026-12-24).
+test('an Acro run scores the same also after an Angle run voided by a switch to Acro', () => {
+  const ids = ['flip', 'roll', 'yawspin', 'yawspin', 'maverick', 'splits', 'immelmann', 'cradle', 'orbit', 'prox', 'powerloop', 'sideloop', 'matty', 'juicyflick', 'snapback', 'halfmatty', 'halfmavvy', 'ham', 'trippy', 'barani', 'flip', 'flip'];
   for (const pre of [false, true]) {
     let clock = 1;
     const tr = T.createTricks({ document: null, storage: memStore(), muted: () => true, now: () => clock, runs: true, angle: ANGLE });
@@ -728,8 +730,8 @@ test('an Acro run scores as on origin/main, also after an Angle run voided by a 
     assert.equal(tr.beginRun(acro, { core: 'bf' }), true);
     for (const [i, id] of ids.entries()) { clock += 0.7; tr._award(id, { dt: 0.7 + (i % 3) * 0.6, pole: i % 4 === 0, obj: 1, face: 'z+0', loops: i % 5 === 0 ? 2 : 0 }); }
     tr.step(null, 60);
-    assert.equal(tr.runResult().score, 34038, pre ? 'after a voided Angle run' : 'pure');
-    assert.equal(tr.runBest(acro), 34038);
+    assert.equal(tr.runResult().score, 34360, pre ? 'after a voided Angle run' : 'pure');
+    assert.equal(tr.runBest(acro), 34360);
   }
 });
 
@@ -744,8 +746,8 @@ function award(mode, core, id, o) {
   return { tr, got, popped: tr.popText() !== before };
 }
 
-test('R1 / R4: on an Angle run (bf) every old trick but the Yaw Spin, Cradle and Dive pays 0 and is not called; Acro and a js-core Angle run keep the old rules', () => {
-  const want = { flip: 50, roll: 50, yawspin: 50, maverick: 100, splits: 100, immelmann: 100, dive: 100, cradle: 150, orbit: 75, prox: 150, powerloop: 200, sideloop: 200, matty: 200, juicyflick: 200, snapback: 200, rubik: 325, halfmatty: 350, halfmavvy: 400, cubik: 350, ham: 300, trippy: 500, barani: 750 };
+test('R1 / R4: on an Angle run (bf) every old trick but the Yaw Spin, Cradle and Dive pays 0 and is not called; Acro (which has no Dive) and a js-core Angle run keep the old rules', () => {
+  const want = { flip: 50, roll: 50, segflip: 75, segroll: 75, rewind: 350, halfmatty540: 450, antimatty: 250, jumprope: 100, doubledutch: 300, forani: 475, mattytwister: 350, powermatty: 300, ejectroll: 200, mavvyroll: 400, whiplash: 300, flipinvert: 75, rollinvert: 75, uhuh: 325, knifeedge: 150, opentrippy: 250, yawspin: 50, maverick: 100, splits: 100, immelmann: 100, dive: 100, cradle: 150, orbit: 75, prox: 150, powerloop: 200, sideloop: 200, matty: 200, juicyflick: 200, snapback: 200, rubik: 325, halfmatty: 350, halfmavvy: 400, cubik: 350, ham: 300, trippy: 500, barani: 750 };
   assert.deepEqual(T.TRICK_LIST.map((d) => d.id).sort(), Object.keys(want).sort(), 'every trick checked');
   for (const id of Object.keys(want)) {
     const a = award('angle', 'bf', id);
@@ -758,7 +760,7 @@ test('R1 / R4: on an Angle run (bf) every old trick but the Yaw Spin, Cradle and
     }
     for (const [mode, core] of [['acro', 'bf'], ['angle', 'js']]) {
       const b = award(mode, core, id);
-      assert.equal(Math.round(b.got), want[id], id + ' on ' + mode + ' ' + core);
+      assert.equal(Math.round(b.got), mode === 'acro' && id === 'immelmann' ? 250 : mode === 'acro' && id === 'dive' ? 0 : want[id], id + ' on ' + mode + ' ' + core);
       assert.equal(b.tr.popText(), T.trickName(id, 1, 1), id + ': the old pop');
     }
   }
@@ -915,7 +917,11 @@ test('waiting pops are dropped when a run begins or is voided; the pop showing f
   E.clock += 2; E.tr.step(null, 2);
   E.clock += 0.01; E.tr._award('roll', { dt: 0.01 });
   E.clock += 0.01; E.tr._award('flip', { dt: 0.01 });
-  assert.deepEqual(E.tr.popQueue(), [T.trickName('flip', 1, 1)], 'then the one slot, as on main');
+  assert.deepEqual(E.tr.popQueue(), [T.trickName('roll', 1, 1), T.trickName('flip', 1, 1)], 'called one step after another: each shows');
+  E.clock += 2; E.tr.step(null, 2);
+  E.clock += 0.2; E.tr._award('roll', { dt: 0.2 });
+  E.clock += 0.2; E.tr.step(null, 0.2); E.tr._award('flip', { dt: 0.2 });
+  assert.deepEqual(E.tr.popQueue(), [T.trickName('flip', 1, 1)], 'else the one slot, as on main');
 });
 
 // A stand-in document for the HUD (ensureHud): elements by id, the style's text.
@@ -1052,7 +1058,7 @@ test('it is registered as sim-tricks.js is: imported by it, stamped, published',
 test('the Angle board key carries SCORE_VER; Acro keys carry ACRO_SCORE_VER', () => {
   assert.equal(T.SCORE_VER, 1);
   assert.equal(T.runBoardKey('bando', '0a0b0c0d', 75, 'angle', 9), 'f.bando.0a0b0c0d.75.angle.p9.s1');
-  assert.equal(T.runBoardKey('bando', '0a0b0c0d', 75, 'acro', 9), 'f.bando.0a0b0c0d.75.acro.p9.a1');
+  assert.equal(T.runBoardKey('bando', '0a0b0c0d', 75, 'acro', 9), 'f.bando.0a0b0c0d.75.acro.p9.a2');
   const s = T.emptyStore();
   assert.equal(T.recordRun(s, T.runBoardKey('playground', 'deadbeef', 65, 'angle', 9), 130), true, 'a key the store keeps');
   assert.deepEqual({ playground: [...T.medalLines('playground', 'angle')], rig: [...T.medalLines('rig', 'angle')], depot: [...T.medalLines('depot', 'angle')], house: [...T.medalLines('house', 'angle')], bando: [...T.medalLines('bando', 'angle')] },

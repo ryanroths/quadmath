@@ -316,7 +316,7 @@ function engine(mode, opt = {}) {
 test('through createTricks on an Acro run: SLIDE DISARM +250 into the run score, popped; the Acro board carries ACRO_SCORE_VER', () => {
   const E = engine('acro');
   assert.equal(E.ok, true);
-  assert.match(E.tr.runKey(), /\.acro\.p9\.a1$/);
+  assert.match(E.tr.runKey(), /\.acro\.p9\.a2$/);
   E.disarm();
   E.watch(1.0);
   assert.equal(E.tr.runScore(), 250);
@@ -358,9 +358,9 @@ test('Acro free flight is called only when Acro is flown (setAcroFlight): coache
 });
 
 test('the board keys: Acro carries .a<ACRO_SCORE_VER> (Acro bests start empty), Angle .s<SCORE_VER> as before; medal keys have no version', () => {
-  assert.equal(T.ACRO_SCORE_VER, 1);
-  assert.equal(T.runBoardKey('bando', '0a0b0c0d', 75, 'acro', 9), 'f.bando.0a0b0c0d.75.acro.p9.a1');
-  assert.equal(T.runBoardKey('bando', '0a0b0c0d', 75, 'horizon', 9), 'f.bando.0a0b0c0d.75.acro.p9.a1', 'Horizon flies the Acro board');
+  assert.equal(T.ACRO_SCORE_VER, 2);
+  assert.equal(T.runBoardKey('bando', '0a0b0c0d', 75, 'acro', 9), 'f.bando.0a0b0c0d.75.acro.p9.a2');
+  assert.equal(T.runBoardKey('bando', '0a0b0c0d', 75, 'horizon', 9), 'f.bando.0a0b0c0d.75.acro.p9.a2', 'Horizon flies the Acro board');
   assert.equal(T.runBoardKey('bando', '0a0b0c0d', 75, 'angle', 9), 'f.bando.0a0b0c0d.75.angle.p9.s1');
   assert.equal(T.medalKey('bando', 'acro'), 'm.bando.acro');
   // An old Acro best (no .a) is kept in the store, never read for the new board.

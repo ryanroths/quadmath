@@ -9,7 +9,7 @@ file is not their text, and we do not vendor their JSON.
 The detector does **not** run independent overlapping triggers. It segments a
 rotation into one maneuver, then classifies it as **exactly one** label (most
 specific wins). Atomic Flip / Roll / Yaw Spin only score when the maneuver is
-not a bigger named trick. Spatial tricks (Dive, Proximity) only score when
+not a bigger named trick. Spatial tricks (Proximity, and Angle's Dive) only score when
 no rotation segment is open. The Cradle is the exception: a **path event**,
 two passes round a post, called at the second pass whatever the rotation is
 doing (an open segment closes there as the Cradle; see "The Cradle" below).
@@ -36,30 +36,50 @@ classifies from motion, so City freestyle without a pole still scores.
 
 Points are TPW **Outdoors**. Indoor maps use the TPW **Indoors** column when
 the site lists one; otherwise Outdoors. Roll uses **50** (spreadsheet; the
-site lists both 150 and 50).
+site lists both 150 and 50). The Bando, open to the sky, pays the Outdoors
+column on Acro (the owner's ruling of 2026-12-17) and the Indoors one on
+Angle, as before.
 
 | Id | Name | Tier | Out | In | Detection essence |
 |---|---|---|---|---|---|
-| `flip` | Flip | Beginner | 50 | 75 | Phase matcher: **≥300° of pitch within any 1.2 s**, little net roll/yaw. Any speed, any travel. Front or back by the way the pitch turned (the pop says Front Flip / Back Flip). |
-| `roll` | Roll | Beginner | 50 | 75 | **≥300° of roll within any 1.5 s at a mean rate of ≥250°/s**, little net pitch/yaw. Slower turns are not tricks. |
+| `flip` | Flip | Beginner | 50 | 75 | Phase matcher: **≥300° of pitch within any 1.2 s**, little net roll/yaw. Any speed, any travel. On Acro a slow or stalled one too (below). Front or back by the way the pitch turned (the pop says Front Flip / Back Flip). |
+| `roll` | Roll | Beginner | 50 | 75 | **≥300° of roll within any 1.5 s at a mean rate of ≥250°/s**, little net pitch/yaw. Slower turns are not tricks. On Acro the rate is that of its **fastest 300°**, so a soft finish does not lose it ("Joined tricks" below). |
 | `yawspin` | Yaw Spin | Beginner | 50 | 75 | Continuous ~360° yaw, mostly upright. |
 | `maverick` | Maverick Loop | Beginner | 100 | 100 | **The loop gate** (below), as the owner flies it: **under an object**, the climb **over the same object**, **never upside down** (up-Z above −0.5 throughout; the owner's dip to −0.06 counts), a pull back of **≥50°**, then above the object's top a **fast forward pitch**: **≥60° inside 0.4 s** (a slow level-out is not one), then **≥0.3 s gliding down backwards** (descending, moving back against the nose's heading across the floor), and **back under the same object**, all inside **4 s**. A touch between the passes voids it. The object in the camera's view on the glide is logged, not judged. Called 0.3 s after the pass back under; back out through the authored gap it came in by: **1.25×** points. A wall beside the path, or open air, is no Maverick. |
 | `splits` | Split-S | Beginner | 100 | 100 | Phase matcher: a **roll of 103–258°**, then a **back pitch of 69–258°** (pull), the path dropping ≥0.35 m, flying with the nose. The old terms' tolerances, so it fires where it did. |
-| `immelmann` | Immelmann | Beginner | 100 | 100 | Phase matcher, the Split-S's mirror: **back pitch 180 ± 45° climbing ≥1 m**, then a **roll of 180 ± 45°**, ending **upright**, the **heading reversed** (180 ± 45°), **out higher** than in. |
+| `immelmann` | Immelmann | Beginner | 100 (Acro 250) | 100 (Acro 275) | Phase matcher, the Split-S's mirror: **back pitch 180 ± 45° climbing ≥1 m**, then a **roll of 180 ± 45°**, ending **upright**, the **heading reversed** (180 ± 45°), **out higher** than in. On Acro a climb of **0.5 m** is enough: a weak Immelmann is one, not a Snapback. On Acro a roll of **105-135°** that still ends upright makes a weak one too (`IMMEL_WEAK_ROLL`), which pays as a sloppy trick does, ×0.65 (163 / 179). |
 | `cradle` | Cradle | Beginner | 150 | 150 | As the owner flies it (2026-11-20): **past a post flying forward** with it on one side (**≤2 m** out), the **nose up ≥25°**, **never over the top** and **not turning round** (**≤55°** about the vertical), then **back past it travelling backwards, against the nose** (**≥115°** off it, **≥1.5 m/s**, not upside down) **on the other side** (**≤3 m** out), within **2.5 s**, both passes beside the post (within its height). Called at the second pass, no wait. A post: a pole, column, tree or post (**≤0.5 m** across, near square, **≥1 m** tall, standing), or a chair or table leg (**≥0.31 m**, on the floor, slender); never a wall, floor or ceiling. A touch (of the post or anything), a crash, a disarm or a respawn between the passes voids it. Both passes round a post make a Cradle however high the nose comes (short of over the top); the Maverick is the open-air move. See "The Cradle" below. |
-| `dive` | Building Dive | Beginner | 100 | 100 | Climb or start high, cut, nose down, fast altitude dump, level near the ground. |
+| `dive` | Building Dive | Beginner | 100 | 100 | **Angle only** (its DIVE). Off Acro since 2026-12-24, and off the picker and the menu's list. Climb or start high, cut, nose down, fast altitude dump, level near the ground. |
 | `prox` | Proximity | Beginner | 150 | 150 | Wall near-miss at speed. Sim-only spatial; TPW Wall Ride/Tap need a knife-edge roll or tap we do not require. |
 | `powerloop` | Powerloop | Novice | 200 | 200 | **The loop gate** (below): **under an object**, over **the same object**, **upside down** at the top (up-Z ≤ −0.5), and **back under it**, inside **4 s**, with **≥270° of back pitch**, the roll **≤97°** net and **under 90°** of yaw made upside down. The object must be **inside the loop**: a box 2 m to the side, a crate passed over but never under, or open air, is no Powerloop (a loop that fast is a Flip). A loop on round the same object adds a loop: the call waits 1.6 s for the next climb over it, then scores them all at once (**≥2 loops: Double Powerloop**, each loop the Powerloop's points). A touch voids the loop flying. |
-| `sideloop` | Side Loop | Novice | 200 | 225 | 90° **yaw** under the object, then a **roll-driven** vertical loop (roll + some yaw) over inverted, cut, reapply, level under. Carves a loop **sideways**, not a pitch Powerloop. Indoor 225 = TPW Under/Over. |
-| `matty` | Matty Flip | Novice | 200 | 200 | Phase matcher, as the owner flies it: **250–400° of forward pitch over an object** (the object below at or before the top), **climbed into**: the top ≥1 m above the altitude **1.0 s before the maneuver began**, and no lower at the start than then (a climb made inside the flip after a descent does not count). Flown **against the nose** half the time or more (or of the inverted part), ending **upright**. |
+| `sideloop` | Side Loop | Novice | 200 | 225 | 90° **yaw** under the object, then a **roll-driven** vertical loop (roll + some yaw) over inverted, cut, reapply, level under. Carves a loop **sideways**, not a pitch Powerloop. On Acro it is called by the loop gate, round an object (below), also straight after another trick's pass back under (so is a Mavvy Roll). Indoor 225 = TPW Under/Over. |
+| `matty` | Matty Flip | Novice | 200 | 200 | Phase matcher, as the owner flies it: **250–400° of forward pitch over an object** (the object below at or before the top), **climbed into**: the top ≥1 m above the altitude **1.0 s before the maneuver began**, and no lower at the start than then (a climb made inside the flip after a descent does not count). Flown **against the nose** half the time or more (or of the inverted part), ending **upright**. **On Acro** another rule stands in its place: a **front flip over an object, then back under that same object flying backwards**, however slowly, inside **3 s** (below). |
 | `juicyflick` | Juicy Flick | Novice | 200 | 225 | Open-air: pitch **forward** with throttle to inverted, then a prompt **180° roll**. Travel stays forward. |
 | `snapback` | Snapback | Novice | 200 | 225 | Pitch **back** to inverted (half-loop style), then a prompt **180° roll**. Not a completed Powerloop. |
-| `halfmatty` | Half Matty | Intermediate | 350 | 350 | Phase matcher: a Matty's **first 180 ± 45°** of forward pitch, climbing **≥1 m over the object**, ending **inverted** (nose down behind it). |
+| `halfmatty540` | 540 Half Matty | Intermediate | 450 | 475 | **Acro only.** A roll and a half (470-570°) to upside down, then half a flip forwards and out backwards (`HALF_MATTY_540`). No object needed. |
+| `mavvyroll` | Mavvy Roll | Intermediate | 400 | 425 | **Acro only.** A Maverick Loop with a full roll at its top: nose first under an object, back over it, 330° or more of roll and no more than 60° of yaw, 0.5 m or more clear of it on the way back, nose first under it again within 3.6 s (`MAVVY`). |
+| `whiplash` | Whiplash | Intermediate | 300 | 325 | **Acro only.** Flown at an object nose first, whipped round it with a roll (330° at most: a full one is a Roll) and a turn the same way, and out backwards with the nose back on it, all inside 1.6 s (`WHIP`). |
+| `segflip` | Segmented Flip | Beginner | 75 | 100 | **Acro only.** One whole flip, either way, held still upside down part way round (`SEG`): 0.36 s or more under 90°/s, 0.1 s of it under 30°/s, 45° or more of the flip before it and after it, upright at both ends. |
+| `segroll` | Segmented Roll | Beginner | 75 | 100 | **Acro only.** The same as a Segmented Flip, rolling. One flown round an object is a Side Loop. |
+| `flipinvert` | Flip Invert | Beginner | 75 | 100 | **Acro only.** Half a flip, either way, held upside down 0.4 s or more, and flipped **back the way it came** (`INVERT`): it ends within 50° of where it began. No object needed. |
+| `rollinvert` | Roll Invert | Beginner | 75 | 100 | **Acro only.** The same as a Flip Invert, rolling. Rolled on round it is a Roll or a Segmented Roll. |
+| `uhuh` | Inverted Uh-uh | Intermediate | 325 | 475 | **Acro only.** Half a flip to upside down, the yaw swung **one way, the other and back again**, 40° or more each **while upside down**, and out right side up, on round or back (`UHUH`). Nothing touched for 0.3 s after. A turn of 300° or more in it is a Ham Spin. Far more indoors than out: the owner's ruling, it is very hard there. |
+| `knifeedge` | Knife Edge | Beginner | 150 | 150 | **Acro only.** Rolled 60° or more onto its side (nose down with a bank is not enough) **through a gap 0.75 m wide or less** between two things, and rolled back, within 1.2 s (`KNIFE`). The gap is the free width level, square to the path, at the quad's height. |
+| `opentrippy` | Open Trippy | Intermediate | 250 | 250 | **Acro only.** A Trippy Spin with **no object** in it (`OPEN_TURN`: its path may wander more). It used to be called a Trippy Spin and pay nothing. **One spin pays once**, however long it is held: it ends when the turn has been under 90°/s that way (stopped or reversed) for 0.5 s (`SPIN_END`). The Trippy Spin's rule too. Points provisional. |
+| `ejectroll` | Eject Roll | Intermediate | 200 | 225 | **Acro only.** Climb **3 m or more in front of an object**, nose over at the top, **a whole roll with the nose 55° or more down** and the pitch held (`DIVE_ROLL`), then **pull back up out of it** 40° or more to right side up (`EJECT`). Called 0.2 s later, if nothing was hit. A roll flown level is a Roll; half a roll and a pull is a Split-S. |
+| `rewind` | Stall Matty Rewind | Intermediate | 350 | 375 | **Acro only.** Fly past an object, a front flip held still upside down beyond it, then back past the same object backwards (`REWIND`). |
+| `antimatty` | Anti Matty | Intermediate | 250 | 275 | **Acro only.** A Back Flip **over an object**, leaned 15–65° back past level as it comes round (`ANTI`), then back **under the same object backwards** within 3.5 s (`mattyExit`). Called 0.2 s after the pass, if it did not crash. A touch on the way: a Back Flip. One back flip pays once: a Powerloop comes round and leaves **nose first**, and one that goes back under backwards is this and no Powerloop. |
+| `mattytwister` | Matty Twister | Intermediate | 350 | 375 | **Acro only.** A Matty Flip with **a whole roll inside its flip**: over the object, 45° or more forward to nose down, a whole roll there with the pitch held and the nose 30° or more down (`DIVE_ROLL`; 25° where nothing is found at 30°), on forward round, and back **under the same object straight backwards** (within 30° of the tail) inside 3 s (`TWIST`). A roll flown level first is a Roll, then a Matty Flip. Called 0.2 s after the pass, if it did not crash. |
+| `powermatty` | Power Matty | Intermediate | 300 | 325 | **Acro only.** A Matty Flip with **one more whole front flip** in it: 550–810° forward in one go, begun over the object, then back **under the same object backwards** within 3 s (`POWER`, `mattyExit`). A rest of 0.1 s right side up between the two flips makes it a Front Flip and a Matty Flip. A touch on the way: a Front Flip. Called 0.2 s after the pass, if it did not crash. |
+| `forani` | Forani | Intermediate | 475 | 500 | **Acro only.** A front flip with **half a yaw spin (150–290°) while upside down**, on forward round, and out **backwards under an object** within 1.5 s of being upside down (`FORANI`); later than that, a slow drift back, it is a Front Flip. It need not fly over the object first: any freestanding one, as for the Half Matty. Called 0.2 s after the pass, if it did not crash. |
+| `jumprope` | Jump Rope | Novice | 100 | 125 | **Acro only.** Yaw side on to an object (70° or more), then **up one side of it and down the other, sideways**: leaned 20° or more towards it on the way over, and as far the other way coming down (`ROPE`). **Never upside down**: with a whole roll at its top it is a Double Dutch, and a lean back that rolls on round is a Roll. |
+| `doubledutch` | Double Dutch | Intermediate | 300 | 325 | **Acro only.** A Jump Rope with **a whole roll at its top**: side on to an object (70° or more of yaw), up from under its top **leaned 20° or more towards it**, then **420–550° of roll the other way** in one go as it goes over, and down beyond it, leaned 15° or more the other way (`DUTCH`). A rest before the roll comes round, or a lean that rolls on round, makes it a Roll. Called once it has stopped falling, **with nothing touched**. Into the floor, or back over the object, it is a Roll. A Side Loop rolls the way it goes over; this rolls against it. |
+| `halfmatty` | Half Matty | Intermediate | 350 | 350 | Phase matcher: a Matty's **first 180 ± 45°** of forward pitch, climbing **≥1 m over the object**, ending **inverted** (nose down behind it). **Angle only.** On Acro it is half a roll, half a flip **forwards** and out **backwards** under a freestanding object: **1.5 m or more of clear air over it**, never a roof (`halfMattyStep`). |
 | `halfmavvy` | Half Mavvy | Intermediate | 400 | 400 | Phase matcher, as the owner flies it: **forward pitch, a roll of 180 ± 45° between its halves, forward pitch on to upright**: **330–450° of forward pitch net**, a **climb ≥3 m**, the segment **≥2 s**, ending **upright**, **through an object**: under one (an object above, within 2.3 m) for **≥25 %** of the maneuver, and flown **against the nose ≥30 %** of the time after the roll. The pull-up before it may turn 120° back; the pitch may run on through the roll. Without the object it is a Barani. Scores above Maverick, Matty and Barani. |
 | `cubik` | Cubik's Rube | Intermediate | 350 | 450 | 180° roll → 360° flip → 180° roll, same roll direction. Open air. |
 | `rubik` | Rubik's Cube | Intermediate | 325 | 450 | 180° flip → 360° roll → 180° flip, same pitch direction. Open air. |
 | `ham` | Ham Spin | Intermediate | 300 | 300 | **Inverted yaw spin**: **≥300° of yaw counted only while inverted** (up-Z below −0.5, tilted more than 120° from level). The yaw is the turn about the vertical. A **half flip in and a half flip out are allowed** and the whole maneuver is one Ham, not a Flip: the flips turn little about the vertical. A flip or roll that only passes through inverted, and upright yaw, are not Ham; a full Roll stays a Roll, and an inverted orbit is a Trippy. Also called ham. |
-| `trippy` | Trippy Spin | Intermediate | 500 | 500 | **≥360° of yaw at ≥150°/s while the path orbits a centre ≥360°**, radius **0.3 m or more** (the path's curvature), its direction turning a **full 360°** one way over the whole spin, at ≥1 m/s, **the tail to the centre or the body inverted** for **≥70 %** of the orbit: tilted back round it (nose up, away from the centre, within 0.7 of the plane through it) or upside down. Tilt-independent: the body's attitude, not the camera's. Yaw is the turn about the vertical, so a tilted spin counts in full. The body may roll as it spins (the owner's rolls 600–1490°). An upright orbit with the nose on the centre is an Orbit, never a Trippy. A nearby pole/post at the centre (within 0.5 m) is a bonus: 1.25× points. |
+| `trippy` | Trippy Spin | Intermediate | 500 | 500 | **≥360° of yaw at ≥150°/s while the path orbits a centre ≥360°**, radius **0.3 m or more** (the path's curvature), its direction turning a **full 360°** one way over the whole spin, at ≥1 m/s, **the tail to the centre or the body inverted** for **≥70 %** of the orbit: tilted back round it (nose up, away from the centre, within 0.7 of the plane through it) or upside down. Tilt-independent: the body's attitude, not the camera's. Yaw is the turn about the vertical, so a tilted spin counts in full. The body may roll as it spins (the owner's rolls 600–1490°). An upright orbit with the nose on the centre is an Orbit, never a Trippy. A nearby pole/post at the centre (within 0.5 m) is a bonus: 1.25× points. **On Acro one spin pays once**, however long it is held round the pole; it ends as an Open Trippy's does. A spin first called a Yaw Spin, an Orbit or a Ham Spin that goes on to be a better one is called again by that name, and pays only what that has over the first (`spinUp`). |
 | `orbit` | Orbit | Beginner | 75 | 100 | **An upright orbit**: **≥360° of yaw inside 4.4 s at ≥90°/s** while the path orbits a centre ≥360° (0.3 m or more, at ≥1 m/s, as Trippy's), the tail to the centre or inverted **≤30 %** of it (the nose on the centre, or the nose all round). One orbit scores once, however long it goes on: a piece after the 4.5 s cap that goes on orbiting the same way scores nothing. The same pole bonus as the Trippy's. |
 | `barani` | Barani | **Master** | **750** | **800** | **The loop gate** (below), the Tricktionary's: **under an object**, a **half loop back to upside down over the same object**, the **horizon in view before the yaw** (where the yaw begins, the camera no more than half the vertical FOV above the horizon: 45° at the default 90°), **120–225° of yaw upside down** (each step's yaw times up-Z, counted while up-Z is below −0.5), then the **Matty back under the same object**: ≥90° forward, **upright**, **flying backwards** (velocity·nose ≤ −0.3), inside **4 s** of the first pass. Pulled back ≥135° before the yaw. A touch voids it. The roll measure (a twist about the flight path) no longer counts: a flip with a twist in open air is no Barani. |
 | `slide` (disarm) | Slide Disarm | Acro (ruled 2026-12-18) | 250 | 250 | **The Playground's slides** (the open slide and the tube), either way down: **disarmed on the bed ≥0.4 s and ≥1.0 m**, **re-armed while still on it**, ridden out armed, still flying 0.3 s on. `ACRO_SLIDE_DISARM`, one constant. Below. |
@@ -129,9 +149,26 @@ Mavvy's after its roll, 0.3).
   window of the segment. Speed and travel do not matter. A pitch rotation that
   big is **never nothing**: when no trick reaches the 0.42 score (its roll or
   yaw too big for Flip's own terms), it is a Flip.
+- **Slow and stalled Flips (Acro only, `SLOW_FLIP`, `slowFlip`).** Too slow
+  for the 1.2 s window, a pitch rotation is still a Flip, for a Flip's
+  points, when no other trick took it: **≥300° one way inside 2.5 s**, never
+  back by more than 30°, **upside down (up-Z below 0) for 1.2 s of it at the
+  most**, the roll and the yaw each within 60°, from upright to upright: what
+  is flown before the flip or after it does not count against it, what is
+  flown while still upside down does. It goes upside down once, past 120° over
+  (up-Z under -0.5), and is upright at both ends: a carve in a steep bank, or
+  two half turns with level flight between them, is no Flip. The 1.2 s is the
+  stall's cap: the owner's longest was 1.08 s (2026-12-23), and it is the
+  whole time a Flip has in its own window. Past it (half a flip, a flight
+  upside down, the other half) it pays nothing. A flip that stops dead on the
+  way round ends the maneuver there (0.16 s, upside down 0.42 s); the two
+  pieces are read together (`stalledFlip`, over the merge's chain) by the same
+  limits, so creeping over or stopped, the cap is the same (stopped while still
+  upright it has 0.96 s, the merge's pause). A roll or a yaw spin
+  in the stall is not a stalled Flip.
 - A loop of pitch is a Powerloop only round an object (the loop gate,
-  below). In open air it is nothing, or a Flip when it turns 300° inside
-  1.2 s.
+  below). In open air it is a Flip when it turns 300° inside 1.2 s, and on
+  Acro when it passes for a slow Flip; else nothing.
 - Roll is ≥300° of roll inside a 1.5 s window at ≥250°/s on average between
   the window's two ends. A slow rolling turnaround (the Fractal75's after a
   punch: 300°+ over 3–4.5 s at under 272°/s) is not a Roll.
@@ -145,6 +182,22 @@ These are **not** the same family.
 - Matty: a **forward** flip or loop (nose down) of 250–400° **over an
   object**, climbed into from the second before, against the nose, upright.
   Without the object, or without the climb into it, it is a Flip.
+  This is Angle's rule.
+- **On Acro** (`mattyStep`, the owner's ruling of 2026-12-23) a Matty is a
+  front flip over an object that then goes **back under that object**:
+  - 250–450° of forward pitch, the roll and the yaw 60° each at the most,
+    turning over the object or begun within 0.5 s after it;
+  - then, tilted 70° at the most, under the same object (its underside 6 m above at the most)
+    with the level velocity **against the nose**. No speed is asked: slow and
+    under is a Matty, fast backwards but never under is a Flip. The first
+    pass under decides; flown forwards, it is a Flip;
+  - within **3 s** of last being over the object. The owner's fourteen Mattys
+    took 0.7–1.9 s; 3 s leaves a slow one half as much again;
+  - no climb is asked. A touch, a respawn or a disarm between voids it.
+
+  It is called at the pass under, not when the rotation ends, so tricks flown
+  straight on from one another each count. Over a solid block, with no way
+  back under, it is a Flip.
 
 Pitch **sign** is the primary split. A loop the gate calls a Powerloop closes
 its segment as that: it never also scores as Matty.
@@ -153,7 +206,7 @@ its segment as that: it never also scores as Matty.
 
 - Matty: the whole forward flip over the object, 250–400°, upright at the end.
 - Half Matty: its first 180 ± 45°, over the object, **ending inverted**
-  behind it. One maneuver, one label — continuing through a full Matty is
+  behind it (Angle; Acro's is below). One maneuver, one label — continuing through a full Matty is
   a Matty, not a Half Matty plus something.
 
 ### Split-S vs Half Matty
@@ -162,6 +215,36 @@ its segment as that: it never also scores as Matty.
   **forward** out.
 - Half Matty: no roll: a **forward** half loop over an object, climbing,
   ending inverted.
+- **On Acro** the Half Matty is this shape alone (`halfMattyStep`, the owner's
+  correction of 2026-12-23): 135-225° of roll to upside down, then 135-250°
+  **forward** at any speed, and out **backwards** under an object (6 m above at
+  the most) that stands free: 1.5 m or more of clear air over it (and over what
+  stands on it), not a roof or a floor (200 m² or more), nor anything standing on
+  one (`FREE`).
+  A rack counts as one object, by its top. It need not have been flown over first.
+  The way out is `mattyExit`, in two ways: **over, then under** the same object
+  (the Matty), and **approached, then under** a freestanding one (this). The 540
+  Half Matty asks for no object, and the Stall Matty Rewind has its own test, past
+  an object and back past it. It is called once the push has
+  ended: pushed on past 250° it is a whole flip, a Cubik's Rube's or a Half
+  Mavvy's, and keeps that name. The end of a longer roll does not count
+  as the half roll, and with nothing overhead it is not one. Going upside down
+  over an object and rolling or pitching back out is not one either: it pays
+  what its parts pay (a Juicy Flick, or nothing).
+
+### Segmented Flip vs Flip vs Stall Matty Rewind (Acro)
+
+- The stop makes it: a flip slowed but never held still is a Flip, and a slow
+  Flip's 1.2 s cap upside down does not hold for a Segmented Flip.
+- A front flip held still **past an object** (beside or under it, not over its
+  top, within 0.6 m of it on the way in)
+  waits up to 2.5 s: back past that object backwards, within 1 m and at 1.5 m/s
+  or more, it is a Stall Matty Rewind, called there. If not, it is a Segmented
+  Flip, or a Flip if it was held under 0.36 s. The next trick ends the wait: the
+  flip is called first.
+- A touch right side up does not end the wait (one of the owner's five slid back
+  under along the floor); one upside down does.
+- A Matty flown over the object and back under it stays a Matty.
 
 ### Maverick Loop vs Powerloop
 
@@ -240,6 +323,8 @@ Mirrors: the same two turns in the other order and the other way up.
 
 ### The loop gate: Barani, Powerloop, Maverick
 
+(On Acro it also calls the Matty: "Powerloop vs Matty Flip" above.)
+
 The owner's rulings of 2026-11-24, on the Tricktionary's definitions: each of
 the three is a **loop round one object**, judged on the path, not on a
 segment's rotation (`sim-tricks.js` `LOOP`, `loopStep`). Like the Cradle it
@@ -293,7 +378,8 @@ At the pass back under, the gate calls:
   **nothing** (Power Swap and True Barani are queued for later, with the
   audit).
 - **Powerloop**: upside down at some step; under 90° of yaw upside down;
-  ≥270° of back pitch; the roll ≤97° net. Loops on round the same object
+  ≥270° of back pitch; the roll ≤97° net. On Acro back under **nose
+  first**: back under backwards is a Back Flip. Loops on round the same object
   are one Powerloop of that many loops.
 - **Maverick**: never upside down; ≥50° pulled back (the owner's read 60–112°,
   one 59.8°); above the object's top
@@ -392,17 +478,42 @@ What counts as a pass:
 ### How to save a run's trick log
 
 1. Freestyle, Tune panel → **Trick debug** on (kept between visits).
-2. Fly a run. At its end a **SAVE TRICK LOG · RUN n** button shows under the
-   run line: one tap saves `tricklog-<map>-<mode>-<score>-<date>-<time>.json`
-   to the browser's download folder (about 2 MB). It stays until the next run
-   begins. Nothing is sent anywhere.
-3. `node tools/replay_trick_log.mjs <file>` flies it again through this tree's
+2. Fly. Every run that ends is kept in this browser by itself, the last 10 of
+   them (IndexedDB, about 2 MB each), also over a reload. A run you void from
+   the menu is not. Nothing is sent anywhere.
+3. To get a run as a file: the **SAVE TRICK LOG · RUN n** button under the run line
+   at a run's end, which stays, smaller, as **SAVE LAST RUN** while the next run
+   flies; or Tune panel, under Trick debug: **SAVE LAST RUN**, and a list of the
+   older ones. It saves `tricklog-<map>-<mode>-<score>-<date>-<time>.json` to
+   the browser's download folder.
+4. `node tools/replay_trick_log.mjs <file>` flies it again through this tree's
    detector and prints the calls in flight beside the calls now; `--attempts`
    adds each attempt that got no name.
 
 The file (`kind: quadmath-trick-run`, `sim-trick-log.js`) holds every sample
 the detector was given, from about 5 s before takeoff, so a run can be scored
 again after a rule changes.
+
+### Trick Lab: reps to write a rule from
+
+1. Open the sim with `?tricklab=1`, Freestyle, Acro, on the Betaflight core.
+2. Pick a trick in the box on the right. The trick's definition
+   shows under it when `trick-lab-definitions.local.json` (`{ "name": "text" }`)
+   is beside `sim.html`; without it, the name only, or the pilot's own words
+   for a trick that waits for reps (`PILOT_WORDS`). That file is gitignored: the
+   Tricktionary's wording is never committed or served from the site.
+3. Fly it, then press **Y** for a good rep or **X** for a bad one. A rep is the
+   flight since the last press or respawn, its last 20 s at the most, so X also
+   starts clean. UNDO takes the last press back. The count is of good reps, of 5.
+4. **SAVE ALL** saves the sitting to `tricklab-<date>-<time>.json`, every sample
+   of every rep under the trick's name. A later save holds the earlier reps
+   too; the tool below counts each rep once.
+5. `node tools/replay_trick_lab.mjs <file> [more files] [--reps]` flies them
+   through this tree's detector: for each trick its reps, called right, called
+   wrong (as what) and missed, and the other tricks' reps it was called on.
+
+No freestyle run begins in Trick Lab, so nothing there reaches a run best, a
+medal or a board.
 
 ### How to record a real trace
 
@@ -425,6 +536,19 @@ again after a rule changes.
   over the top. Novice Jump Rope, same outdoor points as Powerloop.
 - Roll: ~360° roll, little yaw, little altitude span. A Side Loop has
   both yaw and a loop-sized altitude span, so it is not a Roll.
+- **On Acro** (`sideStep`, the owner's ruling of 2026-12-23) a Side Loop goes
+  round an object: level under it, over it, back under the same one, upside
+  down on the way, with 300° or more of roll one way and 97° or less of
+  pitch, inside 4 s. No yaw is asked for. It is called at the pass back under,
+  or as the roll comes round up to 0.5 s after it. The pass back under may be
+  up to 6 m below the object: these loops fall 2-5 m. The path must go round
+  the object, up past one side and down past another, and the roll must not have been
+  paid already (as a Roll). Anything else is a
+  Roll, if it is one: a yaw and a roll in open air used to be a Side Loop.
+  The same loop round nothing is a Roll at any rate (`LOOP_ROLL`): 300° of
+  roll one way in 3 s or less, right side up at both ends, while the path
+  turns 220° or more seen along the nose and goes 2 m or more from side to side. It climbs 1 m or more
+  and falls 2.5 times that at the most: a roll that hooks over and drops is none.
 - Trippy: **≥360° of yaw** while orbiting a centre (a nearby pole/tree a
   bonus), not yaw-then-roll, not a completed vertical loop, not a
   coordinated turn.
@@ -447,6 +571,31 @@ Site wording (not the spreadsheet, which swaps them):
 
 Order of the 180° axis is the split.
 
+On Acro a Cube is judged by where its full turn sits (`cubeOf`): the middle of
+the full turn has half a turn (110-270°) of the other axis before it and
+half a turn or more after it, both the same way. Bando 3.9 s of
+2026-12-23 is a Rubik's Cube. One flown with a stop between its turns is a
+Cube too (`pausedCube`, over the joined segments): Bando 55.5 s of that day,
+0.48 s still while upside down.
+
+### Joined tricks (Acro)
+
+A flip and a roll flown with no pause between them are one segment, and used
+to be named as one move: a Cube, one of the two, or nothing. On Acro a
+segment that ends as a Flip, a Roll or nothing is read again for its full turns
+(`flipsAndRolls`): the quickest 300° of each, upright at both ends, 120° or
+less of any other axis in it that is not the next trick's. Each
+is paid, in order, as its own trick; the board's repeat rule applies to them as
+to any others. A Roll's is at 250°/s or more or flies a loop, a Flip's in 1.5 s, or a
+slow or stalled Flip's rule. Two turns the same way with nothing between
+them are still one trick, and so is a roll one way and then the other.
+
+A flip or a roll flown straight into a Matty or a Side Loop is called first,
+then the Matty or the Side Loop. Joined tricks that wait for a loop half flown
+are all called when it ends, in the order they were flown.
+A trick that is waiting for its segment to end pops when it does,
+up to about 3 s after it was flown.
+
 ### Cradle vs Maverick / Matty
 
 - Cradle: two passes round a post, forward then backward against the nose,
@@ -455,7 +604,8 @@ Order of the 180° axis is the split.
 - Maverick: a loop round an object, under it, over it and back under (the
   loop gate). A pull and push round a post, past it on its two sides with
   the nose short of over the top, is a Cradle.
-- Matty: a forward flip over an object, climbed into.
+- Matty: a forward flip over an object (Angle: climbed into; Acro: and back
+  under it).
 
 ### The Cradle
 
@@ -573,12 +723,19 @@ bed counts as one on it), nothing else of that line. The rule:
   flight (no run) the name pops for no points.
 
 **Acro score version** (`ACRO_SCORE_VER`, `sim-tricks.js`). An Acro run's
-board key carries `.a<ACRO_SCORE_VER>` (`f.<map>.<geo>.<class>.acro.p<PHYS>.a1`, `<geo>` the map's collider hash),
+board key carries `.a<ACRO_SCORE_VER>` (`f.<map>.<geo>.<class>.acro.p<PHYS>.a2`, `<geo>` the map's collider hash),
 as an Angle key carries `.s<SCORE_VER>`. Slide Disarm went in at `.a1`: Acro
 bests from before it start empty on the new key; the old ones stay in the
 store, unread, never deleted. Angle keys, the medals (`m.<map>.<mode>`, no
 version) and every other setting are untouched, and `STORE_VER` is not
-bumped. A later change to what an Acro run can score bumps it again.
+bumped. `.a2` (2026-12-23) is the Acro trick rules (next section): Acro bests
+start empty again. A later change to what an Acro run can score bumps it
+again.
+
+**The Acro trick rules** (`det.acro`). Angle and Acro share the detector;
+what `.a2` changed is behind `det.acro`, which `createTricks` sets every
+step: 0 on an Angle board's run and in Angle free flight, 1 otherwise. With 0
+every trick is called as it was before, so no Angle score moves.
 
 ## Scoring (TPW-inspired)
 
@@ -625,6 +782,46 @@ scored as one for the matcher's tricks (compound tricks, above).
 
 Cruise / carving / hover wobble must classify as **none**.
 
+**Pauses, touches and waiting calls on Acro** (`det.acro`; Angle keeps the
+older rule named in each):
+
+- **Pause.** After a call the next maneuver may begin **0.15 s** later, once
+  the turning has stopped (Angle: 0.45 s). So two tricks 0.35 s apart, stick
+  centred to stick moved, are two tricks (Angle: 0.65 s). While the turning
+  goes on the 0.45 s holds: a Cradle's closing push is not the start of the
+  next Roll, and a spin that touched the floor and turned on is one spin.
+  After a slow or stalled Flip, or a Matty,
+  there is no wait.
+- **Touch.** Only a touch the core reports (the floor, a box or a ramp, at any
+  height) ends or bumps a maneuver. A hit on the floor or a box in the middle
+  of one ends it, however short, and nothing before the hit joins what comes
+  after. The spin the hit sets off is no trick: none begins until the quad has
+  steadied (0.16 s, 0.42 s upside down). Right side up, a turn under 120° a
+  second is steady, and so is sitting still on something.
+  A sudden stop is a hit too, touch or none: 3 m/s or more of the velocity gone in
+  one 4 ms sample (`SLAM`; on the core that reports touches).
+  Passing within 0.08 m of something does not (Angle: it does). The js core
+  reports no touches, so there the 0.08 m still counts.
+- **A tree is one object** (`treesOf`): a trunk with three or more thin limbs
+  that touch nothing else. Its crown has one underside, so in under one branch
+  and out under another is under the tree. Bando's dead tree is the only
+  one on the maps; buildings, frames, slides and the cacti (two arms) stay
+  as they were.
+- **Waiting for a Matty.** A Front Flip over an object waits for its name
+  while it can still go back under: 3 s from the object at the most, and not
+  once it flies forward faster than 0.5 m/s. A crash, or the run's end, pays
+  it as a Flip.
+- **Waiting.** A finished trick waits for a loop that looks half flown, as the
+  loop may replace it, for **1.5 s** at the most while that loop has not got
+  over its object and the quad is over 4 m from where it went
+  under it; then it is called and the loop
+  is given up. Over the object, the loop has its whole time (Angle: until the loop comes to nothing, up to 4 s from its
+  start). In the owner's own loops the turning ended 0.5 s or less before the
+  way back under.
+- **A crash, a respawn, a disarm or the run's early end** pays a trick that
+  was flown and still waiting (Angle: it is lost). A maneuver still turning
+  pays nothing, as before.
+
 ## Added vs skipped
 
 **Added** (besides the original set, retuned to TPW): Cradle, Juicy Flick,
@@ -643,17 +840,15 @@ Actual/KISS curves from `sim-rates.js`).
 - **Power Swap / True Barani** — queued with the Tricktionary audit (a
   failed Barani horizon check, or a roll at the top, scores nothing today).
 - **Mavvelmann** — a Maverick into an Immelmann; not defined yet.
-- **Anti Matty / Power Matty / Matty Roll / …** — extra flips on a Matty;
-  would double-count or steal Matty.
-- **Orbits / Jump Rope / Cinnamon / Trippy Switch / Pole Dance** — need
+- **Matty Roll / …** — other extras on a Matty; no reps flown yet.
+- **Orbits / Cinnamon / Trippy Switch / Pole Dance** — need
   sustained object tracking and multi-orbit counts; false-positive on carve.
-- **Inverted Yaw Tracking / Uh-uh** — extra inverted-yaw flavors beyond
+- **Inverted Yaw Tracking** — extra inverted-yaw flavors beyond
   Ham Spin. Ham covers the inverted yaw (≥300°, flipped into and out of or
-  not); tracking / uh-uh
-  variants need camera-on-object features we do not have.
+  not); tracking needs camera-on-object features we do not have.
 - **Wall Tap / Wall Ride / Ceiling Tap / Perch / Slide / Face Punch** — need
   a judged tap, land, or the pilot's face.
-- **Double Flip / Double Roll / Segmented Flip** — 720° or a 0.5 s stall
+- **Double Flip / Double Roll** — 720°
   mid-trick; our window would split or merge unpredictably.
 - **KWAD objectives, custom building-blocks** — event / calculator, not live
   detection.
