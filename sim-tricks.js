@@ -2544,6 +2544,9 @@ export function classifyFeat(f, out) {
   _sc.splits = mul(
     atLeast(f.phSplits, 1, 1),
   );
+  // On Acro (f.cube is 0 on Angle only) one that a touch ends before it is right side up again
+  // is a crash: as upright as an Immelmann's end.
+  if (f.cube && f.bump && f.upEnd < 0.5) _sc.splits = 0;
   // Flip: >= 300 degrees of pitch inside FLIP_WIN_S, at any speed and any
   // travel, with roll and yaw limits (PHASE_SPECS.flip); front or back by the
   // way the pitch turned (v.flipDir).
@@ -4445,6 +4448,9 @@ function segStep(g, s) {
       if ((g.rew = rewindFrom(g, f, s))) { m.wait = m.waited = 1; return; }
     }
     if (f && f.hold < S.holdS) f = null;
+    // A back flip a Powerloop still waiting has paid for is that loop's, however long it
+    // floated at the top.
+    if (f && c === 1 && f.dir < 0 && g.pend && f.ta < (g.pend.v.tO + g.pend.tU2) / 2) f = null;
     if (!f || (c === 1 && f.dir > 0 && m.wait) || f.te > m.keep || (g.on && !g.run && g.over)) continue;
     segCall(g, s, f, c, id);
     return;
