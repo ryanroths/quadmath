@@ -221,9 +221,9 @@ test('without ?dev=1 Daily, Boards, Freestyle this map, builder Import and duel 
     let fly = JSON.parse(await evaluate(ws, chooser));
     assert.deepEqual(fly.maps, ['rig', 'house', 'depot', 'bando', 'playground'], 'Fly offers the Rig, the House, The Warehouse, The Bando and The Playground');
     assert.deepEqual(fly.thumbs, [480, 480, 480, 480, 480], 'each with its thumbnail');
-    // The map saved last is the gym (setMap above), closed here: the first visit's map is marked.
-    assert.deepEqual(fly.on, ['playground'], 'a closed last map: the Playground is marked');
-    assert.equal(fly.focus, 'playground', 'and has the focus');
+    // The map saved last is the gym (setMap above), closed here: the map the pilot is on is marked (landedMap).
+    assert.deepEqual(fly.on, ['rig'], 'a closed last map: the map loaded, the Rig, is marked');
+    assert.equal(fly.focus, 'rig', 'and has the focus');
     r = JSON.parse(await evaluate(ws, after(`document.querySelector('#menuLayer [data-fly-map="house"]').click();`)));
     assert.equal(r.map, 'house', 'the House card picks the House');
     fly = JSON.parse(await evaluate(ws, chooser));
