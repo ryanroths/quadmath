@@ -205,3 +205,50 @@ test('a phone, upright and on its side: the name box at the top, both buttons an
     await P.tap('#menuFree');
     await P.until(`!window._sim.door().up && window._sim.door().free`, 5000, 'Free Fly');
   }));
+
+// A pilot through _sim.setTestStick: holds __fly.h metres; __fly.roll turns one
+// full roll at full stick, counted off the core's own rate, then levels off.
+const PILOT = `(() => {
+  const s = window._sim, F = window.__fly = { h: 1.4, I: 0, roll: false, turned: 0, up: false, err: '' };
+  let was = s.simClockMs();
+  const tick = () => {
+    try {
+      const c = s.coreState(), now = s.simClockMs(), dt = Math.max(0, now - was) / 1000; was = now;
+      if (c.airborne) F.up = true;
+      const e = F.h - c.position.z;
+      F.I = Math.max(-0.35, Math.min(0.35, F.I + e * 0.01));
+      let r = 0, t = Math.max(0.05, Math.min(0.95, 0.4 + F.I + 0.3 * e - 0.25 * c.velocity.z));
+      if (F.roll) { F.turned += Math.abs(c.omega.x) * dt; r = F.turned < 5.2 ? 1 : 0; if (r) t = 0.3; else F.roll = false; }
+      s.setTestStick(c.armed ? { r, p: 0, y: 0, t } : { r: 0, p: 0, y: 0, t: 0 });
+    } catch (e) { F.err = String(e); }
+    requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+  return true;
+})()`;
+const STATE = `JSON.stringify((() => { const s = window._sim, T = window._tricks, c = s.coreState(), sc = document.getElementById('trickScore');
+  return { armed: !!c.armed, up: window.__fly.up, z: c.position.z, run: T.runState(), pops: T.popQueue().filter(Boolean), combo: T.comboN(), points: T.comboPoints(), session: T.session(),
+    line: sc ? sc.textContent : '', lineOn: sc ? sc.className : '', offer: s.raceOffer(), store: localStorage.getItem('quadmathSimTricks'), err: window.__fly.err, mode: window._qp.flightMode }; })())`;
+const state = (P) => P.evaluate(STATE).then(JSON.parse);
+async function arm(P) {
+  for (let i = 0; i < 6 && !(await state(P)).armed; i++) { await key(P, ' ', 'Space'); await sleep(1500); }
+  const s = await state(P);
+  assert.equal(s.armed, true, JSON.stringify(s));
+}
+
+test('Free Fly: the race offer does not count its air; a run after it does', { skip, timeout: 240000 }, () =>
+  page(DESK, async (P) => {
+    await P.until(`window._sim.core()==='bf'`, 60000, 'Betaflight');
+    await click(P, 'menuFree'); await sleep(800);
+    await P.evaluate(PILOT);
+    await arm(P);
+    await P.until(`window.__fly.up && window._sim.coreState().position.z>1.1`, 20000, 'up');
+    await sleep(1500);
+    let s = await state(P);
+    assert.deepEqual([s.offer.airMs, s.offer.due, s.offer.shown], [0, false, false]);
+    await key(P, 'Escape'); await sleep(200);
+    await click(P, 'menuHome'); await click(P, 'menuFreestyle'); await sleep(800);
+    await P.evaluate(`(window.__fly.I=0, true)`);
+    await arm(P);
+    await P.until(`window._tricks.runState()==='running' && window._sim.raceOffer().airMs>0`, 20000, 'a run, and the offer counts');
+  }));

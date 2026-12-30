@@ -2462,6 +2462,7 @@ function mapRace(mapId){
   return s||mapLoop(mapId);
 }
 function raceOfferTrack(){
+  if(fsRun.free)return null; // Free Fly: no offers
   if(raceOffer.raceStarted||testPilotUsed||builderOn||replayOn||(coach&&coach.isActive())||ghostRoom)return null;
   if(!isFreeFlight(currentTrackObj,activeTrackId))return null;
   return mapRace(currentMap);
@@ -5205,8 +5206,8 @@ function onGapFound(ev){
   if(ev.hidden)toast('HIDDEN GAP! '+ev.gap.toUpperCase()+' · '+n,{ms:3200,cls:'gap-secret'});
   else toast('GAP '+ev.gap.toUpperCase()+' · '+n,{ms:2200,cls:'gap-toast'});
   if(ev.complete)setTimeout(()=>{
-    // Opening the menu ends a timed run: mid-run, the card waits in the menu.
-    if(timedRunLive()){toast('ALL '+ev.total+' GAPS FOUND · MENU → GAPS',{ms:3500,cls:'gap-secret'});return;}
+    // Opening the menu ends a timed run: mid-run, the card waits in the menu. In Free Fly too: no card pops up.
+    if(timedRunLive()||fsRun.free){toast('ALL '+ev.total+' GAPS FOUND · MENU → GAPS',{ms:3500,cls:'gap-secret'});return;}
     toggleStartMenu(true);openGapHuntDone();
   },1400);
 }
@@ -8815,6 +8816,7 @@ function setActiveTrack(id){
   const tid=trackRefId(t);
   activeTrackId=tid;
   currentTrackObj=t;
+  fsRun.free=false;
   // Another track on this map (a duel's, the tutorial's lap): a freestyle
   // run flying is voided, as on a map change (not ended by the respawn
   // below), and tricks only in free flight.
@@ -11689,7 +11691,7 @@ function gifChipEnd(){
 }
 function gifOffer(){
   const b=document.getElementById('gifChip');
-  if(!b||(gifChip.state&&gifChip.state!=='offer')||!touchCtl||!touchCtl.enabled||runActive||replayOn||document.body.classList.contains('menu-open'))return;
+  if(fsRun.free||!b||(gifChip.state&&gifChip.state!=='offer')||!touchCtl||!touchCtl.enabled||runActive||replayOn||document.body.classList.contains('menu-open'))return;
   clearInterval(gifChip.timer);
   gifChip.state='offer';gifChip.until=performance.now()+GIF_CHIP_MS;
   b.textContent='GIF';b.hidden=false;
@@ -11697,7 +11699,7 @@ function gifOffer(){
   tickGifChip();
 }
 function tickGifChip(){
-  if(!touchCtl||!touchCtl.enabled||(gifChip.state==='offer'&&runActive)||(gifChip.state!=='busy'&&performance.now()>=gifChip.until)){gifChipEnd();return;}
+  if(!touchCtl||!touchCtl.enabled||(gifChip.state==='offer'&&(runActive||fsRun.free))||(gifChip.state!=='busy'&&performance.now()>=gifChip.until)){gifChipEnd();return;}
   // The menu's own entry takes over while it is open.
   if(!document.body.classList.contains('menu-open'))placeGifChip();
 }
@@ -14829,6 +14831,7 @@ function flyDoor(mode){
   const free=mode==='free';
   doorMode=free?'free':'run';
   try{localStorage.setItem(DOOR_MODE_KEY,doorMode);}catch(e){}
+  if(tricks)fsRunShow(); // a run the menu ended in its close: its result said and kept now, not in Free Fly
   const fly=startFreestyle();
   if(fly&&free){fsRun.free=true;toast('FREE FLY — NO SCORE, NO CLOCK');}
   return fly;

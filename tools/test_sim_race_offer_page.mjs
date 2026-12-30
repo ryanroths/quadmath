@@ -793,6 +793,7 @@ test('the race offer in the source: no offer for a test pilot; T not in SIM_KEYS
   const html = readFileSync(join(root, 'sim.html'), 'utf8').replace(/\r\n/g, '\n');
   const fn = (name) => { const i = html.indexOf(`function ${name}(`); assert.ok(i > 0, name); return html.slice(i, html.indexOf('\n}', i) + 2); };
   assert.ok(fn('raceOfferTrack').includes('testPilotUsed'), 'none for a test pilot');
+  assert.ok(fn('raceOfferTrack').includes('if(fsRun.free)return null;') && fn('gifOffer').includes('if(fsRun.free||'), 'none in Free Fly, nor the GIF chip');
   assert.ok(fn('raceOfferTrack').includes('raceOffer.raceStarted'), 'none once a race has started');
   assert.ok(fn('startRun').includes("countNote('race');") && fn('startRun').includes('raceOffer.raceStarted=true;'));
   assert.ok(fn('raceThisMap').includes('return flyPickedTrack(currentMap,t.id);'), 'the Tracks picker\'s own way in');
