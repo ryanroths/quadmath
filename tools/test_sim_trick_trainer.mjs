@@ -120,12 +120,13 @@ function dom() {
     const cls = new Set();
     const el = { tag, style: {}, dataset: {}, children: [], textContent: '', files: [], listeners: {},
       classList: { add: (c) => cls.add(c), remove: (c) => cls.delete(c), contains: (c) => cls.has(c), toggle: (c, on) => { if (on) cls.add(c); else cls.delete(c); } },
-      appendChild(c) { el.children.push(c); if (c.id) ids[c.id] = c; return c; }, addEventListener(n, f) { el.listeners[n] = f; }, click() { if (el.onclick) return el.onclick(); }, querySelector: () => make('canvas') };
+      appendChild(c) { el.children.push(c); if (c.id) ids[c.id] = c; return c; }, addEventListener(n, f) { el.listeners[n] = f; }, blur() {}, clicks: 0, click() { el.clicks++; if (el.onclick) return el.onclick(); }, querySelector: () => make('canvas') };
     Object.defineProperty(el, 'innerHTML', { set(h) { for (const m of h.matchAll(/ id="(\w+)"/g)) ids[m[1]] = make('x'); if (/<span><\/span><small>/.test(h)) el.children = [make('span'), make('small')]; } });
     Object.defineProperty(el, 'id', { get: () => el._id, set(v) { el._id = v; ids[v] = el; } });
     return el;
   };
-  return { body: make('body'), createElement: make, getElementById: (i) => ids[i] };
+  const listeners = {};
+  return { body: make('body'), createElement: make, getElementById: (i) => ids[i], listeners, addEventListener(n, f) { listeners[n] = f; } };
 }
 function screen(over = {}) {
   const log = [], document = dom(), storage = memory();
@@ -177,10 +178,10 @@ test('without a pack it all still runs, and says there is no ghost', async () =>
   const { t, document, push } = screen();
   await t.ready;
   t.open();
-  assert.match(document.getElementById('trPack').textContent, /No rep pack loaded/);
+  assert.match(document.getElementById('trPack').textContent, /^No ghosts loaded\. Click here/);
   push(1, 0);
   assert.equal(t.ghost(0.1), null);
-  assert.match(document.getElementById('trGhost').textContent, /No ghost loaded/);
+  assert.match(document.getElementById('trGhost').textContent, /^This one is flown/);
   t.armGo();
   assert.equal(t.phase(), 'fly');
 });
@@ -192,7 +193,7 @@ test('a bad file keeps the pack there was; a full browser still flies it', async
   assert.match(document.getElementById('trPack').textContent, /for this visit/);
   await t.take(file('nope'));
   assert.equal(t.state().pack, 1);
-  assert.match(document.getElementById('trPack').textContent, /not a rep pack.*still loaded/);
+  assert.match(document.getElementById('trPack').textContent, /^Not loaded: That is not a rep pack\. The ghost from before stayed loaded/);
   await document.getElementById('trClear').onclick();
   assert.equal(t.state().pack, 0);
 });
@@ -291,4 +292,43 @@ test('the main screen: pull back lights the trainer, an arm opens it, and no rol
   assert.equal(doorPadLine({ hasSwitch: true, trainer: true }), 'Arm to fly · roll to switch, pull back for the trainer');
   assert.match(html, /id="menuTrain"/);
   assert.match(body('tickFrontDoor'), /doorMode==='train'\)\{openTrainer\(\);return;\}/);
+});
+
+test('the pack loads from every card, by its button, its line or a drop, and says how many ghosts', async () => {
+  const { t, document, push } = screen(), at = (id) => document.getElementById(id), all = () => ['trPack', 'trPackW', 'trPackF'].map((id) => at(id).textContent);
+  await t.ready;
+  t.open();
+  assert.match(at('trPick2').children[1].textContent, /^In the Warehouse · /, 'its map is named before it is picked');
+  for (const id of ['trPack', 'trPackW', 'trPackF', 'trLoad', 'trLoadW', 'trLoadF']) { const n = at('trFile').clicks; at(id).click(); assert.equal(at('trFile').clicks, n + 1, id + ' opens the file picker'); }
+  // On the trick's card with none: the button is there, and once loaded its ghost flies at once.
+  push(1, 0);
+  assert.deepEqual([t.phase(), t.ghost(0), at('trLoadW').style.display], ['watch', null, '']);
+  const pack = packText(LESSONS.map((l) => clip(l)));
+  await t.take(file(pack));
+  for (const x of all()) assert.match(x, /^3 ghosts loaded/);
+  assert.deepEqual([t.ghost(0.1).view, t.state().clip.trick, at('trLoadW').style.display], ['out', 'matty', 'none']);
+  // A drop anywhere: taken on a card, only kept from opening in flight.
+  let stopped = 0;
+  const drop = (text) => document.listeners.drop({ preventDefault() { stopped++; }, dataTransfer: { files: [file(text)] } });
+  await at('trClear').click();
+  assert.match(all()[0], /cleared/);
+  t.armGo();
+  assert.equal(at('trLoadF').style.display, '');
+  assert.match(at('trNext').textContent, /^Next: Anti Matty, on the Playground$/);
+  t.live(true, 0.02); drop(pack); await new Promise((ok) => setTimeout(ok, 5));
+  assert.deepEqual([stopped, t.state().pack, at('trPackF').style.display], [1, 0, 'none']);
+  t.live(false, 0.02); drop(pack); await new Promise((ok) => setTimeout(ok, 5));
+  assert.deepEqual([stopped, t.state().pack], [2, 3]);
+});
+
+test('a kept pack that cannot be opened or read says why', async () => {
+  const idb = (get) => ({ open() { const q = {}; setTimeout(() => {
+    if (!get) { q.error = new Error('no'); q.onerror(); return; }
+    q.result = { close() {}, transaction() { const tx = { objectStore: () => ({ get: () => ({ result: get() }) }) }; setTimeout(() => tx.oncomplete(), 0); return tx; } }; q.onsuccess();
+  }, 0); return q; } });
+  for (const [db, says] of [[idb(null), /would not open its kept ghosts/], [idb(() => 'nope'), /could not be read: That is not a rep pack/], [idb(() => undefined), /^No ghosts loaded/], [idb(() => packText([clip(LESSONS[0])])), /^1 ghost loaded/]]) {
+    const { t, document } = screen({ idb: db });
+    t.open(); await t.ready;
+    assert.match(document.getElementById('trPack').textContent, says);
+  }
 });

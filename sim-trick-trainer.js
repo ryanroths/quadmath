@@ -19,9 +19,9 @@ export const LAST = 5, NEED = 3; // learned: NEED clean of the last LAST
 // target: the boxes of the object it faces, from the map and no flight.
 const BAR = Object.freeze([-9.04, 4.8, 2.5, -8.96, 7.2, 2.58]), DOOR = Object.freeze([-3.57, -13.5, 4.2, 0.27, -13.1, 4.65]), DOOR2 = Object.freeze([-3.45, -13.75, 4.2, 0.15, -13.5, 6]);
 export const LESSONS = Object.freeze([
-  Object.freeze({ id: 'matty', map: 'playground', where: 'the bar on the Playground', spot: [-3, 5.4], face: 180, target: [BAR], how: 'Fly over the bar, front flip, then go back under it backwards.' }),
-  Object.freeze({ id: 'antimatty', map: 'playground', where: 'the bar on the Playground', spot: [-3, 5.4], face: 180, target: [BAR], how: 'Fly over the bar, back flip a little past level, then go back under it backwards.' }),
-  Object.freeze({ id: 'halfmatty', map: 'depot', where: 'the dock door in the Warehouse', spot: [-1.65, -5.3], face: -90, target: [DOOR, DOOR2], how: 'Fly at the beam over the dock door, half roll to upside down, then push forward and go under it backwards.' }),
+  Object.freeze({ id: 'matty', map: 'playground', mapName: 'on the Playground', where: 'the bar on the Playground', spot: [-3, 5.4], face: 180, target: [BAR], how: 'Fly over the bar, front flip, then go back under it backwards.' }),
+  Object.freeze({ id: 'antimatty', map: 'playground', mapName: 'on the Playground', where: 'the bar on the Playground', spot: [-3, 5.4], face: 180, target: [BAR], how: 'Fly over the bar, back flip a little past level, then go back under it backwards.' }),
+  Object.freeze({ id: 'halfmatty', map: 'depot', mapName: 'in the Warehouse', where: 'the dock door in the Warehouse', spot: [-1.65, -5.3], face: -90, target: [DOOR, DOOR2], how: 'Fly at the beam over the dock door, half roll to upside down, then push forward and go under it backwards.' }),
 ]);
 export const lessonName = (l) => JUDGED[l.id].name;
 
@@ -207,6 +207,7 @@ const CSS = '#trainer{position:fixed;inset:0;z-index:21;display:none;pointer-eve
   + 'background:rgba(8,10,14,.82);font-size:22px;font-weight:700;text-align:center;opacity:0}#trSay.show{opacity:1}#trSay.good{color:#7dffb0}'
   // The keys, the flight's readouts and the touch sticks have no use before a try, and sit over the ghost's view.
   + 'body:has(#trainer.on:not([data-phase=fly])) :is(#legend,#feelHud,.osd,#touchBtns,#touchLayer,#touchLandscape,#stickOverlay){visibility:hidden!important}'
+  + '#trainer .tr-pack{display:block;width:auto;min-height:0;margin:0 0 8px;padding:4px 0;border:0;background:none;color:var(--txt);font-size:13px;text-align:left;text-decoration:underline}#trainer .tr-pack.bad{color:var(--orange)}#trFly .tr-pack{margin:6px auto 0;text-align:center}'
   + '@media (max-height:480px){#trWatch p:has(#trGhost),#trWatch p:has(#trWatchPad){display:none}}'
   + 'body.menu-open #trainer{display:none!important}#trFlyRow{justify-content:center;margin-top:8px}';
 
@@ -225,14 +226,15 @@ export function createTrainer(o) {
   root.id = 'trainer';
   root.innerHTML = '<style>' + CSS + '</style>'
     + '<div class="tr-card" id="trList" role="dialog" aria-label="Trick Trainer"><h2>Trick Trainer</h2><p id="trPad"></p><div id="trPicks"></div>'
-    + '<p><small id="trPack" aria-live="polite"></small></p><div class="tr-row"><button type="button" id="trLoad">Load rep pack</button>'
-    + '<button type="button" id="trClear">Clear rep pack</button><button type="button" id="trHome">Home</button></div>'
-    + '<input type="file" id="trFile" accept=".json,application/json" hidden></div>'
-    + '<div class="tr-card" id="trWatch"><h2 id="trName"></h2><p id="trHow"></p><p><small id="trGhost"></small></p><div class="tr-row">'
-    + '<button type="button" id="trGo">Try it</button><button type="button" id="trSpeed"></button><button type="button" id="trView"></button><button type="button" id="trBack">Back</button></div>'
+    + '<button type="button" class="tr-pack" id="trPack" aria-live="polite"></button><div class="tr-row"><button type="button" id="trLoad">Load rep pack</button>'
+    + '<button type="button" id="trClear">Clear rep pack</button><button type="button" id="trHome">Home</button></div></div>'
+    + '<input type="file" id="trFile" accept=".json,application/json" hidden>'
+    + '<div class="tr-card" id="trWatch"><h2 id="trName"></h2><p id="trHow"></p><p><small id="trGhost"></small></p><button type="button" class="tr-pack" id="trPackW" aria-live="polite"></button><div class="tr-row">'
+    + '<button type="button" id="trGo">Try it</button><button type="button" id="trSpeed"></button><button type="button" id="trView"></button><button type="button" id="trLoadW">Load rep pack</button><button type="button" id="trBack">Back</button></div>'
     + '<p style="margin:8px 0 0"><small id="trWatchPad"></small></p></div>'
     + '<div class="tr-card" id="trSticks"><small>Ghost\'s sticks</small><canvas></canvas></div>'
-    + '<div class="tr-card" id="trFly"><b id="trFlyName"></b><small id="trFlyLine"></small><div class="tr-row" id="trFlyRow"><button type="button" id="trAgain">Watch again</button><button type="button" id="trNext">Next trick</button></div></div>'
+    + '<div class="tr-card" id="trFly"><b id="trFlyName"></b><small id="trFlyLine"></small><button type="button" class="tr-pack" id="trPackF" aria-live="polite"></button>'
+    + '<div class="tr-row" id="trFlyRow"><button type="button" id="trAgain">Watch</button><button type="button" id="trLoadF">Load rep pack</button><button type="button" id="trNext"></button></div></div>'
     + '<div id="trSay" role="status" aria-live="polite"></div>';
   doc.body.appendChild(root);
   const $ = (id) => doc.getElementById(id), lesson = () => LESSONS[sel];
@@ -247,10 +249,11 @@ export function createTrainer(o) {
     b.onclick = () => { sel = i; watch(); };
     $('trPicks').appendChild(b);
   });
-  $('trLoad').onclick = () => $('trFile').click();
+  // Every card's way to the file picker; the focus is let go, so a later Space or Enter is not another press of it.
+  for (const id of ['trPack', 'trPackW', 'trPackF', 'trLoad', 'trLoadW', 'trLoadF']) $(id).onclick = () => { $(id).blur(); $('trFile').click(); };
   $('trFile').onchange = () => { const f = $('trFile').files[0]; $('trFile').value = ''; if (f) take(f); };
   $('trClear').onclick = async () => {
-    try { if (store) await store.clear(); pack = null; packNote('Rep pack cleared from this browser.'); } catch (e) { packNote('This browser would not clear it.'); }
+    try { if (store) await store.clear(); pack = null; clip = null; packNote('Ghosts cleared from this browser. Click here to load a rep pack.'); } catch (e) { packNote('This browser would not clear them.', true); }
     paint();
   };
   $('trHome').onclick = () => close(true);
@@ -259,29 +262,40 @@ export function createTrainer(o) {
   $('trBack').onclick = () => push('left');
   $('trAgain').onclick = () => push('left');
   $('trNext').onclick = () => push('right');
-  root.addEventListener('dragover', (e) => { if (phase === 'list') e.preventDefault(); });
-  root.addEventListener('drop', (e) => { if (phase !== 'list') return; e.preventDefault(); const f = e.dataTransfer && e.dataTransfer.files[0]; if (f) take(f); });
+  // A pack dropped anywhere on the page while this is up. In flight it is only kept from opening as a page of its own.
+  doc.addEventListener('dragover', (e) => { if (phase) e.preventDefault(); });
+  doc.addEventListener('drop', (e) => { if (!phase) return; e.preventDefault(); const f = e.dataTransfer && e.dataTransfer.files[0]; if (f && !(phase === 'fly' && armed)) take(f); });
 
-  const packNote = (text) => set('trPack', text);
-  const packLine = () => (pack ? 'Rep pack loaded: ' + pack.clips.length + (pack.clips.length === 1 ? ' ghost.' : ' ghosts.') + ' It stays in this browser.' : 'No rep pack loaded. Everything works without one, but there is no ghost to watch.');
+  // What the pack line says on every card: how many ghosts, or why none.
+  let note = 'Looking for the ghosts kept in this browser.', noteBad = false;
+  const packNote = (text, bad = false) => { note = text; noteBad = bad; };
+  const count = () => pack.clips.length + (pack.clips.length === 1 ? ' ghost' : ' ghosts');
+  const NONE = 'No ghosts loaded. Click here to load your rep pack.';
   async function take(file) {
     if (busy) return;
     busy = true;
     try {
       if (file.size > MAX_FILE) throw new Error('That file is too big for a rep pack');
-      const text = await file.text(), next = readPack(text);
-      pack = next;
+      const text = await file.text();
+      pack = readPack(text);
+      packNote(count() + ' loaded.');
+      if (phase === 'watch') pickClip();
+      paint(); // shown before the browser has kept it
       let kept = false;
       try { if (store) { await store.set(text); kept = true; } } catch (e) { /* this visit only */ }
-      packNote(kept ? packLine() : 'Rep pack loaded for this visit: this browser would not keep it.');
-    } catch (e) { packNote(e.message + (pack ? '. The one you had is still loaded.' : '.')); }
+      packNote(count() + ' loaded' + (kept ? ', and kept in this browser.' : ' for this visit: this browser would not keep them.'));
+    } catch (e) { packNote('Not loaded: ' + e.message + '. ' + (pack ? (pack.clips.length === 1 ? 'The ghost' : 'The ' + count()) + ' from before stayed loaded.' : 'Click here to pick another file.'), true); }
     busy = false;
     paint();
   }
   // The pack kept from before, once.
   const kept = (async () => {
-    try { const text = store && await store.get(); if (text && !pack) pack = readPack(text); } catch (e) { /* none */ }
-    packNote(packLine());
+    let text = null, why = '';
+    try { text = store && await store.get(); } catch (e) { why = 'This browser would not open its kept ghosts'; }
+    if (pack || busy) return; // one was loaded meanwhile
+    try { if (text) pack = readPack(text); } catch (e) { why = 'The kept ghosts could not be read: ' + e.message; }
+    packNote(pack ? count() + ' loaded.' : why ? why + '. Click here to load your rep pack.' : NONE, !!why);
+    if (pack && phase === 'watch') pickClip();
     paint();
   })();
 
@@ -295,18 +309,23 @@ export function createTrainer(o) {
       const b = $('trPick' + i), has = pack && pack.clips.some((c) => c.trick === l.id && c.map === l.map);
       b.classList.toggle('lit', i === sel);
       b.children[0].textContent = lessonName(l);
-      b.children[1].textContent = progressLine(progress, l.id) + (has ? ' · ghost' : '');
+      b.children[1].textContent = l.mapName[0].toUpperCase() + l.mapName.slice(1) + ' · ' + progressLine(progress, l.id) + (has ? ' · ghost' : '');
     });
+    for (const id of ['trPack', 'trPackW', 'trPackF']) { set(id, note); $(id).classList.toggle('bad', noteBad); }
     $('trClear').style.display = pack ? '' : 'none';
+    $('trLoadW').style.display = clip ? 'none' : '';
+    $('trLoadF').style.display = pack ? 'none' : '';
     const why = o.blocked();
     set('trPad', 'Pitch up or down moves, roll right picks, roll left goes home.' + (why ? ' ' + why + '.' : ''));
     const l = lesson();
     set('trName', lessonName(l)); set('trHow', l.how);
-    set('trGhost', !clip ? 'No ghost loaded.' : clip.geo && clip.geo !== o.geo() ? 'Ghost flown on an older version of this map.' : 'Ghost, on ' + l.where + '.');
+    set('trGhost', !clip ? 'This one is flown ' + l.mapName + '.' + (pack ? ' No ghost for it in the pack.' : '') : clip.geo && clip.geo !== o.geo() ? 'Ghost flown on an older version of this map.' : 'Ghost, on ' + l.where + '.');
     set('trSpeed', 'Speed ' + SPEED_NAMES[speed]); set('trView', view === 'out' ? 'View: outside' : 'View: from the quad');
     $('trSpeed').style.display = $('trView').style.display = clip ? '' : 'none';
     padLine();
     set('trFlyName', lessonName(l));
+    const n = LESSONS[(sel + 1) % LESSONS.length];
+    set('trNext', 'Next: ' + lessonName(n) + ', ' + n.mapName);
     flyLine();
   }
   function padLine() {
@@ -315,7 +334,7 @@ export function createTrainer(o) {
   function flyLine() {
     const why = o.blocked();
     lineWas = why;
-    $('trFlyRow').style.display = armed ? 'none' : '';
+    $('trFlyRow').style.display = $('trPackF').style.display = armed ? 'none' : '';
     set('trFlyLine', why || progressLine(progress, lesson().id) + (armed ? '' : ' · Arm to try · roll left: watch · roll right: next trick'));
   }
 
@@ -333,10 +352,16 @@ export function createTrainer(o) {
     if (!o.place(l)) return list();
     judge.pick(''); hush();
     phase = 'watch'; stick = {}; t = 0; armed = false; off = -1;
-    clip = pack ? pack.clips.find((c) => c.trick === l.id && c.map === l.map && c.geo === o.geo()) || pack.clips.find((c) => c.trick === l.id && c.map === l.map) || null : null;
-    if (clip) pose.off = viewFrom(clip, o.boxes ? o.boxes() : []);
+    pickClip();
     paint();
     return true;
+  }
+  // The picked trick's ghost, from its start: one flown on this version of the map first.
+  function pickClip() {
+    const l = lesson();
+    t = 0;
+    clip = pack ? pack.clips.find((c) => c.trick === l.id && c.map === l.map && c.geo === o.geo()) || pack.clips.find((c) => c.trick === l.id && c.map === l.map) || null : null;
+    if (clip) pose.off = viewFrom(clip, o.boxes ? o.boxes() : []);
   }
   function fly(how) {
     if (phase !== 'watch') return;

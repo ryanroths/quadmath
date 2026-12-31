@@ -15071,7 +15071,7 @@ function openTrainer(){
   if(!trainer){
     if(trainerAsked)return;
     trainerAsked=true;
-    import('./sim-trick-trainer.js?v=4d0aa7688def').then((m)=>{trainer=makeTrainer(m);if(doorCardUp())openTrainer();})
+    import('./sim-trick-trainer.js?v=6a0c668b1abd').then((m)=>{trainer=makeTrainer(m);if(doorCardUp())openTrainer();})
       .catch((e)=>{trainerAsked=false;toast('THE TRAINER DID NOT LOAD — TRY AGAIN');console.warn('trick trainer: failed to load',e);});
     return;
   }
