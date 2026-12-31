@@ -372,6 +372,11 @@
   body.port-touch #trickPop{font-size:18px;letter-spacing:.12em;line-height:22px}
   body.port-touch #trickMul{font-size:15px;line-height:18px;margin-top:2px}
   body.port-touch #trickBar{margin-top:5px}
+  /* The pop with its points (sim-trick-feel.js): one line each, a long name smaller. */
+  body.port-touch #trickHud[data-feel]{--pop-size:30px;--pop-small:16px;--pop-w:calc(var(--trk-w, 216px) - 8px);top:var(--trk-pop, 156px);width:var(--trk-w, 216px)}
+  body.port-touch #trickHud[data-feel] #trickRow{display:flex;justify-content:center;align-items:baseline;gap:10px}
+  body.port-touch #trickHud[data-feel] #trickBar{width:130px;height:3px;margin-top:3px}
+  body.port-touch #runCard{top:var(--trk-ff, 40%)}
   @media (max-width:350px){body.port-touch #trickPop{font-size:15px;line-height:19px}}
   /* The trick's GIF, in flight on touch (gifOffer): placed by placeGifChip. */
   #gifChip{position:fixed;z-index:20;width:auto;min-width:64px;min-height:44px;margin:0;padding:4px 12px;
@@ -1238,6 +1243,21 @@
   body.land-touch #trickScore.wait{font-size:14px;line-height:18px;padding:0 10px;letter-spacing:.04em}
   body.land-touch #trickHud{top:60px}
   body.land-touch #trickPop{font-size:20px}
+  /* The pop with its points (sim-trick-feel.js): name, points and combo in one
+     row between the sticks, its bar under it. */
+  body.land-touch #trickHud[data-feel]{--pop-from:.8;--pop-size:26px;--pop-small:15px;--pop-w:calc(var(--land-gap) * .5);top:59px;width:var(--land-gap);
+    align-items:baseline;justify-content:center;gap:10px}
+  body.land-touch #trickHud[data-feel].on{display:flex}
+  body.land-touch #trickHud[data-feel] #trickRow{display:flex;align-items:baseline;gap:10px}
+  body.land-touch #trickHud[data-feel] #trickBar{position:absolute;left:50%;bottom:-3px;width:110px;height:3px;margin:0 0 0 -55px}
+  body.land-touch #runCard{top:60px;width:var(--land-gap);padding:4px 10px;display:flex;flex-wrap:wrap;justify-content:center;gap:0 12px;align-items:baseline}
+  body.land-touch #runCard[hidden]{display:none}
+  body.land-touch #runCard .rc-score{font-size:20px;gap:7px}
+  body.land-touch #runCard .rc-best,body.land-touch #runCard .rc-medal{font-size:12px;margin:0}
+  body.land-touch #runCard .rc-top{display:flex;justify-content:center;gap:4px;width:100%;margin:0;padding:0;border:0;font-size:11px;overflow:hidden;white-space:nowrap}
+  body.land-touch #runCard .rc-pts{margin-right:8px}
+  /* The toast and the pack hint under it. */
+  body.land-touch.run-card #toast,body.land-touch.run-card:not(.land-col) #packHint:not(.tap){top:132px}
   @media (max-width:720px){
     body.land-touch #osdLap,body.land-touch #trickScore{left:calc(50% - 44px)}
   }
@@ -1430,6 +1450,15 @@
   body.port-hud #trickPop{font-size:18px;letter-spacing:.12em;line-height:22px}
   body.port-hud #trickMul{font-size:15px;line-height:18px;margin-top:2px}
   body.port-hud #trickBar{margin-top:5px}
+  /* The pop with its points (sim-trick-feel.js): the name, then points and
+     combo on one line (62 px in all, placePort); the run's result in its place. */
+  body.port-hud #trickHud[data-feel]{--pop-size:30px;--pop-small:16px;--pop-w:calc(100vw - 2 * var(--port-x) - 8px);top:var(--port-pop, 104px);width:auto}
+  body.port-hud #trickHud[data-feel] #trickRow{display:flex;justify-content:center;align-items:baseline;gap:10px}
+  body.port-hud #trickHud[data-feel] #trickBar{width:130px;height:3px;margin-top:3px}
+  body.port-hud #runCard{top:var(--port-pop, 104px);padding:7px 12px 8px}
+  body.port-hud #runCard .rc-score{font-size:26px}
+  body.port-hud #runCard .rc-medal{font-size:12px}
+  body.port-hud #runCard .rc-top{font-size:13px;margin-top:5px;padding-top:5px}
   /* A shared line's banner: the live line's place before its start. */
   body.port-hud #lineBanner{top:calc(var(--port-top) + 104px);max-width:calc(100vw - 2 * var(--port-x));box-sizing:border-box;
     padding:1px 12px;font-size:12px}
@@ -1446,7 +1475,7 @@
   body.port-hud.port-armed #touchLandscape{display:none}
   body.port-hud:has(#toast[style*="opacity: 1"]) #touchLandscape,body.port-hud:has(#coachHud.show) #touchLandscape,
     body.port-hud:has(#feelTutorial.show) #touchLandscape,body.port-hud:has(#replayHud.show) #touchLandscape,
-    body.port-hud:has(#trickHud .show) #touchLandscape,body.port-hud.port-res #touchLandscape{visibility:hidden}
+    body.port-hud:has(#trickHud .show) #touchLandscape,body.port-hud.run-card #touchLandscape,body.port-hud.port-res #touchLandscape{visibility:hidden}
   /* THR FLT TWR, one line over the sticks; disarmed, why it will not arm
      takes FLT and TWR's place (portBcHtml). */
   body.port-hud #osdBC{bottom:var(--port-bc);line-height:16px;max-width:calc(100vw - 2 * var(--port-x));overflow:hidden;
@@ -1963,6 +1992,8 @@ document.addEventListener('click',function(e){
   <button type="button" class="sound-btn" id="soundBtn">🔊 SOUND<span class="key-hint"> [M]</span></button>
   <div class="row"><label>Music volume</label><span class="val" id="v_musicVol"></span></div>
   <input type="range" id="musicVol" min="0" max="1" step="0.05" value="0.35">
+  <div class="row"><label for="trickVol">Trick sounds</label><span class="val" id="v_trickVol"></span></div>
+  <input type="range" id="trickVol" min="0" max="1" step="0.05" value="0.5">
   <!-- 🔇 matches the real initial state: music is paused until asked for.
        syncMusicUI() corrects this on boot anyway, so the only time this markup
        is what you see is when the module never ran — and then it must not
@@ -2268,7 +2299,8 @@ import {
 import {
   TRICKS_KEY, RUN_S, createTricks, trickLineupText, trickName,
   MEDAL_NAMES, medalRank, nextMedal, geoHash, runBoardKey, medalKey, formatScoreFull,
-} from "./sim-tricks.js?v=0425fadb9071";
+} from "./sim-tricks.js?v=254f18cb4a3e";
+import {createTrickFeel} from "./sim-trick-feel.js?v=f6a320e58909";
 import {
   DAILY_KEY, DAILY_LINE_KEY, BOARD_KEY, SKIN_KEY, SHARE_PREFIX as QM2_PREFIX, DUEL_KIND,
   utcDateId, utcWeekId, dailyTrackFor, weeklyTrackFor, trackFromRetentionId,
@@ -2571,7 +2603,12 @@ function placeRaceOffer(){
 // touch sticks on or off, the line's text or the race offer changing, a
 // readout above it or the card changing size (a ResizeObserver), and every
 // 250 ms (tickTrickCol).
+let trickFeel=null; // sim-trick-feel.js, once the sound is up
 let trkAt=0,trkSeen='',trkRight=0;
+// The trick call's height with its points (sim-trick-feel.js): the name 33 px,
+// the points and the combo 19, the bar 6; on its side one row and the bar. 0:
+// the plain pop (?pop=0), whose places are the older numbers.
+function popTall(){return !(trickFeel&&trickFeel.drawn)?0:document.body.classList.contains('land-touch')?34:62;}
 function placeTrickCol(){
   const b=document.body,cl=b.classList;
   const on=!!(touchCtl&&touchCtl.enabled&&!landOn&&!portOn&&innerHeight>innerWidth);
@@ -2603,14 +2640,14 @@ function placeTrickCol(){
   set('--trk-w',Math.max(120,right-left)+'px');
   trkRight=right;
   const line=box('#trickScore');
-  // The call's tallest block: two lines of the pop, the multiplier (×n,
+  // The call's tallest block (popTall), or the plain pop's: two lines of it, the multiplier (×n,
   // BANKED, FLOW ×n) and the bar (body.port-touch's sizes). It ends 4 px over
   // the arm hint's slot: pulled up toward the line (2 px under it) if the
   // readouts above push it down that far.
   const lineB=line?line.bottom:0;
   let pop=Math.round(Math.max(lineB,top+16)+6);
   const slot=box('#hudArmSlot');
-  const tall=2*(innerWidth<=350?19:22)+20+8;
+  const tall=popTall()||2*(innerWidth<=350?19:22)+20+8;
   if(slot&&slot.left<right&&pop+tall>slot.top-4)pop=Math.round(Math.max(lineB+2,slot.top-4-tall));
   set('--trk-pop',pop+'px');
   // The first-flight card under the call and the arm hint's slot, not on the
@@ -2646,7 +2683,9 @@ function placePort(){
   const sc=trickScoreText()?box('#trickScore'):null;
   const pop=Math.round(Math.max(top+24,sc?sc.bottom+2:0));
   set('--port-pop',pop+'px');
-  let toastY=pop+52;
+  let toastY=pop+(popTall()||52);
+  const card=b.classList.contains('run-card')?box('#runCard'):null;
+  if(card)toastY=card.bottom+6;
   if(res)toastY=top+4;
   else for(const sel of ['#osdLap','#lineBanner']){const r=box(sel);if(r)toastY=Math.max(toastY,r.bottom+6);}
   set('--port-toast',Math.round(toastY)+'px');
@@ -5838,9 +5877,10 @@ function noRunWhy(){
   if(!inTheAir()&&!heldStart.on&&easyMode()&&!slideOn()&&!heldStart.slid)return throttleSafeToArm(stick.t,threeD)?'SIT STILL':'THROTTLE DOWN';
   return 'LAND TO START';
 }
-// A run's end: its medal kept, its counts, and one toast (RUN 420 · BEST
-// 440 · SILVER · GOLD AT 500: the Rig on Angle), none for an early end that
-// scored nothing.
+// A run's end: its medal kept, its counts, and its result on a card (score,
+// best, medal, the next one, its three best tricks: sim-trick-feel.js), or in
+// one toast where no card is drawn (RUN 420 · BEST 440 · SILVER · GOLD AT 500:
+// the Rig on Angle); none for an early end that scored nothing.
 function fsRunResult(r){
   const mode=fsRun.acro?'acro':'angle',map=fsRun.map;
   const mk=medalKey(map,mode);
@@ -5853,11 +5893,12 @@ function fsRunResult(r){
   if(r.end==='time')note('fsrun');
   for(let i=1;i<=rank;i++)note(['','fsbronze','fssilver','fsgold'][i]);
   if(!(r.score>0)&&r.end!=='time')return;
+  const nx=nextMedal(map,mode,r.score,Math.max(had,rank));
+  if(tricks.showResult({score:r.score,best:r.best,isBest:r.isBest,prevBest:r.prevBest,rank,had,next:nx}))return;
   const parts=['RUN '+formatScoreFull(r.score)];
   if(r.isBest&&r.prevBest>0)parts.push('NEW BEST');
   else if(r.best>r.score)parts.push('BEST '+formatScoreFull(r.best));
   if(rank>0)parts.push(MEDAL_NAMES[rank]+(rank>had?'!':''));
-  const nx=nextMedal(map,mode,r.score,Math.max(had,rank));
   if(nx)parts.push(MEDAL_NAMES[nx.rank]+' AT '+formatScoreFull(nx.at));
   toast(parts.join(' · '),{ms:4000});
 }
@@ -6579,6 +6620,22 @@ if(musicVolEl){
 if(musicBtnEl)musicBtnEl.addEventListener('click',()=>toggleMusic());
 syncMusicUI();
 wireSoundControls(document.getElementById('panel'));
+
+// ---------- How a trick looks and sounds (sim-trick-feel.js) ----------
+// ?pop=0: the pop as it was before 2026-12-30, to compare. Its sounds have
+// their own volume, under the master's; let go of the slider to hear one.
+trickFeel=createTrickFeel({document,storage:typeof localStorage!=='undefined'?localStorage:null,audio:simAudio,look:new URLSearchParams(location.search).get('pop')});
+const trickVolEl=document.getElementById('trickVol'),trickVolLabel=document.getElementById('v_trickVol');
+function syncTrickVol(){
+  const v=trickFeel.sound.volume;
+  if(trickVolEl&&parseFloat(trickVolEl.value)!==v)trickVolEl.value=v;
+  if(trickVolLabel)trickVolLabel.textContent=Math.round(v*100)+'%';
+}
+if(trickVolEl){
+  trickVolEl.addEventListener('input',e=>{trickFeel.sound.setVolume(e.target.value);syncTrickVol();});
+  trickVolEl.addEventListener('change',()=>trickFeel.sound.play('trick',2));
+}
+syncTrickVol();
 
 // ---------- motor audio on the js core: layered whoop synth from thrust ----------
 // The bf core's sound is sim-audio.js, from sim-core's per-motor rpm; the js
@@ -11721,13 +11778,13 @@ function placeGifChip(){
   const add=(r,m)=>{if(r&&r.width>1&&r.height>1)taken.push([r.left-m,r.top-m,r.right+m,r.bottom+m]);};
   const sticks=[...document.querySelectorAll('#touchLayer .vstick')].map((e)=>e.getBoundingClientRect()).filter((r)=>r.width);
   for(const r of sticks)add(r,12);
-  for(const s of ['#touchBtns','#hudBtns','#osdTL','#osdTR','#osdBC','#osdBR','#osdLap','#osdGate','#osdLand','#lineBanner','#trickScore','#hudArmSlot','#hudArmHint','#packHint','#raceOffer','#toast','#stickOverlay','#firstFlight','#feelTutorial','#coachHud','#touchLandscape','#feelHud .feel-meta','footer']){
+  for(const s of ['#touchBtns','#hudBtns','#osdTL','#osdTR','#osdBC','#osdBR','#osdLap','#osdGate','#osdLand','#lineBanner','#trickScore','#hudArmSlot','#hudArmHint','#packHint','#raceOffer','#toast','#stickOverlay','#firstFlight','#feelTutorial','#coachHud','#touchLandscape','#feelHud .feel-meta','#runCard','footer']){
     const e=document.querySelector(s);
     if(e&&!e.hidden&&getComputedStyle(e).visibility!=='hidden')add(e.getBoundingClientRect(),4);
   }
   // The next trick's call: its block, there or not (as placeTrickCol's).
   const th=document.getElementById('trickHud');
-  if(th){const r=th.getBoundingClientRect(),c=(r.left+r.right)/2,half=Math.min(116,W/2-4);add({left:c-half,right:c+half,top:r.top,bottom:r.top+72,width:half*2,height:72},2);}
+  if(th){const r=th.getBoundingClientRect(),c=(r.left+r.right)/2,tall=popTall(),half=Math.min(tall?Math.max(116,r.width/2):116,W/2-4),h=tall||72;add({left:c-half,right:c+half,top:r.top,bottom:r.top+h,width:half*2,height:h},2);}
   const free=(x,y)=>x>=6&&y>=6&&x+w<=W-6&&y+h<=H-6&&!taken.some((t)=>x<t[2]&&x+w>t[0]&&y<t[3]&&y+h>t[1]);
   const at=gifChip.at;
   if(at&&at.W===W&&at.H===H&&at.w===w&&free(at.x,at.y)){b.style.visibility='';return;}
@@ -15038,7 +15095,7 @@ window._coach=coach;
 tricks=createTricks({
   document,
   storage:typeof localStorage!=='undefined'?localStorage:null,
-  muted:()=>simAudio.muted||!musicOn, // its blips are off the master bus too: M silences them
+  feel:trickFeel,
   now:()=>performance.now()*0.001,
   debug:(()=>{try{return new URLSearchParams(location.search).get('trickdebug')==='1';}catch(e){return false;}})(),
   runs:true, // the HUD's line is the freestyle run's (fsRunTick)
@@ -15062,7 +15119,7 @@ window._tricks=tricks;
 // the file is never fetched.
 try{
   if(new URLSearchParams(location.search).get('tricks')==='debug'){
-    import('./sim-tricks-debug.js?v=1d6022ddd7ef').then((m)=>{
+    import('./sim-tricks-debug.js?v=60237853d850').then((m)=>{
       trickDebug=m.createTrickDebug({document,tricks,now:()=>performance.now()*0.001,info:()=>({core:cs.kind,map:currentMap,camDeg:CFG.camDeg})});
       window._trickDebug=trickDebug;
       trickDebug.paint();
@@ -15089,7 +15146,7 @@ loadTrickLog();
 // ?tricklab=1: labelled reps of one trick saved to a file (sim-trick-lab.js),
 // Acro on the bf core. Without the flag the file is never fetched.
 if(new URLSearchParams(location.search).get('tricklab')==='1'){
-  import('./sim-trick-lab.js?v=8d91776bdf16').then((m)=>{
+  import('./sim-trick-lab.js?v=89ffaee4ae45').then((m)=>{
     window._trickLab=m.createTrickLab({document,window,tricks,
       save:(parts,name)=>downloadBlob(new Blob(parts,{type:'application/json'}),name),
       ready:()=>core.kind!=='bf'?'BETAFLIGHT CORE ONLY':threeD||fsMode()!=='acro'||camMode()==='horizon'?'ACRO ONLY':replayOn||builderOn||!trickSampling()?'FREESTYLE ONLY':'',

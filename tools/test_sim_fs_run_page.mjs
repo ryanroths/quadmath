@@ -55,7 +55,7 @@ import { RUN_S, MEDAL_NAMES, medalRank, nextMedal, formatScoreFull, TRICKS_KEY, 
 import { PHYS_VER } from '../sim-retention.js';
 import { FIRST_FLIGHT_TEXT, FIRST_FLIGHT_PACK_TEXT } from '../sim-feel.js';
 import { BF_RATES_TOAST_KEY } from '../sim-rates.js';
-import { TEST_CLOCK } from './sim_test_clock.mjs';
+import { TEST_CLOCK, testClock } from './sim_test_clock.mjs';
 import { serveRoot as serveKitRoot, openPage, phoneStorage, RUN } from './phone_page_kit.mjs';
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
@@ -132,7 +132,10 @@ const PAGE = `(() => {
   if (window._sim.looks && window._sim.looks.setMenuOpen) window._sim.looks.setMenuOpen(false);
   if (window._feel && window._feel.hideFirstRun) window._feel.hideFirstRun();
   const s = window._sim, toastEl = document.getElementById('toast');
-  const P = window.__fs = { mode: 'off', h: 1, I: 0, toasts: [], error: null };
+  const P = window.__fs = { mode: 'off', h: 1, I: 0, toasts: [], cards: [], error: null };
+  // The result cards, as each comes up (sim-trick-feel.js: made with the HUD).
+  const card = document.getElementById('runCard');
+  new MutationObserver(() => { if (!card.hidden) P.cards.push(card.textContent); }).observe(card, { attributes: true, attributeFilter: ['hidden'] });
   new MutationObserver(() => { const t = toastEl.textContent; if (t && P.toasts[P.toasts.length - 1] !== t) P.toasts.push(t); })
     .observe(toastEl, { childList: true, characterData: true, subtree: true });
   const tick = () => {
@@ -156,11 +159,11 @@ const SNAP = `JSON.stringify((() => {
   return { armed: !!c.armed, air: !!c.airborne, z: +c.position.z.toFixed(2), clr: +c.clearance.toFixed(3), speed: Math.hypot(c.velocity.x, c.velocity.y, c.velocity.z),
     state: T.runState(), key: T.runKey(), t: T.runTime(), score: T.runScore(), result: T.runResult(),
     line: document.getElementById('trickScore') ? document.getElementById('trickScore').textContent : null,
-    offer: { shown: o.shown, due: o.due, airMs: o.airMs, shows: o.shows }, toasts: window.__fs.toasts.slice(-6), error: window.__fs.error,
+    offer: { shown: o.shown, due: o.due, airMs: o.airMs, shows: o.shows }, toasts: window.__fs.toasts.slice(-6), cards: window.__fs.cards, error: window.__fs.error,
     mode: window._qp.flightMode, core: s.core() };
 })())`;
 
-test('the freestyle run on the page: the line before, in and after a run; the race offer held to its time; one toast, the best and the medal at its end; ready once landed; a mode switch mid-run voids it; R and P end it early', { timeout: 15 * 60 * 1000 }, async (t) => {
+test('the freestyle run on the page: the line before, in and after a run; the race offer held to its time; one card, the best and the medal at its end; ready once landed; a mode switch mid-run voids it; R and P end it early', { timeout: 15 * 60 * 1000 }, async (t) => {
   if (process.env.SKIP_CHROME_BOOT === '1') { t.skip('SKIP_CHROME_BOOT'); return; }
   const { server, port } = await serveRoot();
   const profile = mkdtempSync(join(tmpdir(), 'qm-fsrun-'));
@@ -268,7 +271,7 @@ test('the freestyle run on the page: the line before, in and after a run; the ra
     // combo counts on the line. An Angle run on the bf core pays the Yaw
     // Spin, the Cradle and the Dive of the old tricks (the Angle line, R1);
     // a Yaw Spin and a Dive make a bronze run (75 + 151 = 226 in Node: Rig
-    // bronze 110, silver 400), so the next medal shows on the toast and line.
+    // bronze 110, silver 400), so the next medal shows on the card and line.
     const pts = JSON.parse(await evaluate(ws, `JSON.stringify([window._tricks._award('yawspin', {}), window._tricks._award('dive', {})])`));
     assert.ok(pts.every((p) => p > 0), 'each pays: ' + pts);
     s = await snap();
@@ -286,7 +289,7 @@ test('the freestyle run on the page: the line before, in and after a run; the ra
     const mid = JSON.parse(await evaluate(ws, `localStorage.getItem('${TRICKS_KEY}') || '{}'`));
     assert.equal((mid.runs || {})[angleKey] || 0, 0, 'no best written mid-run');
 
-    // Its time (run out with the test hook): done, one toast, the offer up.
+    // Its time (run out with the test hook): done, one card, the offer up.
     await evaluate(ws, `(window._tricks.step(null, ${RUN_S} - window._tricks.runTime() + 0.01), true)`);
     s = await until(async () => { const v = await snap(); return v.state === 'done' && v.offer.shown ? v : null; }, 10000, 'done, the offer up');
     assert.equal(s.result.end, 'time');
@@ -295,9 +298,11 @@ test('the freestyle run on the page: the line before, in and after a run; the ra
     assert.equal(rank, 1, 'bronze');
     const nx = nextMedal('rig', 'angle', live, rank);
     assert.ok(nx && nx.rank === 2, 'silver next: ' + JSON.stringify(nx));
-    const want = ['RUN ' + formatScoreFull(live), MEDAL_NAMES[rank] + '!'].concat(nx ? [MEDAL_NAMES[nx.rank] + ' AT ' + formatScoreFull(nx.at)] : []).join(' · ');
-    s = await until(async () => { const v = await snap(); return v.toasts.includes(want) ? v : null; }, 5000, 'the result toast ' + want);
-    assert.equal(s.toasts.filter((x) => x.startsWith('RUN ')).length, 1, 'one toast');
+    const want = 'RUN ' + formatScoreFull(live) + 'FIRST BEST● ' + MEDAL_NAMES[rank] + ' EARNED · ' + MEDAL_NAMES[nx.rank] + ' AT ' + formatScoreFull(nx.at) + ' · ' + formatScoreFull(nx.at - live) + ' TO GO'
+      + [['DIVE', pts[1]], ['YAW SPIN', pts[0]]].sort((a, b) => b[1] - a[1]).map(([n, p]) => n + '+' + formatScoreFull(p)).join('');
+    s = await until(async () => { const v = await snap(); return v.cards.length ? v : null; }, 15000, 'the result card');
+    assert.deepEqual(s.cards, [want], 'one card: the score, the best, the medal, the next one, its tricks');
+    assert.equal(s.toasts.filter((x) => /^RUN \d/.test(x)).length, 0, 'and no toast of it');
     assert.equal(s.line, 'RUN ' + formatScoreFull(live) + ' · LAND TO GO AGAIN');
     const end = JSON.parse(await evaluate(ws, `localStorage.getItem('${TRICKS_KEY}') || '{}'`));
     assert.equal(end.runs[angleKey], live, 'the best, at the end');
@@ -344,11 +349,11 @@ test('the freestyle run on the page: the line before, in and after a run; the ra
     assert.equal(voided.runs[angleKey], live, 'the Angle best untouched');
     await key('r', 'KeyR', 82);
     // R on the bf core toasts RESET, then the respawn's DISARMED; the only
-    // run toast in the whole list is still the first run's.
+    // result shown is still the first run's.
     await sleep(800);
     const toastsAll = JSON.parse(await evaluate(ws, 'JSON.stringify(window.__fs.toasts)'));
     assert.ok(toastsAll.includes('RESET'), 'R toasts RESET: ' + JSON.stringify(toastsAll));
-    assert.deepEqual(toastsAll.filter((x) => /^RUN \d/.test(x)), [want], 'no run toast for nothing scored: ' + JSON.stringify(toastsAll));
+    assert.deepEqual([toastsAll.filter((x) => /^RUN \d/.test(x)), (await snap()).cards], [[], [want]], 'no result for nothing scored: ' + JSON.stringify(toastsAll));
 
     // A third run, landed: P ends it, the score kept.
     await until(async () => { const v = await snap(); return v.state === 'idle' ? v : null; }, 10000, 'ready after R');
@@ -389,8 +394,8 @@ const PORT = String.raw`(() => {
   const L = window.__lh;
   const PP = { card: '#feelHud .feel-meta', armSlot: '#hudArmSlot', armHint: '#hudArmHint.show', touchBtns: '#touchBtns', note: '#touchLandscape', hudBtns: '#hudBtns',
     osdBC: '#osdBC', osdTL: '#osdTL', osdTR: '#osdTR', osdLap: '#osdLap', osdLand: '#osdLand', packHint: '#packHint', raceOffer: '#raceOffer', stickL: '#touchLayer .vstick.left',
-    stickR: '#touchLayer .vstick.right', stickOverlay: '#stickOverlay', firstFlight: '#firstFlight', trickScore: '#trickScore', trickHud: '#trickHud:has(.show)', toast: '#toast' };
-  const MINE = ['trickScore', 'trickHud', 'raceOffer', 'firstFlight'];
+    stickR: '#touchLayer .vstick.right', stickOverlay: '#stickOverlay', firstFlight: '#firstFlight', trickScore: '#trickScore', trickHud: '#trickHud:has(.show)', runCard: '#runCard', toast: '#toast' };
+  const MINE = ['trickScore', 'trickHud', 'runCard', 'raceOffer', 'firstFlight'];
   const ALLOW = [['osdTL', 'touchBtns'], ['osdTR', 'card'], ['osdTR', 'note']];
   const allowed = (a, b) => { if (!document.body.classList.contains('port-touch')) return false; const k = (x) => x.replace(/^osdTR\d+$/, 'osdTR'); a = k(a); b = k(b); return ALLOW.some(([x, y]) => (x === a && y === b) || (x === b && y === a)); };
   const box = (b) => ({ l: Math.round(b.left), t: Math.round(b.top), r: Math.round(b.right), b: Math.round(b.bottom) });
@@ -467,16 +472,18 @@ const PORT = String.raw`(() => {
   const lines = (sel) => { const el = document.querySelector(sel); const lh = parseFloat(getComputedStyle(el).lineHeight); return Math.round(el.getBoundingClientRect().height / lh * 10) / 10; };
   const T = () => window._tricks;
   const state = () => ({ view: [innerWidth, innerHeight], cls: document.body.className, run: T().runState(), angle: T().angleRun(), line: document.getElementById('trickScore').textContent,
-    pop: document.getElementById('trickPop').textContent, mul: document.getElementById('trickMul').textContent, offer: window._sim.raceOffer().shown,
-    vars: ['--trk-top', '--trk-left', '--trk-w', '--trk-pop', '--port-pop', '--port-toast', '--port-hint'].map((v) => document.body.style.getPropertyValue(v)) });
+    pop: document.getElementById('trickPop').textContent, pts: document.getElementById('trickPts').textContent, mul: document.getElementById('trickMul').textContent, offer: window._sim.raceOffer().shown,
+    size: getComputedStyle(document.getElementById('trickPop')).fontSize, vars: ['--trk-top', '--trk-left', '--trk-w', '--trk-pop', '--port-pop', '--port-toast', '--port-hint'].map((v) => document.body.style.getPropertyValue(v)) });
   window.__pt = { pieces, check, textIn, lines, state };
   return true;
 })()`;
 
-test('upright on the touch sticks, a phone at 360x677 (Ryan\'s S25+), 375x667, 390x844, 412x915, 320x568 and a tablet at 768x1024: the run line and the trick call clear of every piece; the longest Angle pops one line, whole; the longest Acro call whole; the run\'s end with the race offer, clear', { timeout: 15 * 60 * 1000 }, async (t) => {
+test('upright on the touch sticks, a phone at 360x677 (Ryan\'s S25+), 375x667, 390x844, 412x915, 320x568 and a tablet at 768x1024: the run line and the trick call clear of every piece; the longest Angle pops one line, whole; the longest Acro call whole; the run\'s end with the race offer, clear', { timeout: 20 * 60 * 1000 }, async (t) => {
   if (process.env.SKIP_CHROME_BOOT === '1') { t.skip('SKIP_CHROME_BOOT'); return; }
   const { server, port } = await serveKitRoot();
-  const P = await openPage(port, { view: PORTRAIT[0], mobile: true, storage: phoneStorage({ [BF_RATES_TOAST_KEY]: 'cruise' }) });
+  // The offer's 10 s and the card's 7 s are page time: slow frames leave them
+  // long enough to be read.
+  const P = await openPage(port, { view: PORTRAIT[0], mobile: true, storage: phoneStorage({ [BF_RATES_TOAST_KEY]: 'cruise' }), init: testClock(100) });
   try {
     await P.tap('#menuFly');
     await sleep(800);
@@ -520,7 +527,7 @@ test('upright on the touch sticks, a phone at 360x677 (Ryan\'s S25+), 375x667, 3
     };
     // 1. On the pad before the first takeoff, the arm hint up: the longest
     // line between runs (4-digit scores) and the longest Acro call, Trippy
-    // Spin round no object (two lines in the column).
+    // Spin round no object: the name on one line, why it paid nothing under it.
     for (const [W, H] of PORTRAIT) {
       await at(W, H);
       await P.evaluate(`(document.getElementById('trickScore').textContent = 'BEST 1,234 · SILVER · GOLD AT 1,450', true)`);
@@ -528,13 +535,13 @@ test('upright on the touch sticks, a phone at 360x677 (Ryan\'s S25+), 375x667, 3
       await callUp(`window._tricks._pop('Trippy Spin · NO OBJECT', 0)`);
       const s = await st();
       assert.ok(s.cls.split(' ').includes(W <= PHONE_W ? 'port-hud' : 'port-touch') && !s.cls.split(' ').includes(W <= PHONE_W ? 'port-touch' : 'port-hud'), W + 'x' + H + ': its layout is on: ' + s.cls);
-      assert.equal(s.pop, 'Trippy Spin · NO OBJECT', W + 'x' + H + ': the Acro call');
-      await look(`on the pad ${W}x${H}`, { need: ['trickScore', 'trickHud', 'armHint'] }, [['#trickScore', 'BEST 1,234'], ['#trickScore', 'GOLD AT 1,450'], ['#trickPop', 'Trippy Spin · NO OBJECT']]);
-      // Its tallest: the call on two lines with FLOW x1.6 and the bar, the arm hint up.
+      assert.deepEqual([s.pop, s.pts], ['Trippy Spin', 'NO OBJECT'], W + 'x' + H + ': the Acro call');
+      await look(`on the pad ${W}x${H}`, { need: ['trickScore', 'trickHud', 'armHint'] }, [['#trickScore', 'BEST 1,234'], ['#trickScore', 'GOLD AT 1,450'], ['#trickPop', 'Trippy Spin'], ['#trickPts', 'NO OBJECT']]);
+      // Its tallest: with FLOW x1.6 beside why, the arm hint up.
       await callUp(`window._tricks._pop('Trippy Spin · NO OBJECT', 1.6)`);
       const n2 = await ev(`window.__pt.lines('#trickPop')`);
-      if (n2 < 1.8) t.diagnostic(`${W}x${H}: the tall call on ${n2} lines`);
-      await look(`the tallest call ${W}x${H}`, { need: ['trickScore', 'trickHud', 'armHint'] }, [['#trickPop', 'Trippy Spin'], ['#trickPop', 'NO OBJECT'], ['#trickMul', 'FLOW ×1.6']]);
+      if (n2 > 1.2) fails.push(`${W}x${H}: Trippy Spin on ${n2} lines`);
+      await look(`the tallest call ${W}x${H}`, { need: ['trickScore', 'trickHud', 'armHint'] }, [['#trickPop', 'Trippy Spin'], ['#trickPts', 'NO OBJECT'], ['#trickMul', 'FLOW ×1.6']]);
       // The first-flight card (a first touch flight), as the page paints it: under the column and the arm hint.
       await P.evaluate(`(() => { const f = document.getElementById('firstFlight'); f.textContent = ''; const a = document.createElement('div'); a.textContent = ${JSON.stringify(FIRST_FLIGHT_TEXT.replace(' · Esc for menu', ' · ☰ for menu'))}; const b = document.createElement('div'); b.className = 'ff-pack'; b.textContent = ${JSON.stringify(FIRST_FLIGHT_PACK_TEXT.touch)}; f.append(a, b); f.classList.add('show'); return true; })()`);
       await placed();
@@ -552,11 +559,11 @@ test('upright on the touch sticks, a phone at 360x677 (Ryan\'s S25+), 375x667, 3
       let s = await st();
       assert.equal(s.run, 'running', W + 'x' + H + ': the run still flies ' + JSON.stringify(s));
       await look(`the run ${W}x${H}`, { need: ['trickScore'] }, [['#trickScore', { re: '^\\d:\\d\\d · [\\d,]+$' }]]);
-      for (const [pop, pts] of [['DOUBLE GAP +120', '+120'], ['POLE ORBIT +200', '+200'], ['TRIPLE GAP +160', '+160']]) {
-        await callUp(`window._tricks._pop(${JSON.stringify(pop)}, 1.6)`);
+      for (const [pop, pts] of [['DOUBLE GAP', '+120'], ['POLE ORBIT', '+200'], ['STALL MATTY REWIND', '+1650']]) {
+        await callUp(`window._tricks._pop(${JSON.stringify(pop + ' ' + pts)}, 1.6)`);
         s = await st();
         if (s.pop !== pop || s.mul !== 'FLOW ×1.6') fails.push(`${W}x${H}: ${pop} reads ${s.pop} / ${s.mul}`);
-        await look(`${pop} ${W}x${H}`, { need: ['trickScore', 'trickHud'] }, [['#trickPop', pop], ['#trickPop', pts], ['#trickMul', 'FLOW ×1.6']]);
+        await look(`${pop} ${W}x${H}`, { need: ['trickScore', 'trickHud'] }, [['#trickPop', pop], ['#trickPts', pts.replace('+1650', '+1,650')], ['#trickMul', 'FLOW ×1.6']]);
         const n = await ev(`window.__pt.lines('#trickPop')`);
         if (n > 1.2) fails.push(`${W}x${H}: ${pop} on ${n} lines`);
       }
@@ -571,7 +578,7 @@ test('upright on the touch sticks, a phone at 360x677 (Ryan\'s S25+), 375x667, 3
     // and the offer comes (on a tablet once the call has gone,
     // tools/test_sim_fs_run.mjs).
     await at(...PORTRAIT[0]);
-    await P.until(`window._sim.raceOffer().due || window._sim.raceOffer().shown || window._tricks.runState() !== 'running'`, 240000, 'the offer due in the run');
+    await P.until(`window._sim.raceOffer().due || window._sim.raceOffer().shown || window._tricks.runState() !== 'running'`, 400000, 'the offer due in the run');
     const due = await ev(`({ due: window._sim.raceOffer().due, shown: window._sim.raceOffer().shown, run: window._tricks.runState() })`);
     assert.ok(due.due && !due.shown && due.run === 'running', 'the offer due, held for the run: ' + JSON.stringify(due));
     await P.evaluate(`(window._tricks.step(null, 60), window._tricks._pop('THREAD +40', 0), true)`);
@@ -579,16 +586,19 @@ test('upright on the touch sticks, a phone at 360x677 (Ryan\'s S25+), 375x667, 3
     await sleep(150);
     const close = await ev(`({ run: window._tricks.runState(), offer: window._sim.raceOffer().shown, pop: document.getElementById('trickPop').textContent })`);
     t.diagnostic('the run\'s close ' + JSON.stringify(close)); // the offer, at the other end of the screen, may be up with it
-    await look(`the run's close, its last call ${PORTRAIT[0].join('x')}`, { need: ['trickScore', 'trickHud'] }, [['#trickPop', 'THREAD +40']]);
+    await look(`the run's close, its last call ${PORTRAIT[0].join('x')}`, { need: ['trickScore', 'trickHud'] }, [['#trickPop', 'THREAD'], ['#trickPts', '+40']]);
     let offerUp = false;
-    for (const t0 = Date.now(); !offerUp && Date.now() - t0 < 10000;) {
+    for (const t0 = Date.now(); !offerUp && Date.now() - t0 < 60000;) {
       offerUp = await P.evaluate(`window._sim.raceOffer().shown`);
       if (!offerUp) await sleep(100);
     }
     assert.ok(offerUp, 'the race offer, once the call has shown: ' + JSON.stringify(await P.state()));
     // A showing lasts 10 s: one that runs out during a size's checks leaves
     // that size unread, its lines dropped (sized counts the sizes read whole,
-    // two at least, so an offer taken down by a call still fails).
+    // two at least, so an offer taken down by a call still fails). The result
+    // card (7 s) comes once the last call has gone, clear of the rest at every size.
+    await P.until(`!document.getElementById('runCard').hidden`, 60000, 'the result card');
+    const cards = [];
     const ranOut = async (what, n) => {
       if ((await st()).offer) return false;
       fails.length = n;
@@ -602,24 +612,33 @@ test('upright on the touch sticks, a phone at 360x677 (Ryan\'s S25+), 375x667, 3
       const s = await st();
       if (!s.offer) { t.diagnostic(`the offer's 10 s ran out before ${W}x${H}`); break; }
       assert.match(s.line, /^RUN [\d,]+ · LAND TO GO AGAIN$/, W + 'x' + H + ': the run line');
-      await look(`the run's end ${W}x${H}`, { need: ['trickScore', 'raceOffer'] }, [['#trickScore', 'LAND TO GO AGAIN'], ['#trickScore', s.line.split(' · ')[0]]]);
+      const ended = await look(`the run's end ${W}x${H}`, { need: ['trickScore', 'raceOffer'] }, [['#trickScore', 'LAND TO GO AGAIN'], ['#trickScore', s.line.split(' · ')[0]]]);
+      if (ended.runCard) cards.push(`${W}x${H}`);
       const tap = await P.evaluate(`window.__lh.taps('#raceOfferGo')`);
       if (tap) fails.push(`${W}x${H}: ${tap}`);
       await P.evaluate(`(window._tricks._pop('DOUBLE GAP +120', 1.6), true)`);
       await P.frames(2);
-      const c = await ev(`window.__pt.check({ need: ['trickScore', 'raceOffer'] })`);
+      // The card hides a call while it is up; the same call with the card
+      // away (its 7 s are over before the offer's 10) is clear of the offer.
+      const c = await ev(`(() => { const card = document.getElementById('runCard'), cl = document.body.classList, up = !card.hidden, both = up && !!window.__pt.pieces().trickHud;
+        card.hidden = true; cl.remove('run-card');
+        const r = window.__pt.check({ need: ${JSON.stringify(W <= PHONE_W ? ['trickScore', 'raceOffer', 'trickHud'] : ['trickScore', 'raceOffer'])} });
+        card.hidden = !up; cl.toggle('run-card', up);
+        return { ...r, both }; })()`);
       for (const e of c.bad) fails.push(`the run's end, a call ${W}x${H}: ${e}`);
+      if (c.both) fails.push(`${W}x${H}: the call shows with the result card up`);
       if (W > PHONE_W && c.P.trickHud) fails.push(`${W}x${H}: the call shows with the race offer up`);
-      if (W <= PHONE_W && !c.P.trickHud) t.diagnostic(`${W}x${H}: the call gone before it was read`);
       if (await ranOut(`the offer's 10 s ran out in ${W}x${H}`, n0)) break;
       sized++;
     }
     assert.ok(sized >= 2, 'the offer checked at 360x677 and on the tablet at least: ' + sized);
+    t.diagnostic('the result card checked at ' + cards.join(', '));
+    assert.ok(cards.length >= 1, 'the result card up with the offer');
     // 4. Its second showing, at a disarm (the arm hint up), between runs:
     // the longest line between runs and the longest map's name
     // (RACE THE PLAYGROUND, 19 gates), each size.
     await at(...PORTRAIT[0]);
-    await P.until(`!window._sim.raceOffer().shown`, 20000, 'the first showing gone');
+    await P.until(`!window._sim.raceOffer().shown`, 120000, 'the first showing gone');
     await P.tap('#touchArm');
     await P.until(`window._sim.raceOffer().shown && !window._sim.coreState().armed`, 15000, 'the second showing, disarmed');
     await P.evaluate(`(window.__run.stop(), true)`);
@@ -718,12 +737,67 @@ test('upright on a phone: the footer and the ACRO and 3D buttons gone in flight,
   }
 });
 
+// On its side (body.land-touch): the call in one row between the sticks, and
+// the result card, out of the sticks' zones and over nothing else.
+test('on its side at 751x260 (Ryan\'s S25+ in Brave), 780x360, 667x319 and 844x334, sticks 72 to 168: the longest call with its points and FLOW in one row, and the result card, clear of the sticks and of every piece', { timeout: 10 * 60 * 1000 }, async (t) => {
+  if (process.env.SKIP_CHROME_BOOT === '1') { t.skip('SKIP_CHROME_BOOT'); return; }
+  const { server, port } = await serveKitRoot();
+  const P = await openPage(port, { view: [751, 260], mobile: true, storage: phoneStorage({ [BF_RATES_TOAST_KEY]: 'cruise' }), init: testClock(100) });
+  try {
+    await P.tap('#menuFly'); await sleep(800); await P.tap('#menuLayer [data-fly-map="rig"]'); await P.tap('#menuFreestyle');
+    await P.until(`!document.body.classList.contains('menu-open') && window._sim.map() === 'rig'`, 15000, 'flying the Rig');
+    await P.evaluate(`${RUN}.then(() => true)`);
+    await P.evaluate(`window.__run.hover(2)`);
+    assert.ok(await P.armUp(), 'armed: ' + JSON.stringify(await P.state()));
+    await P.until(`window._tricks.angleRun()`, 15000, 'an Angle run');
+    const fails = [];
+    // up: put it up; there: it shows. Read in the same call the moment it does;
+    // a call into the page lasts 20 s at most, three are made.
+    const look = async (what, up, there) => {
+      let r;
+      for (let i = 0; i < 3 && (!r || r.late); i++) r = JSON.parse(await P.evaluate(`(async () => {
+        const end = Date.now() + 20000;
+        for (;;) {
+          ${up};
+          await window.__lh.frames(2);
+          if (${there}) return JSON.stringify({ bad: window.__lh.check(), box: window.__lh.pieces() });
+          if (Date.now() > end) return JSON.stringify({ bad: ['never shown'], box: {}, late: true });
+        }
+      })()`));
+      for (const b of r.bad) fails.push(what + ': ' + b);
+      t.diagnostic(what + ' ' + JSON.stringify([r.box.trickHud, r.box.runCard]));
+      return r.box;
+    };
+    const sizes = [[751, 260], [780, 360], [667, 319], [844, 334]];
+    await P.until(`!window.__lh.toastUp()`, 20000, 'no toast');
+    for (const [W, H] of sizes) for (const px of [72, 112, 168]) {
+      await P.resize(W, H); await P.sticks(px, 2);
+      await P.until(`document.body.classList.contains('land-touch')`, 5000, 'on its side');
+      const b = await look(`a call ${W}x${H} ${px}`, `window._tricks._pop('STALL MATTY REWIND +1650', 1.6)`, `document.getElementById('trickPop').className === 'show' && window.__lh.pieces().trickHud`);
+      if (b.trickHud && b.trickHud.b - b.trickHud.t > 36) fails.push(`${W}x${H} ${px}: the call is ${b.trickHud.b - b.trickHud.t} px tall, not one row`);
+    }
+    // The result, its longest: in the air, after the run's end.
+    await P.evaluate(`(window._tricks.step(null, 60), true)`);
+    await P.until(`window._tricks.runState() === 'done'`, 30000, 'the run over');
+    const R = { score: 12450, best: 12450, isBest: true, prevBest: 11140, rank: 2, had: 1, next: { rank: 3, at: 13550 } };
+    for (const [W, H] of sizes) {
+      await P.resize(W, H); await P.sticks(112, 2);
+      await look(`the result ${W}x${H}`, `if (document.getElementById('runCard').hidden) window._tricks.showResult(${JSON.stringify(R)})`, `window.__lh.pieces().runCard && document.querySelector('#runCard .rc-score').textContent.includes('12,450') && !window.__lh.toastUp()`);
+    }
+    assert.deepEqual(fails, []);
+  } finally {
+    await P.close();
+    await new Promise((r) => server.close(r));
+  }
+});
+
 // The call as its first frame paints it: read when the page writes it (a
 // mutation's callback runs before the frame is painted), so a slow runner
 // reads the same frame a fast one does.
 const FIRST = `(() => { window.__first = (call) => new Promise((done, no) => {
   const n = document.getElementById('trickPop'), m = document.getElementById('trickMul'), hud = document.getElementById('trickHud');
-  const anims = () => n.getAnimations().map((a) => a.transitionProperty).sort().join();
+  // A CSS transition by its property, an animation by what its keyframes move.
+  const anims = () => [...new Set(n.getAnimations().flatMap((a) => a.transitionProperty || (a.effect.getKeyframes().some((k) => 'opacity' in k) ? 'opacity' : 'transform')))].sort().join();
   const before = +getComputedStyle(n).opacity;
   let up = null;
   const ob = new MutationObserver(() => {
@@ -748,9 +822,9 @@ test('a trick\'s name is at full strength in the first frame it shows, never aft
     for (const [W, H] of [[360, 677], [812, 375], [768, 1024]]) {
       await P.resize(W, H);
       for (const [kind, call, name, mul, mode] of [
-        ['FLOW', `window._tricks._pop('DOUBLE GAP +120', 1.6)`, 'DOUBLE GAP +120', /^FLOW ×1\.6$/, 'ANGLE'],
-        // In Acro: with no run live, Angle calls a trick by name alone (#443).
-        ['the Acro combo', `window._tricks._award('roll', {})`, 'Roll', /^×\d/, 'ACRO'],
+        ['FLOW', `window._tricks._pop('DOUBLE GAP +120', 1.6)`, 'DOUBLE GAP', /^FLOW ×1\.6$/, 'ANGLE'],
+        // In Acro, in a run: with none live a trick is called by its name alone.
+        ['the Acro combo', `(window._tricks.beginRun('rig.acro'), window._tricks._award('roll', {}), window._tricks.frame())`, 'Roll', /^×\d/, 'ACRO'],
       ]) {
         await P.until(`(document.getElementById('touchMode').textContent === '${mode}' || document.getElementById('touchMode').click(), document.getElementById('touchMode').textContent === '${mode}')`, 5000, mode);
         // The last view's Acro combo banks when the trick clock passes its
@@ -769,6 +843,7 @@ test('a trick\'s name is at full strength in the first frame it shows, never aft
           throw new Error(`${kind} ${W}x${H}: ${e.message}; trick HUD ${was}, sim time ${now} after 30 frames`);
         }
         const r = JSON.parse(await P.evaluate(`window.__first(() => { ${call}; })`));
+        await P.evaluate(`(window._tricks.voidRun('test'), true)`);
         t.diagnostic(`${kind} ${W}x${H} ${JSON.stringify(r)}`);
         assert.ok(r.before === 0 && r.name.startsWith(name) && mul.test(r.mul), `${kind} ${W}x${H}: the first call after a gap ${JSON.stringify(r)}`);
         if (r.nameOpacity !== 1 || r.mulOpacity !== 1) fails.push(`${kind} ${W}x${H}: the first frame has the name at ${r.nameOpacity}, ${r.mul} at ${r.mulOpacity}`);

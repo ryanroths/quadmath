@@ -425,7 +425,7 @@ export function createPerch(opt) {
 export function createShaper(S0) {
   const S = S0 || SHAPE;
   const st = {};
-  function reset() { st.n = Object.create(null); st.sum = Object.create(null); st.kinds = new Map(); st.last = -1e9; st.k = 0; st.paid = new Map(); st.lid = 0; }
+  function reset() { st.n = Object.create(null); st.sum = Object.create(null); st.kinds = new Map(); st.last = -1e9; st.k = 0; st.paid = new Map(); st.lid = 0; st.cuts = 0; }
   reset();
   function flowMul(t, kind, id) {
     if (S.flow === 'none') return 1;
@@ -436,10 +436,22 @@ export function createShaper(S0) {
     st.kinds.get(kind).add(id);
     return Math.min(S.flowCap, 1 + S.flowStep * (st.kinds.size - 1));
   }
+  // Read only, for the HUD: the chain's multiplier at t, the part of its gap
+  // left (1 to 0) and how many chains over x1 a reset has ended (cuts). One
+  // object, reused.
+  const seen = { mul: 1, left: 0, cuts: 0 };
+  function flow(t) {
+    const left = 1 - (t - st.last) / S.flowGapS, n = S.flow === 'links' ? st.k : st.kinds.size;
+    const on = S.flow !== 'none' && left >= 0 && n > 0;
+    seen.mul = on ? Math.min(S.flowCap, 1 + S.flowStep * (n - 1)) : 1;
+    seen.left = on ? Math.min(1, left) : 0;
+    seen.cuts = st.cuts;
+    return seen;
+  }
   // row: { id, kind, base, t } | { kind: 'void', ref } | { kind: 'reset', t } | { kind: 'link', t, what }
   // (round 4 writes no 'void' row: only Proximity and Trippy voided, and both pay 0 on Angle.)
   function apply(row) {
-    if (row.kind === 'reset') { st.kinds = new Map(); st.k = 0; st.last = -1e9; return 0; }
+    if (row.kind === 'reset') { if (flow(row.t).mul > 1) st.cuts += 1; st.kinds = new Map(); st.k = 0; st.last = -1e9; return 0; }
     if (row.kind === 'link') { flowMul(row.t, 'trick', 'L' + (++st.lid)); return 0; }
     if (row.kind === 'void') {
       const p = st.paid.get(row.ref) || 0; st.paid.set(row.ref, 0);
@@ -461,7 +473,7 @@ export function createShaper(S0) {
     row.rd = rd; row.mul = +mul.toFixed(2);
     return pts;
   }
-  return { apply, reset };
+  return { apply, reset, flow };
 }
 
 // Thread base by the opening's smaller side (m): its THREAD_PTS tier, an edge read with THREAD_TIER_EPS (M5).
@@ -1305,6 +1317,8 @@ export function createAngleLine(opt) {
   }
   return {
     step, reset, flush, warm, log: () => log.slice(), total: () => st.total,
+    // The flow chain as it stands (the HUD's FLOW ×n): createShaper's flow, read only.
+    flow: (t) => shaper.flow(t),
     // Tests: how many times the colliders and the pads were built; the perch pads.
     builds: () => builds + perch.builds(), pads: () => perch.pads(),
     off() { st.on = false; },

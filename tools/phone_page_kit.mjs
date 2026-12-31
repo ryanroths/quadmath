@@ -72,7 +72,7 @@ const PAGE = String.raw`(() => {
   const PIECES = { osdTL: '#osdTL', osdBC: '#osdBC', osdBR: '#osdBR', osdTR: '#osdTR', osdGate: '#osdGate', osdLand: '#osdLand', trickPop: '#trickPop', touchBtns: '#touchBtns', fsBtn: '#fsBtn', menuBtn: '#menuBtn', gear: '#gear',
     hudAcro: '#hudAcro', hud3d: '#hud3d', hudQuad: '#hudQuad', hudMode: '#hudMode', hudArm: '#hudArm', armHint: '#hudArmHint.show', armCal: '#hudArmCal',
     packHint: '#packHint', raceOffer: '#raceOfferGo', toast: '#toast', lapA: '#osdLap .land-a', lapB: '#osdLap .land-b', lapC: '#osdLap .land-c',
-    lapActions: '#osdLap .lap-actions', trickScore: '#trickScore', trickHud: '#trickHud:has(.show)', lineBanner: '#lineBanner', stickOverlay: '#stickOverlay',
+    lapActions: '#osdLap .lap-actions', trickScore: '#trickScore', trickHud: '#trickHud:has(.show)', runCard: '#runCard', lineBanner: '#lineBanner', stickOverlay: '#stickOverlay',
     firstFlight: '#firstFlight', feelTutorial: '#feelTutorial', coachHud: '#coachHud' };
   // Pieces that are one thing, or meant to sit together.
   const GROUPS = [['touchBtns', 'fsBtn', 'menuBtn', 'gear', 'hudAcro', 'hud3d'], ['hudQuad', 'hudMode', 'hudArm'], ['lapA', 'lapB', 'lapC', 'lapActions'], ['armHint', 'armCal'], ['trickHud', 'trickPop']];

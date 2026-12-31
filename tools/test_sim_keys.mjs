@@ -52,10 +52,12 @@ test('keys in the source: M is toggleMute, N is skipTrack, one action per key, S
     assert.ok(sim.has(k), `${k} is in SIM_KEYS`);
   }
   assert.match(src, /tagName==='SELECT'&&!e\.ctrlKey&&!e\.metaKey&&!e\.altKey&&SIM_KEYS\.has\(e\.key\.toLowerCase\(\)\)\)e\.preventDefault\(\)/, 'no type-ahead on a select for the sim keys; browser shortcuts pass');
-  // Everything that makes a sound answers to M: the chime and the blips have
-  // their own AudioContexts, so their muted() hooks read simAudio's mute.
+  // Everything that makes a sound answers to M: the chime has its own
+  // AudioContext, so its muted() hook reads simAudio's mute; the tricks'
+  // sounds are on simAudio's own bus (sim-trick-feel.js).
   const hooks = [...html.matchAll(/muted(?:\(\)\{return |:\(\)=>)([^;},\r\n]+)/g)].map((m) => m[1]);
-  assert.equal(hooks.length, 2, 'the secret chime and the trick blip hooks: ' + hooks.join(' | '));
+  assert.equal(hooks.length, 1, 'the secret chime\'s hook: ' + hooks.join(' | '));
+  assert.match(html, /createTrickFeel\(\{[^}]*audio:simAudio,/);
   for (const h of hooks) assert.match(h, /^simAudio\.muted\|\|!musicOn$/, 'muted by M: ' + h);
   // The legend and the keys card (the menu's Controls, All keys) are drawn
   // from one list, sim-feel.js HOTKEYS.

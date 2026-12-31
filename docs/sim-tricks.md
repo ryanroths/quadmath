@@ -722,6 +722,18 @@ bed counts as one on it), nothing else of that line. The rule:
   The disarm itself still banks the combo, as any disarm does. In free
   flight (no run) the name pops for no points.
 
+**How a trick looks and sounds** (`sim-trick-feel.js`, 2026-12-30). The name
+large at the top centre, what it paid under it (`+267 UPGRADE`, `AGAIN +0`),
+then on Acro the multiplier and the count over the combo's bar, ending in
+`BANKED +n` or `COMBO CUT · n KEPT` (a crash, or a sloppy, bumped or
+back-to-back trick: the points are kept either way), and on Angle `FLOW ×n`
+over the chain's bar, `FLOW CUT` where a hit, a crash or a disarm resets it.
+A run ends on a card: score, best, medal, the next one, its three best tricks,
+7 s or until the next run. The scorer tells it what was called, paid and
+banked; it changes no score. Its sounds are synthesised, on the sim's own bus,
+with their own volume (Tune, Audio, Trick sounds). Free Fly has the name and
+one soft cue. `?pop=0` shows the pop as it was before, to compare.
+
 **Acro score version** (`ACRO_SCORE_VER`, `sim-tricks.js`). An Acro run's
 board key carries `.a<ACRO_SCORE_VER>` (`f.<map>.<geo>.<class>.acro.p<PHYS>.a3`, `<geo>` the map's collider hash),
 as an Angle key carries `.s<SCORE_VER>`. Slide Disarm went in at `.a1`: Acro
