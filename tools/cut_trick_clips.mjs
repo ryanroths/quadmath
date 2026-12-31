@@ -5,9 +5,11 @@
 //
 //   node tools/cut_trick_clips.mjs <out.json.gz> <log.json>:<name>:<from>:<to> [...]
 //
+// out: outside the repo (tools/private_files.mjs), which takes no flight data.
 // from, to: seconds of the run (the debug panel's and replay_trick_log.mjs's).
 import { readFileSync, writeFileSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
+import { outsideRepo } from './private_files.mjs';
 import { mapOf } from './replay_trick_log.mjs';
 import { COLS, packF32, unpackF32 } from '../sim-trick-log.js';
 
@@ -37,4 +39,4 @@ for (const job of jobs) {
   clips.push({ name, map: log.map, from: +from, to: +to, ws: log.ws, frameW: log.frameW, n: b - a, cols: log.cols, boxes, data: packF32(rows) });
   console.log(name, b - a, 'samples', boxes.length, 'boxes');
 }
-writeFileSync(out, gzipSync(JSON.stringify({ kind: 'quadmath-trick-clips', v: 1, clips }), { level: 9 }));
+writeFileSync(outsideRepo(out), gzipSync(JSON.stringify({ kind: 'quadmath-trick-clips', v: 1, clips }), { level: 9 }));
