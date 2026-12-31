@@ -193,7 +193,7 @@ jobs:
           # end, ready again once landed, a run flown on in Acro kept on the
           # Acro board, R and P ending a run early. Under a minute on a
           # Windows desktop.
-          - { suite: page, label: 'freestyle run', tests: 'tools/test_sim_fs_run_page.mjs', timeout: 25 }
+          - { suite: page, label: 'freestyle run', tests: 'tools/test_sim_fs_run_page.mjs' }
           # A hold of the sim clock ends a live timed run and latches the next
           # until a landing: Esc and ? mid-sprint (nothing posted), a stall, a
           # hidden tab, V, a Coach drill, a pad plugged in, the 60 s freestyle
