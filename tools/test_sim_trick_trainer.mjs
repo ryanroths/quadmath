@@ -358,6 +358,12 @@ test('the ghost is a whoop: three draw calls, orange in front, dark with a yello
   const props = q.group.children[2], m = new T.Matrix4(), at = () => { props.getMatrixAt(0, m); return m.elements.join(); }, was = at();
   q.spin(1, 0); assert.equal(at(), was);
   q.spin(0.5, 0.016); assert.notEqual(at(), was);
+  for (const frame of [65, 75]) for (const u of [0.2, 0.5, 1]) for (const fps of [144, 60, 50, 30, 20]) {
+    q.set({ frame, camDeg: 30 }); q.spin(u, 0);
+    const p = q.group.children[2]; p.getMatrixAt(0, m); const a = Math.atan2(m.elements[8], m.elements[0]);
+    q.spin(u, 1 / fps); p.getMatrixAt(0, m); const step = (Math.atan2(m.elements[8], m.elements[0]) - a + 4 * Math.PI) % (2 * Math.PI);
+    assert.ok(step > 0 && step < Math.PI / 4, `${frame} at ${fps} fps: ${step}`);
+  }
   q.spin(NaN, NaN); assert.ok(!at().includes('NaN'));
 });
 

@@ -17,10 +17,11 @@ const rad = (d) => d / DEG;
 export const SPEAK = Object.freeze({
   turnLo: rad(205), turnHi: rad(495),   // the flip, for the limits 250 to 450
   leanLo: rad(5),                       // Anti Matty: past level at least this
-  rollLo: rad(110), rollHi: rad(250),   // Half Matty: the roll, for 135 to 225
+  rollLo: rad(90), rollHi: rad(250),    // Half Matty: the roll, for 135 to 225
   push: rad(60), cross: rad(65),
   twist: rad(80),
-  shortM: 2, highM: 1,                  // beside the object, or still above its underside
+  hitM: 3,                              // a hit this near is said with its distance
+  shortM: 2.25, highM: 1,                // beside the object, or still above its underside
   holdS: 1, holdTouchS: 0.15,           // waited for a call before a miss is said (short: a touch, or its time is up)
   lateS: 1.5,                           // watched this long past the limit, for "took N s"
   passes: 3,                            // over the object this often with no flip: a hint
@@ -37,7 +38,7 @@ export const JUDGED = Object.freeze({
 const PLAIN = Object.freeze({ frontflip: 1, backflip: 1, flip: 1, roll: 1, prox: 1, yawspin: 1 });
 
 const CAP = 4096, MASK = CAP - 1;       // 16 s of 4 ms rows
-const T = 0, X = 1, Y = 2, Z = 3, P = 4, R = 5, W = 6, UZ = 7, FZ = 8, AL = 9, N = 10;
+const T = 0, X = 1, Y = 2, Z = 3, P = 4, R = 5, W = 6, UZ = 7, FZ = 8, AL = 9, KEPT = 10, N = 11; // KEPT: a row the detector keeps too
 const SPELL = -0.5;                     // upside down this far: a spell
 const OVER_LEAD = 1.5, OVER_LATE = 0.5; // over the object this long before, or after, a spell
 const PASS_GAP = 0.3;
@@ -53,6 +54,7 @@ export function missLine(id, fail, x) {
   const anti = id === 'antimatty', half = id === 'halfmatty', S = half ? HALF_MATTY : MATTY;
   switch (fail) {
     case 'late': return 'Started the flip ' + Math.max(x.late, MATTY.late + 0.1).toFixed(1) + ' s after the object, limit ' + MATTY.late + ' s';
+    case 'early': return x.again ? 'Went back over it after the flip, drop and back out under it' : 'Finished the flip ' + Math.max(0.1, x.early).toFixed(1) + ' s before you were over it, fly further first';
     case 'turnlo': return (anti ? 'Back flip got ' : 'Flipped ') + under(x.said ?? x.turn, MATTY.lo) + '°, needs ' + lim(MATTY.lo);
     case 'turnhi': return (anti ? 'Back flip got ' : 'Flipped ') + above(x.turn, MATTY.hi) + '°, limit ' + lim(MATTY.hi);
     case 'leanlo': return 'Only ' + Math.max(0, under(x.lean, ANTI.over)) + '° past level, needs ' + lim(ANTI.over);
@@ -63,7 +65,7 @@ export function missLine(id, fail, x) {
     case 'pitchlo': return 'Pushed ' + under(x.pitch, S.lo) + '° forward, needs ' + lim(S.lo);
     case 'pitchhi': return 'Pushed ' + above(x.pitch, S.hi) + '° forward, limit ' + lim(S.hi);
     case 'side': return 'Twisted ' + above(x.side, S.side) + '° in the ' + (half ? 'push' : 'flip') + ', limit ' + lim(S.side);
-    case 'touch': return x.short > 0.05 && x.short <= SPEAK.shortM && !half
+    case 'touch': return x.short > 0.05 && x.short <= SPEAK.hitM && !half
       ? 'Hit something ' + m1(x.short) + ' short of getting back under' : 'Hit something before you got back under';
     case 'tilt': return 'Tilted ' + above(x.tilt, Math.acos(MATTY.up)) + '° going back under, limit ' + lim(Math.acos(MATTY.up));
     case 'nose': return half ? 'Flew off nose first, back out instead' : 'Went back under nose first, back out instead';
@@ -73,6 +75,7 @@ export function missLine(id, fail, x) {
       const max = JUDGED[id].maxS;
       return 'Took ' + Math.max(x.wait, max + 0.1).toFixed(1) + ' s' + (half ? '' : ' to get back under') + ', limit ' + max + ' s';
     }
+    case 'on': return 'Flew on after the flip, back out under it sooner';
     case 'under': return half ? 'You didn\'t get back under anything'
       : x.short > 0.05 && x.short <= SPEAK.shortM ? 'Came back under ' + m1(x.short) + ' short'
         : 'Came back ' + m1(x.high) + ' too high to get under it';
@@ -95,21 +98,21 @@ export function createJudge(o = {}) {
   let n = 0, p = 0, r = 0, y = 0;
   let id = '', target = null;
   let map = null;                       // the boxes, as the detector has them
-  let spell = null, tries = [], lastEnd = -1, touchT = -Infinity, base = -Infinity, seq = 0;
+  let spell = null, tries = [], lastEnd = -1, lastEndT = -Infinity, touchT = -Infinity, base = -Infinity, seq = 0;
   let made = [], spans = [], passes = 0, over = false, overAt = 0, flipped = false;
 
   function clear() {
     n = 0; p = r = y = 0;
-    spell = null; tries = []; lastEnd = -1; touchT = base = -Infinity;
+    spell = null; tries = []; lastEnd = -1; lastEndT = touchT = base = -Infinity;
     made = []; spans = []; over = false; flipped = false;
-    if (map) map.to.fill(-Infinity);
+    if (map) { map.to.fill(-Infinity); map.was.fill(-Infinity); }
   }
 
   function boxesOf(g) {
     if (map && map.raw === g.B && map.n === g.n && map.nA === g.nA && map.tree === g.tree) return;
     const B = [];
     for (let i = 0; i < g.nA; i++) B.push(g.B.subarray(i * 6, i * 6 + 6));
-    map = { raw: g.B, n: g.n, nA: g.nA, tree: g.tree, B, to: new Float64Array(g.nA).fill(-Infinity), slab: [], tgt: null };
+    map = { raw: g.B, n: g.n, nA: g.nA, tree: g.tree, B, to: new Float64Array(g.nA).fill(-Infinity), from: new Float64Array(g.nA).fill(-Infinity), was: new Float64Array(g.nA).fill(-Infinity), slab: [], tgt: null };
     clear();
   }
   const same = (a, b) => a === b || sameObject(map.B[a], map.B[b]) || !!(map.tree && map.tree[a] && map.tree[a] === map.tree[b]);
@@ -161,7 +164,7 @@ export function createJudge(o = {}) {
     const floor = Math.max(s.prev, n - CAP + 1, 0);
     let u = a;
     while (u > floor && at(u, UZ) < 0.7 && at(a, T) - at(u, T) < 1.5) u--;
-    return { id, dir, half, a, b, u, floor, e: -1, objs: new Map(), box: half ? null : [], base, touch: touchT, w: { pass: null, near: Infinity, nearT: -Infinity, closing: true, passN: 0, passI: -1, short: Infinity, nb: -1, high: Infinity, roof: false, nose: false, slow: null }, best: null, end: '', endT: 0, late: 0 };
+    return { id, dir, half, a, b, u, floor, e: -1, objs: new Map(), box: half ? null : [], base, touch: s.touch, w: { pass: null, near: Infinity, nearT: -Infinity, closing: true, passN: 0, passI: -1, short: Infinity, nb: -1, high: Infinity, roof: false, nose: false, slow: null }, best: null, end: '', endT: 0, late: 0 };
   }
 
   // Did it turn the picked trick's way: known once it is upright again (row e).
@@ -188,9 +191,17 @@ export function createJudge(o = {}) {
     t.sideE = twist(c, t.e);
   }
 
+  // How far back past level it has leaned since it was upside down, up to row q.
+  function lean(t, q) {
+    let top = -1;
+    for (let i = q; i > t.b; i--) top = Math.max(top, at(i, FZ));
+    return Math.asin(Math.max(-1, Math.min(1, top)));
+  }
+
   // The tests, as of row q: what failed, first in flying order.
   function judge(t, q) {
     const F = [], x = { tilt: t.tilt != null ? Math.acos(Math.max(-1, Math.min(1, at(t.tilt, UZ)))) : 0, wait: 0, short: t.w.short, high: t.w.high, back: t.w.slow };
+    if (t.end === 'touch' && t.w.hit != null) x.short = t.w.hit;
     const out = t.w.pass || (t.end === 'touch' ? 'touch' : t.end === 'took' ? 'took' : t.tilt != null ? 'tilt' : t.w.nose ? 'nose' : t.w.slow != null ? 'slow' : t.w.roof ? 'roof' : 'under');
     if (t.half) {
       const S = HALF_MATTY;
@@ -213,7 +224,9 @@ export function createJudge(o = {}) {
     const M = MATTY, d = t.dir;
     // The object flown over last, up to then; the flip is measured from there.
     let to = -Infinity, first = Infinity;
-    for (const v of t.objs.values()) { if (v <= at(q, T) && v > to) to = v; if (v < first) first = v; }
+    // Back under one: only that object counts, as there (mattyExit).
+    const objs = [...t.objs.keys()].filter((j) => out !== true || same(j, t.w.low));
+    for (const j of objs) { const v = t.objs.get(j); if (v <= at(q, T) && v > to) to = v; if (v < first) first = v; }
     if (to === -Infinity) to = first;
     const t0 = Math.max(t.base, t.touch, to - M.lead);
     let a = -1;
@@ -225,21 +238,36 @@ export function createJudge(o = {}) {
     for (let i = a; i <= q; i++) if (d * at(i, P) - low >= M.begun) { begun = i; break; }
     x.late = begun < 0 ? 0 : at(begun, T) - to;
     x.turn = d * at(q, P) - low;
+    // Over the object only once the flip was done: none, as there (mattyFlip).
+    let done = Infinity, from = Infinity;
+    for (let i = a; i <= q; i++) if (at(i, KEPT) && d * at(i, P) - low >= M.lo) { done = at(i, T); break; }
+    let was = -Infinity;
+    for (const j of objs) { from = Math.min(from, map.from[j]); was = Math.max(was, map.was[j]); }
+    // Over it while it turned, and once more after: true, but not that it was early.
+    x.again = was >= at(a, T);
+    x.early = from - done;
     const tilt = out === 'tilt' ? d * at(t.tilt, P) - low : 0;
     x.wait = at(q, T) - to;
     const e = Math.max(a, Math.min(t.e, q));
     x.sideE = twist(a, e);
     x.side = out === true ? twist(a, q) : x.sideE;
-    let top = -1;
-    for (let i = q; i > t.b; i--) top = Math.max(top, at(i, FZ));
-    x.lean = Math.asin(Math.max(-1, Math.min(1, top)));
+    x.lean = lean(t, q);
     if (x.late > M.late) F.push('late');
+    if (out === true && x.early > 0) F.push('early');
     if (out === 'tilt' && tilt < M.lo) { F.push('turnlo'); x.said = tilt; }
     if (out === true && x.turn < M.lo) F.push('turnlo');
     if (out === true && x.turn > M.hi) F.push('turnhi');
     if (x.side > M.side) F.push('side');
+    // Called a Back Flip before the pass: how far it had leaned by then is what counts, not a lean flown after it.
+    if (d < 0 && t.flipLean != null) x.lean = Math.min(x.lean, t.flipLean);
     if (d < 0 && out === true && x.lean < ANTI.over) F.push('leanlo');
     if (d < 0 && x.lean > ANTI.overHi) F.push('leanhi');
+    // Its flip was called for itself before the pass, and is spent: too little turned since. (A call alone is no fault.)
+    if (out === true && t.flipT != null && at(q, T) > t.flipAt && !F.length) {
+      let l2 = d * at(q, P);
+      for (let i = q; i > n - CAP && i >= 0 && at(i, T) >= t.flipT; i--) l2 = Math.min(l2, d * at(i, P));
+      if (d * at(q, P) - l2 < M.lo) F.push('on');
+    }
     if (out !== true && !(out === 'tilt' && tilt < M.lo)) F.push(out);
     return { x, F, ta: at(a, T) };
   }
@@ -253,12 +281,13 @@ export function createJudge(o = {}) {
   // One row on for an open try. True once it is decided (t.end).
   function follow(t) {
     const i = n - 1, now = at(i, T), hit = touchT === now, B = map.B, w = t.w;
+    if (hit) w.hit = short(t, i);
     if (t.e < 0) {
-      if (hit) { t.e = i; if (!turned(t)) { t.end = 'none'; return true; } if (t.half) halfShape(t); return close(t, 'touch'); }
+      if (hit) { t.e = Math.max(i - 1, t.b); if (!turned(t)) { t.end = 'none'; return true; } if (t.half) halfShape(t); return close(t, 'touch'); }
       const slow = now - at(t.b, T) > JUDGED[t.id].maxS;
       if (at(i, UZ) < MATTY.up && !slow) { tilted(t, i); if (t.half) return false; } else {
         t.e = i;
-        if (!turned(t)) { t.end = 'none'; return true; }
+        if (!t.quiet && !turned(t)) { t.end = 'none'; return true; }
         if (t.half) halfShape(t);
         if (slow) return close(t, 'time');
       }
@@ -311,7 +340,7 @@ export function createJudge(o = {}) {
         if (ok) {
           if (al < -min) {
             if (late) { w.pass = null; return close(t, 'took'); }
-            w.pass = true; w.passI = i;
+            w.pass = true; w.passI = i; w.low = low;
             if (w.passN++ < 150 && !(t.best && !t.best.F.length)) { const v = judge(t, i); if (!t.best || v.F.length < t.best.F.length) { t.best = v; t.at = i; } }
           } else if (al < 0) w.slow = Math.max(w.slow || 0, -al);
           else if (!w.pass && al >= (t.half ? MATTY.fwd : min)) nose = true;
@@ -320,6 +349,21 @@ export function createJudge(o = {}) {
       if (nose) { w.nose = true; if (!t.half) return close(t, 'nose'); }
     }
     return !!w.pass && now - at(w.passI, T) > PASS_GAP ? close(t, 'pass') : false;
+  }
+
+  // How far from under it a touch was, whatever way up.
+  function short(t, i) {
+    let best = Infinity;
+    if (!t.half && !t.boxed) boxes(t);
+    for (let k = 0, len = t.half ? map.nA : t.box.length; k < len; k++) {
+      const j = t.half ? k : t.box[k], b = map.B[j], up = b[2] - at(i, Z);
+      if (up <= 0 || up > MATTY.reach) continue;
+      const d = beside(b, at(i, X), at(i, Y));
+      if (slab(j) >= FREE.roof) continue;
+      if (d < best) best = d;
+      if (d < t.w.short) { t.w.short = d; t.w.nb = j; }
+    }
+    return best;
   }
 
   // Backwards under it, but not upright yet (row i): kept, in case no other pass is made.
@@ -362,19 +406,23 @@ export function createJudge(o = {}) {
     if (end === 'notover') return true;
     if (!t.half && !t.boxed) boxes(t);
     if (!t.half && !t.objs.size) { t.end = 'notover'; return true; }
-    if (!t.best) { t.at = n - 1; t.best = judge(t, n - 1); }
+    // (The row of a touch is the bounce already: as of the one before.)
+    if (!t.best) { t.at = Math.max(t.b, end === 'touch' && touchT === at(n - 1, T) ? n - 2 : n - 1); t.best = judge(t, t.at); }
     t.x = t.best.x; t.fail = t.best.F; t.ta = t.best.ta;
     const w = t.w;
     t.shape = shaped(t, t.x);
-    t.near = !!w.pass || t.tilt != null || w.nose || end === 'took' || w.short <= SPEAK.shortM || w.high <= SPEAK.highM;
+    t.near = !!w.pass || t.fail[0] === 'leanhi' || t.tilt != null || w.nose || end === 'took' || w.short <= SPEAK.shortM || w.high <= SPEAK.highM;
     return true;
   }
 
-  // Another trick called for the turning this try was made of?
+  // Was that call for the turning this try was made of?
+  const turnedFor = (t, c) => (c.t1 != null ? c.t1 <= at(t.b, T) + 1e-6 && c.t2 >= at(t.a, T) : c.t >= at(t.b, T) - 1e-6);
+
+  // Another trick called for it?
   function otherOf(t) {
     let plain = '', other = '';
     for (const c of made) {
-      if (!(c.t1 != null ? c.t1 <= at(t.b, T) + 1e-6 && c.t2 >= at(t.a, T) : c.t >= at(t.b, T) - 1e-6)) continue;
+      if (!turnedFor(t, c)) continue;
       if (c.id === t.id) return { mine: true };
       if (PLAIN[c.id]) plain = plain || c.name; else other = other || c.name;
     }
@@ -383,6 +431,7 @@ export function createJudge(o = {}) {
 
   function say(t) {
     const c = otherOf(t);
+    if (t.quiet && !c.mine) return null;
     t.called = c.mine; t.other = c.other || '';
     let ev = null;
     if (!c.mine && t.shape && t.near && !t.cut) {
@@ -411,6 +460,16 @@ export function createJudge(o = {}) {
     return { kind: 'hint', line: passHint(id) };
   }
 
+  function ended(sp) {
+    if (!sp.on) return;
+    if (sp.b - sp.a < CAP - 1500) {
+      const t = open(sp);
+      t.prevT = sp.prevT; t.quiet = sp.quiet;
+      tries.push(t);
+    }
+    lastEnd = sp.b; lastEndT = at(sp.b, T);
+  }
+
   function step(g, calls) {
     const s = g && g.inp;
     if (!id || !s) return null;
@@ -421,8 +480,9 @@ export function createJudge(o = {}) {
     const k = (n & MASK) * N, h = Math.hypot(s.fx, s.fy), B = map.B, now = s.t;
     H[k] = now; H[k + X] = s.x; H[k + Y] = s.y; H[k + Z] = s.z; H[k + P] = p; H[k + R] = r; H[k + W] = y;
     H[k + UZ] = s.uz; H[k + FZ] = s.fz; H[k + AL] = h > 1e-6 ? (s.vx * s.fx + s.vy * s.fy) / h : 0;
+    H[k + KEPT] = !g.mt || g.mt.hT === now ? 1 : 0;
     n++;
-    for (let j = 0; j < map.nA; j++) { const b = B[j]; if (s.x >= b[0] && s.x <= b[3] && s.y >= b[1] && s.y <= b[4] && b[5] < s.z && s.z - b[5] <= MATTY.reach) map.to[j] = now; }
+    for (let j = 0; j < map.nA; j++) { const b = B[j]; if (s.x >= b[0] && s.x <= b[3] && s.y >= b[1] && s.y <= b[4] && b[5] < s.z && s.z - b[5] <= MATTY.reach) { if (now - map.to[j] > 0.1) { map.was[j] = map.to[j]; map.from[j] = now; } map.to[j] = now; } }
     if (s.contact || s.slam) touchT = now;
     let ev = null;
     if (g.seq < seq) seq = 0;
@@ -435,12 +495,13 @@ export function createJudge(o = {}) {
       const v = spans.filter((q) => q.result === c.id).pop();
       made.push({ id: c.id, name: c.name, t: now, t1: v ? v.t1 : null, t2: v ? v.t2 : null });
       if (c.id === id) { ev = { kind: 'clean' }; passes = 0; }
+      if (c.id === 'flip') for (const q of tries) if (!q.end && !q.half && q.e >= 0 && !q.w.pass && turnedFor(q, made[made.length - 1])) { q.flipT = g.mt ? g.mt.base : now; q.flipAt = now; if (q.dir < 0) q.flipLean = lean(q, n - 1); }
     }
     while (made.length && now - made[0].t > 8) made.shift();
 
     // The spells upside down.
     if (s.uz < 0) {
-      if (!spell) spell = { a: n - 1, b: n - 1, low: 0, prev: lastEnd < 0 ? 0 : lastEnd };
+      if (!spell) spell = { a: n - 1, b: n - 1, low: 0, prev: lastEnd < 0 ? 0 : lastEnd, prevT: lastEndT, touch: touchT };
       spell.b = n - 1;
       if (s.uz < spell.low) spell.low = s.uz;
       if (spell.low <= SPELL && !spell.on) {
@@ -448,20 +509,14 @@ export function createJudge(o = {}) {
         // Straight into another: the try before it is over, and not said.
         for (const t of tries) if (!t.end) { if (t.e < 0) t.end = 'none'; else { close(t, t.w.pass ? 'pass' : 'next'); if (!t.w.pass) t.cut = true; } }
       }
-    } else if (spell) {
-      if (spell.on && spell.b - spell.a < CAP - 1500) {
-        const t = open(spell);
-        t.prevT = spell.prev ? at(spell.prev, T) : -Infinity;
-        tries.push(t);
-      }
-      if (spell.on) lastEnd = spell.b;
-      spell = null;
-    }
+      // A touch upside down ends it: what it turns after that is a try of its own, told only if the trick is called.
+      if (touchT === now) { if (spell.b > spell.a) spell.b--; ended(spell); spell = { a: n - 1, b: n - 1, low: s.uz, prev: lastEnd < 0 ? 0 : lastEnd, prevT: lastEndT, touch: touchT, quiet: true }; }
+    } else if (spell) { ended(spell); spell = null; }
     for (const t of tries) if (!t.end) follow(t);
     if (tries.length) {
       const keep = [];
       for (const t of tries) {
-        if (t.end === 'none' || t.end === 'notover') { if (t.end === 'notover' && o.onTry) o.onTry(t); continue; }
+        if (t.end === 'none' || t.end === 'notover') { if (t.end === 'notover' && !t.quiet && o.onTry) o.onTry(t); continue; }
         if (!t.end || now - t.endT < (t.end === 'touch' || t.end === 'time' || t.end === 'took' ? SPEAK.holdTouchS : SPEAK.holdS)) { keep.push(t); continue; }
         const e = say(t);
         ev = ev || e;
@@ -475,7 +530,7 @@ export function createJudge(o = {}) {
   function end(why) {
     let ev = null;
     for (const t of tries) {
-      if (!t.end && n) { if (t.e < 0 && why !== 'crash') continue; if (t.e < 0) { t.e = n - 1; if (!turned(t)) continue; if (t.half) halfShape(t); } close(t, t.w.pass ? 'pass' : why === 'crash' ? 'touch' : 'cut'); if (why !== 'crash' && !t.w.pass) t.cut = true; }
+      if (!t.end && n) { if (t.e < 0 && why !== 'crash') continue; if (t.e < 0) { t.e = n - 1; if (!turned(t)) continue; if (t.half) halfShape(t); } if (why === 'crash' && t.w.hit == null) t.w.hit = short(t, n - 1); close(t, t.w.pass ? 'pass' : why === 'crash' ? 'touch' : 'cut'); if (why !== 'crash' && !t.w.pass) t.cut = true; }
       if (t.end && t.end !== 'none' && t.end !== 'notover') ev = say(t) || ev;
     }
     clear();

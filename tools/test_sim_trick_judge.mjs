@@ -121,6 +121,40 @@ test('Half Matty, scripted: roll, push, ceiling, nose first', () => {
   assert.deepEqual(run(180, 170, { box: [-20, -20, 2, 20, 20, 2.2] }).lines, ['That is a ceiling, use something you can fly over']);
 });
 
+// Found on the pilot's deliberate misses of 2026-12-31.
+test('a flip done before the object, one that leans back only after its call, and touches upside down', () => {
+  // Round in front of the bar, then over it: no trick, for either flip.
+  const early = (way) => [{ s: 0.5, by: [1.2, 0, 0] }, { s: 0.5, by: [0.2, 0, 0.2], pitch: way * (way < 0 ? 390 : 330) }, { s: 0.6, by: [1.8, 0, 0] }, { s: 0.4, by: [0, 0, -2.4] }, { s: 0.6, by: [-2.4, 0, 0] }, REST];
+  for (const [id, way] of [['matty', 1], ['antimatty', -1]]) assert.match(said(id, [BAR], START, early(way)).lines[0] || '', /^Finished the flip 0\.\d s before you were over it, fly further first$/, id);
+  // A back flip to level, called; leaned back after that, and out under the bar.
+  const flat = [IN, { s: 0.5, by: [1.4, 0, 0.2], pitch: -368 }, { s: 0.4, by: [0, 0, -2.4] }, { s: 0.3, pitch: -22 }, { s: 0.6, by: [-2.4, 0, 0] }, REST], call = { [Math.round(1.3 / 0.004)]: [{ id: 'flip', name: 'Back Flip' }] };
+  assert.deepEqual(said('antimatty', [BAR], START, flat).tries.map((t) => t.fail), [[]], 'nothing called: it still counts');
+  assert.match(said('antimatty', [BAR], START, flat, call).lines[0] || '', /^Back Flip\. For an Anti Matty: only \d° past level, needs 15°$/);
+  // Overflipped, and nowhere near the bar after it: the flip is the fault said.
+  assert.match(said('antimatty', [BAR], START, [IN, { s: 0.5, by: [1.4, 0, 0.2], pitch: -440 }, { s: 0.8, by: [6, 0, 4] }, REST]).lines[0] || '', /^Overflipped 80°, limit 65°$/);
+  // Into the ground upside down, then a tumble: the roll and the push up to the touch, and no try after it.
+  const down = (roll) => said('halfmatty', [BAR], [-3, 0, 1.2], [{ s: 0.4, by: [1.2, 0, 0] }, { s: 0.3, by: [0.9, 0, 0], roll }, { s: 0.3, by: [0.5, 0, -0.9], pitch: 70 }, { s: 0.3, pitch: -200, roll: 120, hit: true }, { s: 0.4, pitch: 250 }, REST]);
+  assert.deepEqual([down(180).lines, down(180).tries.length], [['Hit something before you got back under'], 1]);
+  assert.match(down(125).lines[0] || '', /^Rolled 12\d°, needs 135°$/);
+});
+
+test('the line is true of the flight: a brake, a second visit, two bars, a flip already spent, a far hit, a long rest', () => {
+  const flipCall = (s, name) => ({ [Math.round(s / 0.004)]: [{ id: 'flip', name }] });
+  // Level after the flip, called, then a hard brake far off: no overflip.
+  assert.deepEqual(said('antimatty', [BAR], START, [IN, { s: 0.5, by: [1.4, 0, 0.2], pitch: -360 }, { s: 0.8, by: [6, 0, 2] }, { s: 0.3, pitch: -70 }, { s: 0.3, pitch: 70 }, REST], flipCall(1.2, 'Back Flip')).lines, []);
+  // Over it in the flip and once more after it.
+  assert.deepEqual(said('matty', [BAR], START, [{ s: 0.5, by: [2, 0, 0] }, { s: 0.5, by: [1, 0, 0], pitch: 330 }, { s: 0.4, by: [-0.9, 0, 0] }, { s: 0.4, by: [1.2, 0, 0] }, { s: 0.4, by: [0, 0, -2.4] }, { s: 0.6, by: [-2.4, 0, 0] }, REST]).lines, ['Went back over it after the flip, drop and back out under it']);
+  // Flipped over one bar, back out under the next.
+  const two = [BAR, [4, -2, 2, 5, 2, 2.2]];
+  assert.match(said('matty', two, START, [IN, { s: 0.5, by: [1.4, 0, 0.2], pitch: 330 }, { s: 0.3, by: [3.4, 0, 0] }, { s: 0.4, by: [-0.1, 0, -2.4] }, { s: 0.3, by: [-0.5, 0, 0] }, REST]).lines[0] || '', /^Finished the flip \d\.\d s before you were over it, fly further first$/);
+  assert.deepEqual(said('matty', [BAR], START, matty(330), flipCall(1.2, 'Front Flip')).lines, ['Front Flip. For a Matty Flip: flew on after the flip, back out under it sooner']);
+  // Close to it, away again, and into something there.
+  assert.deepEqual(said('matty', [BAR], START, [IN, { s: 0.5, by: [1.4, 0, 0.2], pitch: 330 }, { s: 0.4, by: [0, 0, -2.4] }, { s: 0.4, by: [-0.75, 0, 0] }, { s: 0.6, by: [4, 0, 0] }, { s: 0.1, hit: true }, REST]).lines, ['Hit something before you got back under']);
+  // The same miss again after any rest: said again.
+  const miss = matty(330, { back: -0.6 }).slice(0, -1);
+  for (const s of [14, 15, 15.5, 16, 17]) assert.equal(said('matty', [BAR], START, [...miss, { s, by: [-2.8, 0, 2.2] }, ...miss, REST]).lines.length, 2, s + ' s');
+});
+
 test('a call stands beside the line: a plain name joins it, another trick replaces it, the trick itself is clean', () => {
   const at = Math.round(1.1 / 0.004), miss = matty(330, { back: -0.6 });
   assert.match(said('matty', [BAR], START, miss, { [at]: [{ id: 'flip', name: 'Front Flip' }] }).lines[0], /^Front Flip\. For a Matty Flip: came back under 0\.\d m short$/);
@@ -141,12 +175,12 @@ test('three passes over the picked object with no flip: the hint, once', () => {
 });
 
 test('the lines say the detector\'s limits, a just-missed number never reads as a pass, and nothing internal shows', () => {
-  const D = 180 / Math.PI, x = { late: 0.8, turn: MATTY.lo - 1e-4, lean: ANTI.over - 1e-4, roll: HALF_MATTY.rollLo - 1e-4, cross: 1, pitch: HALF_MATTY.lo - 1e-4, side: MATTY.side + 1e-4, short: 0.7, high: 0.4, back: 1.49, wait: 3.01, tilt: 1.4 };
+  const D = 180 / Math.PI, x = { late: 0.8, early: 0.02, turn: MATTY.lo - 1e-4, lean: ANTI.over - 1e-4, roll: HALF_MATTY.rollLo - 1e-4, cross: 1, pitch: HALF_MATTY.lo - 1e-4, side: MATTY.side + 1e-4, short: 0.7, high: 0.4, back: 1.49, wait: 3.01, tilt: 1.4 };
   assert.equal(missLine('matty', 'turnlo', x), 'Flipped ' + (Math.round(MATTY.lo * D) - 1) + '°, needs ' + Math.round(MATTY.lo * D) + '°');
   assert.equal(missLine('matty', 'side', x), 'Twisted 61° in the flip, limit 60°');
   assert.equal(missLine('antimatty', 'slow', x), 'Backed out at 1.4 m/s, needs 1.5');
   assert.equal(missLine('matty', 'took', x), 'Took 3.1 s to get back under, limit 3 s');
-  const both = ['side', 'touch', 'tilt', 'nose', 'took', 'under'], flip = [...both, 'late', 'turnlo', 'turnhi'];
+  const both = ['side', 'touch', 'tilt', 'nose', 'took', 'under'], flip = [...both, 'late', 'early', 'on', 'turnlo', 'turnhi'];
   const FAILS = { matty: flip, antimatty: [...flip, 'leanlo', 'leanhi', 'slow'], halfmatty: [...both, 'rolllo', 'rollhi', 'cross', 'pitchlo', 'pitchhi', 'roof'] };
   for (const id in JUDGED) for (const f of FAILS[id]) {
     const line = missLine(id, f, x);

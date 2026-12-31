@@ -160,11 +160,11 @@ export function makeTrainerQuad(T, first = {}) {
   set(first);
   return {
     group, set,
-    // Faster and more of a blur with throttle. Never past what a 60 Hz screen
-    // can show turning the right way (7 turns a second, four blades).
+    // Faster and more of a blur with throttle. Never more than 42 degrees a
+    // frame: past half the gap between four blades they look to turn backwards.
     spin(throttle, s) {
       const u = Math.max(0, Math.min(1, Number(throttle) || 0));
-      turn = (turn + (1.5 + 5.5 * Math.sqrt(u)) * 2 * Math.PI * Math.max(0, Math.min(0.1, s || 0))) % (Math.PI * 2);
+      turn = (turn + Math.min(0.73, (1.5 + 5.5 * Math.sqrt(u)) * 2 * Math.PI * Math.max(0, s || 0))) % (Math.PI * 2);
       blur.opacity = 0.14 + 0.26 * u;
       pose();
     },
