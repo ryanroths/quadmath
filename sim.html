@@ -15063,7 +15063,7 @@ function doorArmTick(){
 // (from a rep pack they load; it stays in this browser), then tries judged in
 // one line. Fetched the first time it is opened. Its flight is Free Fly's (names,
 // no score, no clock), with no Gap Hunt, Sparks, GIF, race offer or counts.
-let trainerAsked=false,trainerPlacing=false,trainerFrom=null,trainerPaid=[],trainerMesh=null;
+let trainerAsked=false,trainerPlacing=false,trainerFrom=null,trainerPaid=[],trainerQuad=null;
 function trainerUp(){return !!(trainer&&trainer.on());}
 function trainerHolds(){return !!(trainer&&trainer.holds());}
 function openTrainer(){
@@ -15071,7 +15071,7 @@ function openTrainer(){
   if(!trainer){
     if(trainerAsked)return;
     trainerAsked=true;
-    import('./sim-trick-trainer.js?v=6a0c668b1abd').then((m)=>{trainer=makeTrainer(m);if(doorCardUp())openTrainer();})
+    import('./sim-trick-trainer.js?v=4f9bdb5d9ca3').then((m)=>{trainer=makeTrainer(m);addTrainerQuad(m);if(doorCardUp())openTrainer();})
       .catch((e)=>{trainerAsked=false;toast('THE TRAINER DID NOT LOAD — TRY AGAIN');console.warn('trick trainer: failed to load',e);});
     return;
   }
@@ -15183,25 +15183,23 @@ function tickTrainerPad(now,dt){
 }
 // The ghost, once a frame: its mesh, and the camera that follows it or sits in it.
 let trainerPose=null;
+function addTrainerQuad(m){
+  trainerQuad=m.makeTrainerQuad(THREE,{frame:DRONE_TYPES[droneType].frame});
+  trainerQuad.group.visible=false;trainerQuad.group.userData.keepInScene=true;
+  scene.add(trainerQuad.group);
+}
 const PAD_WHY={'switch-on':'Arm switch is on: flip it off first',throttle:'Throttle down, then arm again',sticks:'Centre the sticks, then arm'};
 function tickTrainer(dt){
   trainerPose=trainerUp()?trainer.ghost(dt):null;
-  if(trainerPose&&!trainerMesh)trainerMesh=makeTrainerMesh();
-  if(!trainerMesh)return;
-  trainerMesh.visible=!!trainerPose&&trainerPose.view!=='fpv';
-  if(!trainerPose)return;
-  trainerMesh.position.set(trainerPose.x,trainerPose.y,trainerPose.z);
-  trainerMesh.quaternion.set(trainerPose.qx,trainerPose.qy,trainerPose.qz,trainerPose.qw);
-}
-// The trainer's ghost is the race ghosts' quad, but solid, and told apart end
-// from end and side from side: nose and front motors orange, belly dark.
-function makeTrainerMesh(){
-  const grp=makeGhostMesh();
-  const paint=(color,glow)=>new THREE.MeshStandardMaterial({color,emissive:color,emissiveIntensity:glow,roughness:0.5});
-  const top=paint(0x00e5ff,0.5),front=paint(0xff4d1a,0.6),belly=paint(0x14181f,0.2);
-  for(const o of grp.children)o.material=o.geometry.type==='BoxGeometry'?[top,top,top,belly,top,top]:o.position.z<0?front:top;
-  grp.scale.setScalar(0.28);
-  return grp;
+  if(!trainerQuad)return;
+  const g=trainerQuad.group,p=trainerPose;
+  g.visible=!!p&&p.view!=='fpv';
+  if(!g.visible)return;
+  // The class and the camera tilt it was flown with; a pack that has no class: the one flown now.
+  trainerQuad.set({frame:p.frame||DRONE_TYPES[droneType].frame,camDeg:p.camDeg});
+  trainerQuad.spin(p.t,p.s);
+  g.position.set(p.x,p.y,p.z);
+  g.quaternion.set(p.qx,p.qy,p.qz,p.qw);
 }
 function applyTrainerCam(){
   const p=trainerPose;

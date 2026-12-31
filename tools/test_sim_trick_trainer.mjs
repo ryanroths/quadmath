@@ -332,3 +332,36 @@ test('a kept pack that cannot be opened or read says why', async () => {
     assert.match(document.getElementById('trPack').textContent, says);
   }
 });
+
+test('the ghost is a whoop: three draw calls, orange in front, dark with a yellow battery below, its class and tilt followed', async () => {
+  const T = await import('../vendor/three.module.min.js'), { makeTrainerQuad, MM } = await import('../sim-trainer-quad.js');
+  const q = makeTrainerQuad(T, { frame: 65, camDeg: 30 }), wide = () => new T.Box3().setFromObject(q.group.children[0]).getSize(new T.Vector3()).x / MM;
+  assert.equal(q.group.children.length, 3);
+  const w65 = wide(), body = q.group.children[0];
+  // What a look from straight below, above and the front meets: the outermost corners facing that way.
+  const mean = (g, axis, sign) => {
+    const P = g.attributes.position, N = g.attributes.normal, K = g.attributes.color, sum = [0, 0, 0]; let n = 0, far = -Infinity;
+    for (let i = 0; i < P.count; i++) if (N.getComponent(i, axis) * sign > 0.9) far = Math.max(far, P.getComponent(i, axis) * sign);
+    for (let i = 0; i < P.count; i++) if (N.getComponent(i, axis) * sign > 0.9 && P.getComponent(i, axis) * sign > far - 1) { for (let k = 0; k < 3; k++) sum[k] += K.getComponent(i, k); n++; }
+    return sum.map((v) => v / n);
+  };
+  const [fr, , fb] = mean(body.geometry, 2, -1);
+  assert.ok(fr > 0.8 && fb < 0.1, 'orange in front');
+  q.set({ frame: 65, camDeg: 30 });
+  assert.equal(q.group.children[0], body, 'the same again builds nothing');
+  q.set({ frame: 75, camDeg: 40 });
+  assert.ok(wide() > w65 * 1.1, 'the 75 is the bigger one');
+  assert.equal(q.group.children.length, 3);
+  const [br, bg, bb] = mean(q.group.children[0].geometry, 1, -1);
+  assert.ok(br > 2 * bb && bg > 2 * bb || br + bg + bb < 0.3, 'the battery and its straps lowest: ' + [br, bg, bb]);
+  // The blades turn, more with throttle, and stand still in no time.
+  const props = q.group.children[2], m = new T.Matrix4(), at = () => { props.getMatrixAt(0, m); return m.elements.join(); }, was = at();
+  q.spin(1, 0); assert.equal(at(), was);
+  q.spin(0.5, 0.016); assert.notEqual(at(), was);
+  q.spin(NaN, NaN); assert.ok(!at().includes('NaN'));
+});
+
+test('a clip carries the class it was flown on, when its log has one', () => {
+  const of = (quad) => readPack(packText([{ ...clip(LESSONS[0]), quad }])).clips[0].frame;
+  assert.deepEqual([of('whoop75'), of('whoop65'), of(undefined), of('x')], [75, 65, 0, 0]);
+});

@@ -53,7 +53,7 @@ export function clipsOf(log, map) {
     const rows = [];
     for (let i = a; i <= b; i += step) rows.push(packRow(d, i * N));
     const l = LESSONS.find((x) => x.id === c.id && x.map === log.map), on = !!l && byTarget(rows[Math.min(rows.length - 1, Math.round((c.at - t[a]) * PACK_HZ))], l.target[0], log.ws);
-    out.push({ rank: (on ? 0 : 4) + (l && !startSide(rows[0], l, log.ws) ? 0.5 : 0) + (log.trick ? 0 : 1) + (t[b] - c.at < 1 ? 2 : 0), on, clip: packClip({ trick: c.id, map: log.map, geo: map.geo, at: log.at, call: +(c.at - t[a]).toFixed(3), camDeg: d[a * N + CAM] }, rows) });
+    out.push({ rank: (on ? 0 : 4) + (l && !startSide(rows[0], l, log.ws) ? 0.5 : 0) + (log.trick ? 0 : 1) + (t[b] - c.at < 1 ? 2 : 0), on, clip: packClip({ trick: c.id, map: log.map, geo: map.geo, at: log.at, call: +(c.at - t[a]).toFixed(3), camDeg: d[a * N + CAM], quad: log.quad }, rows) });
   });
   return out;
 }

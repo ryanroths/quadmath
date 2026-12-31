@@ -9,6 +9,7 @@
 // kept in this browser until cleared. It is flight data: it never leaves the
 // browser, and this file has no way to send anything
 // (tools/test_sim_trick_trainer.mjs). Without a pack all else works the same.
+export { makeTrainerQuad } from './sim-trainer-quad.js?v=8193374055e6';
 import { createJudge, JUDGED } from './sim-trick-judge.js?v=c3351c93deba';
 
 export const TRAINER_KEY = 'quadmathSimTrickTrainer';
@@ -67,7 +68,7 @@ export function stepStick(state, s) {
 
 // ---------- The rep pack ----------
 // { kind, v, made, clips: [{ trick (its id), map, geo, at, hz, n, p0, call,
-// camDeg, data }] }. data: base64 of n rows of 16-bit whole numbers: the
+// camDeg, quad (the class flown, when known), data }] }. data: base64 of n rows of 16-bit whole numbers: the
 // position from p0 in 1 / POS of a scene unit, then the attitude (scene, x y z
 // w) and the sticks (roll, pitch, yaw, throttle) in 1 / 32767. call: the
 // second the trick was called at.
@@ -106,7 +107,7 @@ export function readPack(text) {
     if (!bytes || bytes.length !== c.n * PACK_COLS * 2) bad('That rep pack is damaged');
     const d = new DataView(bytes.buffer), rows = new Float32Array(c.n * PACK_COLS);
     for (let i = 0; i < rows.length; i++) { const n = d.getInt16(i * 2, true), k = i % PACK_COLS; rows[i] = k < 3 ? c.p0[k] + n / POS : n / ONE; }
-    clips.push({ trick: c.trick, map: c.map, geo: String(c.geo || ''), camDeg: Number.isFinite(c.camDeg) ? c.camDeg : 25, call: +c.call || 0, hz: c.hz, n: c.n, s: (c.n - 1) / c.hz, rows });
+    clips.push({ trick: c.trick, map: c.map, geo: String(c.geo || ''), camDeg: Number.isFinite(c.camDeg) ? c.camDeg : 25, frame: +(/^whoop(\d\d)$/.exec(c.quad) || [])[1] || 0, call: +c.call || 0, hz: c.hz, n: c.n, s: (c.n - 1) / c.hz, rows });
   }
   if (!clips.length) bad('That rep pack is empty');
   return { made: String(p.made || ''), clips };
@@ -463,7 +464,7 @@ export function createTrainer(o) {
       t += dt * SPEEDS[speed];
       if (t > clip.s + PAUSE_S * SPEEDS[speed]) t = 0;
       clipAt(clip, t, pose);
-      pose.view = view; pose.camDeg = clip.camDeg;
+      pose.view = view; pose.camDeg = clip.camDeg; pose.frame = clip.frame; pose.s = dt * SPEEDS[speed];
       if (overlay) { overlay.draw({ r: pose.r, p: pose.p, y: pose.yaw, t: pose.t }); }
       return pose;
     },
