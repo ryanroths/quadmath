@@ -92,6 +92,7 @@ test('Matty Flip, scripted: a clean one passes, and each miss gets its own line'
   assert.match(run(275).lines[0] || '', /^Tilted 8\d° going back under, limit 70°$/);
   assert.match(run(330, { back: -0.6 }).lines[0] || '', /^Came back under 0\.\d m short$/);
   assert.match(run(330, { roll: 75 }).lines[0] || '', /^Twisted 7\d° in the flip, limit 60°$/);
+  assert.match(run(330, { roll: 95 }).lines[0] || '', /^Twisted 9\d° in the flip, limit 60°$/);
   assert.deepEqual(run(330, { hit: true }).lines, ['Hit something 1.0 m short of getting back under']);
   assert.match(run(330, { down: -1.35 }).lines[0], /^Came back 0\.\d m too high to get under it$/);
   assert.match(run(330, { wait: 1.9, s: 1.2 }).lines[0], /^Took 3\.\d s to get back under, limit 3 s$/);
@@ -134,7 +135,8 @@ test('a flip done before the object, one that leans back only after its call, an
   assert.match(said('antimatty', [BAR], START, [IN, { s: 0.5, by: [1.4, 0, 0.2], pitch: -440 }, { s: 0.8, by: [6, 0, 4] }, REST]).lines[0] || '', /^Overflipped 80°, limit 65°$/);
   // Into the ground upside down, then a tumble: the roll and the push up to the touch, and no try after it.
   const down = (roll) => said('halfmatty', [BAR], [-3, 0, 1.2], [{ s: 0.4, by: [1.2, 0, 0] }, { s: 0.3, by: [0.9, 0, 0], roll }, { s: 0.3, by: [0.5, 0, -0.9], pitch: 70 }, { s: 0.3, pitch: -200, roll: 120, hit: true }, { s: 0.4, pitch: 250 }, REST]);
-  assert.deepEqual([down(180).lines, down(180).tries.length], [['Hit something before you got back under'], 1]);
+  assert.match(down(180).lines.join('|'), /^Hit something [67]\d° into the push, needs 135°$/);
+  assert.equal(down(180).tries.length, 1);
   assert.match(down(125).lines[0] || '', /^Rolled 12\d°, needs 135°$/);
 });
 

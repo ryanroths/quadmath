@@ -10,7 +10,7 @@
 // browser, and this file has no way to send anything
 // (tools/test_sim_trick_trainer.mjs). Without a pack all else works the same.
 export { makeTrainerQuad } from './sim-trainer-quad.js?v=66e88d555426';
-import { createJudge, JUDGED } from './sim-trick-judge.js?v=678603caff65';
+import { createJudge, JUDGED } from './sim-trick-judge.js?v=b49aee10bb4a';
 
 export const TRAINER_KEY = 'quadmathSimTrickTrainer';
 export const LAST = 5, NEED = 3; // learned: NEED clean of the last LAST

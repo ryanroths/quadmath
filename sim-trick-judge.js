@@ -19,8 +19,8 @@ export const SPEAK = Object.freeze({
   leanLo: rad(5),                       // Anti Matty: past level at least this
   rollLo: rad(90), rollHi: rad(250),    // Half Matty: the roll, for 135 to 225
   push: rad(60), cross: rad(65),
-  twist: rad(80),
-  hitM: 3,                              // a hit this near is said with its distance
+  twist: rad(110),
+  hitM: 3,                              // a hit this near is said, with its distance
   shortM: 2.25, highM: 1,                // beside the object, or still above its underside
   holdS: 1, holdTouchS: 0.15,           // waited for a call before a miss is said (short: a touch, or its time is up)
   lateS: 1.5,                           // watched this long past the limit, for "took N s"
@@ -65,7 +65,8 @@ export function missLine(id, fail, x) {
     case 'pitchlo': return 'Pushed ' + under(x.pitch, S.lo) + '° forward, needs ' + lim(S.lo);
     case 'pitchhi': return 'Pushed ' + above(x.pitch, S.hi) + '° forward, limit ' + lim(S.hi);
     case 'side': return 'Twisted ' + above(x.side, S.side) + '° in the ' + (half ? 'push' : 'flip') + ', limit ' + lim(S.side);
-    case 'touch': return x.short > 0.05 && x.short <= SPEAK.hitM && !half
+    case 'touch': if (half && x.pitch < S.lo) return 'Hit something ' + Math.max(0, under(x.pitch, S.lo)) + '° into the push, needs ' + lim(S.lo);
+      return x.short > 0.05 && x.short <= SPEAK.hitM && !half
       ? 'Hit something ' + m1(x.short) + ' short of getting back under' : 'Hit something before you got back under';
     case 'tilt': return 'Tilted ' + above(x.tilt, Math.acos(MATTY.up)) + '° going back under, limit ' + lim(Math.acos(MATTY.up));
     case 'nose': return half ? 'Flew off nose first, back out instead' : 'Went back under nose first, back out instead';
@@ -411,7 +412,7 @@ export function createJudge(o = {}) {
     t.x = t.best.x; t.fail = t.best.F; t.ta = t.best.ta;
     const w = t.w;
     t.shape = shaped(t, t.x);
-    t.near = !!w.pass || t.fail[0] === 'leanhi' || t.tilt != null || w.nose || end === 'took' || w.short <= SPEAK.shortM || w.high <= SPEAK.highM;
+    t.near = !!w.pass || t.fail[0] === 'leanhi' || (end === 'touch' && w.hit <= SPEAK.hitM) || t.tilt != null || w.nose || end === 'took' || w.short <= SPEAK.shortM || w.high <= SPEAK.highM;
     return true;
   }
 
