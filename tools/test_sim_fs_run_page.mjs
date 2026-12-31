@@ -474,7 +474,10 @@ const PORT = String.raw`(() => {
   const state = () => ({ view: [innerWidth, innerHeight], cls: document.body.className, run: T().runState(), angle: T().angleRun(), line: document.getElementById('trickScore').textContent,
     pop: document.getElementById('trickPop').textContent, pts: document.getElementById('trickPts').textContent, mul: document.getElementById('trickMul').textContent, offer: window._sim.raceOffer().shown,
     size: getComputedStyle(document.getElementById('trickPop')).fontSize, vars: ['--trk-top', '--trk-left', '--trk-w', '--trk-pop', '--port-pop', '--port-toast', '--port-hint'].map((v) => document.body.style.getPropertyValue(v)) });
-  window.__pt = { pieces, check, textIn, lines, state };
+  // The call's name at its size: it grows in from 1.28 times that over 150 ms
+  // of frames, and goes back to it once the call has gone. True while it shows.
+  const atSize = () => { const el = document.getElementById('trickPop'); if (!el.classList.contains('show')) return false; for (const a of el.getAnimations()) a.finish(); return true; };
+  window.__pt = { pieces, check, textIn, lines, state, atSize };
   return true;
 })()`;
 
@@ -501,9 +504,20 @@ test('upright on the touch sticks, a phone at 360x677 (Ryan\'s S25+), 375x667, 3
     // One look is one call into the page: its boxes, its texts and its state
     // are of the same moment, so no clock ticks and no call runs out between
     // them. A text that changes by itself (the run's clock) is asked for by its
-    // form, { re }, not by what an earlier call read.
-    const look = async (what, o, texts) => {
-      const { c, found, state } = await ev(`({ c: window.__pt.check(${JSON.stringify(o || {})}), found: ${JSON.stringify(texts)}.map(([sel, want]) => window.__pt.textIn(sel, want)), state: window.__pt.state() })`);
+    // form, { re }, not by what an earlier call read. A trick call's name is
+    // brought to its size and its lines counted in it too. With up (js that
+    // puts a call up), a call gone before it is read, as a slow runner's frames
+    // can outlast its 1.05 s (POP_S), is put up again, four times at most: one
+    // that never shows still fails.
+    const look = async (what, o, texts, up) => {
+      let r;
+      for (let i = 0; i < 4; i++) {
+        if (up) { await P.evaluate(`(${up}, true)`); await P.frames(2); }
+        r = await ev(`({ shown: window.__pt.atSize(), n: window.__pt.lines('#trickPop'), c: window.__pt.check(${JSON.stringify(o || {})}), found: ${JSON.stringify(texts)}.map(([sel, want]) => window.__pt.textIn(sel, want)), state: window.__pt.state() })`);
+        if (!up || r.shown) break;
+      }
+      const { c, found, state } = r;
+      if (up && r.n > 1.2) fails.push(`${what}: the name on ${r.n} lines`);
       for (const e of c.bad) fails.push(what + ': ' + e);
       const boxes = {};
       texts.forEach(([, want], i) => {
@@ -512,18 +526,7 @@ test('upright on the touch sticks, a phone at 360x677 (Ryan\'s S25+), 375x667, 3
         boxes[want.re || want] = b;
       });
       t.diagnostic(what + ' ' + JSON.stringify({ state, pieces: c.P, texts: boxes }));
-      return c.P;
-    };
-    // A call put up by js, read within its 1.05 s (POP_S): a slow runner's
-    // frames can outlast it, so one gone before it is read is put up again,
-    // four times at most. One that never shows still fails its look.
-    const callUp = async (js) => {
-      for (let i = 0; i < 4; i++) {
-        await P.evaluate(`(${js}, true)`);
-        await P.frames(2);
-        await sleep(200);
-        if (await ev(`!!window.__pt.pieces().trickHud`)) return;
-      }
+      return { ...c.P, state };
     };
     // 1. On the pad before the first takeoff, the arm hint up: the longest
     // line between runs (4-digit scores) and the longest Acro call, Trippy
@@ -532,16 +535,13 @@ test('upright on the touch sticks, a phone at 360x677 (Ryan\'s S25+), 375x667, 3
       await at(W, H);
       await P.evaluate(`(document.getElementById('trickScore').textContent = 'BEST 1,234 · SILVER · GOLD AT 1,450', true)`);
       await placed();
-      await callUp(`window._tricks._pop('Trippy Spin · NO OBJECT', 0)`);
-      const s = await st();
+      const { state: s } = await look(`on the pad ${W}x${H}`, { need: ['trickScore', 'trickHud', 'armHint'] }, [['#trickScore', 'BEST 1,234'], ['#trickScore', 'GOLD AT 1,450'], ['#trickPop', 'Trippy Spin'], ['#trickPts', 'NO OBJECT']],
+        `window._tricks._pop('Trippy Spin · NO OBJECT', 0)`);
       assert.ok(s.cls.split(' ').includes(W <= PHONE_W ? 'port-hud' : 'port-touch') && !s.cls.split(' ').includes(W <= PHONE_W ? 'port-touch' : 'port-hud'), W + 'x' + H + ': its layout is on: ' + s.cls);
       assert.deepEqual([s.pop, s.pts], ['Trippy Spin', 'NO OBJECT'], W + 'x' + H + ': the Acro call');
-      await look(`on the pad ${W}x${H}`, { need: ['trickScore', 'trickHud', 'armHint'] }, [['#trickScore', 'BEST 1,234'], ['#trickScore', 'GOLD AT 1,450'], ['#trickPop', 'Trippy Spin'], ['#trickPts', 'NO OBJECT']]);
       // Its tallest: with FLOW x1.6 beside why, the arm hint up.
-      await callUp(`window._tricks._pop('Trippy Spin · NO OBJECT', 1.6)`);
-      const n2 = await ev(`window.__pt.lines('#trickPop')`);
-      if (n2 > 1.2) fails.push(`${W}x${H}: Trippy Spin on ${n2} lines`);
-      await look(`the tallest call ${W}x${H}`, { need: ['trickScore', 'trickHud', 'armHint'] }, [['#trickPop', 'Trippy Spin'], ['#trickPts', 'NO OBJECT'], ['#trickMul', 'FLOW ×1.6']]);
+      await look(`the tallest call ${W}x${H}`, { need: ['trickScore', 'trickHud', 'armHint'] }, [['#trickPop', 'Trippy Spin'], ['#trickPts', 'NO OBJECT'], ['#trickMul', 'FLOW ×1.6']],
+        `window._tricks._pop('Trippy Spin · NO OBJECT', 1.6)`);
       // The first-flight card (a first touch flight), as the page paints it: under the column and the arm hint.
       await P.evaluate(`(() => { const f = document.getElementById('firstFlight'); f.textContent = ''; const a = document.createElement('div'); a.textContent = ${JSON.stringify(FIRST_FLIGHT_TEXT.replace(' · Esc for menu', ' · ☰ for menu'))}; const b = document.createElement('div'); b.className = 'ff-pack'; b.textContent = ${JSON.stringify(FIRST_FLIGHT_PACK_TEXT.touch)}; f.append(a, b); f.classList.add('show'); return true; })()`);
       await placed();
@@ -560,12 +560,9 @@ test('upright on the touch sticks, a phone at 360x677 (Ryan\'s S25+), 375x667, 3
       assert.equal(s.run, 'running', W + 'x' + H + ': the run still flies ' + JSON.stringify(s));
       await look(`the run ${W}x${H}`, { need: ['trickScore'] }, [['#trickScore', { re: '^\\d:\\d\\d · [\\d,]+$' }]]);
       for (const [pop, pts] of [['DOUBLE GAP', '+120'], ['POLE ORBIT', '+200'], ['STALL MATTY REWIND', '+1650']]) {
-        await callUp(`window._tricks._pop(${JSON.stringify(pop + ' ' + pts)}, 1.6)`);
-        s = await st();
+        ({ state: s } = await look(`${pop} ${W}x${H}`, { need: ['trickScore', 'trickHud'] }, [['#trickPop', pop], ['#trickPts', pts.replace('+1650', '+1,650')], ['#trickMul', 'FLOW ×1.6']],
+          `window._tricks._pop(${JSON.stringify(pop + ' ' + pts)}, 1.6)`));
         if (s.pop !== pop || s.mul !== 'FLOW ×1.6') fails.push(`${W}x${H}: ${pop} reads ${s.pop} / ${s.mul}`);
-        await look(`${pop} ${W}x${H}`, { need: ['trickScore', 'trickHud'] }, [['#trickPop', pop], ['#trickPts', pts.replace('+1650', '+1,650')], ['#trickMul', 'FLOW ×1.6']]);
-        const n = await ev(`window.__pt.lines('#trickPop')`);
-        if (n > 1.2) fails.push(`${W}x${H}: ${pop} on ${n} lines`);
       }
     }
     // 3. The run's end (run out at once, as the race test does) and the race
@@ -583,7 +580,6 @@ test('upright on the touch sticks, a phone at 360x677 (Ryan\'s S25+), 375x667, 3
     assert.ok(due.due && !due.shown && due.run === 'running', 'the offer due, held for the run: ' + JSON.stringify(due));
     await P.evaluate(`(window._tricks.step(null, 60), window._tricks._pop('THREAD +40', 0), true)`);
     await P.frames(3);
-    await sleep(150);
     const close = await ev(`({ run: window._tricks.runState(), offer: window._sim.raceOffer().shown, pop: document.getElementById('trickPop').textContent })`);
     t.diagnostic('the run\'s close ' + JSON.stringify(close)); // the offer, at the other end of the screen, may be up with it
     await look(`the run's close, its last call ${PORTRAIT[0].join('x')}`, { need: ['trickScore', 'trickHud'] }, [['#trickPop', 'THREAD'], ['#trickPts', '+40']]);
