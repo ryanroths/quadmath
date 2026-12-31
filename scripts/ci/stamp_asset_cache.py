@@ -73,6 +73,7 @@ FIRST_PARTY_ASSETS = (
     "sim-trick-log.js",
     "sim-trick-lab.js",
     "sim-tricks.js",
+    "sim-trick-feel.js",
     "sim-angle-line.js",
     "sim-retention.js",
     "sim-touch.js",

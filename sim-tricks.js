@@ -13,7 +13,7 @@
 import {
   createAngleLine, ANGLE_CORE, ANGLE_OLD_PAY, ANGLE_YAWSPIN_PER_RUN, ANGLE_DT_FALLBACK, ANGLE_SPIN_AGAIN_POP,
   angleRowPop, angleRowName, angleOldPop, angleOldName, angleAgainPop, underNeverBoxes,
-} from './sim-angle-line.js?v=670e90421bc8';
+} from './sim-angle-line.js?v=4a77571e1374';
 
 export const TRICKS_KEY = 'quadmathSimTricks';
 // 2 (2026-11-14): a gap no longer scores. Bests saved under an older version
@@ -6364,36 +6364,15 @@ function ensureHud(doc) {
   };
 }
 
-function playBlip(ctxHolder, muted, kind, mul) {
-  if (muted && muted()) return;
-  try {
-    const AC = typeof AudioContext !== 'undefined' ? AudioContext : (typeof webkitAudioContext !== 'undefined' ? webkitAudioContext : null);
-    if (!AC) return;
-    if (!ctxHolder.ctx) ctxHolder.ctx = new AC();
-    const ctx = ctxHolder.ctx;
-    if (ctx.state === 'suspended') ctx.resume().catch(function () {});
-    const o = ctx.createOscillator();
-    const g = ctx.createGain();
-    const now = ctx.currentTime;
-    const base = kind === 'bank' ? 220 : 440 + Math.min(8, mul || 1) * 70;
-    o.type = 'sine';
-    o.frequency.setValueAtTime(base, now);
-    o.frequency.exponentialRampToValueAtTime(base * (kind === 'bank' ? 0.7 : 1.35), now + 0.07);
-    g.gain.setValueAtTime(0.0001, now);
-    g.gain.exponentialRampToValueAtTime(kind === 'bank' ? 0.05 : 0.07, now + 0.012);
-    g.gain.exponentialRampToValueAtTime(0.0001, now + 0.09);
-    o.connect(g); g.connect(ctx.destination);
-    o.start(now); o.stop(now + 0.1);
-  } catch (e) { /* ignore */ }
-}
-
 function deg(r) { return Math.round((r || 0) * 180 / PI); }
 
 export function createTricks(opts) {
   const o = opts || {};
   const doc = o.document || (typeof document !== 'undefined' ? document : null);
   const storage = o.storage || null;
-  const muted = o.muted || function () { return true; };
+  // How it looks and sounds (sim-trick-feel.js, from the page): told what is
+  // called, paid and banked, and never asked. None: this file's own plain pop.
+  const feel = o.feel || null;
   const nowFn = o.now || function () {
     return (typeof performance !== 'undefined' && performance.now) ? performance.now() * 0.001 : Date.now() * 0.001;
   };
@@ -6402,7 +6381,6 @@ export function createTricks(opts) {
   if (o.debug === true) store.debug = true;
   const det = makeDetector();
   const combo = makeCombo();
-  const audio = { ctx: null };
   let hudEls = null;
   let copyBound = 0;
   let active = false;
@@ -6444,10 +6422,14 @@ export function createTricks(opts) {
   let popFlow = 0;
   let popFlowUntil = -1;
   let popAng = false;
-  function pushPop(name, t, flow, ang) {
+  // x, on an Acro run: what the call paid ({ pts, step, up, again, late }; the
+  // names never carry it). cuts: the flow's resets when it was called.
+  const cutsNow = () => (feel && angleRun() ? aline.flow(simT).cuts : 0);
+  const tellPop = (name, t, x, flow, cuts) => { if (feel) feel.pop(name, t, x, flow, cuts, !!namesOnly); };
+  function pushPop(name, t, flow, ang, x) {
     const a = ang !== false;
     if (t < popUntil || popQ.length) {
-      popQ.push({ name, flow: flow || 0, ang: a });
+      popQ.push({ name, flow: flow || 0, ang: a, x, cuts: cutsNow() });
       const cut = Math.min(popUntil, Math.max(t, popStart + POP_QUEUED_S));
       if (popFlowUntil === popUntil) popFlowUntil = cut;
       popUntil = cut;
@@ -6455,27 +6437,38 @@ export function createTricks(opts) {
     }
     popName = name; popStart = t; popUntil = t + POP_S;
     popFlow = flow || 0; popFlowUntil = popUntil; popAng = a;
+    tellPop(name, t, x, popFlow, cutsNow());
   }
   function advancePop(t) {
     while (popQ.length && t >= popUntil) {
       const n = popQ.shift();
       popName = n.name; popStart = t; popUntil = t + (popQ.length ? POP_QUEUED_S : POP_S);
       popFlow = n.flow; popFlowUntil = popUntil; popAng = n.ang;
+      tellPop(n.name, t, n.x, n.flow, n.cuts);
     }
   }
   // An old-format pop (Acro, or a trick called outside a run): it takes the
   // one slot at once, as it always has, unless an Angle pop shows or waits;
   // then it waits behind them (none is cut off).
-  function oldPop(name, t) {
-    if (popQ.length || (popAng && t < popUntil)) { pushPop(name, t, 0, false); return; }
+  function oldPop(name, t, x) {
+    if (popQ.length || (popAng && t < popUntil)) { pushPop(name, t, 0, false, x); return; }
     popName = name; popStart = t; popUntil = t + POP_S;
     popFlow = 0; popFlowUntil = -1; popAng = false;
+    tellPop(name, t, x, 0, 0);
   }
   // The pops still waiting are dropped (a run begun or voided); the one
   // showing finishes.
   function clearPops() {
     popQ.length = 0;
     popFlow = 0; popFlowUntil = -1;
+  }
+  // The tricks the run paid, for its result (topTricks). spin: the one it was
+  // paid for (spinUp), so a better name takes its place.
+  let tally = [];
+  function notePaid(name, pts, spin) {
+    if (run.state !== 'running' || !(pts > 0)) return;
+    const was = spin ? tally.find((k) => k.spin === spin) : null;
+    if (was) { was.name = name; was.pts += pts; } else tally.push({ name, pts, spin: spin || 0 });
   }
   // The Angle line (sim-angle-line.js) on a run begun on an Angle board on the
   // bf core (run.angle), until the run ends (a mode switch voids it). o.angle, from the page: the
@@ -6492,6 +6485,7 @@ export function createTricks(opts) {
     onPay: (pts, kind, row) => {
       session += pts;
       if (run.state === 'running') run.score += pts;
+      notePaid(angleRowName(row), pts);
       pushPop(angleRowPop(row), nowFn(), row.mul);
     },
     // A repeat, or past a cap: called for no points (ruled 2026-12-17: no silent refusals).
@@ -6530,6 +6524,7 @@ export function createTricks(opts) {
     onPay: (pts, kind, row) => {
       session += pts;
       if (run.state === 'running') run.score += pts;
+      notePaid(angleRowName(row), pts);
       pushPop(angleRowPop(row), nowFn(), 0);
     },
     onAgain: (row) => pushPop(angleAgainPop(row), nowFn(), 0),
@@ -6682,11 +6677,26 @@ export function createTricks(opts) {
     return parts.join(' · ');
   }
 
+  // What the HUD shows, for o.feel: one object, reused.
+  const seen = { t: 0, on: false, active: false, show: false, running: false, angle: false, free: false, n: 0, mul: 1, left: 0, flow: 1, flowLeft: 0, cuts: 0 };
+  function hudNow(t, on) {
+    seen.t = t; seen.on = on; seen.active = active; seen.show = t < popUntil;
+    seen.running = run.state === 'running'; seen.free = !!namesOnly;
+    seen.n = combo.live ? combo.n : 0; seen.mul = combo.mul;
+    seen.left = combo.live ? Math.max(0, comboRemain(combo, simT) / COMBO_WINDOW_S) : 0;
+    const w = angleRun() ? aline.flow(simT) : null;
+    seen.angle = !!w;
+    seen.flow = w ? w.mul : 1; seen.flowLeft = w ? w.left : 0; seen.cuts = w ? w.cuts : 0;
+    return seen;
+  }
+
   function paintHud(t) {
     if (!doc) return;
     if (!hudEls) hudEls = ensureHud(doc);
     if (!hudEls) return;
     const on = hudWanted();
+    let drawn = false;
+    if (feel) { feel.attach(hudEls); drawn = feel.paint(hudNow(t, on)); }
     // .ang while an Angle run flies (the page's portrait touch column sizes
     // every pop alike: sim.html placeTrickCol).
     const hudCls = on ? (angleRun() ? 'on ang' : 'on') : '';
@@ -6697,7 +6707,7 @@ export function createTricks(opts) {
     // .wait: no run live until the pilot lands, loud (the CSS) in the clock's place.
     const scoreCls = on && !namesOnly ? (runHud && (run.state === 'done' || (run.state === 'idle' && noRun)) ? 'on wait' : 'on') : '';
     if (scoreCls !== lastScoreCls) { lastScoreCls = scoreCls; hudEls.score.className = scoreCls; }
-    if (on) {
+    if (on && !drawn) {
       const remain = comboRemain(combo, simT);
       const showPop = t < popUntil;
       if (hudEls.pop.textContent !== popName) hudEls.pop.textContent = popName;
@@ -6709,6 +6719,8 @@ export function createTricks(opts) {
       hudEls.bar.className = combo.live ? 'show' : '';
       const frac = combo.live ? Math.min(1, remain / COMBO_WINDOW_S) : 0;
       if (hudEls.fill) hudEls.fill.style.transform = 'scaleX(' + (frac < 0 ? 0 : frac).toFixed(3) + ')';
+    }
+    if (on) {
       const line = runHud ? runLine()
         : formatScoreFull(session) + (combo.live ? ('  +' + formatScoreFull(combo.points)) : '');
       if (line !== scoreShown) {
@@ -6729,13 +6741,13 @@ export function createTricks(opts) {
       return 0;
     }
     const pts = combo.points;
+    if (feel && run.state === 'running') feel.bank(combo.n, pts, reason, nowFn());
     session += pts;
     if (run.state === 'running') run.score += pts;
     recordBest(store, mapId, pts, session);
     saveStore(store, storage);
     resetCombo(combo);
     bankFlashUntil = nowFn() + 0.9;
-    playBlip(audio, muted, 'bank', 1);
     return pts;
   }
 
@@ -6753,14 +6765,16 @@ export function createTricks(opts) {
   // (' · SAME WALL', ' · NO OBJECT'). On an Angle run (a trick flown after
   // its time) it pops as the Angle line's do, NAME +0.
   // Acro: tricks called one step after another each show, the next behind it.
-  function trickPop(name, t) {
-    if (simT - joinedAt < 0.1) pushPop(name, t, 0, false); else oldPop(name, t);
+  // x: what a run paid for it (pushPop), none outside one.
+  function trickPop(name, t, x) {
+    const paidFor = run.state === 'running' ? x : null;
+    if (simT - joinedAt < 0.1) pushPop(name, t, 0, false, paidFor); else oldPop(name, t, paidFor);
     if (!angleRules()) joinedAt = simT;
   }
 
   function callOnly(id, t, suffix) {
     if (angleRun()) { pushPop(angleOldPop(id, 0), t, 0); return 0; }
-    trickPop(trickName(id, det.lastDir, id === 'powerloop' ? Math.max(1, det.lastLoops || 1) : 1) + (suffix || ''), t);
+    trickPop(trickName(id, det.lastDir, id === 'powerloop' ? Math.max(1, det.lastLoops || 1) : 1) + (suffix || ''), t, { pts: 0, late: !suffix });
     return 0;
   }
 
@@ -6782,8 +6796,8 @@ export function createTricks(opts) {
     if (got > 0) streak = nextStreak(streak, trickPoints(id, inPts, true) - trickPoints(w.id, inPts, true));
     if (det.lastBump) streak = Math.max(1, streak * 0.5);
     spinPay = { ...w, id, o, got: w.got + got };
-    trickPop(trickName(id, det.lastDir, 1) + (pole ? ' · POLE' : ''), t);
-    if (got > 0) playBlip(audio, muted, 'trick', combo.mul);
+    trickPop(trickName(id, det.lastDir, 1) + (pole ? ' · POLE' : ''), t, { pts: got, step: combo.n, up: got > 0, again: !(got > 0) });
+    notePaid(trickName(id, det.lastDir, 1), got, w.no);
     recordBest(store, mapId, combo.points, session);
     saveStore(store, storage);
     if (det.lastSloppy || det.lastBump || b2b > 0) bank('exec');
@@ -6851,9 +6865,9 @@ export function createTricks(opts) {
     if (bump) streak = Math.max(1, streak * 0.5);
     if (angleRun()) pushPop(angleOldPop(id, got), t, 0);
     else {
-      trickPop(trickName(id, det.lastDir, loops) + (pole ? ' · POLE' : '') + (gapBack ? ' · GAP' : ''), t);
+      trickPop(trickName(id, det.lastDir, loops) + (pole ? ' · POLE' : '') + (gapBack ? ' · GAP' : ''), t, { pts: got, step: combo.n, again: !(got > 0) });
     }
-    if (got > 0) playBlip(audio, muted, 'trick', combo.mul);
+    notePaid(angleRun() ? angleOldName(id) : trickName(id, det.lastDir, loops), got, spin);
     if (got > 0 && angleRun()) aline.noteTrick(simT, id);
     recordBest(store, mapId, combo.points, session);
     saveStore(store, storage);
@@ -6900,6 +6914,8 @@ export function createTricks(opts) {
     run.end = '';
     run.result = null;
     run.cut = -1;
+    tally = [];
+    if (feel) feel.begin();
     return true;
   }
 
@@ -7214,6 +7230,10 @@ export function createTricks(opts) {
     // The run's score so far, a live combo's points included.
     runScore: function () { return run.score + (run.state === 'running' && combo.live ? combo.points : 0); },
     runResult: function () { return run.result; },
+    // The run's best paid tricks, [{ name, pts }], the most points first.
+    topTricks: (n) => tally.slice().sort((a, b) => b.pts - a.pts).slice(0, n || 3).map((k) => ({ name: k.name, pts: k.pts })),
+    // The run's result on its card (sim-trick-feel.js result, r as there): false where none is drawn.
+    showResult(r) { return !!feel && feel.result(r, this.topTricks(3), nowFn()); },
     // A run's board never changes once it flies: a flight-mode switch voids
     // it (the page calls voidRun('mode'); rulings 2026-12-13).
     runKey: function () { return run.key; },
