@@ -40,24 +40,25 @@ export function rollPilotName(random = Math.random, not = '') {
 
 // ---------- A radio or gamepad on the main screen ----------
 // Roll past DOOR_ROLL lights that side's button: left the first (the run),
-// right the second (Free Fly). Held or let go it stays, so there is no
+// right the second (Free Fly); pitch pulled back lights the third (the Trick
+// Trainer). Held or let go it stays, so there is no
 // re-centring to do and no wrap.
 export const DOOR_ROLL = 0.5;
 
 // One look at the pad. state: {} to start, and again whenever something else
 // has the screen (a picker, Tune, the name box): whatever is on by then has to
-// be seen off again. sample: r, t (the sticks as mapped), threeD, dt (s),
+// be seen off again. sample: r, p, t (the sticks as mapped), threeD, dt (s),
 // unsafe (the connect-time stick check, sim-3d.js sticksUnsafe, still fails),
 // sw (the arm switch, -1..1; null with none: Easy mode), autoArm.
-// Returns { state, pick: 'run' | 'free' | null, go, why }: go flies the lit
+// Returns { state, pick: 'run' | 'free' | 'train' | null, go, why }: go flies the lit
 // button. why: what holds it, or null: 'switch-on' (on since before it was
 // seen off), 'throttle', 'sticks'.
 export function stepDoorPad(state, sample) {
   const s = sample || {};
   const was = state || {};
   const next = { seen: !!was.seen || !s.unsafe, arm: was.arm || { prev: null }, easy: was.easy || {}, late: was.late || null };
-  const r = Number(s.r) || 0;
-  const pick = r <= -DOOR_ROLL ? 'run' : r >= DOOR_ROLL ? 'free' : null;
+  const r = Number(s.r) || 0, p = Number(s.p) || 0;
+  const pick = p <= -DOOR_ROLL && -p > Math.abs(r) ? 'train' : r <= -DOOR_ROLL ? 'run' : r >= DOOR_ROLL ? 'free' : null;
   if (s.sw == null) {
     const out = stepEasyArm(next.easy, { t: s.t, threeD: s.threeD, dt: s.dt, armed: false, autoArm: s.autoArm, ready: next.seen });
     next.easy = out.state;
@@ -73,13 +74,13 @@ export function stepDoorPad(state, sample) {
 
 // The line under the buttons.
 export function doorPadLine(info) {
-  const i = info || {};
+  const i = info || {}, tail = ' · roll to switch' + (i.trainer ? ', pull back for the trainer' : '');
   if (i.calibrate) return 'Calibrate this radio before it can fly';
   if (i.loading) return 'Betaflight is loading';
-  if (i.why === 'switch-on') return 'Arm switch is on: flip it off first · roll to switch';
-  if (i.why === 'throttle') return 'Throttle down, then arm again · roll to switch';
-  if (i.why === 'sticks' && i.hasSwitch) return 'Centre the sticks, then arm again · roll to switch';
-  if (i.hasSwitch) return 'Arm to fly · roll to switch';
-  if (!i.autoArm) return 'Click a button to fly · roll to switch';
-  return 'Arm to fly: throttle down 1 s, then up · roll to switch';
+  if (i.why === 'switch-on') return 'Arm switch is on: flip it off first' + tail;
+  if (i.why === 'throttle') return 'Throttle down, then arm again' + tail;
+  if (i.why === 'sticks' && i.hasSwitch) return 'Centre the sticks, then arm again' + tail;
+  if (i.hasSwitch) return 'Arm to fly' + tail;
+  if (!i.autoArm) return 'Click a button to fly' + tail;
+  return 'Arm to fly: throttle down 1 s, then up' + tail;
 }

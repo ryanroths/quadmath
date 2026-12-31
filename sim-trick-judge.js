@@ -6,7 +6,7 @@
 // together: each call passes the judge, and no try passes it without a call.
 //
 // Angles in radians, metres and seconds inside; degrees only in the lines.
-import { MATTY, WAY, ANTI, HALF_MATTY, FREE, sameObject } from './sim-tricks.js';
+import { MATTY, WAY, ANTI, HALF_MATTY, FREE, sameObject } from './sim-tricks.js?v=254f18cb4a3e';
 
 const DEG = 180 / Math.PI;
 const rad = (d) => d / DEG;
@@ -415,7 +415,7 @@ export function createJudge(o = {}) {
     const s = g && g.inp;
     if (!id || !s) return null;
     boxesOf(g);
-    if (n && s.t < at(n - 1, T)) clear();
+    if (n && (s.t < at(n - 1, T) || s.t - at(n - 1, T) > 0.1)) clear(); // the detector started over, or a pause
     if (n && s.t === at(n - 1, T)) return null;
     p += s.dp || 0; r += s.dr || 0; y += s.dy || 0;
     const k = (n & MASK) * N, h = Math.hypot(s.fx, s.fy), B = map.B, now = s.t;

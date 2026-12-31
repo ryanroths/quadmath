@@ -16,7 +16,7 @@ import { replayLog } from '../sim-trick-log.js';
 import { createJudge, JUDGED } from '../sim-trick-judge.js';
 import { mapOf } from './replay_trick_log.mjs';
 
-// One log or rep through a judge for each id: { calls, by: { id: { tries, said } } }.
+// One log or rep through a judge for each id: { calls (at: seconds into the file), by: { id: { tries, said } } }.
 export function judgeLog(log, map, ids = Object.keys(JUDGED)) {
   let t = 0, waiting = [];
   const tricks = createTricks({ document: null, storage: null, muted: () => true, now: () => t, runs: true });
@@ -31,7 +31,7 @@ export function judgeLog(log, map, ids = Object.keys(JUDGED)) {
   });
   const add = (id) => {
     if (!TRICK_BY_ID[id]) return;
-    const c = { id, name: trickName(id, det.lastDir, det.lastLoops), t: det.lg.inp ? det.lg.inp.t : 0 };
+    const c = { id, name: trickName(id, det.lastDir, det.lastLoops), t: det.lg.inp ? det.lg.inp.t : 0, at: t };
     waiting.push(c); calls.push(c);
   };
   const drain = () => { for (let id = takeWaiting(det); id; id = takeWaiting(det)) add(id); };

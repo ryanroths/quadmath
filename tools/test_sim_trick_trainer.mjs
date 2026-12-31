@@ -1,0 +1,258 @@
+// The Trick Trainer's own parts (sim-trick-trainer.js), its rep pack and what
+// the page keeps off while it is up. No flight data: the packs here are made up.
+// Node only.
+//   node --test tools/test_sim_trick_trainer.mjs
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { stepDoorPad, doorPadLine } from '../sim-front-door.js';
+import { JUDGED } from '../sim-trick-judge.js';
+import { simBoxes } from '../sim-tricks.js';
+import {
+  LESSONS, TRAINER_KEY, PACK_KIND, PACK_V, loadProgress, saveProgress, noteTry, cleanOf, progressLine, stepStick,
+  packClip, readPack, clipAt, viewFrom, createTrainer,
+} from '../sim-trick-trainer.js';
+import { mapOf } from './replay_trick_log.mjs';
+import { outsideRepo, PRIVATE_DIR, REPO } from './private_files.mjs';
+
+const read = (f) => readFileSync(new URL('../' + f, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+const html = read('sim.html');
+const memory = () => { const m = {}; return { m, getItem: (k) => (k in m ? m[k] : null), setItem: (k, v) => { m[k] = String(v); } }; };
+// A made-up flight: straight and level at 7 units/s, one stick moving.
+const rows = (n = 251) => Array.from({ length: n }, (_, i) => [i * 0.056, 3.5, 0, 0, Math.sin(i / 200), 0, Math.cos(i / 200), i / n, -0.5, 0, 0.4]);
+const packText = (clips) => JSON.stringify({ kind: PACK_KIND, v: PACK_V, made: '2026-12-31', clips });
+const clip = (l, over = {}) => packClip({ trick: l.id, map: l.map, geo: 'g', call: 1.5, camDeg: 30, ...over }, rows());
+
+test('the lessons are the judge\'s tricks, and each faces its object from clear ground', async () => {
+  assert.deepEqual(LESSONS.map((l) => l.id), ['matty', 'antimatty', 'halfmatty']);
+  for (const l of LESSONS) {
+    assert.ok(JUDGED[l.id], l.id);
+    const c = (await mapOf({ map: l.map, key: 'a.b.c' })).colliders, g = simBoxes(c, 3.5, null);
+    const B = c.map((_, i) => Array.from(g.subarray(i * 6, i * 6 + 6)));
+    for (const t of l.target) assert.ok(B.some((b) => b.every((v, k) => Math.abs(v - t[k]) < 0.06)), l.id + ': its object is on the map');
+    const [x, y] = l.spot, w = 0.4;
+    assert.ok(!B.some((b) => x + w > b[0] && x - w < b[3] && y + w > b[1] && y - w < b[4] && b[5] > 0.05 && b[2] < 2.5), l.id + ': nothing on or just over its start');
+    const t = l.target[0], a = Math.atan2((t[1] + t[4]) / 2 - y, (t[0] + t[3]) / 2 - x) * 180 / Math.PI;
+    assert.ok(Math.abs(((a - l.face + 540) % 360) - 180) < 1, l.id + ': faces it');
+  }
+});
+
+test('progress: learned at 3 clean of the last 5, and stays so', () => {
+  const p = {}, tries = (s) => [...s].map((c) => noteTry(p, 'matty', c === '1'));
+  assert.equal(progressLine(p, 'matty'), 'Not tried yet');
+  assert.deepEqual(tries('10100'), [false, false, false, false, false]);
+  assert.equal(cleanOf(p, 'matty'), 2);
+  assert.deepEqual(tries('0'), [false]);
+  assert.deepEqual(tries('1111'), [false, false, true, false], 'said once');
+  assert.equal(p.matty.last.length, 5);
+  tries('00000');
+  assert.equal(p.matty.learned, true);
+  const s = memory();
+  saveProgress(s, p);
+  assert.deepEqual(Object.keys(s.m), [TRAINER_KEY]);
+  assert.deepEqual(loadProgress(s), p);
+  s.m[TRAINER_KEY] = '{broken';
+  assert.deepEqual(loadProgress(s), {});
+});
+
+test('a push is one step, and one held as the screen opens is none', () => {
+  let st = {};
+  const go = (r, p) => { const o = stepStick(st, { r, p }); st = o.state; return o.push; };
+  assert.equal(go(1, 0), null);
+  assert.equal(go(0.1, 0), null);
+  assert.equal(go(1, 0), 'right');
+  assert.equal(go(1, 0), null);
+  assert.equal(go(0.5, 0), null);
+  assert.equal(go(1, 0), null, 'not back to the centre');
+  go(0, 0); assert.equal(go(-0.9, 0.2), 'left');
+  go(0, 0); assert.equal(go(0, 0.9), 'up');
+  go(0, 0); assert.equal(go(0.3, -0.9), 'down');
+});
+
+test('a pack goes in and comes out the same, and anything else is refused in plain words', () => {
+  const c = readPack(packText([clip(LESSONS[0])])).clips[0], want = rows();
+  assert.equal(c.n, want.length);
+  for (const i of [0, 7, 250]) {
+    const p = clipAt(c, i / 125), w = want[i];
+    [p.x, p.y, p.z].forEach((v, k) => assert.ok(Math.abs(v - w[k]) < 0.004));
+    [p.qx, p.qy, p.qz, p.qw, p.r, p.p, p.yaw, p.t].forEach((v, k) => assert.ok(Math.abs(v - w[k + 3]) < 1e-3));
+  }
+  assert.ok(Math.abs(clipAt(c, 0.004).x - 0.028) < 0.004, 'between two rows');
+  assert.equal(clipAt(c, 99).x, clipAt(c, 2).x);
+  assert.ok(viewFrom(c)[0] < 0, 'the view is from behind');
+  assert.throws(() => readPack('hello'), /not a rep pack/);
+  assert.throws(() => readPack('{}'), /not a rep pack/);
+  assert.throws(() => readPack(packText([])), /empty/);
+  assert.throws(() => readPack(packText([{ ...clip(LESSONS[0]), n: 9 }])), /damaged/);
+  assert.throws(() => readPack(packText([clip(LESSONS[0])]).replace('"v":1', '"v":2')), /another version/);
+  assert.throws(() => packClip({}, [[0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0], [999, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0]]), /out of range/);
+});
+
+// ---------- The screen, on a small stand-in for the page ----------
+function dom() {
+  const ids = {};
+  const make = (tag) => {
+    const cls = new Set();
+    const el = { tag, style: {}, dataset: {}, children: [], textContent: '', files: [], listeners: {},
+      classList: { add: (c) => cls.add(c), remove: (c) => cls.delete(c), contains: (c) => cls.has(c), toggle: (c, on) => { if (on) cls.add(c); else cls.delete(c); } },
+      appendChild(c) { el.children.push(c); if (c.id) ids[c.id] = c; return c; }, addEventListener(n, f) { el.listeners[n] = f; }, click() { if (el.onclick) return el.onclick(); }, querySelector: () => make('canvas') };
+    Object.defineProperty(el, 'innerHTML', { set(h) { for (const m of h.matchAll(/ id="(\w+)"/g)) ids[m[1]] = make('x'); if (/<span><\/span><small>/.test(h)) el.children = [make('span'), make('small')]; } });
+    Object.defineProperty(el, 'id', { get: () => el._id, set(v) { el._id = v; ids[v] = el; } });
+    return el;
+  };
+  return { body: make('body'), createElement: make, getElementById: (i) => ids[i] };
+}
+function screen(over = {}) {
+  const log = [], document = dom(), storage = memory();
+  const t = createTrainer({ document, storage, idb: null, now: () => 0, dpr: 1, geo: () => 'g', blocked: () => '', padWhy: () => '',
+    place: (l) => { log.push('place ' + l.id); return true; }, respot: (l) => log.push('respot ' + l.id), fly: (h) => log.push('fly ' + h), home: () => log.push('home'), ...over });
+  const push = (r, p) => { t.sticks({ r: 0, p: 0 }); t.sticks({ r, p }); };
+  return { t, log, document, storage, push };
+}
+const file = (text) => ({ size: text.length, text: async () => text });
+
+test('by radio alone: pick, watch, speed, view, fly, back to the start, watch again, next', async () => {
+  const { t, log, push } = screen();
+  await t.ready;
+  t.open();
+  assert.deepEqual([t.phase(), t.holds()], ['list', true]);
+  await t.take(file(packText(LESSONS.map((l) => clip(l)))));
+  push(0, -1); push(0, -1); push(0, -1);
+  assert.equal(t.state().trick, 'halfmatty', 'it stops at the last');
+  push(0, 1); push(1, 0);
+  assert.deepEqual([t.phase(), t.holds(), t.state().clip.trick, log.at(-1)], ['watch', true, 'antimatty', 'place antimatty']);
+  assert.equal(t.ghost(0.1).view, 'out');
+  push(0, -1); push(0, -1); push(0, -1);
+  assert.equal(t.state().speed, 0.25);
+  const was = t.state().t; t.ghost(0.4);
+  assert.ok(Math.abs(t.state().t - was - 0.1) < 1e-9, 'slow motion');
+  push(0, 1); assert.equal(t.state().speed, 0.5);
+  push(1, 0); assert.equal(t.ghost(0).view, 'fpv');
+  for (let i = 0; i < 100; i++) t.ghost(0.1);
+  assert.ok(t.state().t < 3, 'it flies again');
+  t.armGo();
+  assert.deepEqual([t.phase(), t.holds(), log.at(-1), t.ghost(0)], ['fly', false, 'fly arm', null]);
+  t.live(true, 0.02); push(1, 0);
+  assert.equal(t.phase(), 'fly', 'a stick in flight is a stick');
+  assert.equal(t.key('ArrowLeft'), false);
+  t.live(false, 0.02); t.live(false, 0.3);
+  assert.notEqual(log.at(-1), 'respot antimatty');
+  t.live(false, 0.4);
+  assert.equal(log.at(-1), 'respot antimatty');
+  const n = log.length; t.live(false, 5);
+  assert.equal(log.length, n, 'once');
+  push(-1, 0); assert.equal(t.phase(), 'watch');
+  t.armGo(); push(1, 0);
+  assert.equal(t.state().trick, 'halfmatty');
+  push(-1, 0); push(-1, 0);
+  assert.deepEqual([t.on(), log.at(-1)], [false, 'home']);
+});
+
+test('without a pack it all still runs, and says there is no ghost', async () => {
+  const { t, document, push } = screen();
+  await t.ready;
+  t.open();
+  assert.match(document.getElementById('trPack').textContent, /No rep pack loaded/);
+  push(1, 0);
+  assert.equal(t.ghost(0.1), null);
+  assert.match(document.getElementById('trGhost').textContent, /No ghost loaded/);
+  t.armGo();
+  assert.equal(t.phase(), 'fly');
+});
+
+test('a bad file keeps the pack there was; a full browser still flies it', async () => {
+  const { t, document } = screen();
+  t.open();
+  await t.take(file(packText([clip(LESSONS[0])])));
+  assert.match(document.getElementById('trPack').textContent, /for this visit/);
+  await t.take(file('nope'));
+  assert.equal(t.state().pack, 1);
+  assert.match(document.getElementById('trPack').textContent, /not a rep pack.*still loaded/);
+  await document.getElementById('trClear').onclick();
+  assert.equal(t.state().pack, 0);
+});
+
+test('a ghost from another version of the map says so', async () => {
+  const { t, document, push } = screen({ geo: () => 'newer' });
+  t.open();
+  await t.take(file(packText([clip(LESSONS[0])])));
+  push(1, 0);
+  assert.match(document.getElementById('trGhost').textContent, /older version/);
+});
+
+test('a call is clean, also one a crash paid; other calls and blocked flights count for nothing', async () => {
+  let why = '';
+  const { t, push, storage } = screen({ blocked: () => why });
+  t.open(); push(1, 0); t.armGo(); t.live(true, 0.02);
+  t.sample({ inp: null }, [{ id: 'matty', name: 'Matty Flip' }]);
+  assert.match(t.state().said, /^Clean! 1 of the last 1/);
+  t.crashed([{ id: 'matty', name: 'Matty Flip' }]);
+  t.crashed([{ id: 'flip', name: 'Flip' }]);
+  t.sample({ inp: null }, [{ id: 'flip', name: 'Flip' }]);
+  assert.equal(t.state().progress.matty.last.length, 2);
+  why = 'Switch to Acro';
+  t.sample({ inp: null }, [{ id: 'matty', name: 'Matty Flip' }]);
+  assert.equal(t.state().progress.matty.last.length, 2);
+  why = '';
+  t.heard({ kind: 'miss', line: 'Flipped 230°, needs 250°' });
+  assert.equal(t.state().said, 'Flipped 230°, needs 250°');
+  t.heard({ kind: 'hint', line: 'x' });
+  assert.deepEqual(JSON.parse(storage.m[TRAINER_KEY]).matty.last, [1, 1, 0]);
+  t.heard({ kind: 'clean' });
+  assert.match(t.state().said, /learned!/);
+});
+
+test('by keys: arrows, Enter and Esc; no other key is its own', () => {
+  const { t, log } = screen();
+  t.open();
+  assert.ok(t.key('ArrowDown') && t.key('Enter'));
+  assert.equal(log.at(-1), 'place antimatty');
+  assert.equal(t.key('v'), false);
+  t.key(' ');
+  assert.equal(log.at(-1), 'fly key');
+  assert.equal(t.key(' '), false, 'Space arms, as ever');
+  t.key('Escape'); assert.equal(t.phase(), 'list');
+  t.key('Escape'); assert.equal(log.at(-1), 'home');
+});
+
+// ---------- Private ----------
+test('it has no way to send anything, and the pack is written outside the repo only', () => {
+  for (const f of ['sim-trick-trainer.js', 'sim-trick-judge.js']) assert.doesNotMatch(read(f), /fetch\s*\(|XMLHttpRequest|sendBeacon|WebSocket|EventSource|RTCPeer|https?:|postMessage|\.src\s*=|location|navigator/, f);
+  const a = html.indexOf('// ---------- The Trick Trainer (sim-trick-trainer.js)'), b = html.indexOf('// The name box: up once', a);
+  assert.ok(a > 0 && b > a);
+  assert.doesNotMatch(html.slice(a, b), /fetch\(|sendBeacon|countPings|ghosts\[|rivalGhost|lastRun/);
+  assert.match(read('tools/build_rep_pack.mjs'), /outsideRepo\(resolve\(/);
+  assert.throws(() => outsideRepo(REPO + '/x.json'));
+  assert.doesNotThrow(() => outsideRepo(PRIVATE_DIR + '/rep-pack/x.json'));
+});
+
+// ---------- The page ----------
+const body = (name) => { const a = html.search(new RegExp('^(?:async )?function ' + name + '\\(', 'm')); assert.ok(a >= 0, name); const line = html.slice(a, html.indexOf('\n', a)); return line.endsWith('}') ? line : html.slice(a, html.indexOf('\n}\n', a) + 2); };
+test('the page: counts, Gap Hunt, Sparks, the GIF and the race offer are off while it is up', () => {
+  for (const f of ['countNote', 'countReadyWatch', 'countFlight', 'gapHuntLive', 'secretsLive']) assert.match(body(f), /trainerUp\(\)/, f);
+  assert.match(html, /menu-open'\)\|\|trainerUp\(\)\)gifCap\.skip\(\)/);
+  assert.match(html, /if\(trainerUp\(\)\)trainer\.live\([^\n]*\n\s*else tickRaceOffer\(/);
+  assert.match(body('simPaused'), /trainerHolds\(\)/);
+  // countNote itself: nothing goes out while it is up, and all does after.
+  const sent = [], env = { up: true };
+  const note = new Function('env', 'countPings', 'classId', 'currentBuild', 'core', 'bfInputKind', 'trainerUp', body('countNote') + ';return countNote;')(env, { note: (e) => sent.push(e) }, null, null, {}, null, () => env.up);
+  note('arm'); env.up = false; note('arm');
+  assert.deepEqual(sent, ['arm']);
+});
+test('the page: whatever else opens leaves it, and its flight is never scored after', () => {
+  for (const f of ['setMap', 'setActiveTrack', 'openBuilder', 'openRoomCard', 'launchTutorial']) assert.match(body(f), /leaveTrainer\(\);/, f);
+  assert.match(html, /on\('menuHome',\(\)=>\{leaveTrainer\(\)/);
+  assert.match(body('leaveTrainer'), /fsRun\.free=false;/);
+  assert.match(body('launchCoachDrill'), /setMap\(d\.map/);
+});
+
+test('the main screen: pull back lights the trainer, an arm opens it, and no roll habit changed', () => {
+  const at = (s) => stepDoorPad({}, { t: 0, dt: 0.02, sw: -1, ...s }).pick;
+  assert.equal(at({ p: -0.8 }), 'train');
+  assert.equal(at({ p: 0.8 }), null);
+  assert.equal(at({ p: -0.6, r: 0.9 }), 'free');
+  assert.equal(at({ r: -0.9 }), 'run');
+  assert.equal(doorPadLine({ hasSwitch: true, trainer: true }), 'Arm to fly · roll to switch, pull back for the trainer');
+  assert.match(html, /id="menuTrain"/);
+  assert.match(body('tickFrontDoor'), /doorMode==='train'\)\{openTrainer\(\);return;\}/);
+});

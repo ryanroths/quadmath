@@ -1,0 +1,420 @@
+// The Trick Trainer: pick a trick, watch it flown by a ghost with its sticks,
+// try it, and hear in one line what a near miss failed (sim-trick-judge.js).
+// Its own screen from the front door (sim.html openTrainer), Acro on the
+// Betaflight core. It scores nothing and keeps one thing of its own:
+// how the last five tries at each trick went (TRAINER_KEY).
+//
+// The ghosts come from a rep pack: one file of the pilot's own flights, made
+// on their computer (tools/build_rep_pack.mjs), picked or dropped in here and
+// kept in this browser until cleared. It is flight data: it never leaves the
+// browser, and this file has no way to send anything
+// (tools/test_sim_trick_trainer.mjs). Without a pack all else works the same.
+import { createJudge, JUDGED } from './sim-trick-judge.js?v=c3351c93deba';
+
+export const TRAINER_KEY = 'quadmathSimTrickTrainer';
+export const LAST = 5, NEED = 3; // learned: NEED clean of the last LAST
+
+// The tricks taught, easiest first. spot: where a try starts, on the ground
+// ([x, y], sim-core metres) and the way it faces (degrees, left of +x);
+// target: the boxes of the object it faces, from the map and no flight.
+const BAR = Object.freeze([-9.04, 4.8, 2.5, -8.96, 7.2, 2.58]), TRUSS = Object.freeze([-3.57, -13.5, 4.2, 0.27, -13.1, 4.65]), TRUSS2 = Object.freeze([-3.45, -13.75, 4.2, 0.15, -13.5, 6]);
+export const LESSONS = Object.freeze([
+  Object.freeze({ id: 'matty', map: 'playground', where: 'the bar on the Playground', spot: [-3, 6], face: 180, target: [BAR], how: 'Fly over the bar, front flip, then go back under it backwards.' }),
+  Object.freeze({ id: 'antimatty', map: 'playground', where: 'the bar on the Playground', spot: [-3, 6], face: 180, target: [BAR], how: 'Fly over the bar, back flip a little past level, then go back under it backwards.' }),
+  Object.freeze({ id: 'halfmatty', map: 'depot', where: 'the truss in the Warehouse', spot: [-1.65, -5.3], face: -90, target: [TRUSS, TRUSS2], how: 'Fly at the truss, half roll to upside down, then push forward and go under it backwards.' }),
+]);
+export const lessonName = (l) => JUDGED[l.id].name;
+
+// ---------- Progress ----------
+export function loadProgress(storage) {
+  const out = {};
+  try {
+    const v = JSON.parse(storage.getItem(TRAINER_KEY) || '{}');
+    for (const l of LESSONS) {
+      const p = v && v[l.id];
+      if (p && Array.isArray(p.last)) out[l.id] = { last: p.last.slice(-LAST).map((x) => (x ? 1 : 0)), learned: !!p.learned };
+    }
+  } catch (e) { /* none kept */ }
+  return out;
+}
+export function saveProgress(storage, p) {
+  try { storage.setItem(TRAINER_KEY, JSON.stringify(p)); } catch (e) { /* this visit only */ }
+}
+// One try in: clean or a miss that was told. True when this one made it learned.
+export function noteTry(p, id, clean) {
+  const m = p[id] || (p[id] = { last: [], learned: false });
+  m.last = [...m.last, clean ? 1 : 0].slice(-LAST);
+  if (m.learned || cleanOf(p, id) < NEED) return false;
+  return (m.learned = true);
+}
+export function cleanOf(p, id) { return p[id] ? p[id].last.reduce((a, b) => a + b, 0) : 0; }
+export function progressLine(p, id) {
+  const m = p[id];
+  if (!m || !m.last.length) return m && m.learned ? 'Learned' : 'Not tried yet';
+  return (m.learned ? 'Learned · ' : '') + cleanOf(p, id) + ' clean of the last ' + m.last.length + (m.learned ? '' : ' · ' + NEED + ' of ' + LAST + ' to learn');
+}
+
+// ---------- Sticks as buttons ----------
+// One push past PUSH is one step, and the stick has to come back inside
+// CENTRE before the next: a stick held over as a screen opens does nothing.
+export const PUSH = 0.6, CENTRE = 0.3;
+export function stepStick(state, s) {
+  const r = Number(s.r) || 0, p = Number(s.p) || 0, big = Math.max(Math.abs(r), Math.abs(p));
+  if (big < CENTRE) return { state: { ready: true }, push: null };
+  if (!state || !state.ready || big < PUSH) return { state: state || { ready: false }, push: null };
+  return { state: { ready: false }, push: Math.abs(p) >= Math.abs(r) ? (p > 0 ? 'up' : 'down') : r > 0 ? 'right' : 'left' };
+}
+
+// ---------- The rep pack ----------
+// { kind, v, made, clips: [{ trick (its id), map, geo, at, hz, n, p0, call,
+// camDeg, data }] }. data: base64 of n rows of 16-bit whole numbers: the
+// position from p0 in 1 / POS of a scene unit, then the attitude (scene, x y z
+// w) and the sticks (roll, pitch, yaw, throttle) in 1 / 32767. call: the
+// second the trick was called at.
+export const PACK_KIND = 'quadmath-rep-pack', PACK_V = 1;
+export const PACK_COLS = 11, PACK_HZ = 125;
+const POS = 200, ONE = 32767, MAX_FILE = 64 * 1024 * 1024;
+
+function toB64(b) {
+  let s = '';
+  for (let i = 0; i < b.length; i += 0x6000) s += String.fromCharCode.apply(null, b.subarray(i, i + 0x6000));
+  return btoa(s);
+}
+// rows: [[x, y, z, qx, qy, qz, qw, roll, pitch, yaw, throttle], ...], PACK_HZ a second.
+export function packClip(head, rows) {
+  const v = new DataView(new ArrayBuffer(rows.length * PACK_COLS * 2)), p0 = rows[0].slice(0, 3);
+  rows.forEach((r, i) => r.forEach((x, c) => {
+    const n = Math.round(c < 3 ? (x - p0[c]) * POS : x * ONE);
+    if (!(Math.abs(n) <= 32767)) throw new Error('out of range: column ' + c + ', row ' + i);
+    v.setInt16((i * PACK_COLS + c) * 2, n, true);
+  }));
+  return { ...head, hz: PACK_HZ, n: rows.length, p0, data: toB64(new Uint8Array(v.buffer)) };
+}
+// A pack's text, checked: { made, clips } with each clip's rows read, or an Error whose words can be shown.
+export function readPack(text) {
+  const bad = (why) => { throw new Error(why); };
+  if (typeof text !== 'string' || text.length > MAX_FILE) bad('That file is too big for a rep pack');
+  let p = null;
+  try { p = JSON.parse(text); } catch (e) { bad('That is not a rep pack'); }
+  if (!p || p.kind !== PACK_KIND) bad('That is not a rep pack');
+  if (p.v !== PACK_V) bad('That rep pack is from another version');
+  const clips = [];
+  for (const c of Array.isArray(p.clips) ? p.clips : []) {
+    const ok = c && typeof c.trick === 'string' && typeof c.map === 'string' && c.hz > 0 && c.n > 1 && c.n < 1e5 && Array.isArray(c.p0) && c.p0.length === 3 && c.p0.every(Number.isFinite) && typeof c.data === 'string';
+    let bytes = null;
+    try { bytes = ok ? Uint8Array.from(atob(c.data), (ch) => ch.charCodeAt(0)) : null; } catch (e) { bytes = null; }
+    if (!bytes || bytes.length !== c.n * PACK_COLS * 2) bad('That rep pack is damaged');
+    const d = new DataView(bytes.buffer), rows = new Float32Array(c.n * PACK_COLS);
+    for (let i = 0; i < rows.length; i++) { const n = d.getInt16(i * 2, true), k = i % PACK_COLS; rows[i] = k < 3 ? c.p0[k] + n / POS : n / ONE; }
+    clips.push({ trick: c.trick, map: c.map, geo: String(c.geo || ''), camDeg: Number.isFinite(c.camDeg) ? c.camDeg : 25, call: +c.call || 0, hz: c.hz, n: c.n, s: (c.n - 1) / c.hz, rows });
+  }
+  if (!clips.length) bad('That rep pack is empty');
+  return { made: String(p.made || ''), clips };
+}
+// The clip at t seconds in, between its rows, into out: { x, y, z, qx, qy, qz, qw, r, p, y: yaw as `yaw`, t }.
+export function clipAt(c, t, out = {}) {
+  const f = Math.max(0, Math.min(c.n - 1, t * c.hz)), i = Math.min(c.n - 2, Math.floor(f)), u = f - i, a = i * PACK_COLS, b = a + PACK_COLS, R = c.rows;
+  const at = (k) => R[a + k] + (R[b + k] - R[a + k]) * u;
+  let dot = 0;
+  for (let k = 3; k < 7; k++) dot += R[a + k] * R[b + k];
+  const g = dot < 0 ? -1 : 1, q = [3, 4, 5, 6].map((k) => R[a + k] * (1 - u) + g * R[b + k] * u), h = Math.hypot(...q) || 1;
+  out.x = at(0); out.y = at(1); out.z = at(2);
+  out.qx = q[0] / h; out.qy = q[1] / h; out.qz = q[2] / h; out.qw = q[3] / h;
+  out.r = at(7); out.p = at(8); out.yaw = at(9); out.t = at(10);
+  return out;
+}
+
+// Where the outside view sits from the ghost, scene units: behind and beside
+// the way it flies to the object, and level, so the flips are seen turning.
+export function viewFrom(c) {
+  const A = clipAt(c, 0), B = clipAt(c, Math.max(0.5, c.call - 1)), dx = B.x - A.x, dz = B.z - A.z, h = Math.hypot(dx, dz) || 1, fx = dx / h, fz = dz / h;
+  return [-fx * 3.4 - fz * 2.4, 1.2, -fz * 3.4 + fx * 2.4];
+}
+
+// The pack's text in this browser: one, the last loaded. Each call gives a promise.
+export function createPackStore(idb) {
+  const open = () => new Promise((ok, no) => {
+    const q = idb.open('quadmath-trick-trainer', 1);
+    q.onupgradeneeded = () => q.result.createObjectStore('pack');
+    q.onsuccess = () => ok(q.result);
+    q.onerror = q.onblocked = () => no(q.error || new Error('blocked'));
+  });
+  const run = async (mode, f) => {
+    const db = await open();
+    try {
+      return await new Promise((ok, no) => {
+        const tx = db.transaction('pack', mode), q = f(tx.objectStore('pack'));
+        tx.oncomplete = () => ok(q.result);
+        tx.onerror = tx.onabort = () => no(tx.error);
+      });
+    } finally { db.close(); }
+  };
+  return {
+    get: () => run('readonly', (s) => s.get('text')),
+    set: (text) => run('readwrite', (s) => s.put(text, 'text')),
+    clear: () => run('readwrite', (s) => s.delete('text')),
+  };
+}
+
+// ---------- The screen ----------
+const SPEEDS = [1, 0.5, 0.25], SPEED_NAMES = ['1x', '1/2', '1/4'];
+const PAUSE_S = 0.8;     // the ghost holds its last pose before it flies again
+const SAY_MS = 5000;
+const OFF_S = 0.6;       // disarmed this long: back to the start
+
+const CSS = '#trainer{position:fixed;inset:0;z-index:21;display:none;pointer-events:none;color:var(--txt);font-size:15px;line-height:1.4}'
+  + '#trainer.on{display:block}'
+  + '#trainer .tr-card{pointer-events:auto;box-sizing:border-box;background:var(--glass);border:1px solid var(--line);border-radius:16px;padding:16px}'
+  + '#trainer h2{margin:0 0 4px;font-size:20px}#trainer p{margin:0 0 10px}#trainer small{display:block;font-size:13px;color:var(--dim)}'
+  + '#trainer button{min-height:44px;padding:8px 14px;border:1px solid var(--line);border-radius:10px;background:rgba(8,9,12,.55);color:var(--txt);font:inherit;cursor:pointer}'
+  + '#trainer button.lit{border-color:var(--orange);box-shadow:inset 0 0 0 1px var(--orange)}'
+  + '#trList{display:none;position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:min(460px,94vw);max-height:94vh;overflow:auto}'
+  + '#trainer[data-phase=list]{background:rgba(8,10,14,.6)}#trainer[data-phase=list] #trList{display:block}'
+  + '#trList .tr-pick{display:block;width:100%;margin:0 0 8px;text-align:left;font-weight:700}#trList .tr-pick small{font-weight:400}'
+  + '#trainer .tr-row{display:flex;flex-wrap:wrap;gap:8px}'
+  + '#trWatch{display:none;position:absolute;left:50%;top:max(12px,env(safe-area-inset-top,0px));transform:translateX(-50%);width:min(560px,94vw)}'
+  + '#trainer[data-phase=watch] #trWatch{display:block}'
+  + '#trSticks{display:none;position:absolute;right:16px;bottom:56px;padding:10px!important}#trainer[data-phase=watch].ghost #trSticks{display:block}'
+  + '#trSticks canvas{position:static!important;display:block}'
+  + '#trFly{display:none;position:absolute;left:50%;top:max(12px,env(safe-area-inset-top,0px));transform:translateX(-50%);padding:8px 14px!important;text-align:center;max-width:94vw}'
+  + '#trainer[data-phase=fly] #trFly{display:block}'
+  + '#trSay{position:absolute;left:50%;top:24%;transform:translateX(-50%);width:max-content;max-width:min(720px,92vw);box-sizing:border-box;padding:10px 18px;border-radius:12px;'
+  + 'background:rgba(8,10,14,.82);font-size:22px;font-weight:700;text-align:center;opacity:0}#trSay.show{opacity:1}#trSay.good{color:#7dffb0}'
+  + 'body.menu-open #trainer{display:none!important}#trFlyRow{justify-content:center;margin-top:8px}';
+
+// createTrainer(o): document, storage, idb (or null), sticks(canvas) the
+// page's stick overlay for one canvas, and what it asks of the page:
+//   place(lesson) the map and the quad on its spot, false when it cannot;
+//   geo() the map's version now; fly(how) the hold lifted for a try
+//   (how: 'arm' when the arm switch did it); home() back to the front door;
+//   blocked() why a try would not count ('' when it would); toast(text).
+export function createTrainer(o) {
+  const doc = o.document, progress = loadProgress(o.storage), store = o.idb ? createPackStore(o.idb) : null;
+  const judge = createJudge();
+  let phase = '', sel = 0, pack = null, clip = null, t = 0, speed = 0, view = 'out', stick = {}, sayUntil = 0, off = -1, armed = false, busy = false, lineWas = '';
+  const pose = {};
+  const root = doc.createElement('div');
+  root.id = 'trainer';
+  root.innerHTML = '<style>' + CSS + '</style>'
+    + '<div class="tr-card" id="trList" role="dialog" aria-label="Trick Trainer"><h2>Trick Trainer</h2><p id="trPad"></p><div id="trPicks"></div>'
+    + '<p><small id="trPack" aria-live="polite"></small></p><div class="tr-row"><button type="button" id="trLoad">Load rep pack</button>'
+    + '<button type="button" id="trClear">Clear rep pack</button><button type="button" id="trHome">Home</button></div>'
+    + '<input type="file" id="trFile" accept=".json,application/json" hidden></div>'
+    + '<div class="tr-card" id="trWatch"><h2 id="trName"></h2><p id="trHow"></p><p><small id="trGhost"></small></p><div class="tr-row">'
+    + '<button type="button" id="trGo">Try it</button><button type="button" id="trSpeed"></button><button type="button" id="trView"></button><button type="button" id="trBack">Back</button></div>'
+    + '<p style="margin:8px 0 0"><small id="trWatchPad"></small></p></div>'
+    + '<div class="tr-card" id="trSticks"><small>Ghost\'s sticks</small><canvas></canvas></div>'
+    + '<div class="tr-card" id="trFly"><b id="trFlyName"></b><small id="trFlyLine"></small><div class="tr-row" id="trFlyRow"><button type="button" id="trAgain">Watch again</button><button type="button" id="trNext">Next trick</button></div></div>'
+    + '<div id="trSay" role="status" aria-live="polite"></div>';
+  doc.body.appendChild(root);
+  const $ = (id) => doc.getElementById(id), lesson = () => LESSONS[sel];
+  const overlay = o.sticks ? o.sticks(root.querySelector('canvas')) : null;
+  if (overlay) overlay.place({ vw: 800, vh: 600, dpr: o.dpr });
+  const set = (id, text) => { const el = $(id); if (el.textContent !== text) el.textContent = text; };
+
+  LESSONS.forEach((l, i) => {
+    const b = doc.createElement('button');
+    b.type = 'button'; b.className = 'tr-pick'; b.id = 'trPick' + i;
+    b.innerHTML = '<span></span><small></small>';
+    b.onclick = () => { sel = i; watch(); };
+    $('trPicks').appendChild(b);
+  });
+  $('trLoad').onclick = () => $('trFile').click();
+  $('trFile').onchange = () => { const f = $('trFile').files[0]; $('trFile').value = ''; if (f) take(f); };
+  $('trClear').onclick = async () => {
+    try { if (store) await store.clear(); pack = null; packNote('Rep pack cleared from this browser.'); } catch (e) { packNote('This browser would not clear it.'); }
+    paint();
+  };
+  $('trHome').onclick = () => close(true);
+  $('trGo').onclick = () => fly('click');
+  $('trView').onclick = () => push('right');
+  $('trBack').onclick = () => push('left');
+  $('trAgain').onclick = () => push('left');
+  $('trNext').onclick = () => push('right');
+  root.addEventListener('dragover', (e) => { if (phase === 'list') e.preventDefault(); });
+  root.addEventListener('drop', (e) => { if (phase !== 'list') return; e.preventDefault(); const f = e.dataTransfer && e.dataTransfer.files[0]; if (f) take(f); });
+
+  const packNote = (text) => set('trPack', text);
+  const packLine = () => (pack ? 'Rep pack loaded: ' + pack.clips.length + ' ghosts. It stays in this browser.' : 'No rep pack loaded. Everything works without one, but there is no ghost to watch.');
+  async function take(file) {
+    if (busy) return;
+    busy = true;
+    try {
+      if (file.size > MAX_FILE) throw new Error('That file is too big for a rep pack');
+      const text = await file.text(), next = readPack(text);
+      pack = next;
+      let kept = false;
+      try { if (store) { await store.set(text); kept = true; } } catch (e) { /* this visit only */ }
+      packNote(kept ? packLine() : 'Rep pack loaded for this visit: this browser would not keep it.');
+    } catch (e) { packNote(e.message + (pack ? '. The one you had is still loaded.' : '.')); }
+    busy = false;
+    paint();
+  }
+  // The pack kept from before, once.
+  const kept = (async () => {
+    try { const text = store && await store.get(); if (text && !pack) pack = readPack(text); } catch (e) { /* none */ }
+    packNote(packLine());
+    paint();
+  })();
+
+  function paint() {
+    root.dataset.phase = phase;
+    root.classList.toggle('on', !!phase);
+    root.classList.toggle('ghost', !!clip);
+    doc.body.classList.toggle('trainer-on', !!phase);
+    if (!phase) return;
+    LESSONS.forEach((l, i) => {
+      const b = $('trPick' + i), has = pack && pack.clips.some((c) => c.trick === l.id && c.map === l.map);
+      b.classList.toggle('lit', i === sel);
+      b.children[0].textContent = lessonName(l);
+      b.children[1].textContent = progressLine(progress, l.id) + (has ? ' · ghost' : '');
+    });
+    $('trClear').style.display = pack ? '' : 'none';
+    set('trPad', 'Pitch up or down moves, roll right picks, roll left goes home.');
+    const l = lesson();
+    set('trName', lessonName(l)); set('trHow', l.how);
+    set('trGhost', !clip ? 'No ghost loaded.' : clip.geo && clip.geo !== o.geo() ? 'Ghost flown on an older version of this map.' : 'Ghost, on ' + l.where + '.');
+    set('trSpeed', 'Speed ' + SPEED_NAMES[speed]); set('trView', view === 'out' ? 'View: outside' : 'View: from the quad');
+    $('trSpeed').style.display = $('trView').style.display = clip ? '' : 'none';
+    padLine();
+    set('trFlyName', lessonName(l));
+    flyLine();
+  }
+  function padLine() {
+    set('trWatchPad', o.padWhy() || 'Arm to try it · ' + (clip ? 'pitch: speed · roll right: view · ' : '') + 'roll left: back');
+  }
+  function flyLine() {
+    const why = o.blocked();
+    lineWas = why;
+    $('trFlyRow').style.display = armed ? 'none' : '';
+    set('trFlyLine', why || progressLine(progress, lesson().id) + (armed ? '' : ' · Arm to try · roll left: watch · roll right: next trick'));
+  }
+
+  function say(text, good) {
+    const el = $('trSay');
+    el.textContent = text;
+    el.className = 'show' + (good ? ' good' : '');
+    sayUntil = o.now() + SAY_MS;
+  }
+  function hush() { sayUntil = 0; $('trSay').className = ''; }
+
+  function list() { phase = 'list'; clip = null; judge.pick(''); hush(); stick = {}; paint(); }
+  function watch() {
+    const l = lesson();
+    if (!o.place(l)) return list();
+    judge.pick(''); hush();
+    phase = 'watch'; stick = {}; t = 0; armed = false; off = -1;
+    clip = pack ? pack.clips.find((c) => c.trick === l.id && c.map === l.map && c.geo === o.geo()) || pack.clips.find((c) => c.trick === l.id && c.map === l.map) || null : null;
+    if (clip) pose.off = viewFrom(clip);
+    paint();
+    return true;
+  }
+  function fly(how) {
+    if (phase !== 'watch') return;
+    phase = 'fly'; clip = null; armed = false; off = OFF_S; stick = {};
+    judge.pick(lesson().id, lesson().target);
+    paint();
+    o.fly(how);
+  }
+  function close(home) {
+    if (!phase) return;
+    phase = ''; clip = null; judge.pick(''); hush(); paint();
+    if (home) o.home();
+  }
+
+  // One step of a stick, or its key.
+  function push(p) {
+    if (phase === 'list') {
+      if (p === 'up' || p === 'down') { sel = Math.max(0, Math.min(LESSONS.length - 1, sel + (p === 'up' ? -1 : 1))); paint(); }
+      else if (p === 'right') watch();
+      else close(true);
+    } else if (phase === 'watch') {
+      if (p === 'left') list();
+      else if (clip && p === 'right') { view = view === 'out' ? 'fpv' : 'out'; paint(); }
+      else if (clip) { speed = p === 'down' ? Math.min(SPEEDS.length - 1, speed + 1) : speed ? speed - 1 : 0; paint(); }
+    } else if (phase === 'fly' && !armed) {
+      if (p === 'left') watch();
+      else if (p === 'right') { sel = (sel + 1) % LESSONS.length; watch(); }
+    }
+  }
+  $('trSpeed').onclick = () => { speed = (speed + 1) % SPEEDS.length; paint(); };
+
+  const called = (calls) => !!calls && calls.some((c) => c.id === lesson().id);
+  function heard(e) {
+    if (!e) return;
+    const l = lesson();
+    if (e.kind === 'clean' || e.kind === 'miss') {
+      const now = noteTry(progress, l.id, e.kind === 'clean');
+      saveProgress(o.storage, progress);
+      if (e.kind === 'miss') say(e.line);
+      else say(now ? lessonName(l) + ' learned! Disarm, then roll right for the next one' : 'Clean! ' + cleanOf(progress, l.id) + ' of the last ' + progress[l.id].last.length, true);
+      flyLine();
+    } else say(e.line);
+  }
+
+  return {
+    // Up at all; the phase; and whether the sim stands still for it.
+    on: () => !!phase,
+    phase: () => phase,
+    holds: () => phase === 'list' || phase === 'watch',
+    lesson: () => (phase ? lesson() : null),
+    open() { list(); },
+    close,
+    ready: kept,
+    // The sticks, polled: a step where one was pushed. (In flight only once disarmed.)
+    sticks(s) {
+      if (!phase || (phase === 'fly' && (armed || off < OFF_S))) { stick = {}; return; }
+      const r = stepStick(stick, s);
+      stick = r.state;
+      if (r.push) push(r.push);
+    },
+    armGo() { if (phase === 'watch') fly('arm'); },
+    // A key: true when it was this screen's.
+    key(k) {
+      if (!phase) return false;
+      const P = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right' }[k];
+      if (k === 'Escape') { if (phase === 'list') close(true); else list(); return true; }
+      if (phase === 'fly') { if (armed || off < OFF_S || (P !== 'left' && P !== 'right')) return false; push(P); return true; }
+      if (P) { push(P); return true; }
+      if (k === 'Enter' || k === ' ' || k === 'w' || k === 'W') { if (phase === 'list') watch(); else fly('key'); return true; }
+      return false;
+    },
+    // Each detector step in flight: its gate, and the tricks called in it.
+    sample(g, calls) {
+      if (phase !== 'fly' || o.blocked()) return;
+      const e = judge.step(g, calls);
+      heard(called(calls) ? { kind: 'clean' } : e);
+    },
+    // calls: what the crash itself paid.
+    crashed(calls) {
+      if (phase !== 'fly' || o.blocked()) return;
+      const e = judge.end('crash');
+      heard(called(calls) ? { kind: 'clean' } : e);
+    },
+    // R: the try over, back to the start.
+    restart() { if (phase !== 'fly') return; judge.reset(); hush(); o.respot(lesson()); },
+    // Each frame of the live sim: s, its seconds. Disarmed after a flight: back to the start.
+    live(isArmed, s) {
+      if (phase !== 'fly') return;
+      if (isArmed) { if (!armed) { armed = true; hush(); flyLine(); } off = 0; return; }
+      if (armed) { armed = false; heard(judge.end('disarm')); flyLine(); off = 0; }
+      if (off < OFF_S) { const was = off; off += s; if (off >= OFF_S && was < OFF_S) { o.respot(lesson()); judge.reset(); stick = {}; } }
+      if (lineWas !== o.blocked()) flyLine();
+    },
+    // Each drawn frame: the ghost's pose now, or null. dt: wall seconds.
+    ghost(dt) {
+      if (sayUntil && o.now() > sayUntil) hush();
+      if (phase === 'watch') padLine();
+      if (phase !== 'watch' || !clip) return null;
+      t += dt * SPEEDS[speed];
+      if (t > clip.s + PAUSE_S * SPEEDS[speed]) t = 0;
+      clipAt(clip, t, pose);
+      pose.view = view; pose.camDeg = clip.camDeg;
+      if (overlay) { overlay.draw({ r: pose.r, p: pose.p, y: pose.yaw, t: pose.t }); }
+      return pose;
+    },
+    // Tests.
+    state: () => ({ phase, sel, trick: phase ? lesson().id : '', speed: SPEEDS[speed], view, t, clip: clip ? { trick: clip.trick, n: clip.n } : null, pack: pack ? pack.clips.length : 0, armed, said: $('trSay').className ? $('trSay').textContent : '', progress: JSON.parse(JSON.stringify(progress)) }),
+    take, heard,
+  };
+}
