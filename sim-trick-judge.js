@@ -42,6 +42,7 @@ const T = 0, X = 1, Y = 2, Z = 3, P = 4, R = 5, W = 6, UZ = 7, FZ = 8, AL = 9, K
 const SPELL = -0.5;                     // upside down this far: a spell
 const OVER_LEAD = 1.5, OVER_LATE = 0.5; // over the object this long before, or after, a spell
 const PASS_GAP = 0.3;
+const FLOOR = 0.15;                     // a touch this low is the ground
 
 // How far a number is said to be: never one that reads as if it passed.
 const under = (v, lim) => Math.min(Math.round(v * DEG), Math.round(lim * DEG) - 1);
@@ -88,7 +89,7 @@ export const passHint = (id) => (id === 'halfmatty' ? 'Roll upside down, then pu
 
 // createJudge(): pick(id, target), then step(det.lg, calls) once after every
 // step of the detector (calls: [{ id, name }] made in it). It returns one of
-//   { kind: 'miss', fail, line, plain } a try that missed, one line;
+//   { kind: 'miss', fail, line, plain, x } a try that missed, one line (x: its numbers);
 //   { kind: 'clean' } the picked trick, called;
 //   { kind: 'other', name } another trick in its place, no try;
 //   { kind: 'hint', line };
@@ -199,6 +200,8 @@ export function createJudge(o = {}) {
     return Math.asin(Math.max(-1, Math.min(1, top)));
   }
 
+  function began(t, x, q) { x.floor = t.end === 'touch' && at(q, Z) < FLOOR; x.x = at(q, X); x.y = at(q, Y); }
+
   // The tests, as of row q: what failed, first in flying order.
   function judge(t, q) {
     const F = [], x = { tilt: t.tilt != null ? Math.acos(Math.max(-1, Math.min(1, at(t.tilt, UZ)))) : 0, wait: 0, short: t.w.short, high: t.w.high, back: t.w.slow };
@@ -208,6 +211,10 @@ export function createJudge(o = {}) {
       const S = HALF_MATTY;
       x.roll = t.roll; x.cross = t.cross; x.pitch = at(q, P) - at(t.c, P); x.side = twist(t.c, q);
       x.wait = at(q, T) - at(t.r0, T);
+      // For the tip (sim-trick-tip.js): how it began, and whether the floor ended it.
+      let iv = t.r0;
+      while (iv < t.c && at(iv, UZ) >= 0) iv++;
+      x.h = at(t.c, Z); x.s = at(t.c, T) - at(iv, T); began(t, x, q);
       if (x.roll < S.rollLo) F.push('rolllo');
       if (x.roll > S.rollHi) F.push('rollhi');
       if (x.cross > S.cross) F.push('cross');
@@ -249,6 +256,7 @@ export function createJudge(o = {}) {
     x.early = from - done;
     const tilt = out === 'tilt' ? d * at(t.tilt, P) - low : 0;
     x.wait = at(q, T) - to;
+    x.h = at(begun < 0 ? a : begun, Z) - objs.reduce((m, j) => Math.max(m, map.B[j][5]), -Infinity); began(t, x, q);
     const e = Math.max(a, Math.min(t.e, q));
     x.sideE = twist(a, e);
     x.side = out === true ? twist(a, q) : x.sideE;
@@ -439,7 +447,7 @@ export function createJudge(o = {}) {
       if (c.other) ev = { kind: 'other', name: c.other, line: 'That was a' + (/^[AEIO]/.test(c.other) ? 'n ' : ' ') + c.other };
       else if (t.fail.length) {
         const line = missLine(t.id, t.fail[0], t.x);
-        ev = { kind: 'miss', fail: t.fail[0], plain: c.plain, line: c.plain ? c.plain + '. For ' + JUDGED[t.id].a + ': ' + line[0].toLowerCase() + line.slice(1) : line };
+        ev = { kind: 'miss', fail: t.fail[0], plain: c.plain, x: t.x, line: c.plain ? c.plain + '. For ' + JUDGED[t.id].a + ': ' + line[0].toLowerCase() + line.slice(1) : line };
       }
     }
     t.said = ev ? ev.line : '';

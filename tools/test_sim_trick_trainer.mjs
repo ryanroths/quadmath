@@ -7,9 +7,10 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { stepDoorPad, doorPadLine } from '../sim-front-door.js';
 import { JUDGED } from '../sim-trick-judge.js';
+import { GOOD_MIN, noteOf, rangesOf, readRanges, repeated, tipLine } from '../sim-trick-tip.js';
 import { simBoxes } from '../sim-tricks.js';
 import {
-  LESSONS, TRAINER_KEY, PACK_KIND, PACK_V, loadProgress, saveProgress, noteTry, cleanOf, progressLine, stepStick,
+  LESSONS, TRAINER_KEY, PACK_KIND, PACK_V, loadProgress, saveProgress, noteTry, dueTip, cleanOf, progressLine, stepStick,
   packClip, readPack, clipAt, viewFrom, createTrainer,
 } from '../sim-trick-trainer.js';
 import { mapOf } from './replay_trick_log.mjs';
@@ -60,6 +61,94 @@ test('progress: learned at 3 clean of the last 5, and stays so', () => {
   assert.deepEqual(loadProgress(s), p);
   s.m[TRAINER_KEY] = '{broken';
   assert.deepEqual(loadProgress(s), {});
+});
+
+// ---------- The tip ----------
+const D = Math.PI / 180, DOOR = LESSONS[2].target, AT = { x: -2, y: -12, floor: true };
+const half = (deg, over = {}) => noteOf('halfmatty', 'touch', { pitch: deg * D, h: 2, s: 0.3, ...AT, ...over }, DOOR);
+const GOOD = { pitch: [150 * D, 170 * D, 190 * D, 210 * D], h: [2, 2.5, 3.5, 4], s: [0.1, 0.2, 0.4, 0.6] }; // made up
+const tipOf = (notes, good) => tipLine('halfmatty', repeated(notes), notes.length, good, 4);
+
+test('the tip: three of the last five the same, once, and again only after it went away', () => {
+  const p = {}, miss = (w) => { noteTry(p, 'halfmatty', false, w); return dueTip(p, 'halfmatty', null); }, clean = () => { noteTry(p, 'halfmatty', true); return dueTip(p, 'halfmatty', null); };
+  assert.deepEqual([miss(half(83)), clean(), miss(half(94))], ['', '', '']);
+  assert.equal(miss(half(121)), '3 of your last 4 tries: you hit the floor 83° to 121° into the push. It needs 135° to 250°.');
+  assert.equal(miss(half(100)), '', 'said once');
+  // Another push too short, but not by a touch, is the same miss.
+  assert.equal(noteOf('halfmatty', 'pitchlo', { pitch: 1 }, DOOR).k, half(83).k);
+  const s = memory(); saveProgress(s, p);
+  assert.deepEqual(loadProgress(s), p, 'kept over a visit');
+  assert.equal(dueTip(loadProgress(s), 'halfmatty', null), '');
+  clean(); clean(); clean();
+  assert.equal(p.halfmatty.told, '');
+  miss(half(90)); miss(half(91));
+  assert.match(miss(half(92)), /^3 of your last 5 tries: /);
+  // Progress from before the tips: its tries count, its misses name nothing.
+  s.m[TRAINER_KEY] = '{"matty":{"last":[0,0,1],"learned":false}}';
+  const old = loadProgress(s);
+  assert.deepEqual(old.matty, { last: [0, 0, 1], why: [null, null, null], learned: false, told: '' });
+  s.m[TRAINER_KEY] = '{"matty":{"last":[0,0,0],"why":[{"k":"constructor"},{"k":"nose","v":"x"},7]}}';
+  assert.deepEqual(loadProgress(s).matty.why, [null, { k: 'nose', v: null, h: null, s: null, floor: false }, null]);
+});
+
+test('the tip gives a cause only when every one of those tries shows it', () => {
+  const low = [half(83), half(94, { h: 1.5 }), half(100, { h: 2.2 })], said = '3 of your last 3 tries: you hit the floor 83° to 100° into the push. Your good reps push 150° to 210°.';
+  assert.equal(tipOf(low, GOOD), said + ' You start the push at 1.5 to 2.2 m, most of your good reps at 2.5 m or more: start higher.');
+  assert.equal(tipOf([...low.slice(1), half(83, { h: 2.7 })], GOOD), said, 'one began as high as theirs');
+  assert.equal(tipOf([...low.slice(1), half(83, { floor: false })], GOOD), said.replace('hit the floor', 'got'), 'one ended on something else');
+  assert.equal(tipOf([...low.slice(1), half(83, { x: 9 })], GOOD), said, 'one was elsewhere');
+  assert.equal(tipOf([half(83, { h: 2.47 }), ...low.slice(1)], GOOD), said, 'the same number as said');
+  assert.equal(tipOf(low, { pitch: GOOD.pitch }), said, 'too few good reps there');
+  const late = [half(83, { h: 3, s: 0.5 }), half(94, { h: 3, s: 0.7 }), half(100, { h: 3, s: 0.6 })];
+  assert.equal(tipOf(late, GOOD), said + ' You wait 0.5 to 0.7 s upside down, most of your good reps 0.4 s or less: push sooner.');
+  assert.equal(tipOf(low, null), '3 of your last 3 tries: you hit the floor 83° to 100° into the push. It needs 135° to 250°.');
+});
+
+test('every miss has its tip, with no number that reads as a pass', () => {
+  const lim = { turn: 4.36, lean: 0.261, roll: 2.355, cross: 0.786, pitch: 2.355, side: 1.0475, late: 0.501, wait: 3.001, back: 1.499, tilt: 1.223, short: 1, h: 1, s: 1, x: 0, y: 0 };
+  const both = ['side', 'touch', 'tilt', 'nose', 'took', 'under'], flip = [...both, 'late', 'early', 'on', 'turnlo', 'turnhi'];
+  const FAILS = { matty: flip, antimatty: [...flip, 'leanlo', 'leanhi', 'slow'], halfmatty: [...both, 'rolllo', 'rollhi', 'cross', 'pitchlo', 'pitchhi', 'roof'] };
+  for (const l of LESSONS) for (const f of FAILS[l.id]) for (const floor of [true, false]) for (const good of [null, Object.fromEntries(['turn', 'lean', 'roll', 'cross', 'pitch', 'side', 'wait', 'h', 's'].map((m) => [m, [1, 1.1, 1.2, 1.3]]))]) {
+    const w = noteOf(l.id, f, { ...lim, floor }, l.target), line = tipLine(l.id, { k: w.k, notes: [w, w, w] }, 5, good, JUDGED[l.id].maxS);
+    assert.ok(line.length > 40 && line.length < 230, l.id + ' ' + f + ': ' + line);
+    assert.doesNotMatch(line, /undefined|NaN|Infinity|null|  /, f);
+  }
+  const one = (id, f, x) => { const w = noteOf(id, f, { ...lim, ...x }, LESSONS[0].target); return tipLine(id, { k: w.k, notes: [w, w, w] }, 5, null, JUDGED[id].maxS); };
+  assert.equal(one('matty', 'turnlo'), '3 of your last 5 tries: you flipped 249°. It needs 250° to 450°.');
+  assert.equal(one('matty', 'side'), '3 of your last 5 tries: you twisted 61°. The limit is 60°.');
+  assert.equal(one('matty', 'took'), '3 of your last 5 tries: you took 3.1 s. The limit is 3 s.');
+  assert.equal(one('matty', 'under', { short: 0.4, high: 1 }), '3 of your last 5 tries: you came back 0.4 m short of it. Go back further, until you are under it.');
+  assert.equal(one('matty', 'under', { short: Infinity, high: 0.6 }), '3 of your last 5 tries: you came back 0.6 m too high to get under it. Be lower than its underside before you go back.');
+  assert.equal(one('halfmatty', 'under', {}), "3 of your last 5 tries: you didn't get back under anything. Go under it tail first.");
+  assert.equal(one('antimatty', 'slow'), '3 of your last 5 tries: you backed out at 1.4 m/s. It needs 1.5 m/s.');
+});
+
+test('good reps are measured as ranges, too few say nothing, and a pack without them still loads', () => {
+  const reps = (n, at = true) => Array.from({ length: n }, (_, i) => ({ at, x: { turn: 5 + i, h: i } }));
+  assert.deepEqual(rangesOf(reps(5)), { turn: [5, 6, 8, 9], h: [0, 1, 3, 4] });
+  assert.deepEqual(rangesOf(reps(GOOD_MIN - 1)), {});
+  assert.deepEqual(rangesOf(reps(5, false)), { turn: [5, 6, 8, 9] }, 'heights are from the lesson\'s object only');
+  assert.deepEqual(readRanges({ matty: { turn: [1, 2, 3, 4], h: [4, 1, 2, 3], junk: [1, 1, 1, 1], lean: 'x' }, other: {} }), { matty: { turn: [1, 2, 3, 4] } });
+  assert.deepEqual(readPack(packText([clip(LESSONS[0])])).good, {});
+});
+
+test('the tip comes on the ground, after the third, and goes with the next arm', async () => {
+  const { t, document, push } = screen(), l = LESSONS[2], text = JSON.stringify({ ...JSON.parse(packText([clip(l)])), good: { halfmatty: GOOD } });
+  await t.ready; t.open(); await t.take(file(text));
+  push(0, -1); push(0, -1); push(1, 0); t.armGo();
+  const miss = () => t.heard({ kind: 'miss', fail: 'touch', line: 'A miss', x: { pitch: 1.5, h: 2, s: 0.3, ...AT } }), el = document.getElementById('trTip');
+  for (let i = 0; i < 2; i++) { t.live(true, 0.02); miss(); t.live(false, 1); assert.equal(t.state().tip, ''); }
+  t.live(true, 0.02); miss();
+  assert.equal(t.state().tip, '', 'not in flight');
+  t.live(false, 0.02); t.live(true, 0.02);
+  assert.equal(t.state().tip, '', 'a turtle\'s short disarm does not use it up');
+  t.live(false, 0.02); t.live(false, 5);
+  assert.match(t.state().tip, /^3 of your last 3 tries: you hit the floor 86° into the push\. Your good reps push .*start higher\.$/);
+  assert.equal(el.classList.contains('show'), true);
+  t.live(true, 0.02);
+  assert.deepEqual([t.state().tip, el.classList.contains('show')], ['', false]);
+  miss(); t.live(false, 1);
+  assert.equal(t.state().tip, '', 'once');
 });
 
 test('a push is one step, and one held as the screen opens is none', () => {
@@ -243,7 +332,7 @@ test('by keys: arrows, Enter and Esc; no other key is its own', () => {
 
 // ---------- Private ----------
 test('it has no way to send anything, and the pack is written outside the repo only', () => {
-  for (const f of ['sim-trick-trainer.js', 'sim-trick-judge.js']) assert.doesNotMatch(read(f), /fetch\s*\(|XMLHttpRequest|sendBeacon|WebSocket|EventSource|RTCPeer|https?:|postMessage|\.src\s*=|location|navigator/, f);
+  for (const f of ['sim-trick-trainer.js', 'sim-trick-judge.js', 'sim-trick-tip.js']) assert.doesNotMatch(read(f), /fetch\s*\(|XMLHttpRequest|sendBeacon|WebSocket|EventSource|RTCPeer|https?:|postMessage|\.src\s*=|location|navigator/, f);
   const a = html.indexOf('// ---------- The Trick Trainer (sim-trick-trainer.js)'), b = html.indexOf('// The name box: up once', a);
   assert.ok(a > 0 && b > a);
   assert.doesNotMatch(html.slice(a, b), /fetch\(|sendBeacon|createCountPings|ghosts\[|rivalGhost|lastRun/);
