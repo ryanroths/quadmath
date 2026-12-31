@@ -35,8 +35,12 @@ test('the lessons are the judge\'s tricks, and each faces its object from clear 
     for (const t of l.target) assert.ok(B.some((b) => b.every((v, k) => Math.abs(v - t[k]) < 0.06)), l.id + ': its object is on the map');
     const [x, y] = l.spot, w = 0.4;
     assert.ok(!B.some((b) => x + w > b[0] && x - w < b[3] && y + w > b[1] && y - w < b[4] && b[5] > 0.05 && b[2] < 2.5), l.id + ': nothing on or just over its start');
-    const t = l.target[0], a = Math.atan2((t[1] + t[4]) / 2 - y, (t[0] + t[3]) / 2 - x) * 180 / Math.PI;
-    assert.ok(Math.abs(((a - l.face + 540) % 360) - 180) < 1, l.id + ': faces it');
+    // Straight ahead is the object, 0.5 m or more in from its ends, and nothing up to 3 m high is within 0.3 m of the way there.
+    const t = l.target[0], k = Math.abs(Math.cos(l.face * Math.PI / 180)) > 0.5 ? 0 : 1, to = (t[k] + t[k + 3]) / 2, across = l.spot[1 - k];
+    assert.equal(((Math.atan2(k ? to - y : 0, k ? 0 : to - x) * 180 / Math.PI - l.face) % 360 + 360) % 360, 0, l.id + ': faces it');
+    assert.ok(across - t[1 - k] >= 0.5 && t[4 - k] - across >= 0.5, l.id + ': in front of it');
+    const from = Math.min(l.spot[k], to) + (to < l.spot[k] ? 0.5 : 0), end = Math.max(l.spot[k], to) - (to < l.spot[k] ? 0 : 0.5);
+    assert.ok(!B.some((b) => b[k + 3] > from && b[k] < end && b[4 - k] > across - 0.3 && b[1 - k] < across + 0.3 && b[5] > 0.05 && b[2] < 3), l.id + ': nothing between');
   }
 });
 
@@ -82,7 +86,13 @@ test('a pack goes in and comes out the same, and anything else is refused in pla
   }
   assert.ok(Math.abs(clipAt(c, 0.004).x - 0.028) < 0.004, 'between two rows');
   assert.equal(clipAt(c, 99).x, clipAt(c, 2).x);
-  assert.ok(viewFrom(c)[0] < 0, 'the view is from behind');
+  const v = viewFrom(c), p1 = clipAt(c, 1);
+  assert.ok(v[0] < 0, 'the view is from behind');
+  // A post between the ghost and that view: the view goes to the other side, still behind; under the ground, higher; boxed in, it still gives a view.
+  const post = (x, y, z, w) => ({ min: { x: x - w, y: y - w, z: z - w }, max: { x: x + w, y: y + w, z: z + w } });
+  const o = viewFrom(c, [post(p1.x + v[0] / 2, p1.y + v[1] / 2, p1.z + v[2] / 2, 0.1)]);
+  assert.ok(o[0] < 0 && Math.sign(o[2]) === -Math.sign(v[2]), 'the other side: ' + o);
+  assert.ok(viewFrom(c, [post(p1.x, p1.y, p1.z, 50)]).every(Number.isFinite));
   assert.throws(() => readPack('hello'), /not a rep pack/);
   assert.throws(() => readPack('{}'), /not a rep pack/);
   assert.throws(() => readPack(packText([])), /empty/);

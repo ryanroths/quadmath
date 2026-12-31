@@ -17,11 +17,11 @@ export const LAST = 5, NEED = 3; // learned: NEED clean of the last LAST
 // The tricks taught, easiest first. spot: where a try starts, on the ground
 // ([x, y], sim-core metres) and the way it faces (degrees, left of +x);
 // target: the boxes of the object it faces, from the map and no flight.
-const BAR = Object.freeze([-9.04, 4.8, 2.5, -8.96, 7.2, 2.58]), TRUSS = Object.freeze([-3.57, -13.5, 4.2, 0.27, -13.1, 4.65]), TRUSS2 = Object.freeze([-3.45, -13.75, 4.2, 0.15, -13.5, 6]);
+const BAR = Object.freeze([-9.04, 4.8, 2.5, -8.96, 7.2, 2.58]), DOOR = Object.freeze([-3.57, -13.5, 4.2, 0.27, -13.1, 4.65]), DOOR2 = Object.freeze([-3.45, -13.75, 4.2, 0.15, -13.5, 6]);
 export const LESSONS = Object.freeze([
-  Object.freeze({ id: 'matty', map: 'playground', where: 'the bar on the Playground', spot: [-3, 6], face: 180, target: [BAR], how: 'Fly over the bar, front flip, then go back under it backwards.' }),
-  Object.freeze({ id: 'antimatty', map: 'playground', where: 'the bar on the Playground', spot: [-3, 6], face: 180, target: [BAR], how: 'Fly over the bar, back flip a little past level, then go back under it backwards.' }),
-  Object.freeze({ id: 'halfmatty', map: 'depot', where: 'the truss in the Warehouse', spot: [-1.65, -5.3], face: -90, target: [TRUSS, TRUSS2], how: 'Fly at the truss, half roll to upside down, then push forward and go under it backwards.' }),
+  Object.freeze({ id: 'matty', map: 'playground', where: 'the bar on the Playground', spot: [-3, 5.4], face: 180, target: [BAR], how: 'Fly over the bar, front flip, then go back under it backwards.' }),
+  Object.freeze({ id: 'antimatty', map: 'playground', where: 'the bar on the Playground', spot: [-3, 5.4], face: 180, target: [BAR], how: 'Fly over the bar, back flip a little past level, then go back under it backwards.' }),
+  Object.freeze({ id: 'halfmatty', map: 'depot', where: 'the dock door in the Warehouse', spot: [-1.65, -5.3], face: -90, target: [DOOR, DOOR2], how: 'Fly at the beam over the dock door, half roll to upside down, then push forward and go under it backwards.' }),
 ]);
 export const lessonName = (l) => JUDGED[l.id].name;
 
@@ -126,9 +126,34 @@ export function clipAt(c, t, out = {}) {
 
 // Where the outside view sits from the ghost, scene units: behind and beside
 // the way it flies to the object, and level, so the flips are seen turning.
-export function viewFrom(c) {
+// One place for the whole clip, so nothing but the ghost turns: of the places
+// tried, the first with the map's boxes (scene units, { min, max }) in the way
+// for the least time.
+const VIEW_TURNS = [0, -70, -15, -55, 15, -85, 30, -100], VIEW_UPS = [1.2, 2.2];
+export function viewFrom(c, boxes = []) {
   const A = clipAt(c, 0), B = clipAt(c, Math.max(0.5, c.call - 1)), dx = B.x - A.x, dz = B.z - A.z, h = Math.hypot(dx, dz) || 1, fx = dx / h, fz = dz / h;
-  return [-fx * 3.4 - fz * 2.4, 1.2, -fz * 3.4 + fx * 2.4];
+  const x = -fx * 3.4 - fz * 2.4, z = -fz * 3.4 + fx * 2.4, path = [];
+  for (let t = 0; t <= c.s; t += 0.04) path.push(clipAt(c, t));
+  let best = null, least = Infinity;
+  for (const up of VIEW_UPS) for (const turn of VIEW_TURNS) {
+    const a = turn * Math.PI / 180, off = [x * Math.cos(a) + z * Math.sin(a), up, z * Math.cos(a) - x * Math.sin(a)];
+    let n = 0;
+    for (const p of path) if (n < least && (p.y + up < 0.15 || boxes.some((b) => inTheWay(p, off, b)))) n++;
+    if (n < least) { least = n; best = off; }
+    if (!n) return best;
+  }
+  return best;
+}
+// Whether a box, with 0.1 round it, is between the ghost (0.3 out from its middle) and the view.
+function inTheWay(p, off, b) {
+  let t0 = 0.3 / Math.hypot(off[0], off[1], off[2]), t1 = 1;
+  for (const [k, d] of [['x', off[0]], ['y', off[1]], ['z', off[2]]]) {
+    const lo = b.min[k] - 0.1 - p[k], hi = b.max[k] + 0.1 - p[k];
+    if (Math.abs(d) < 1e-9) { if (lo > 0 || hi < 0) return false; continue; }
+    t0 = Math.max(t0, Math.min(lo / d, hi / d)); t1 = Math.min(t1, Math.max(lo / d, hi / d));
+    if (t0 > t1) return false;
+  }
+  return true;
 }
 
 // The pack's text in this browser: one, the last loaded. Each call gives a promise.
@@ -166,13 +191,13 @@ const CSS = '#trainer{position:fixed;inset:0;z-index:21;display:none;pointer-eve
   + '#trainer.on{display:block}'
   + '#trainer .tr-card{pointer-events:auto;box-sizing:border-box;background:var(--glass);border:1px solid var(--line);border-radius:16px;padding:16px}'
   + '#trainer h2{margin:0 0 4px;font-size:20px}#trainer p{margin:0 0 10px}#trainer small{display:block;font-size:13px;color:var(--dim)}'
-  + '#trainer button{min-height:44px;padding:8px 14px;border:1px solid var(--line);border-radius:10px;background:rgba(8,9,12,.55);color:var(--txt);font:inherit;cursor:pointer}'
+  + '#trainer button{margin-top:0;min-height:44px;padding:8px 14px;border:1px solid var(--line);border-radius:10px;background:rgba(8,9,12,.55);color:var(--txt);font:inherit;cursor:pointer}'
   + '#trainer button.lit{border-color:var(--orange);box-shadow:inset 0 0 0 1px var(--orange)}'
   + '#trList{display:none;position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:min(460px,94vw);max-height:94vh;overflow:auto}'
   + '#trainer[data-phase=list]{pointer-events:auto;background:rgba(8,10,14,.6)}#trainer[data-phase=list] #trList{display:block}'
   + '#trList .tr-pick{display:block;width:100%;margin:0 0 8px;text-align:left;font-weight:700}#trList .tr-pick small{font-weight:400}'
-  + '#trainer .tr-row{display:flex;flex-wrap:wrap;gap:8px}'
-  + '#trWatch{display:none;position:absolute;left:50%;top:max(12px,env(safe-area-inset-top,0px));transform:translateX(-50%);width:min(560px,94vw)}'
+  + '#trainer .tr-row{display:flex;flex-wrap:wrap;gap:8px}#trainer .tr-row button{width:auto;flex:1 1 auto}'
+  + '#trWatch{display:none;position:absolute;left:50%;top:max(12px,env(safe-area-inset-top,0px));transform:translateX(-50%);width:min(560px,94vw);padding:10px 14px!important}#trWatch p{margin:0 0 6px!important}'
   + '#trainer[data-phase=watch] #trWatch{display:block}'
   + '#trSticks{display:none;position:absolute;right:16px;bottom:56px;padding:10px!important}#trainer[data-phase=watch].ghost #trSticks{display:block}'
   + '#trSticks canvas{position:static!important;display:block}'
@@ -180,6 +205,9 @@ const CSS = '#trainer{position:fixed;inset:0;z-index:21;display:none;pointer-eve
   + '#trainer[data-phase=fly] #trFly{display:block}'
   + '#trSay{position:absolute;left:50%;top:24%;transform:translateX(-50%);width:max-content;max-width:min(720px,92vw);box-sizing:border-box;padding:10px 18px;border-radius:12px;'
   + 'background:rgba(8,10,14,.82);font-size:22px;font-weight:700;text-align:center;opacity:0}#trSay.show{opacity:1}#trSay.good{color:#7dffb0}'
+  // The keys, the flight's readouts and the touch sticks have no use before a try, and sit over the ghost's view.
+  + 'body:has(#trainer.on:not([data-phase=fly])) :is(#legend,#feelHud,.osd,#touchBtns,#touchLayer,#touchLandscape,#stickOverlay){visibility:hidden!important}'
+  + '@media (max-height:480px){#trWatch p:has(#trGhost),#trWatch p:has(#trWatchPad){display:none}}'
   + 'body.menu-open #trainer{display:none!important}#trFlyRow{justify-content:center;margin-top:8px}';
 
 // createTrainer(o): document, storage, idb (or null), sticks(canvas) the
@@ -235,7 +263,7 @@ export function createTrainer(o) {
   root.addEventListener('drop', (e) => { if (phase !== 'list') return; e.preventDefault(); const f = e.dataTransfer && e.dataTransfer.files[0]; if (f) take(f); });
 
   const packNote = (text) => set('trPack', text);
-  const packLine = () => (pack ? 'Rep pack loaded: ' + pack.clips.length + ' ghosts. It stays in this browser.' : 'No rep pack loaded. Everything works without one, but there is no ghost to watch.');
+  const packLine = () => (pack ? 'Rep pack loaded: ' + pack.clips.length + (pack.clips.length === 1 ? ' ghost.' : ' ghosts.') + ' It stays in this browser.' : 'No rep pack loaded. Everything works without one, but there is no ghost to watch.');
   async function take(file) {
     if (busy) return;
     busy = true;
@@ -306,7 +334,7 @@ export function createTrainer(o) {
     judge.pick(''); hush();
     phase = 'watch'; stick = {}; t = 0; armed = false; off = -1;
     clip = pack ? pack.clips.find((c) => c.trick === l.id && c.map === l.map && c.geo === o.geo()) || pack.clips.find((c) => c.trick === l.id && c.map === l.map) || null : null;
-    if (clip) pose.off = viewFrom(clip);
+    if (clip) pose.off = viewFrom(clip, o.boxes ? o.boxes() : []);
     paint();
     return true;
   }

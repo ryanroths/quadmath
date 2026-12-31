@@ -15071,7 +15071,7 @@ function openTrainer(){
   if(!trainer){
     if(trainerAsked)return;
     trainerAsked=true;
-    import('./sim-trick-trainer.js?v=0433c1b0c159').then((m)=>{trainer=makeTrainer(m);if(doorCardUp())openTrainer();})
+    import('./sim-trick-trainer.js?v=4d0aa7688def').then((m)=>{trainer=makeTrainer(m);if(doorCardUp())openTrainer();})
       .catch((e)=>{trainerAsked=false;toast('THE TRAINER DID NOT LOAD — TRY AGAIN');console.warn('trick trainer: failed to load',e);});
     return;
   }
@@ -15137,7 +15137,7 @@ function makeTrainer(m){
     gifCap.afterRender=(...a)=>trainerUp()?gifCap.skip():afterRender.apply(gifCap,a);
     gifCap.noteTrick=(...a)=>trainerUp()?undefined:noteTrick.apply(gifCap,a);
   }
-  return m.createTrainer({document,storage,idb,dpr:window.devicePixelRatio,now:()=>performance.now(),geo:fsGeo,blocked:trainerBlocked,padWhy:()=>PAD_WHY[doorWhy]||'',respot:trainerSpot,
+  return m.createTrainer({document,storage,idb,dpr:window.devicePixelRatio,now:()=>performance.now(),geo:fsGeo,boxes:()=>colliders,blocked:trainerBlocked,padWhy:()=>PAD_WHY[doorWhy]||'',respot:trainerSpot,
     sticks:(canvas)=>createStickOverlay(canvas,{lineColor:getComputedStyle(document.documentElement).getPropertyValue('--line').trim()||undefined}),
     place(l){
       const no=mapRefusal(l.map);
@@ -15186,12 +15186,22 @@ let trainerPose=null;
 const PAD_WHY={'switch-on':'Arm switch is on: flip it off first',throttle:'Throttle down, then arm again',sticks:'Centre the sticks, then arm'};
 function tickTrainer(dt){
   trainerPose=trainerUp()?trainer.ghost(dt):null;
-  if(trainerPose&&!trainerMesh){trainerMesh=makeGhostMesh();trainerMesh.scale.setScalar(0.28);}
+  if(trainerPose&&!trainerMesh)trainerMesh=makeTrainerMesh();
   if(!trainerMesh)return;
   trainerMesh.visible=!!trainerPose&&trainerPose.view!=='fpv';
   if(!trainerPose)return;
   trainerMesh.position.set(trainerPose.x,trainerPose.y,trainerPose.z);
   trainerMesh.quaternion.set(trainerPose.qx,trainerPose.qy,trainerPose.qz,trainerPose.qw);
+}
+// The trainer's ghost is the race ghosts' quad, but solid, and told apart end
+// from end and side from side: nose and front motors orange, belly dark.
+function makeTrainerMesh(){
+  const grp=makeGhostMesh();
+  const paint=(color,glow)=>new THREE.MeshStandardMaterial({color,emissive:color,emissiveIntensity:glow,roughness:0.5});
+  const top=paint(0x00e5ff,0.5),front=paint(0xff4d1a,0.6),belly=paint(0x14181f,0.2);
+  for(const o of grp.children)o.material=o.geometry.type==='BoxGeometry'?[top,top,top,belly,top,top]:o.position.z<0?front:top;
+  grp.scale.setScalar(0.28);
+  return grp;
 }
 function applyTrainerCam(){
   const p=trainerPose;
