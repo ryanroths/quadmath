@@ -2400,13 +2400,11 @@ const countPings=createCountPings({
 // build, kind: a freestyle run's class and core (fsRun.build, fsRun.core),
 // the ones it flew on; else the ones flying now.
 function countNote(event,map,build,kind){
-  if(trainerUp())return; // nothing of the trainer is counted
   return countPings.note(event,()=>{const b=build||currentBuild;return {class:classId(b&&b.frameMm),core:kind||core.kind,input:bfInputKind(),map};});
 }
 // ready: the page booted and the class's core flies (a bf class once
 // Betaflight has taken over or failed to load). Asked each frame until sent.
 function countReadyWatch(){
-  if(trainerUp())return; // sent once it is left
   if(countPings.has('ready')||!window._simQueryBooted)return;
   if(core.kind!=='bf'&&bfWanted()&&!bfOf().failed)return;
   countNote('ready');
@@ -2442,7 +2440,7 @@ function inTheAir(){return !!cs.airborne&&cs.clearance>AIR_CLEARANCE_M&&!heldByB
 // time armed and in the air (ms: the sim time this step ran).
 let countAirMs=0;
 function countFlight(ms){
-  if(!cs.armed||trainerUp())return;
+  if(!cs.armed)return;
   countNote('arm');
   if(!countPings.has('arm')||!inTheAir()||countPings.has('flew30'))return;
   countAirMs+=ms;
@@ -5415,7 +5413,7 @@ function hitEffects(crashed,into){
     camShake=Math.max(camShake,Math.min(1.4,into/16));
     if(!slideDead()){
       if(coach&&coach.isActive())coach.noteCrash();
-      try{if(tricks&&!(coach&&coach.isActive()))tricks.noteCrash();if(trainerUp())trainer.crashed(trainerCalls());}catch(e){}
+      try{if(tricks&&!(coach&&coach.isActive()))tricks.noteCrash();}catch(e){}
     }
   }else{
     camShake=Math.max(camShake,Math.min(0.45,into/28));
@@ -13385,7 +13383,7 @@ let last=performance.now();
 // covers the right stick and the battery card, so nothing flies under it.
 // Keyboard, radio and gamepad fly on with Tune open, as before.
 function tuneHolds(){return stickPanelEl.classList.contains('open')&&stickInputKind()==='touch';}
-function simPaused(){return replayOn||trainerHolds()||tuneThumbWait||(looks&&looks.menuOpen)||builderOn||nameAskOn||(feel&&feel.promptOpen)||tuneHolds()||!!resultAsk;}
+function simPaused(){return replayOn||tuneThumbWait||(looks&&looks.menuOpen)||builderOn||nameAskOn||trainerHolds()||(feel&&feel.promptOpen)||tuneHolds()||!!resultAsk;}
 // Every clock-holder during a timed run (a race, the sprint, a Daily, a
 // line, a loop, a builder track, the 60 s freestyle run, a Coach drill) ends
 // that run: no post, no best, no medal. Its clock is the sim clock, so a hold
@@ -13568,8 +13566,7 @@ function onTrickSample(){
     if(trickDebug)trickDebug.after(trickSample,dt,trickEv);
     // Share last trick: a called trick marks the GIF clip (land and disarm bank a combo).
     // In Angle only what the HUD calls does (noteGifCall): a roll there is not called.
-    if(trainerUp())trainer.sample(tricks.detector().lg,trainerCalls(trickEv));
-    else if(gifCap&&trickEv&&trickEv!=='land'&&trickEv!=='disarm'&&fsMode()!=='angle'){gifEvNoted=true;gifCap.noteTrick(trickName(trickEv,tricks.lastDir(),tricks.lastLoops()));}
+    if(gifCap&&trickEv&&trickEv!=='land'&&trickEv!=='disarm'&&fsMode()!=='angle'){gifEvNoted=true;gifCap.noteTrick(trickName(trickEv,tricks.lastDir(),tricks.lastLoops()));}
   }catch(e){}
 }
 // The run's ghost on the core's samples (stepCore; see ghostTicksRan): at the
@@ -13629,12 +13626,12 @@ function stepCore(frameMs,now){
   for(const ev of core.events())onCoreEvent(ev);
   syncStateFromCore();
   tdLatchFrame();
-  countFlight(simClockMs-simAtMs);
+  if(!trainerUp())countFlight(simClockMs-simAtMs);
   tickHeldStart(simClockMs-simAtMs);
-  if(trainerUp())trainer.live(!!cs.armed,(simClockMs-simAtMs)/1000);
-  else tickRaceOffer(simClockMs-simAtMs);
+  tickRaceOffer(simClockMs-simAtMs);
   fsRunTick(simClockMs-simAtMs);
   fsPackTick(simClockMs-simAtMs);
+  if(trainerUp())trainer.live(!!cs.armed,(simClockMs-simAtMs)/1000);
   if(runActive&&core.kind==='js')runSawJs=true;
   if(runActive&&core.kind==='js')runPhysMask|=physOffMask();
   armFxWatch();
@@ -14404,7 +14401,7 @@ function loop(now){
     try{
       // The detector stepped in stepCore (onTrickSample); the HUD draws here.
       if(tricks&&!(coach&&coach.isActive()))tricks.frame();
-      if(gifCap&&tricks&&!(coach&&coach.isActive())&&!trainerUp())noteGifCall();
+      if(gifCap&&tricks&&!(coach&&coach.isActive()))noteGifCall();
     }catch(e){}
   }
   tickTrainer(dt);
@@ -14437,7 +14434,7 @@ function loop(now){
   finally{if(yv)yv.visible=true;}
   // Share last trick: the frame into the GIF ring, in the render's own task
   // (the canvas still holds it). Not under the menu or the launch card.
-  if(gifCap){if(document.body.classList.contains('menu-open')||trainerUp())gifCap.skip();else gifCap.afterRender();}
+  if(gifCap){if(document.body.classList.contains('menu-open'))gifCap.skip();else gifCap.afterRender();}
 }
 requestAnimationFrame(loop);
 looksReady.then(function(l){
@@ -15118,9 +15115,27 @@ function makeTrainer(m){
   let idb=null,storage={getItem:()=>null,setItem(){}};
   try{idb=window.indexedDB;}catch(e){}
   try{storage=window.localStorage||storage;}catch(e){}
-  // The calls paid on a crash or a disarm, read beside the trick log's own reading.
-  const paid=tricks.takePaid;
-  tricks.takePaid=()=>{const p=paid();if(trainerUp())trainerPaid.push(...p);return p;};
+  // Round the page's own from here on, each as it was unless the trainer is up.
+  // Its flight: every step's and every crash's calls go to the judge, those
+  // paid late too (read beside the trick log's own reading of them).
+  const {takePaid,step,noteCrash}=tricks;
+  const calls=(ev)=>{
+    tricks.takePaid();
+    const ids=trainerPaid;trainerPaid=[];
+    if(ev&&TRICK_BY_ID[ev])ids.push(ev);
+    return ids.map((id)=>({id,name:trickName(id,tricks.lastDir(),tricks.lastLoops())}));
+  };
+  tricks.takePaid=()=>{const p=takePaid();if(trainerUp())trainerPaid.push(...p);return p;};
+  tricks.step=(s,dt)=>{const ev=step.call(tricks,s,dt);if(trainerUp())try{trainer.sample(tricks.detector().lg,calls(ev));}catch(e){}return ev;};
+  tricks.noteCrash=(...a)=>{const r=noteCrash.apply(tricks,a);if(trainerUp())try{trainer.crashed(calls());}catch(e){}return r;};
+  // Nothing of it is counted (ready is asked again until sent) or kept as a GIF.
+  const note=countPings.note;
+  countPings.note=(...a)=>trainerUp()?undefined:note.apply(countPings,a);
+  if(gifCap){
+    const {afterRender,noteTrick}=gifCap;
+    gifCap.afterRender=(...a)=>trainerUp()?gifCap.skip():afterRender.apply(gifCap,a);
+    gifCap.noteTrick=(...a)=>trainerUp()?undefined:noteTrick.apply(gifCap,a);
+  }
   return m.createTrainer({document,storage,idb,dpr:window.devicePixelRatio,now:()=>performance.now(),geo:fsGeo,blocked:trainerBlocked,padWhy:()=>PAD_WHY[doorWhy]||'',respot:trainerSpot,
     sticks:(canvas)=>createStickOverlay(canvas,{lineColor:getComputedStyle(document.documentElement).getPropertyValue('--line').trim()||undefined}),
     place(l){
@@ -15149,12 +15164,6 @@ function makeTrainer(m){
       paintDoor();
       syncSecrets();
     }});
-}
-function trainerCalls(ev){
-  if(tricks.takePaid)tricks.takePaid();
-  const ids=trainerPaid;trainerPaid=[];
-  if(ev&&TRICK_BY_ID[ev])ids.push(ev);
-  return ids.map((id)=>({id,name:trickName(id,tricks.lastDir(),tricks.lastLoops())}));
 }
 // Its list and its ghost hold the sim, and the input poll with it: the pad is
 // read here, as the main screen reads it. In flight, disarmed, the poll's sticks.

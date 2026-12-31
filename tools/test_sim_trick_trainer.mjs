@@ -220,7 +220,7 @@ test('it has no way to send anything, and the pack is written outside the repo o
   for (const f of ['sim-trick-trainer.js', 'sim-trick-judge.js']) assert.doesNotMatch(read(f), /fetch\s*\(|XMLHttpRequest|sendBeacon|WebSocket|EventSource|RTCPeer|https?:|postMessage|\.src\s*=|location|navigator/, f);
   const a = html.indexOf('// ---------- The Trick Trainer (sim-trick-trainer.js)'), b = html.indexOf('// The name box: up once', a);
   assert.ok(a > 0 && b > a);
-  assert.doesNotMatch(html.slice(a, b), /fetch\(|sendBeacon|countPings|ghosts\[|rivalGhost|lastRun/);
+  assert.doesNotMatch(html.slice(a, b), /fetch\(|sendBeacon|createCountPings|ghosts\[|rivalGhost|lastRun/);
   assert.match(read('tools/build_rep_pack.mjs'), /outsideRepo\(resolve\(/);
   assert.throws(() => outsideRepo(REPO + '/x.json'));
   assert.doesNotThrow(() => outsideRepo(PRIVATE_DIR + '/rep-pack/x.json'));
@@ -229,15 +229,26 @@ test('it has no way to send anything, and the pack is written outside the repo o
 // ---------- The page ----------
 const body = (name) => { const a = html.search(new RegExp('^(?:async )?function ' + name + '\\(', 'm')); assert.ok(a >= 0, name); const line = html.slice(a, html.indexOf('\n', a)); return line.endsWith('}') ? line : html.slice(a, html.indexOf('\n}\n', a) + 2); };
 test('the page: counts, Gap Hunt, Sparks, the GIF and the race offer are off while it is up', () => {
-  for (const f of ['countNote', 'countReadyWatch', 'countFlight', 'gapHuntLive', 'secretsLive']) assert.match(body(f), /trainerUp\(\)/, f);
-  assert.match(html, /menu-open'\)\|\|trainerUp\(\)\)gifCap\.skip\(\)/);
-  assert.match(html, /if\(trainerUp\(\)\)trainer\.live\([^\n]*\n\s*else tickRaceOffer\(/);
+  for (const f of ['gapHuntLive', 'secretsLive']) assert.match(body(f), /trainerUp\(\)/, f);
+  assert.match(html, /if\(!trainerUp\(\)\)countFlight\(/);
+  assert.match(body('raceOfferTrack'), /if\(fsRun\.free\)return null;/);
   assert.match(body('simPaused'), /trainerHolds\(\)/);
-  // countNote itself: nothing goes out while it is up, and all does after.
-  const sent = [], env = { up: true };
-  const note = new Function('env', 'countPings', 'classId', 'currentBuild', 'core', 'bfInputKind', 'trainerUp', body('countNote') + ';return countNote;')(env, { note: (e) => sent.push(e) }, null, null, {}, null, () => env.up);
-  note('arm'); env.up = false; note('arm');
-  assert.deepEqual(sent, ['arm']);
+});
+// makeTrainer itself, over stand-ins: what it wraps works as before unless the
+// trainer is up, and then its calls go to the judge, the late ones too.
+test('the page: its hooks pass everything through once it is left', () => {
+  const log = [], env = { up: true, late: [] };
+  const tricks = { step: () => 'flip', noteCrash: () => { env.late = ['matty']; }, takePaid: () => { const p = env.late; env.late = []; return p; }, detector: () => ({ lg: 'lg' }), lastDir: () => 0, lastLoops: () => 0 };
+  const countPings = { note: (e) => log.push('count ' + e) }, gifCap = { afterRender: () => log.push('frame'), noteTrick: (n) => log.push('gif ' + n), skip: () => log.push('skip') };
+  const trainer = { sample: (g, c) => log.push(g + ' ' + c.map((x) => x.name)), crashed: (c) => log.push('crash ' + c.map((x) => x.name)) };
+  new Function('window', 'tricks', 'countPings', 'gifCap', 'trainer', 'trainerUp', 'TRICK_BY_ID', 'trickName', 'fsGeo', 'trainerBlocked', 'trainerSpot', 'let trainerPaid=[];' + body('makeTrainer') + ';makeTrainer({createTrainer:()=>null});')(
+    {}, tricks, countPings, gifCap, trainer, () => env.up, { flip: 1, matty: 1 }, (id) => id);
+  const all = () => { assert.equal(tricks.step({}, 0.004), 'flip'); tricks.noteCrash(); countPings.note('arm'); gifCap.afterRender(); gifCap.noteTrick('Flip'); };
+  all();
+  assert.deepEqual(log.splice(0), ['lg flip', 'crash matty', 'skip']);
+  env.up = false; all();
+  assert.deepEqual(log.splice(0), ['count arm', 'frame', 'gif Flip']);
+  assert.deepEqual(tricks.takePaid(), ['matty'], 'the trick log reads its own');
 });
 test('the page: whatever else opens leaves it, and its flight is never scored after', () => {
   for (const f of ['setMap', 'setActiveTrack', 'openBuilder', 'openRoomCard', 'launchTutorial']) assert.match(body(f), /leaveTrainer\(\);/, f);
