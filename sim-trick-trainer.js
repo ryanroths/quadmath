@@ -220,13 +220,13 @@ const CSS = '#trainer{position:fixed;inset:0;z-index:21;display:none;pointer-eve
   + '#trainer[data-phase=watch] #trWatch{display:block}'
   + '#trSticks{display:none;position:absolute;right:16px;bottom:56px;padding:10px!important}#trainer[data-phase=watch].ghost #trSticks{display:block}'
   + '#trSticks canvas{position:static!important;display:block}'
-  + '#trFly{display:none;position:absolute;left:50%;top:max(12px,env(safe-area-inset-top,0px));transform:translateX(-50%);padding:8px 14px!important;text-align:center;width:max-content;max-width:94vw}'
+  + '#trFly{display:none;position:absolute;left:50%;top:max(12px,env(safe-area-inset-top,0px));transform:translateX(-50%);padding:8px 14px!important;text-align:center;max-width:94vw}#trFly:has(#trTip.show){width:max-content}'
   + '#trainer[data-phase=fly] #trFly{display:block}'
   + '#trainer #trTip{display:none;margin:8px auto 0;max-width:560px;font-size:16px;font-weight:600}#trainer #trTip.show{display:block}'
   + '#trSay{position:absolute;left:50%;top:24%;transform:translateX(-50%);width:max-content;max-width:min(720px,92vw);box-sizing:border-box;padding:10px 18px;border-radius:12px;'
   + 'background:rgba(8,10,14,.82);font-size:22px;font-weight:700;text-align:center;opacity:0}#trSay.show{opacity:1}#trSay.good{color:#7dffb0}'
-  // No room for both: the tip goes first.
-  + '@media (max-height:700px),(max-width:600px){#trainer:has(#trTip.show) #trSay{display:none}}'
+  // The tip makes the card reach down to the miss line, on all but a tall screen: the tip goes first.
+  + '@media (max-height:960px),(max-width:600px){#trainer:has(#trTip.show) #trSay{display:none}}'
   // The keys, the flight's readouts and the touch sticks have no use before a try, and sit over the ghost's view.
   + 'body:has(#trainer.on:not([data-phase=fly])) :is(#legend,#feelHud,.osd,#touchBtns,#touchLayer,#touchLandscape,#stickOverlay){visibility:hidden!important}'
   + '#trainer .tr-pack{display:block;width:auto;min-height:0;margin:0 0 8px;padding:4px 0;border:0;background:none;color:var(--txt);font-size:13px;text-align:left;text-decoration:underline}#trainer .tr-pack.bad{color:var(--orange)}#trFly .tr-pack{margin:6px auto 0;text-align:center}'
