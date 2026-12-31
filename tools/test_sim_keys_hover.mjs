@@ -289,7 +289,7 @@ test('the page: the spring on the keys in Easy mode, 2D, not Acro, armed only; f
   assert.ok(html.includes('if(armed&&inTheAir())raceOffer.airMs+=ms;') && html.includes('if(!countPings.has(\'arm\')||!inTheAir()||countPings.has(\'flew30\'))return;'), 'both counts use it');
   assert.ok(html.includes('body.prompt-open #toast,body.prompt-open #hudArmHint{visibility:hidden}'));
   assert.ok(html.includes('<div id="startMenu" class="open wait">'));
-  for (const id of ['menuFreestyle', 'menuFree', 'menuFly', 'doorMenu', 'doorName']) assert.ok(html.includes(`id="${id}" aria-disabled="true"`), id + ' waits');
+  for (const id of ['menuFreestyle', 'menuFree', 'menuTrain', 'menuFly', 'doorMenu', 'doorName']) assert.ok(html.includes(`id="${id}" aria-disabled="true"`), id + ' waits');
   assert.ok(html.includes('wireLooksUI();\nwireBuilderUI();\nmenuWired();\n'), 'wired, then no longer waiting');
   // The early click's capture: on the document, from the head, before the menu's markup.
   const capture = html.indexOf("e.target.closest('#startMenu.wait button.menu-launch')");
