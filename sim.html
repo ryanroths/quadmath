@@ -14076,11 +14076,11 @@ function selectCore(){
     // Arming waited for it (bfLoadPending): say it is free now, on classic physics.
     else if(droneType===type)toast('BETAFLIGHT DID NOT LOAD — FLYING CLASSIC PHYSICS',{ms:3500});
     if(bfArmHeld===type)bfArmHeld='';
+    if(droneType===type&&mapRefusal(currentMap))leaveTrainer(); // no Free Fly to go on with below
     // The Playground needs it (mapRefusal): greyed for this class now, and a
     // pilot on it goes to the class's own map.
     syncClassGuardUI();
     const no=droneType===type?mapRefusal(currentMap):'';
-    if(no)leaveTrainer();
     if(no){const free=fsRun.free;refusedToClassMap(currentMap,activeTrackId,no);fsRun.free=free;resetQuad();}
     // Another release's core: that outranks the refusal's toast.
     if(stale)tellCoreMismatchLast();
