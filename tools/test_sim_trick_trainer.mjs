@@ -13,6 +13,9 @@ import {
   packClip, readPack, clipAt, viewFrom, createTrainer,
 } from '../sim-trick-trainer.js';
 import { mapOf } from './replay_trick_log.mjs';
+import { packRow } from './build_rep_pack.mjs';
+import { COLS } from '../sim-trick-log.js';
+import { toScene } from '../sim-core-adapter.js';
 import { outsideRepo, PRIVATE_DIR, REPO } from './private_files.mjs';
 
 const read = (f) => readFileSync(new URL('../' + f, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
@@ -86,6 +89,18 @@ test('a pack goes in and comes out the same, and anything else is refused in pla
   assert.throws(() => readPack(packText([{ ...clip(LESSONS[0]), n: 9 }])), /damaged/);
   assert.throws(() => readPack(packText([clip(LESSONS[0])]).replace('"v":1', '"v":2')), /another version/);
   assert.throws(() => packClip({}, [[0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0], [999, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0]]), /out of range/);
+});
+
+test('a log\'s row is turned into the scene as the page turns the core\'s state', () => {
+  const core = { x: 0.1, y: -0.2, z: 0.9, w: Math.sqrt(1 - 0.86) }, want = toScene(core, { set(...v) { [this.x, this.y, this.z, this.w] = v; return this; } }), d = new Float32Array(COLS.length * 2), k = COLS.length;
+  for (const [c, v] of Object.entries({ wx: 1, wy: 2, wz: 3, qx: core.x, qy: core.y, qz: core.z, qw: core.w, sr: 0.5, sp: -0.5, sy: 0.25, throttle: 0.75 })) d[k + COLS.indexOf(c)] = v;
+  const r = packRow(d, k);
+  [1, 2, 3, want.x, want.y, want.z, want.w, 0.5, -0.5, 0.25, 0.75].forEach((v, i) => assert.ok(Math.abs(r[i] - v) < 1e-6, String(i)));
+});
+test('the page: a trick paid before the trainer is no try, and a held key is one press', () => {
+  assert.match(body('makeTrainer'), /freeFlight\(\);\n\s*tricks\.takePaid\(\);trainerPaid=\[\];/);
+  assert.match(html, /if\(!e\.repeat&&trainer\.key\(e\.key\)\)/);
+  assert.match(html, /if\(trainerUp\(\)&&!replayOn&&!\(feel&&feel\.promptOpen\)/);
 });
 
 // ---------- The screen, on a small stand-in for the page ----------
@@ -252,7 +267,7 @@ test('the page: its hooks pass everything through once it is left', () => {
 });
 test('the page: whatever else opens leaves it, and its flight is never scored after', () => {
   for (const f of ['setMap', 'setActiveTrack', 'openBuilder', 'openRoomCard', 'launchTutorial']) assert.match(body(f), /leaveTrainer\(\);/, f);
-  assert.match(html, /on\('menuHome',\(\)=>\{leaveTrainer\(\)/);
+  assert.match(html, /on\('menuHome',\(\)=>\{if\(trainerUp\(\)\)\{hideMenuLayer\(\);trainer\.close\(true\);return;\}/);
   assert.match(body('leaveTrainer'), /fsRun\.free=false;/);
   assert.match(body('launchCoachDrill'), /setMap\(d\.map/);
 });

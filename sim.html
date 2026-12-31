@@ -6766,11 +6766,11 @@ addEventListener('keydown',e=>{
     return;
   }
   // The trainer's own keys; while its list or its ghost is up, no other acts.
-  if(trainerUp()&&!replayOn&&!panel.classList.contains('open')&&!document.body.classList.contains('menu-open')&&!e.ctrlKey&&!e.metaKey&&!e.altKey){
+  if(trainerUp()&&!replayOn&&!(feel&&feel.promptOpen)&&!panel.classList.contains('open')&&!document.body.classList.contains('menu-open')&&!e.ctrlKey&&!e.metaKey&&!e.altKey){
     const press=(e.key==='Enter'||e.key===' ')&&e.target&&e.target.closest&&e.target.closest('#trainer button');
     if(e.key==='Tab'&&trainerHolds()||press)return;
     if(e.repeat&&trainerHolds()){e.preventDefault();return;}
-    if(trainer.key(e.key)){e.preventDefault();if(trainer.phase()==='fly')keys[e.key.toLowerCase()]=true;return;}
+    if(!e.repeat&&trainer.key(e.key)){e.preventDefault();if(trainer.phase()==='fly')keys[e.key.toLowerCase()]=true;return;}
     if(trainerHolds())return;
   }
   if(builderOn){
@@ -9757,7 +9757,7 @@ function wireLooksUI(){
   on('menuResume',()=>{hideMenuLayer();toggleStartMenu(false);});
   // A new pack, then back to flying (landed; in flight it says land first).
   on('menuPack',()=>{hideMenuLayer();toggleStartMenu(false);newPack();});
-  on('menuHome',()=>{leaveTrainer();hideMenuLayer();document.getElementById('startMenu').classList.remove('in-flight','pre','from-door');});
+  on('menuHome',()=>{if(trainerUp()){hideMenuLayer();trainer.close(true);return;}hideMenuLayer();document.getElementById('startMenu').classList.remove('in-flight','pre','from-door');});
   on('menuReplay',()=>{hideMenuLayer();startReplay();});
   on('menuShare',()=>{shareLine();});
   on('menuClip',()=>{hideMenuLayer();if(startReplay())recordReplayClip();});
@@ -14080,6 +14080,7 @@ function selectCore(){
     // pilot on it goes to the class's own map.
     syncClassGuardUI();
     const no=droneType===type?mapRefusal(currentMap):'';
+    if(no)leaveTrainer();
     if(no){const free=fsRun.free;refusedToClassMap(currentMap,activeTrackId,no);fsRun.free=free;resetQuad();}
     // Another release's core: that outranks the refusal's toast.
     if(stale)tellCoreMismatchLast();
@@ -15070,7 +15071,7 @@ function openTrainer(){
   if(!trainer){
     if(trainerAsked)return;
     trainerAsked=true;
-    import('./sim-trick-trainer.js?v=5ec9b6c16de6').then((m)=>{trainer=makeTrainer(m);if(doorCardUp())openTrainer();})
+    import('./sim-trick-trainer.js?v=0433c1b0c159').then((m)=>{trainer=makeTrainer(m);if(doorCardUp())openTrainer();})
       .catch((e)=>{trainerAsked=false;toast('THE TRAINER DID NOT LOAD — TRY AGAIN');console.warn('trick trainer: failed to load',e);});
     return;
   }
@@ -15146,6 +15147,7 @@ function makeTrainer(m){
       trainerPlacing=true;
       try{if(currentMap!==l.map||!isFreeFlight(currentTrackObj,activeTrackId))setMap(l.map,freestyleIdFor(l.map),{save:false});}finally{trainerPlacing=false;}
       freeFlight();
+      tricks.takePaid();trainerPaid=[]; // what a flight before this one paid late
       trainerSpot(l);
       doorPad={};
       return true;

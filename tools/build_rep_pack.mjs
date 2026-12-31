@@ -24,6 +24,15 @@ const BEFORE = 6, AFTER = 1.5, SHORT = 2, APART = 3.5; // seconds: SHORT, the le
 const N = COLS.length, col = (n) => COLS.indexOf(n), K = ['wx', 'wy', 'wz', 'qx', 'qy', 'qz', 'qw', 'sr', 'sp', 'sy', 'throttle'].map(col);
 const DT = col('dtUs'), ARMED = col('armed'), FLAGS = col('flags'), CAM = col('camDeg');
 
+// Row k of a log (an index into its samples) as a pack has it. A log keeps the
+// position in the scene's frame and the attitude in the core's: this one turns
+// (sim-core-adapter.js toScene).
+export function packRow(d, k) {
+  const v = K.map((c) => d[k + c]), [x, y, z] = v.slice(3, 6);
+  v[3] = 0 - y; v[4] = z; v[5] = 0 - x;
+  return v;
+}
+
 // Every usable clip in one rep or run log. map: mapOf's.
 export function clipsOf(log, map) {
   if (!map.same || (log.good === false)) return [];
@@ -42,7 +51,7 @@ export function clipsOf(log, map) {
     while (b < log.n - 1 && t[b + 1] <= c.at + AFTER && ok(b + 1)) b++;
     if (!ok(a) || c.at - t[a] < SHORT) return;
     const rows = [];
-    for (let i = a; i <= b; i += step) rows.push(K.map((x) => d[i * N + x]));
+    for (let i = a; i <= b; i += step) rows.push(packRow(d, i * N));
     const l = LESSONS.find((x) => x.id === c.id && x.map === log.map), on = !!l && byTarget(rows[Math.min(rows.length - 1, Math.round((c.at - t[a]) * PACK_HZ))], l.target[0], log.ws);
     out.push({ rank: (on ? 0 : 4) + (l && !startSide(rows[0], l, log.ws) ? 0.5 : 0) + (log.trick ? 0 : 1) + (t[b] - c.at < 1 ? 2 : 0), on, clip: packClip({ trick: c.id, map: log.map, geo: map.geo, at: log.at, call: +(c.at - t[a]).toFixed(3), camDeg: d[a * N + CAM] }, rows) });
   });

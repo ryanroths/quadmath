@@ -169,7 +169,7 @@ const CSS = '#trainer{position:fixed;inset:0;z-index:21;display:none;pointer-eve
   + '#trainer button{min-height:44px;padding:8px 14px;border:1px solid var(--line);border-radius:10px;background:rgba(8,9,12,.55);color:var(--txt);font:inherit;cursor:pointer}'
   + '#trainer button.lit{border-color:var(--orange);box-shadow:inset 0 0 0 1px var(--orange)}'
   + '#trList{display:none;position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:min(460px,94vw);max-height:94vh;overflow:auto}'
-  + '#trainer[data-phase=list]{background:rgba(8,10,14,.6)}#trainer[data-phase=list] #trList{display:block}'
+  + '#trainer[data-phase=list]{pointer-events:auto;background:rgba(8,10,14,.6)}#trainer[data-phase=list] #trList{display:block}'
   + '#trList .tr-pick{display:block;width:100%;margin:0 0 8px;text-align:left;font-weight:700}#trList .tr-pick small{font-weight:400}'
   + '#trainer .tr-row{display:flex;flex-wrap:wrap;gap:8px}'
   + '#trWatch{display:none;position:absolute;left:50%;top:max(12px,env(safe-area-inset-top,0px));transform:translateX(-50%);width:min(560px,94vw)}'
@@ -270,7 +270,8 @@ export function createTrainer(o) {
       b.children[1].textContent = progressLine(progress, l.id) + (has ? ' · ghost' : '');
     });
     $('trClear').style.display = pack ? '' : 'none';
-    set('trPad', 'Pitch up or down moves, roll right picks, roll left goes home.');
+    const why = o.blocked();
+    set('trPad', 'Pitch up or down moves, roll right picks, roll left goes home.' + (why ? ' ' + why + '.' : ''));
     const l = lesson();
     set('trName', lessonName(l)); set('trHow', l.how);
     set('trGhost', !clip ? 'No ghost loaded.' : clip.geo && clip.geo !== o.geo() ? 'Ghost flown on an older version of this map.' : 'Ghost, on ' + l.where + '.');
