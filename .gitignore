@@ -36,3 +36,14 @@ workers/**/.wrangler/
 
 # Trick Lab: the source's trick definitions, on this computer only.
 trick-lab-definitions.local.json
+
+# The pilot's flight files. They live outside the repo
+# (tools/private_files.mjs); these lines are a second guard behind
+# tools/test_no_flight_traces.mjs.
+tricklab-*.json
+tricklog-*.json
+quadmath-rep-pack*
+*.clips.json.gz
+*.reps.json.gz
+*.bbl
+*.BBL
