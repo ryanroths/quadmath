@@ -922,13 +922,13 @@ function runsLaunchScreen(t) {
 const LAUNCH_TEST_MS = 240000;
 const STOP_MS = 30000;
 
-test('the launch screen shows exactly five buttons without ?dev: MENU, the name, FREESTYLE RUN, FREE FLY and the map; The Playground behind them from the first frame; closed and unknown links land on The Rig', { timeout: LAUNCH_TEST_MS }, async (t) => {
+test('the launch screen shows exactly six buttons without ?dev: MENU, the name, FREESTYLE RUN, FREE FLY, TRICK TRAINER and the map; The Playground behind them from the first frame; closed and unknown links land on The Rig', { timeout: LAUNCH_TEST_MS }, async (t) => {
   if (!runsLaunchScreen(t)) return;
   const testEnd = Date.now() + LAUNCH_TEST_MS - STOP_MS;
   const { server, port } = await serveRoot();
   try {
     const plain = await launchScreen('http://127.0.0.1:' + port, '', { testEnd });
-    assert.deepEqual(plain.labels, ['MENU', 'PILOT', 'FREESTYLE RUN60 s, scored', 'FREE FLYno score, no clock', 'The PlaygroundChange map']);
+    assert.deepEqual(plain.labels, ['MENU', 'PILOT', 'FREESTYLE RUN60 s, scored', 'FREE FLYno score, no clock', 'TRICK TRAINERwatch a trick, then try it', 'The PlaygroundChange map']);
     assert.equal(plain.map, 'playground', 'a fresh pilot starts on The Playground');
     assert.equal(plain.first, 'playground', 'no City behind the launch card while the tracks load');
     assert.equal(plain.sparks, false, 'every spark is on a closed map: no tally without ?dev=1');
@@ -949,7 +949,7 @@ test('with nothing saved the main screen is on The Playground from the first fra
   const { server, port } = await serveRoot();
   try {
     const w75 = await launchScreen('http://127.0.0.1:' + port, '', { droneType: 'whoop75', testEnd });
-    assert.deepEqual(w75.labels, ['MENU', 'PILOT', 'FREESTYLE RUN60 s, scored', 'FREE FLYno score, no clock', 'The PlaygroundChange map']);
+    assert.deepEqual(w75.labels, ['MENU', 'PILOT', 'FREESTYLE RUN60 s, scored', 'FREE FLYno score, no clock', 'TRICK TRAINERwatch a trick, then try it', 'The PlaygroundChange map']);
     assert.equal(w75.map, 'playground', 'a fresh 75 starts on The Playground');
     assert.equal(w75.first, 'playground', 'no other map behind the launch card while the tracks load');
     const w65 = await launchScreen('http://127.0.0.1:' + port, '', { droneType: 'whoop65', testEnd });

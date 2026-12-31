@@ -212,7 +212,7 @@ const PAGE = `(() => {
         go: g ? { w: Math.round(g.width), h: Math.round(g.height), uncovered: uncovered(go) } : null };
     },
     launch() {
-      const ids = ['menuFreestyle', 'menuFree', 'menuFly', 'doorMenu', 'doorName'];
+      const ids = ['menuFreestyle', 'menuFree', 'menuTrain', 'menuFly', 'doorMenu', 'doorName'];
       const t = document.querySelector('.menu-tracks'), l = document.querySelector('.menu-lead.menu-launch');
       return { buttons: ids.map((id) => { const b = document.getElementById(id); return { id, shown: shown(b), uncovered: shown(b) && uncovered(b) }; }),
         tracks: shown(t) ? t.textContent.trim() : null, lead: shown(l) ? l.textContent.trim() : null };

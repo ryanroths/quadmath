@@ -129,9 +129,15 @@ test('a radio on its switches: the screen stays; roll lights a button; a switch 
     assert.deepEqual([d.up, d.mode, d.why], [true, 'run', 'switch-on'], 'on since the load: still here');
     assert.match(await text(P, 'doorPad'), /flip it off first/);
     await axis(P, { 4: -1 });
-    await P.until(`document.getElementById('doorPad').textContent==='Arm to fly · roll to switch'`, 3000, 'the line, disarmed');
+    await P.until(`document.getElementById('doorPad').textContent==='Arm to fly · roll to switch, pull back for the trainer'`, 3000, 'the line, disarmed');
     await rollTo(P, 0.9, 'free');
     assert.equal(await P.evaluate(`document.getElementById('menuFree').classList.contains('on') && !document.getElementById('menuFreestyle').classList.contains('on')`), true);
+    await rollTo(P, -0.9, 'run');
+    // Pitch pulled back: the trainer's button, until a roll takes it off.
+    await axis(P, { 1: -0.9 });
+    await P.until(`window._sim.door().mode==='train'`, 5000, 'the trainer button');
+    await axis(P, { 1: 0 }); await sleep(300);
+    assert.equal(await P.evaluate(`document.getElementById('menuTrain').classList.contains('on') && !document.getElementById('menuFreestyle').classList.contains('on')`), true);
     await rollTo(P, -0.9, 'run');
     // Not under a picker, and a switch thrown there has to come off first.
     await click(P, 'menuFly'); await axis(P, { 4: 1 }); await sleep(300);
@@ -195,7 +201,7 @@ test('a link with a radio flies as before, scored; with no name saved it asks fi
     assert.deepEqual([d.nameAsk, d.up, d.free, d.tricksOn, await map(P)], [false, false, false, true, 'rig']);
   }));
 
-test('a phone, upright and on its side: the name box at the top, both buttons and the tile on screen and thumb-sized, a tap flies', { skip, timeout: 300000 }, () =>
+test('a phone, upright and on its side: the name box at the top, its buttons and the tile on screen and thumb-sized, a tap flies', { skip, timeout: 300000 }, () =>
   page({ view: [390, 844], mobile: true, storage: phoneStorage(), init: NO_NAME }, async (P) => {
     const box = (id) => P.evaluate(`JSON.stringify(document.getElementById('${id}').getBoundingClientRect())`).then(JSON.parse);
     assert.ok((await box('askGo')).bottom < 844 / 2, 'clear of the keyboard');
@@ -203,7 +209,7 @@ test('a phone, upright and on its side: the name box at the top, both buttons an
     for (const [w, h] of [[390, 844], [844, 390], [667, 375]]) {
       await P.resize(w, h);
       const a = await box('menuFreestyle'), b = await box('menuFree');
-      for (const id of ['menuFreestyle', 'menuFree', 'menuFly', 'doorMenu', 'doorName']) {
+      for (const id of ['menuFreestyle', 'menuFree', 'menuTrain', 'menuFly', 'doorMenu', 'doorName']) {
         const r = await box(id);
         assert.ok(r.height >= 44 && r.top >= 0 && r.left >= 0 && r.right <= w && r.bottom <= h, `${w}x${h} ${id}: ${JSON.stringify(r)}`);
       }
