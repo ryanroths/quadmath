@@ -480,7 +480,7 @@ test('upright on the touch sticks, a phone at 360x677 (Ryan\'s S25+), 375x667, 3
   try {
     await P.tap('#menuFly');
     await sleep(800);
-    await P.tap('#menuLayer .fly-map.on');
+    await P.tap('#menuLayer [data-fly-map="rig"]'); await P.tap('#menuFreestyle');
     await P.until(`!document.body.classList.contains('menu-open') && window._sim.map() === 'rig'`, 15000, 'flying the Rig');
     await P.evaluate(PORT);
     await P.evaluate(`${RUN}.then(() => true)`);
@@ -657,7 +657,7 @@ test('upright on a phone: the footer and the ACRO and 3D buttons gone in flight,
       mode: document.getElementById('touchMode').textContent, light: document.getElementById('touchArm').classList.contains('on'), hz: !document.getElementById('rowHorizon').hidden, cb3d: !!document.querySelector('#panel #cb3d') }; })())`;
   const open = async (storage) => {
     const P = await openPage(port, { view: [360, 677], mobile: true, storage });
-    await P.tap('#menuFly'); await sleep(800); await P.tap('#menuLayer .fly-map.on');
+    await P.tap('#menuFly'); await sleep(800); await P.tap('#menuLayer [data-fly-map="rig"]'); await P.tap('#menuFreestyle');
     await P.until(`!document.body.classList.contains('menu-open')`, 15000, 'flying');
     await P.toastGone('on the pad');
     await P.frames(3);
@@ -740,7 +740,7 @@ test('a trick\'s name is at full strength in the first frame it shows, never aft
   const { server, port } = await serveRoot();
   const P = await openPage(port, { view: [360, 677], mobile: true, storage: phoneStorage({ [BF_RATES_TOAST_KEY]: 'cruise' }) });
   try {
-    await P.tap('#menuFly'); await sleep(800); await P.tap('#menuLayer .fly-map.on');
+    await P.tap('#menuFly'); await sleep(800); await P.tap('#menuLayer [data-fly-map="rig"]'); await P.tap('#menuFreestyle');
     await P.until(`!document.body.classList.contains('menu-open')`, 15000, 'flying');
     await P.evaluate(FIRST);
     const fails = [];

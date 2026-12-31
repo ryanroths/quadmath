@@ -31,6 +31,7 @@ import vm from 'node:vm';
 import { createBfCore } from '../sim-core-adapter.js';
 import { SimCore } from '../vendor/sim-core/sim-core.js';
 import { pilotRatesDefault, ratesSourceText, bfRatesCli, bfRatesPreset } from '../sim-rates.js';
+import { PILOT_SEED } from './sim_test_clock.mjs';
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 const read = (p) => readFileSync(join(root, p), 'utf8');
@@ -228,6 +229,7 @@ test('rates are the pilot\'s: 65, 75, 85 and back keep the same rates on the bf 
     });
     await cdp(ws, 'Runtime.enable');
     await cdp(ws, 'Page.enable');
+    await cdp(ws, 'Page.addScriptToEvaluateOnNewDocument', { source: PILOT_SEED });
     const ready = async (core) => {
       let ok = false;
       // Up to 2 minutes: a CI runner on SwiftShader loads the page and the wasm slowly.

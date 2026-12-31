@@ -22,6 +22,7 @@ import { dirname, join, extname } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { FIRST_FLIGHT_MIN_S } from '../sim-feel.js';
+import { PILOT_SEED } from './sim_test_clock.mjs';
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 const TX = 'RM TX16S Joystick (Vendor: 1209 Product: 4f54)';
@@ -180,7 +181,7 @@ test('the first-flight card in Chrome on a sim at 54% of wall time: up over the 
     const js = async (body) => JSON.parse(await evaluate(`(async () => { const C = window.__cc; ${body} })()`));
     await send('Runtime.enable');
     await send('Page.enable');
-    await send('Page.addScriptToEvaluateOnNewDocument', { source: FAKE_PADS });
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: PILOT_SEED + FAKE_PADS });
     await send('Page.navigate', { url: `${origin}/robots.txt` });
     for (let i = 0; i < 50; i++) { await sleep(100); try { if (await evaluate(`location.origin === ${JSON.stringify(origin)}`)) break; } catch (e) { /* loading */ } }
     await evaluate(`(() => {
@@ -188,7 +189,7 @@ test('the first-flight card in Chrome on a sim at 54% of wall time: up over the 
       sessionStorage.setItem('__fakePads', JSON.stringify(${JSON.stringify({ on: true, id: TX, axes: [0, 0, 0, 0, -1, -1, -1, -1] })}));
       return true;
     })()`);
-    await send('Page.navigate', { url: `${origin}/sim.html?quality=low` });
+    await send('Page.navigate', { url: `${origin}/sim.html?quality=low&map=rig` });
     let ready = false;
     for (let i = 0; i < 240 && !ready; i++) {
       await sleep(250);

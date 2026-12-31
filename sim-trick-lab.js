@@ -10,8 +10,8 @@
 // run is off (runsOff, read by the page's fsRunTick), so a sitting reaches no
 // run best, medal or board.
 // tools/replay_trick_lab.mjs flies the file through the detector.
-import { COLS, packF32, writeRow } from './sim-trick-log.js?v=89e784f6cb1e';
-import { ACRO_TRICKS } from './sim-tricks.js?v=595994bd467f';
+import { COLS, packF32, writeRow } from './sim-trick-log.js?v=f59115051f45';
+import { ACRO_TRICKS } from './sim-tricks.js?v=5aade72b29de';
 
 export const LAB_KIND = 'quadmath-trick-lab';
 export const LAB_V = 1;
@@ -23,7 +23,7 @@ const MIN = 125;        // half a second: less is a stray press
 
 // The tricks flown in here first, by the name their detector calls them (the
 // source's spelling). Names and our own or the pilot's words only: the source's definitions are not ours to publish, so
-// they live in an untracked file on the pilot's computer (DEFS_FILE).
+// they live in a file on the pilot's computer, outside the repo (DEFS_FILE).
 export const NEW_TRICKS = Object.freeze([
   'Segmented Flip',     // a flip held still part way round
   'Segmented Roll',     // a roll held still part way round
@@ -58,10 +58,12 @@ export const LAB_TRICKS = Object.freeze([...new Set([
   ...NEW_TRICKS,
   ...ACRO_TRICKS.flatMap((t) => (t.id === 'flip' ? ['Front Flip', 'Back Flip'] : [t.name])),
 ])]);
-// { trick name: definition }, gitignored. Without it only the names and
-// PILOT_WORDS show.
+// { trick name: definition }: picked once with LOAD DEFINITIONS and kept in
+// this browser (DEFS_KEY) until CLEAR DEFINITIONS; never fetched. Without it only
+// the names and PILOT_WORDS show.
 // (Joined, so the site check does not take it for a file the site must publish: it never is.)
 export const DEFS_FILE = ['trick-lab-definitions', 'local', 'json'].join('.');
+export const DEFS_KEY = 'quadmathTrickLabDefs';
 
 const CSS = '#trickLab{position:fixed;right:16px;top:120px;z-index:6;width:270px;padding:10px 12px;border-radius:8px;color:#fff;'
   + 'background:rgba(8,6,18,.72);font-family:\'JetBrains Mono\',ui-monospace,monospace;font-size:12px;line-height:1.4}'
@@ -71,8 +73,8 @@ const CSS = '#trickLab{position:fixed;right:16px;top:120px;z-index:6;width:270px
   + '#trickLab .s{min-height:17px;color:#ffd166}'
   + 'body.menu-open #trickLab,body.builder-on #trickLab,body:has(#panel.open) #trickLab{display:none}';
 
-// createTrickLab({ document, window, tricks, save(parts, name), ready(), info(), date(), load(file) }).
-// load: a promise of DEFS_FILE's object; it may fail.
+// createTrickLab({ document, window, tricks, save(parts, name), ready(), info(), date(), storage }).
+// storage: the browser's localStorage, for the definitions; or none.
 // ready: '' while a rep can be flown, else what is in the way. info: the
 // flight's key, core, quad and physics version.
 export function createTrickLab(opts) {
@@ -105,6 +107,37 @@ export function createTrickLab(opts) {
     ui.count.textContent = count(trick) + ' / ' + REP_TARGET;
     ui.save.textContent = 'SAVE ALL (' + reps.length + ')';
     if (said !== undefined) ui.said.textContent = said;
+  }
+  // The definitions, from the file's text; kept in the browser.
+  const defsIn = (text) => {
+    let d = null;
+    try { d = JSON.parse(text); } catch (e) { /* not JSON */ }
+    return d && typeof d === 'object' && !Array.isArray(d) && LAB_TRICKS.some((k) => typeof d[k] === 'string') ? d : null;
+  };
+  function paintDefs() { if (ui.defs) ui.defs.textContent = Object.keys(defs).length ? 'CLEAR DEFINITIONS' : 'LOAD DEFINITIONS'; }
+  function setDefs(text) {
+    const d = defsIn(text);
+    if (!d) { paint('NOT A DEFINITIONS FILE'); return false; }
+    defs = d;
+    let kept = false;
+    try { if (opts.storage) { opts.storage.setItem(DEFS_KEY, text); kept = true; } } catch (e) { /* full, or none */ }
+    paintDefs();
+    paint(kept ? 'DEFINITIONS LOADED' : 'DEFINITIONS LOADED FOR THIS VISIT');
+    return true;
+  }
+  function clearDefs() {
+    defs = {};
+    try { if (opts.storage) opts.storage.removeItem(DEFS_KEY); } catch (e) { /* none */ }
+    paintDefs();
+    paint('DEFINITIONS CLEARED');
+  }
+  function askDefs() {
+    if (Object.keys(defs).length) { clearDefs(); return; }
+    const f = el('input');
+    f.type = 'file';
+    f.accept = '.json,application/json';
+    f.onchange = () => { const file = f.files && f.files[0]; if (file) file.text().then(setDefs, () => paint('COULD NOT READ THAT FILE')); };
+    f.click();
   }
   function pick(name) {
     if (!LAB_TRICKS.includes(name)) return;
@@ -196,14 +229,15 @@ export function createTrickLab(opts) {
     ui.pick.onchange = () => { pick(ui.pick.value); ui.pick.blur(); };
     ui.text = el('p'); ui.count = el('div', 'n'); ui.said = el('div', 's');
     ui.save = button('', saveAll);
-    for (const e of [ui.pick, ui.text, ui.count, el('div', '', 'Y good rep · X bad rep, or start clean'), ui.said, ui.save, button('UNDO', undo)]) ui.box.appendChild(e);
+    for (const e of [ui.pick, ui.text, ui.count, el('div', '', 'Y good rep · X bad rep, or start clean'), ui.said, ui.save, button('UNDO', undo), ui.defs = button('', askDefs)]) ui.box.appendChild(e);
     doc.body.appendChild(ui.box);
     win.addEventListener('keydown', onKey);
     win.addEventListener('beforeunload', (e) => { if (unsaved && reps.length) { e.preventDefault(); e.returnValue = ''; } });
+    paintDefs();
     paint('');
   }
+  try { defs = defsIn(opts.storage.getItem(DEFS_KEY)) || {}; } catch (e) { /* names only */ }
   build();
-  if (opts.load) Promise.resolve(opts.load(DEFS_FILE)).then((d) => { defs = d || {}; paint(); }).catch(() => { /* names only */ });
 
-  return { mark, pick, undo, save: saveAll, count, reps: () => reps, samples: () => n, trick: () => trick };
+  return { mark, pick, undo, save: saveAll, count, setDefs, clearDefs, reps: () => reps, samples: () => n, trick: () => trick };
 }

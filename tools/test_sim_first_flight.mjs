@@ -35,6 +35,7 @@ import {
   loadFirstFlight, saveFirstFlight, stepFirstFlight, firstFlightInput, FIRST_FLIGHT_SEEN,
 } from '../sim-feel.js';
 import { SWITCHES_PREFIX, sanitizeId } from '../sim-touch.js';
+import { PILOT_SEED } from './sim_test_clock.mjs';
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 const TX = 'RM TX16S Joystick (Vendor: 1209 Product: 4f54)';
@@ -538,7 +539,7 @@ test('the first-flight card in Chrome', { timeout: 8 * 60 * 1000 }, async (t) =>
       // SIM_CPU_THROTTLE=4: the page's CPU slowed 4x (DevTools' throttling), to
       // run as on a slow CI runner.
       if (process.env.SIM_CPU_THROTTLE) await cdp(ws, 'Emulation.setCPUThrottlingRate', { rate: +process.env.SIM_CPU_THROTTLE });
-      await cdp(ws, 'Page.addScriptToEvaluateOnNewDocument', { source: FAKE_PADS });
+      await cdp(ws, 'Page.addScriptToEvaluateOnNewDocument', { source: PILOT_SEED + FAKE_PADS });
       const url = `http://127.0.0.1:${port}/sim.html?quality=low${query ? '&' + query : ''}`;
       // Same origin first, for localStorage and sessionStorage before the page's scripts.
       await cdp(ws, 'Page.navigate', { url: `http://127.0.0.1:${port}/robots.txt` });
@@ -621,7 +622,7 @@ test('the first-flight card in Chrome', { timeout: 8 * 60 * 1000 }, async (t) =>
   try {
     await t.test('a fresh profile with a TX16S: the card on the first throttle raise, over the flight; gone on the stick; never again', async () => {
       // The throttle left at mid-stick, as a radio is often plugged in.
-      await pass('', { pad: tx([0, 0, 0, 0, -1, -1, -1, -1]) }, async ({ js, reload }) => {
+      await pass('map=rig', { pad: tx([0, 0, 0, 0, -1, -1, -1, -1]) }, async ({ js, reload }) => {
         let r = await js(`const ran = await F.passed(F.live, 3600); return JSON.stringify({ ran, card: F.card(), paused: F.paused() });`);
         assert.equal(r.ran, true, '3.6 s of the flying page, on the card\'s clock');
         assert.equal(r.paused, false, 'flying, no menu');
@@ -746,7 +747,7 @@ test('the first-flight card in Chrome', { timeout: 8 * 60 * 1000 }, async (t) =>
     for (const afterBoot of [null, 0, 300, 1500]) {
       const when = afterBoot === null ? 'there at the first look' : `handed over ${afterBoot} ms after the scripts`;
       await t.test(`a TX16S awake before the page loads (${when}), throttle at the bottom: the first throttle-up arms and shows the card`, async () => {
-        await pass('', { pad: afterBoot === null ? tx([0, 0, -1, 0, -1, -1, -1, -1]) : { ...tx([0, 0, -1, 0, -1, -1, -1, -1]), afterBoot } }, async ({ js }) => {
+        await pass('map=rig', { pad: afterBoot === null ? tx([0, 0, -1, 0, -1, -1, -1, -1]) : { ...tx([0, 0, -1, 0, -1, -1, -1, -1]), afterBoot } }, async ({ js }) => {
           // 4.2 s of the flying page on the card's clock: past the keyboard
           // layout's 3 s, and the throttle held at the bottom over a second.
           let r = await js(`
@@ -801,7 +802,7 @@ test('the first-flight card in Chrome', { timeout: 8 * 60 * 1000 }, async (t) =>
     // the attempt, armed or not.)
     for (const raiseAt of [300, 1600]) {
       await t.test(`a TX16S awake before the page loads, throttled up ${raiseAt} ms after its scripts, loaded or not: the card`, async () => {
-        await pass('', { pad: { ...tx([0, 0, -1, 0, -1, -1, -1, -1]), afterBoot: 0, raiseAt } }, async ({ js }) => {
+        await pass('map=rig', { pad: { ...tx([0, 0, -1, 0, -1, -1, -1, -1]), afterBoot: 0, raiseAt } }, async ({ js }) => {
           // The throttle may go up after the page is ready: wait for the card, then let it stand.
           const r = await js(`
             await F.until(() => window.__early && window.__early.shownAt !== null, 8000);
@@ -836,8 +837,8 @@ test('the first-flight card in Chrome', { timeout: 8 * 60 * 1000 }, async (t) =>
         assert.equal(r.gone, true, 'Enter takes it: no mouse needed');
         assert.equal(r.choice, 'keyboard');
         r = await js(`
-          // A first visit: Fly with keyboard flies the Rig, no launch menu between.
-          const flew = await F.until(() => !document.body.classList.contains('menu-open') && F.s.map() === 'rig', 3000);
+          // A first visit: Fly with keyboard flies the Playground, no launch menu between.
+          const flew = await F.until(() => !document.body.classList.contains('menu-open') && F.s.map() === 'playground', 3000);
           const shown = await F.until(() => F.card().on, 5000);
           const at = F.live();
           await F.until(() => { const i = document.querySelector('#firstFlight img'); return i && i.complete; }, 3000);
@@ -846,8 +847,8 @@ test('the first-flight card in Chrome', { timeout: 8 * 60 * 1000 }, async (t) =>
           await F.until(() => h.classList.contains('show'), 2000);
           return JSON.stringify({ flew, shown, at, card: F.card(), map: F.s.map(), hint: h.classList.contains('show') ? h.textContent : null });`);
         console.log('keyboard: ' + JSON.stringify({ atMs: Math.round(r.at), img: r.card.img, saved: r.card.saved, hint: r.hint }));
-        assert.equal(r.flew, true, 'flying the Rig, the launch menu gone');
-        assert.equal(r.map, 'rig');
+        assert.equal(r.flew, true, 'flying the Playground, the launch menu gone');
+        assert.equal(r.map, 'playground');
         assert.equal(r.shown, true, 'the keyboard layout shows');
         assert.ok(r.at < 300, `at once: ${Math.round(r.at)} ms into the flying page`);
         assert.equal(r.card.kind, 'keys');
@@ -910,7 +911,7 @@ test('the first-flight card in Chrome', { timeout: 8 * 60 * 1000 }, async (t) =>
         r = await js(`
           document.getElementById('menuFly').click();
           await F.wait(200);
-          document.querySelector('#menuLayer [data-fly-map="rig"]').click();
+          document.querySelector('#menuLayer [data-fly-map="rig"]').click(); document.getElementById('menuFreestyle').click();
           // 4.5 s of the flying page, in sim time (the card's own count has
           // stopped: the keys have nothing left to show).
           const ran = await F.passed(F.sim, 4500, 25000);
@@ -930,6 +931,7 @@ test('the first-flight card in Chrome', { timeout: 8 * 60 * 1000 }, async (t) =>
         await reload();
         r = await js(`
           // The radio sits at the bottom from load: up once the page has held it there a second.
+          document.getElementById('menuFreestyle').click(); // the main screen stays up with a radio
           const heldOk = await F.held(1.05);
           const before = F.card();
           const paused = F.paused();
@@ -998,7 +1000,7 @@ test('the first-flight card in Chrome', { timeout: 8 * 60 * 1000 }, async (t) =>
       // A first visit's Fly with keyboard flies the Rig itself; otherwise Fly, the Rig.
       if (document.body.classList.contains('menu-open')) {
         document.getElementById('menuFly').click(); await F.wait(200);
-        document.querySelector('#menuLayer [data-fly-map="rig"]').click();
+        document.querySelector('#menuLayer [data-fly-map="rig"]').click(); document.getElementById('menuFreestyle').click();
       }
       const flying = await F.until(() => !F.paused(), 3000);`;
     const T = `F.s.stickOverlay().stick.t`;
@@ -1334,7 +1336,7 @@ test('the first-flight card in Chrome', { timeout: 8 * 60 * 1000 }, async (t) =>
 
     await t.test('a radio on its own switches: no card, the throttle is not how it arms', async () => {
       const storage = { [SWITCHES_PREFIX + sanitizeId(TX)]: JSON.stringify({ on: true, arm: { i: 4, sign: 1 }, turtle: { i: 6, sign: 1 }, angle: { i: 5, sign: 1 } }) };
-      await pass('', { storage, pad: tx([0, 0, -1, 0, -1, -1, -1, -1]) }, async ({ js }) => {
+      await pass('map=rig', { storage, pad: tx([0, 0, -1, 0, -1, -1, -1, -1]) }, async ({ js }) => {
         const r = await js(`
           // Each wait is sim time: the throttle is up for 0.5 s of the page's
           // own flying, not of the wall's.

@@ -86,7 +86,7 @@ test('a phone on its side at every size (751x260 first), sticks 72/112/168, Mode
   try {
     await P.tap('#menuFly');
     await sleep(800);
-    await P.tap('#menuLayer .fly-map.on');
+    await P.tap('#menuLayer [data-fly-map="rig"]'); await P.tap('#menuFreestyle');
     await P.until(`!document.body.classList.contains('menu-open')`, 15000, 'flying');
     // On from the first frame at Ryan's size, before any resize.
     assert.match((await P.state()).cls, /\bland-touch\b/, 'on at 751x260 from the load');
@@ -134,7 +134,7 @@ test('a race at 751x260 (sticks 112 and 168) and 667x319: the offer, the run\'s 
   try {
     await P.tap('#menuFly');
     await sleep(800);
-    await P.tap('#menuLayer .fly-map.on');
+    await P.tap('#menuLayer [data-fly-map="rig"]'); await P.tap('#menuFreestyle');
     await P.until(`!document.body.classList.contains('menu-open') && window._sim.map() === 'rig'`, 15000, 'flying the Rig');
     await P.evaluate(`${RUN}.then(() => true)`);
     // In the air until the offer: the freestyle run the takeoff starts is run
@@ -226,7 +226,7 @@ test('loops at 751x260, sticks 112 and 168: the Rig Loop and a builder loop; the
   try {
     await P.tap('#menuFly');
     await sleep(800);
-    await P.tap('#menuLayer .fly-map.on');
+    await P.tap('#menuLayer [data-fly-map="rig"]'); await P.tap('#menuFreestyle');
     await P.until(`!document.body.classList.contains('menu-open')`, 15000, 'flying');
     await P.evaluate(`${RUN}.then(() => true)`);
     const fails = [];
@@ -308,7 +308,7 @@ test('the cards at 751x260 and 812x319, sticks 112 and 168: the first-flight car
         try {
           await P.tap('#menuFly');
           await sleep(800);
-          await P.tap('#menuLayer .fly-map.on');
+          await P.tap('#menuLayer [data-fly-map="rig"]'); await P.tap('#menuFreestyle');
           await P.until(`!document.body.classList.contains('menu-open')`, 15000, 'flying');
           // The first-flight card on the first ARM.
           await P.tap('#touchArm');
@@ -381,7 +381,7 @@ test('the FLIPPED toast at 751x260, 812x319 and 667x319, sticks 112 and 168, in 
   try {
     await P.tap('#menuFly');
     await sleep(800);
-    await P.tap('#menuLayer .fly-map.on');
+    await P.tap('#menuLayer [data-fly-map="rig"]'); await P.tap('#menuFreestyle');
     await P.until(`!document.body.classList.contains('menu-open')`, 15000, 'flying');
     await P.evaluate(`${RUN}.then(() => true)`);
     const fails = [];
@@ -463,7 +463,7 @@ test('a phone upright at 360x677, a first visit: no toast over the launch card (
     assert.ok(!log.all.some(([, m]) => /^RATES: /.test(m)), 'the rates toast not spent on the launch card: ' + JSON.stringify(log.all));
     await P.tap('#menuFly');
     await sleep(800);
-    await P.tap('#menuLayer .fly-map.on');
+    await P.tap('#menuLayer [data-fly-map="rig"]'); await P.tap('#menuFreestyle');
     await P.until(`!document.body.classList.contains('menu-open')`, 15000, 'flying');
     await P.until(`window.__bootToasts.all.some(([, m, menu]) => !menu && m === 'RATES: CRUISE — change in Tune')`, 15000, 'the rates toast in flight');
     log = JSON.parse(await P.evaluate(`JSON.stringify(window.__bootToasts)`));
@@ -486,7 +486,7 @@ test('untouched elsewhere: a desktop, a touch tablet upright and on its side and
     if (!(await P.evaluate(`document.body.classList.contains('menu-open')`))) { await P.frames(3); return; }
     await P.evaluate(`(document.getElementById('menuFly').click(), true)`);
     await P.until(`!!document.querySelector('#menuLayer .fly-map.on')`, 10000, 'the map chooser');
-    await P.evaluate(`(document.querySelector('#menuLayer .fly-map.on').click(), true)`);
+    await P.evaluate(`(document.querySelector('#menuLayer [data-fly-map="rig"]').click(), document.getElementById('menuFreestyle').click(), true)`);
     await P.until(`!document.body.classList.contains('menu-open')`, 15000, 'flying');
     await P.frames(3);
   };
@@ -561,7 +561,7 @@ test('Android fullscreen: a go-fly tap asks (Fly, Resume), ARM and a stick never
   const flyIn = async (P) => {
     await P.tap('#menuFly');
     await P.until(`!!document.querySelector('#menuLayer .fly-map.on')`, 10000, 'the map chooser');
-    await P.tap('#menuLayer .fly-map.on');
+    await P.tap('#menuLayer [data-fly-map="rig"]'); await P.tap('#menuFreestyle');
     await P.until(`!document.body.classList.contains('menu-open')`, 15000, 'flying');
     await P.frames(3);
   };
@@ -580,22 +580,22 @@ test('Android fullscreen: a go-fly tap asks (Fly, Resume), ARM and a stick never
     await sleep(150);
   };
   try {
-    // A phone on its side, Android: the first request turned down (as headless
-    // Chrome does), so ARM and a stick are taps with nothing in the way.
+    // A phone on its side, Android: the map tile never asks, FREESTYLE RUN does
+    // (headless Chrome turns a real request down; the stub grants it).
     let P = await openPage(port, { view: RYAN, mobile: true, storage: phoneStorage(), init: FS_STUB });
     try {
-      await P.evaluate(`(window.__fs.deny = 1, true)`);
+      await P.evaluate(`(window.__fs.deny = 0, true)`);
       let f = await fs(P);
       assert.equal(f.calls.length, 0, 'nothing asked at boot: ' + JSON.stringify(f));
       await P.tap('#menuFly');
-      f = await calls(P, 1, 'Fly asks');
+      f = await calls(P, 0, 'the map tile never asks');
+      await P.until(`!!document.querySelector('#menuLayer .fly-map.on')`, 10000, 'the map chooser');
+      await P.tap('#menuLayer [data-fly-map="rig"]'); await P.tap('#menuFreestyle');
+      await P.until(`!document.body.classList.contains('menu-open')`, 15000, 'flying');
+      f = await calls(P, 1, 'FREESTYLE RUN asks');
       assert.equal(f.calls[0].el, 'HTML', 'the whole page: ' + JSON.stringify(f));
       assert.equal(f.calls[0].act, true, 'inside the tap\'s user activation: ' + JSON.stringify(f));
       assert.equal(f.calls[0].ui, 'hide');
-      await P.until(`!!document.querySelector('#menuLayer .fly-map.on')`, 10000, 'the map chooser');
-      await P.tap('#menuLayer .fly-map.on');
-      await P.until(`!document.body.classList.contains('menu-open')`, 15000, 'flying');
-      f = await calls(P, 2, 'a Fly map asks (the first was turned down)');
       assert.ok(f.on && f.sim.ours && !f.sim.declined, 'fullscreen, the sim\'s: ' + JSON.stringify(f));
       // The browser's resize: the S25+ without its bars. Every piece clear.
       await P.resize(...RYAN_FULL);
@@ -612,22 +612,22 @@ test('Android fullscreen: a go-fly tap asks (Fly, Resume), ARM and a stick never
       await stickTap(P, 'right');
       await stickTap(P, 'left');
       await resume(P);
-      await calls(P, 2, 'no ask after the back gesture (ARM, the sticks, Resume)');
+      await calls(P, 1, 'no ask after the back gesture (ARM, the sticks, Resume)');
     } finally { await P.close(); }
 
     // A new visit: ARM and a stick never ask (not declined, not fullscreen);
     // Resume does; turned upright, the sim leaves fullscreen itself.
     P = await openPage(port, { view: RYAN, mobile: true, storage: phoneStorage(), init: FS_STUB });
     try {
-      await P.evaluate(`(window.__fs.deny = 2, true)`);
+      await P.evaluate(`(window.__fs.deny = 1, true)`);
       await flyIn(P);
-      await calls(P, 2, 'Fly and a Fly map ask, both turned down');
+      await calls(P, 1, 'FREESTYLE RUN asks, turned down');
       if (!(await P.armUp())) assert.fail('no arm: ' + JSON.stringify(await P.state()));
       await stickTap(P, 'right');
       await stickTap(P, 'left');
-      await calls(P, 2, 'ARM and the sticks never ask');
+      await calls(P, 1, 'ARM and the sticks never ask');
       await resume(P);
-      let f = await calls(P, 3, 'Resume asks');
+      let f = await calls(P, 2, 'Resume asks');
       assert.ok(f.on && f.sim.ours, 'fullscreen: ' + JSON.stringify(f));
       await P.resize(360, 677);
       await P.until(`!document.fullscreenElement && !document.body.classList.contains('land-touch')`, 5000, 'upright: out of fullscreen');
@@ -660,7 +660,7 @@ test('Android fullscreen: a go-fly tap asks (Fly, Resume), ARM and a stick never
       if (await P.evaluate(`document.body.classList.contains('menu-open')`)) {
         await click('#menuFly');
         await P.until(`!!document.querySelector('#menuLayer .fly-map.on')`, 10000, 'the map chooser');
-        await click('#menuLayer .fly-map.on');
+        await click('#menuLayer [data-fly-map="rig"]'); await click('#menuFreestyle');
         await P.until(`!document.body.classList.contains('menu-open')`, 15000, 'flying');
       }
       const f = await calls(P, 0, 'a desktop never asks');
@@ -679,7 +679,7 @@ test('the arm hint gives way to a toast to its last frame: 721x300 stick 168 (th
   try {
     await P.tap('#menuFly');
     await P.until(`!!document.querySelector('#menuLayer .fly-map.on')`, 10000, 'the map chooser');
-    await P.tap('#menuLayer .fly-map.on');
+    await P.tap('#menuLayer [data-fly-map="rig"]'); await P.tap('#menuFreestyle');
     await P.until(`!document.body.classList.contains('menu-open')`, 15000, 'flying');
     for (const [W, H, px] of [[721, 300, 168], [...RYAN, 112]]) {
       const what = `${W}x${H} stick ${px}`;
@@ -724,7 +724,7 @@ test('FULL: at 721 wide a touch on RESPAWN and on ACRO lands on its own button; 
   const flyIn = async (P) => {
     await P.tap('#menuFly');
     await P.until(`!!document.querySelector('#menuLayer .fly-map.on')`, 10000, 'the map chooser');
-    await P.tap('#menuLayer .fly-map.on');
+    await P.tap('#menuLayer [data-fly-map="rig"]'); await P.tap('#menuFreestyle');
     await P.until(`!document.body.classList.contains('menu-open')`, 15000, 'flying');
     await P.frames(3);
   };
@@ -743,7 +743,7 @@ test('FULL: at 721 wide a touch on RESPAWN and on ACRO lands on its own button; 
   try {
     let P = await openPage(port, { view: [721, 300], mobile: true, storage: phoneStorage(), init: FS_STUB });
     try {
-      await P.evaluate(`(window.__fs.deny = 2, true)`);
+      await P.evaluate(`(window.__fs.deny = 1, true)`);
       await flyIn(P);
       let f = await st(P);
       assert.ok(f.can && f.shown && !f.on, 'FULL in the row: ' + JSON.stringify(f));
@@ -763,14 +763,14 @@ test('FULL: at 721 wide a touch on RESPAWN and on ACRO lands on its own button; 
         ['ACRO 3 px from its left edge', ac.l + 3, ay, 'hudAcro'],
         ['ACRO centre', (ac.l + ac.r) / 2, ay, 'hudAcro'],
       ]) assert.deepEqual(await touchAt(P, x, y), [id], what);
-      assert.equal((await st(P)).calls, 2, 'RESPAWN and ACRO never ask');
+      assert.equal((await st(P)).calls, 1, 'RESPAWN and ACRO never ask');
       // FULL: one ask, then gone.
       await P.tap('#fsBtn');
       await P.until(`!!document.fullscreenElement`, 5000, 'FULL asks');
       await P.until(`!document.body.classList.contains('fs-can')`, 5000, 'FULL goes once fullscreen');
       f = await st(P);
-      assert.ok(f.calls === 3 && f.on && f.sim.ours && !f.shown, 'fullscreen, FULL gone: ' + JSON.stringify(f));
-      assert.equal((await P.evaluate(`window.__fs.calls[2].act`)), true, 'inside the tap\'s user activation');
+      assert.ok(f.calls === 2 && f.on && f.sim.ours && !f.shown, 'fullscreen, FULL gone: ' + JSON.stringify(f));
+      assert.equal((await P.evaluate(`window.__fs.calls[1].act`)), true, 'inside the tap\'s user activation');
       assert.deepEqual(await P.check({ armed: false }), [], '721x300 in fullscreen');
       // The back gesture: declined; FULL is back; Resume no longer asks, FULL does.
       await P.evaluate(`(window.__fs.userExit(), true)`);
@@ -782,13 +782,13 @@ test('FULL: at 721 wide a touch on RESPAWN and on ACRO lands on its own button; 
       await P.until(`!document.body.classList.contains('menu-open')`, 10000, 'flying again');
       await P.frames(3);
       f = await st(P);
-      assert.ok(f.calls === 3 && f.shown, 'Resume does not ask after the back gesture: ' + JSON.stringify(f));
+      assert.ok(f.calls === 2 && f.shown, 'Resume does not ask after the back gesture: ' + JSON.stringify(f));
       if (!(await P.armUp())) assert.fail('no arm: ' + JSON.stringify(await P.state()));
       assert.deepEqual(await P.check({ armed: true }), [], '721x300 armed, FULL shown');
       await P.tap('#fsBtn');
       await P.until(`!!document.fullscreenElement`, 5000, 'FULL still asks');
       f = await st(P);
-      assert.ok(f.calls === 4 && f.sim.declined && !f.shown, 'declined stays for the go-fly taps: ' + JSON.stringify(f));
+      assert.ok(f.calls === 3 && f.sim.declined && !f.shown, 'declined stays for the go-fly taps: ' + JSON.stringify(f));
     } finally { await P.close(); }
 
     // Never shown: an iPhone on its side, a phone upright, a desktop.

@@ -500,11 +500,13 @@ again after a rule changes.
 ### Trick Lab: reps to write a rule from
 
 1. Open the sim with `?tricklab=1`, Freestyle, Acro, on the Betaflight core.
-2. Pick a trick in the box on the right. The trick's definition
-   shows under it when `trick-lab-definitions.local.json` (`{ "name": "text" }`)
-   is beside `sim.html`; without it, the name only, or the pilot's own words
-   for a trick that waits for reps (`PILOT_WORDS`). That file is gitignored: the
-   Tricktionary's wording is never committed or served from the site.
+2. Pick a trick in the box on the right. **LOAD DEFINITIONS** picks
+   `trick-lab-definitions.local.json` (`{ "name": "text" }`) once and keeps it in
+   this browser until **CLEAR DEFINITIONS**; the trick's definition then shows under
+   its name. Without it, the name only, or the pilot's own words for a trick that
+   waits for reps (`PILOT_WORDS`). The file lives in the private folder, outside
+   the repo (`tools/private_files.mjs`): the Tricktionary's wording is never
+   committed or served.
 3. Fly it, then press **Y** for a good rep or **X** for a bad one. A rep is the
    flight since the last press or respawn, its last 20 s at the most, so X also
    starts clean. UNDO takes the last press back. The count is of good reps, of 5.

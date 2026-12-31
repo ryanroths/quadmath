@@ -23,6 +23,7 @@ import { dirname, join, extname } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { HOTKEYS, legendHtml } from '../sim-feel.js';
+import { PILOT_PASS } from './sim_test_clock.mjs';
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 const html = readFileSync(join(root, 'sim.html'), 'utf8');
@@ -215,6 +216,9 @@ test('keys in Chrome: M mutes from the page and from every select, never the cla
     ws = new WebSocket(page.webSocketDebuggerUrl);
     await new Promise((res, rej) => { ws.onopen = res; ws.onerror = () => rej(new Error('ws')); });
     await cdp(ws, 'Runtime.enable');
+    await cdp(ws, 'Page.enable');
+    await cdp(ws, 'Page.addScriptToEvaluateOnNewDocument', { source: PILOT_PASS });
+    await cdp(ws, 'Runtime.evaluate', { expression: PILOT_PASS });
     let ready = false;
     for (let i = 0; i < 160 && !ready; i++) {
       await sleep(250);

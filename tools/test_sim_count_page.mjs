@@ -31,6 +31,7 @@ import { dirname, join, extname } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { LEADERBOARD_URL } from '../sim-retention.js';
+import { PILOT_SEED } from './sim_test_clock.mjs';
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 const HOST = 'sim.quadmath.test';
@@ -214,7 +215,7 @@ test('anonymous flight counts: a normal flight sends ready, kbd, arm, flew30 in 
     const open = async (label, url, script, opts = {}) => {
       currentPage = label;
       let scriptId = null;
-      if (script) scriptId = (await cdp(ws, 'Page.addScriptToEvaluateOnNewDocument', { source: script })).identifier;
+      scriptId = (await cdp(ws, 'Page.addScriptToEvaluateOnNewDocument', { source: PILOT_SEED + (script || '') })).identifier;
       await cdp(ws, 'Page.navigate', { url });
       let ok = false;
       const t0 = Date.now();

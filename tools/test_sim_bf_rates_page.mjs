@@ -34,6 +34,7 @@ import {
   BF_RATE_KEYS, BF_RATE_PRESETS, BF_RATES_KEY, BF_RATES_TOAST_KEY, BF_RATES_FROM_JS_KEY, bfRatesCli, bfRatesPreset, ratesSourceText, encodeRates,
   pilotRatesDefault, rateSetpoint, BF_THR_KEYS, BF_THR_KEY,
 } from '../sim-rates.js';
+import { PILOT_SEED } from './sim_test_clock.mjs';
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 
@@ -281,7 +282,7 @@ test('Tune\'s Rates on the bf core: presets, sliders, a paste, class changes, re
     await new Promise((res, rej) => { ws.onopen = res; ws.onerror = () => rej(new Error('ws')); });
     await cdp(ws, 'Runtime.enable');
     await cdp(ws, 'Page.enable');
-    await cdp(ws, 'Page.addScriptToEvaluateOnNewDocument', { source: TOASTS });
+    await cdp(ws, 'Page.addScriptToEvaluateOnNewDocument', { source: PILOT_SEED + TOASTS });
     await cdp(ws, 'Page.addScriptToEvaluateOnNewDocument', { source: PADS });
     // sim-core's own complaints (a readback that is not what Tune set, a load
     // that failed), and for a failure's message what sim-core said and what threw.

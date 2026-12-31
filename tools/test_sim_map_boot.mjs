@@ -24,6 +24,7 @@ import { inflateSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { resolveSimBoot, freestyleIdFor, MAPS } from '../sim-tracks.js';
 import { BF_ONLY_MAPS } from '../sim-retention.js';
+import { PILOT_SEED, PILOT_PASS } from './sim_test_clock.mjs';
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 
@@ -457,6 +458,10 @@ async function bootPageAttached(spec, boot, run, url, wantCore) {
         if (String((again && again.result && again.result.value) || '').includes(mapQ)) break;
       }
     }
+    // The page may be loaded already: a saved name, or the name box holds the sim.
+    await cdp(ws, 'Page.enable');
+    await cdp(ws, 'Page.addScriptToEvaluateOnNewDocument', { source: PILOT_PASS });
+    await cdp(ws, 'Runtime.evaluate', { expression: PILOT_PASS });
     if (spec.droneType) {
       // The class the page restores at boot, then the boot again with it.
       boot.step = 'restoring class ' + spec.droneType + ' and reloading';
@@ -853,7 +858,7 @@ async function launchScreenSteps(ws, base, url, start, droneType, at, deadline) 
     at('loading the page');
     await cdp(ws, 'Runtime.enable', {}, callMs());
     await cdp(ws, 'Page.enable', {}, callMs());
-    await cdp(ws, 'Page.addScriptToEvaluateOnNewDocument', { source: NO_PADS }, callMs());
+    await cdp(ws, 'Page.addScriptToEvaluateOnNewDocument', { source: PILOT_SEED + NO_PADS }, callMs());
     if (droneType) {
       // A plain page on the sim's origin first (Chrome is on about:blank),
       // the class there, then the sim.
@@ -917,39 +922,39 @@ function runsLaunchScreen(t) {
 const LAUNCH_TEST_MS = 240000;
 const STOP_MS = 30000;
 
-test('the launch screen shows exactly five buttons without ?dev: Fly, Daily, Boards, Tune, Controls; The Rig behind them from the first frame, and closed, unknown and spark links land there too', { timeout: LAUNCH_TEST_MS }, async (t) => {
+test('the launch screen shows exactly five buttons without ?dev: MENU, the name, FREESTYLE RUN, FREE FLY and the map; The Playground behind them from the first frame; closed and unknown links land on The Rig', { timeout: LAUNCH_TEST_MS }, async (t) => {
   if (!runsLaunchScreen(t)) return;
   const testEnd = Date.now() + LAUNCH_TEST_MS - STOP_MS;
   const { server, port } = await serveRoot();
   try {
     const plain = await launchScreen('http://127.0.0.1:' + port, '', { testEnd });
-    assert.deepEqual(plain.labels, ['Fly', 'Daily', 'Boards', 'Tune', 'Controls']);
-    assert.equal(plain.map, 'rig', 'a fresh pilot launches into The Rig');
-    assert.equal(plain.first, 'rig', 'no City behind the launch card while the tracks load');
+    assert.deepEqual(plain.labels, ['MENU', 'PILOT', 'FREESTYLE RUN60 s, scored', 'FREE FLYno score, no clock', 'The PlaygroundChange map']);
+    assert.equal(plain.map, 'playground', 'a fresh pilot starts on The Playground');
+    assert.equal(plain.first, 'playground', 'no City behind the launch card while the tracks load');
     assert.equal(plain.sparks, false, 'every spark is on a closed map: no tally without ?dev=1');
     const closed = await launchScreen('http://127.0.0.1:' + port, '?map=garage&menu=1', { testEnd });
     assert.equal(closed.map, 'rig', 'garage without ?dev=1 lands on The Rig');
     const unknown = await launchScreen('http://127.0.0.1:' + port, '?map=narnia', { testEnd });
     assert.equal(unknown.map, 'rig', 'an unknown ?map= lands on The Rig');
     const spark = await launchScreen('http://127.0.0.1:' + port, '?spark=garage:0', { testEnd });
-    assert.equal(spark.map, 'rig', 'a spark link to a closed map stays on The Rig');
+    assert.equal(spark.map, 'playground', 'a spark link to a closed map stays on the first visit\'s map');
   } finally {
     await new Promise((res) => server.close(res));
   }
 });
 
-test('with nothing saved the launch screen is the class\'s map: a 75 launches into The Warehouse from the first frame, a 65 still into The Rig', { timeout: LAUNCH_TEST_MS }, async (t) => {
+test('with nothing saved the main screen is on The Playground from the first frame, for a 75 and a 65', { timeout: LAUNCH_TEST_MS }, async (t) => {
   if (!runsLaunchScreen(t)) return;
   const testEnd = Date.now() + LAUNCH_TEST_MS - STOP_MS;
   const { server, port } = await serveRoot();
   try {
     const w75 = await launchScreen('http://127.0.0.1:' + port, '', { droneType: 'whoop75', testEnd });
-    assert.deepEqual(w75.labels, ['Fly', 'Daily', 'Boards', 'Tune', 'Controls']);
-    assert.equal(w75.map, 'depot', 'a fresh 75 launches into The Warehouse');
-    assert.equal(w75.first, 'depot', 'no other map behind the launch card while the tracks load');
+    assert.deepEqual(w75.labels, ['MENU', 'PILOT', 'FREESTYLE RUN60 s, scored', 'FREE FLYno score, no clock', 'The PlaygroundChange map']);
+    assert.equal(w75.map, 'playground', 'a fresh 75 starts on The Playground');
+    assert.equal(w75.first, 'playground', 'no other map behind the launch card while the tracks load');
     const w65 = await launchScreen('http://127.0.0.1:' + port, '', { droneType: 'whoop65', testEnd });
-    assert.equal(w65.map, 'rig', 'a fresh 65 still launches into The Rig');
-    assert.equal(w65.first, 'rig');
+    assert.equal(w65.map, 'playground', 'and a fresh 65');
+    assert.equal(w65.first, 'playground');
   } finally {
     await new Promise((res) => server.close(res));
   }
@@ -1275,7 +1280,7 @@ async function runTour(base, tour, deadline) {
         await cdp(ws, 'Browser.setWindowBounds', { windowId, bounds: { windowState: 'normal' } });
       } catch (e) { /* best effort; a hidden page is named below */ }
     }
-    await cdp(ws, 'Page.addScriptToEvaluateOnNewDocument', { source: TOUR_PAD });
+    await cdp(ws, 'Page.addScriptToEvaluateOnNewDocument', { source: PILOT_SEED + TOUR_PAD });
     step = 'loading ' + url;
     await cdp(ws, 'Page.navigate', { url });
     for (let i = 0; i < 100; i++) {

@@ -33,7 +33,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { spawnBrowser } from './browser_guard.mjs';
-import { testClock } from './sim_test_clock.mjs';
+import { testClock, PILOT_SEED } from './sim_test_clock.mjs';
 import { createServer } from 'node:http';
 import { readFileSync, existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { dirname, join, extname } from 'node:path';
@@ -321,7 +321,7 @@ async function withChrome(port, opts, flow) {
     await cdp(ws, 'Log.enable');
     await cdp(ws, 'Page.enable');
     if (opts.frameMs) await cdp(ws, 'Page.addScriptToEvaluateOnNewDocument', { source: testClock(opts.frameMs) });
-    await cdp(ws, 'Page.addScriptToEvaluateOnNewDocument', { source: fakePads(opts.seed, opts.plugged) });
+    await cdp(ws, 'Page.addScriptToEvaluateOnNewDocument', { source: PILOT_SEED + fakePads(opts.seed, opts.plugged) });
     const boot = async () => {
       let ready = false;
       for (let i = 0; i < 240 && !ready; i++) {

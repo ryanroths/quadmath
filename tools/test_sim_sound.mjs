@@ -34,6 +34,7 @@ import {
   TURTLE_RPM, FLIGHT_RPM, FLIGHT_LOWPASS_HZ,
   airframeBlades, loadSoundPrefs, saveSoundPrefs, createSimAudio, SOUND_VOL_DEFAULT,
 } from '../sim-audio.js';
+import { PILOT_PASS } from './sim_test_clock.mjs';
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 
@@ -410,6 +411,9 @@ test('bf core sound: graph on the first key, motor pitch from rpm rises on a pun
       } catch (e) { /* ignore */ }
     });
     await cdp(ws, 'Runtime.enable');
+    await cdp(ws, 'Page.enable');
+    await cdp(ws, 'Page.addScriptToEvaluateOnNewDocument', { source: PILOT_PASS });
+    await cdp(ws, 'Runtime.evaluate', { expression: PILOT_PASS });
     await cdp(ws, 'Log.enable');
     await cdp(ws, 'Page.enable');
     // SIM_CPU_THROTTLE=4: the page's CPU slowed 4x, to run as on a slow CI runner.

@@ -29,6 +29,7 @@ import { dirname, join, extname } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { RUN_S } from '../sim-tricks.js';
+import { PILOT_PASS } from './sim_test_clock.mjs';
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 
@@ -197,6 +198,9 @@ test('the bf core: Coach Retry and R, Daily R give a fresh pack (vbat 4.2); Free
     ws = new WebSocket(page.webSocketDebuggerUrl);
     await new Promise((res, rej) => { ws.onopen = res; ws.onerror = () => rej(new Error('ws')); });
     await cdp(ws, 'Runtime.enable');
+    await cdp(ws, 'Page.enable');
+    await cdp(ws, 'Page.addScriptToEvaluateOnNewDocument', { source: PILOT_PASS });
+    await cdp(ws, 'Runtime.evaluate', { expression: PILOT_PASS });
     let ready = false;
     for (let i = 0; i < 160 && !ready; i++) {
       await sleep(250);

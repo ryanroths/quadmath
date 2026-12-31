@@ -15,6 +15,7 @@ import { readFileSync, existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { dirname, join, extname } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
+import { PILOT_SEED } from './sim_test_clock.mjs';
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 
@@ -152,6 +153,7 @@ for (const size of [{ name: 'portrait 390x844', width: 390, height: 844 }, { nam
       await new Promise((res, rej) => { ws.onopen = res; ws.onerror = () => rej(new Error('ws')); });
       await cdp(ws, 'Runtime.enable');
       await cdp(ws, 'Page.enable');
+      await cdp(ws, 'Page.addScriptToEvaluateOnNewDocument', { source: PILOT_SEED });
       await cdp(ws, 'Emulation.setDeviceMetricsOverride', {
         width: size.width, height: size.height, deviceScaleFactor: 3, mobile: true,
         screenWidth: size.width, screenHeight: size.height,
@@ -185,15 +187,15 @@ for (const size of [{ name: 'portrait 390x844', width: 390, height: 844 }, { nam
       const L = JSON.parse(launch);
       console.log(size.name + ' launch: ' + JSON.stringify(L));
       assert.equal(L.prompt, false, 'no first-run prompt over the launch screen on a phone');
-      assert.deepEqual(L.buttons.map((b) => b.label), ['Fly', 'Daily', 'Boards', 'Tune', 'Controls']);
+      assert.deepEqual(L.buttons.map((b) => b.label), ['MENU', 'PILOT', 'FREESTYLE RUN60 s, s', 'FREE FLYno score, no', 'The PlaygroundChange']);
       for (const b of L.buttons) {
         assert.ok(b.inView, `${b.label} is wholly on screen (${JSON.stringify(b)})`);
         assert.ok(b.onTop, `${b.label} is what a tap at its centre hits (${JSON.stringify(b)})`);
         assert.ok(b.h >= 44, `${b.label} is at least 44 px tall, a thumb's target (${b.h}px)`);
       }
 
-      // Fly: the chooser.
-      const fly = L.buttons.find((b) => b.label === 'Fly');
+      // The map tile: the chooser.
+      const fly = L.buttons.find((b) => /Change$/.test(b.label));
       await tap(fly.x, fly.y);
       let C = null;
       for (let i = 0; i < 20; i++) {
@@ -204,7 +206,7 @@ for (const size of [{ name: 'portrait 390x844', width: 390, height: 844 }, { nam
         if (C.shown && C.thumbs.length && C.thumbs.every((th) => th.loaded)) break;
       }
       console.log(size.name + ' chooser: ' + JSON.stringify(C));
-      assert.ok(C.shown, 'a tap on Fly opens the chooser');
+      assert.ok(C.shown, 'a tap on the tile opens the chooser');
       assert.deepEqual(C.cards.map((c) => c.label), ['rig', 'house', 'depot', 'bando', 'playground']);
       // A first visit (a fresh profile) has flown nothing: no card says Last flown.
       assert.deepEqual(C.tags, [], 'no Last flown label on a first visit');
@@ -221,9 +223,12 @@ for (const size of [{ name: 'portrait 390x844', width: 390, height: 844 }, { nam
       assert.ok(C.close.length === 1 && C.close[0].inView && C.close[0].onTop, `Close is on screen and on top (${JSON.stringify(C.close)})`);
       assert.ok(C.close[0].h >= 44, `Close is at least 44 px tall (${C.close[0].h}px)`);
 
-      // A tap on The House's thumbnail flies The House.
+      // A tap on The House's thumbnail picks it; FREESTYLE RUN then flies it.
       const house = C.thumbs.find((th) => th.label === 'house');
       await tap(house.x, house.y);
+      await sleep(300);
+      const go = JSON.parse(await evaluate(ws, `JSON.stringify(__probe('#menuFreestyle'))`))[0];
+      await tap(go.x, go.y);
       let flown = null;
       for (let i = 0; i < 30; i++) {
         await sleep(200);

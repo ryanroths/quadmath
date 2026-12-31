@@ -21,6 +21,7 @@ import { readFileSync, existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { dirname, join, extname } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
+import { PILOT_SEED } from './sim_test_clock.mjs';
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 const TX = 'RM TX16S Joystick (Vendor: 1209 Product: 4f54)';
@@ -142,6 +143,9 @@ const SCRIPT = String.raw`(async () => {
   window.__pad = [0, 0, -1, 0, -1, -1, -1, -1];
   trace.disarmed = await until(() => !s.coreState().armed, 6000);
   await wait(500);
+  // The rates toast retries every 700 ms until no other toast is up, so it can
+  // land after the disarm: wait for it, or the trace ends on a race.
+  await until(() => window.__toasts.some((x) => /^RATES:/.test(x)), 10000);
   trace.after = look();
   // Every toast, none new and none missing; sorted, because the rates toast
   // waits for a free toast slot on its own 700 ms retry, so its place among
@@ -205,7 +209,7 @@ test('a TX16S behaves exactly as on main: same toasts, prompt, map, arming and s
       };
       await send('Runtime.enable');
       await send('Page.enable');
-      await send('Page.addScriptToEvaluateOnNewDocument', { source: BEFORE });
+      await send('Page.addScriptToEvaluateOnNewDocument', { source: PILOT_SEED + BEFORE });
       await send('Page.navigate', { url: `${origin}/robots.txt` });
       await sleep(250);
       await evaluate(`(() => { localStorage.clear(); sessionStorage.setItem('__fakePad', ${JSON.stringify(JSON.stringify(seed))}); return true; })()`);

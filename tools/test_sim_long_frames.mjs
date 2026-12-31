@@ -27,6 +27,7 @@ import { dirname, join, extname } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { InputClock } from '../sim-core-adapter.js';
+import { PILOT_SEED } from './sim_test_clock.mjs';
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 const TX = 'RM TX16S Joystick (Vendor: 1209 Product: 4f54)';
@@ -190,7 +191,7 @@ test('input in Chrome with frames whose own work takes 150 ms', { timeout: 8 * 6
       };
       await send('Runtime.enable');
       await send('Page.enable');
-      await send('Page.addScriptToEvaluateOnNewDocument', { source: FAKE_PADS });
+      await send('Page.addScriptToEvaluateOnNewDocument', { source: PILOT_SEED + FAKE_PADS });
       await send('Page.navigate', { url: `${origin}/robots.txt` });
       for (let i = 0; i < 50; i++) { await sleep(100); try { if (await evaluate(`location.origin === ${JSON.stringify(origin)}`)) break; } catch (e) { /* loading */ } }
       await evaluate(`(() => {
@@ -212,7 +213,7 @@ test('input in Chrome with frames whose own work takes 150 ms', { timeout: 8 * 6
         for (let i = 0; i < 20 && (L.open().prompt || L.open().menu); i++) {
           if (L.open().prompt) window._feel.hideFirstRun();
           const rig = document.querySelector('#menuLayer.show [data-fly-map="rig"]');
-          if (rig) rig.click();
+          if (rig) { rig.click(); document.getElementById('menuFreestyle').click(); }
           else if (L.open().menu) { const f = document.getElementById('menuFly'); if (f) f.click(); }
           await L.wait(200);
         }

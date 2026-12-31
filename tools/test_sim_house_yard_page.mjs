@@ -16,6 +16,7 @@ import { readFileSync, existsSync, writeFileSync, mkdirSync, mkdtempSync, rmSync
 import { dirname, join, extname } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
+import { PILOT_PASS } from './sim_test_clock.mjs';
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 const SKIP = process.env.SKIP_CHROME_BOOT === '1';
@@ -315,6 +316,9 @@ test('the House\'s backyard in Chrome: boots clean, the yard built, under 60 dra
       } catch (e) { /* ignore */ }
     });
     await cdp(ws, 'Runtime.enable');
+    await cdp(ws, 'Page.enable');
+    await cdp(ws, 'Page.addScriptToEvaluateOnNewDocument', { source: PILOT_PASS });
+    await cdp(ws, 'Runtime.evaluate', { expression: PILOT_PASS });
     await cdp(ws, 'Page.enable');
     const href = await evaluate(ws, 'location.href');
     if (!String(href || '').includes('map=house')) {

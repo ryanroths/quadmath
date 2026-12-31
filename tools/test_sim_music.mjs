@@ -30,6 +30,7 @@ import { readFileSync, readdirSync, existsSync, mkdtempSync, rmSync } from 'node
 import { dirname, join, extname } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
+import { PILOT_SEED } from './sim_test_clock.mjs';
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 const html = readFileSync(join(root, 'sim.html'), 'utf8');
@@ -311,7 +312,7 @@ test('music in Chrome: a returning visitor loads no audio; the first gesture pla
     await s.send('Network.enable');
     await s.send('Page.enable');
     // A returning visitor who left the music on.
-    await s.send('Page.addScriptToEvaluateOnNewDocument', { source: `try{localStorage.setItem('ryflyMusicOn','1');}catch(e){}` });
+    await s.send('Page.addScriptToEvaluateOnNewDocument', { source: PILOT_SEED + `try{localStorage.setItem('ryflyMusicOn','1');}catch(e){}` });
     await s.send('Page.navigate', { url: `${origin}/sim.html?quality=low` });
     let ready = false;
     for (let i = 0; i < 160 && !ready; i++) {

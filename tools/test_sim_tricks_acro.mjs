@@ -6,6 +6,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
+import { hasPrivate, privateFile } from './private_files.mjs';
 import {
   makeDetector, resetDetector, stepDetector, createTricks, TRICK_BY_ID, SLOW_FLIP, MATTY, makeLoopGate, loopStep, loopReset, RUN_S, runBoardKey, slowFlip, HIST_W,
   LOCKOUT_S, LOCKOUT_ACRO_S, HOLD_ACRO_S, takeWaiting, mergeFeat, treesOf, simBoxes, ACRO_TRICKS, TRICK_LIST, trickPoints, trickLineupText, FORANI, HAM_MIN,
@@ -14,7 +15,13 @@ import { COLS, sampleAt, unpackF32 } from '../sim-trick-log.js';
 
 const DEG = Math.PI / 180, WS = 3.5;
 // The morning's two flights, the three flown on the first build, those of the second, the reps of 2026-12-28, four whole runs of 2026-12-29, an earlier try of one of the reps, and that afternoon's reps and two runs.
-const CLIPS = ['acro-20261223', 'acro-20261223b', 'acro-20261223c', 'acro-20261223d', 'acro-20261223e', 'acro-20261223f', 'acro-20261228', 'acro-20261228b', 'acro-20261228c', 'acro-20261229', 'acro-20261229b', 'acro-20261229c', 'acro-20261229d', 'acro-20261230'].flatMap((f) => JSON.parse(gunzipSync(readFileSync(new URL('./fixtures/' + f + '.clips.json.gz', import.meta.url))).toString()).clips);
+const clipsAt = (at) => JSON.parse(gunzipSync(readFileSync(at)).toString()).clips;
+// The all-out runs of 2026-12-30 and every later clip are on the owner's
+// computer only (tools/private_files.mjs): their tests skip anywhere else.
+const PRIVATE_CLIPS = ['acro-20261230'];
+const PRIVATE = hasPrivate() ? PRIVATE_CLIPS.flatMap((f) => clipsAt(privateFile('fixtures/' + f + '.clips.json.gz'))) : [];
+const HERE = hasPrivate() ? {} : { skip: 'flies private clips, on the owner\'s computer only' };
+const CLIPS = ['acro-20261223', 'acro-20261223b', 'acro-20261223c', 'acro-20261223d', 'acro-20261223e', 'acro-20261223f', 'acro-20261228', 'acro-20261228b', 'acro-20261228c', 'acro-20261229', 'acro-20261229b', 'acro-20261229c', 'acro-20261229d'].flatMap((f) => clipsAt(new URL('./fixtures/' + f + '.clips.json.gz', import.meta.url))).concat(PRIVATE);
 
 // A clip's samples, on its boxes: [{ s, dt, t }], t the run's seconds.
 function samples(name) {
@@ -838,9 +845,9 @@ const ANGLE_BEFORE = [
 ];
 
 test('Angle does not move: the same calls and scores as before the Acro rules', () => {
-  const now = angleFlights({ createTricks });
+  const now = angleFlights({ createTricks }), elsewhere = hasPrivate() ? [] : ['loop-floated-house', 'loop-floated-playground', 'crash-no-splits', 'orbit-then-power'];
   assert.ok(ANGLE_BEFORE.filter((x) => x[2] > 0).length >= 5, 'flights that score');
-  assert.deepEqual(now, ANGLE_BEFORE);
+  assert.deepEqual(now, ANGLE_BEFORE.filter((x) => !elsewhere.includes(x[0])));
 });
 
 test('a Yaw Spin waiting when an Angle run crashes is still lost there, as before; on Acro it is paid', () => {
@@ -1805,10 +1812,39 @@ test('an Immelmann whose roll hesitates: called at once on Angle, as before (the
   assert.ok(out[0][1] < 2.2 + 0.25, String(out[0][1])); // the roll ends at 2.2 s
 });
 
-test('the all-out runs of 2026-12-30: one back flip pays once, a crash is no Split-S, an Orbit leaves the flips after it', () => {
+test('the all-out runs of 2026-12-30: one back flip pays once, a crash is no Split-S, an Orbit leaves the flips after it', HERE, () => {
   assert.deepEqual(fly(samples('loop-floated-house')).ids, ['powerloop'], 'House 25.7 s, held upside down over the object');
   assert.deepEqual(fly(samples('loop-floated-playground')).ids, ['powerloop'], 'Playground 40.8 s');
   assert.ok(!fly(samples('crash-no-splits')).ids.includes('splits'), 'Playground 45.7 s: a banked turn, a wall, and down on its side');
   // Two front flips over the bar straight out of an Orbit, all one segment cut at its cap.
   assert.deepEqual(fly(samples('orbit-then-power')).ids.slice(-2), ['orbit', 'powermatty'], 'Playground 12.4 and 13.2 s');
+});
+
+// Free Fly (createTricks setNamesOnly): the same flights through the same
+// detector call the same tricks, for nothing.
+test('setNamesOnly: every clip calls what it calls in free flight, in the same order, each named, with no points and nothing stored', () => {
+  let called = 0;
+  for (const { name } of CLIPS) {
+    const S = samples(name);
+    const play = (free) => {
+      const kept = [], evs = [];
+      const tr = createTricks({ document: null, storage: { getItem: () => null, setItem: (k, v) => kept.push(v), removeItem() {} }, muted: () => true, now: () => tr.simTime() });
+      tr.setActive(true, 'depot'); tr.setAcroFlight(true); tr.setAngleMode(false);
+      if (free) tr.setNamesOnly('acro');
+      kept.length = 0;
+      tr.resetDetector(S[0].s);
+      for (const { s, dt } of S) {
+        const ev = tr.step(s, dt);
+        if (!TRICK_BY_ID[ev]) continue;
+        evs.push(ev);
+        if (free) assert.ok(tr.popQueue().some(Boolean) && !tr.popQueue().some((p) => /[+]/.test(p)), name + ': ' + tr.popQueue());
+      }
+      return { evs, kept, points: [tr.comboPoints(), tr.session(), tr.runScore()] };
+    };
+    const free = play(true);
+    assert.deepEqual(free.evs, play(false).evs, name);
+    assert.deepEqual([free.kept, free.points], [[], [0, 0, 0]], name);
+    called += free.evs.length;
+  }
+  assert.ok(called > 50, 'tricks called: ' + called);
 });

@@ -44,6 +44,7 @@ import {
 import { applyAxisMap, PAD_MAP, AETR_MAP, PAD_THR_DEADZONE, detectDesktopSafari, SWITCHES_PREFIX, sanitizeId } from '../sim-touch.js';
 import { CUES, DISARM_BEEPER_MUTE_S } from '../sim-audio.js';
 import { HOTKEYS, HOTKEY_GROUPS, legendHtml, SAFARI_RADIO_LINE } from '../sim-feel.js';
+import { PILOT_SEED } from './sim_test_clock.mjs';
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 
@@ -541,7 +542,7 @@ test('first flights in Chrome: the input pick, the arm said, the arm frame', { t
       // opts.ua: another browser's user agent (Safari on a Mac), on a desktop.
       if (opts.ua) await cdp(ws, 'Emulation.setUserAgentOverride', { userAgent: opts.ua, platform: opts.platform || '' });
       if (process.env.SIM_CPU_THROTTLE) await cdp(ws, 'Emulation.setCPUThrottlingRate', { rate: +process.env.SIM_CPU_THROTTLE });
-      await cdp(ws, 'Page.addScriptToEvaluateOnNewDocument', { source: FAKE_PADS });
+      await cdp(ws, 'Page.addScriptToEvaluateOnNewDocument', { source: PILOT_SEED + FAKE_PADS });
       await cdp(ws, 'Page.navigate', { url: `http://127.0.0.1:${port}/robots.txt` });
       await sleep(250);
       await evaluate(ws, `(() => { localStorage.clear(); const seed = ${JSON.stringify(opts.storage || {})}; for (const k of Object.keys(seed)) localStorage.setItem(k, seed[k]);
@@ -570,13 +571,13 @@ test('first flights in Chrome: the input pick, the arm said, the arm frame', { t
         // A real click (a user activation: the audio unlocks on it).
         click: async (x, y) => { for (const type of ['mousePressed', 'mouseReleased']) await cdp(ws, 'Input.dispatchMouseEvent', { type, x, y, button: 'left', buttons: type === 'mousePressed' ? 1 : 0, clickCount: 1 }); },
         clickSel: async (sel) => {
-          const b = await evaluate(ws, `(() => { const e = document.querySelector(${JSON.stringify(sel)}); if (!e) return null; const r = e.getBoundingClientRect(); return r.width ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : null; })()`);
+          const b = await evaluate(ws, `(() => { const e = document.querySelector(${JSON.stringify(sel)}); if (!e) return null; e.scrollIntoView({ block: 'nearest' }); const r = e.getBoundingClientRect(); return r.width ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : null; })()`);
           assert.ok(b, sel + ' on screen');
           await api.click(b.x, b.y);
         },
         // A finger on it and off (a real touch, as a phone).
         tapSel: async (sel) => {
-          const b = await evaluate(ws, `(() => { const e = document.querySelector(${JSON.stringify(sel)}); if (!e) return null; const r = e.getBoundingClientRect(); return r.width ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : null; })()`);
+          const b = await evaluate(ws, `(() => { const e = document.querySelector(${JSON.stringify(sel)}); if (!e) return null; e.scrollIntoView({ block: 'nearest' }); const r = e.getBoundingClientRect(); return r.width ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : null; })()`);
           assert.ok(b, sel + ' on screen');
           await cdp(ws, 'Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: b.x, y: b.y }] });
           await sleep(60);
@@ -584,7 +585,7 @@ test('first flights in Chrome: the input pick, the arm said, the arm frame', { t
         },
         // A finger put on it and kept there (a thumb on a stick); touchUp lifts it.
         touchDown: async (sel) => {
-          const b = await evaluate(ws, `(() => { const e = document.querySelector(${JSON.stringify(sel)}); if (!e) return null; const r = e.getBoundingClientRect(); return r.width ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : null; })()`);
+          const b = await evaluate(ws, `(() => { const e = document.querySelector(${JSON.stringify(sel)}); if (!e) return null; e.scrollIntoView({ block: 'nearest' }); const r = e.getBoundingClientRect(); return r.width ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : null; })()`);
           assert.ok(b, sel + ' on screen');
           await cdp(ws, 'Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: b.x, y: b.y }] });
         },
@@ -601,7 +602,7 @@ test('first flights in Chrome: the input pick, the arm said, the arm frame', { t
   }
   const snap = 'return JSON.stringify(I.snap());';
   // Fly, The Rig, from the launch screen.
-  const flyRig = `document.getElementById('menuFly').click(); await I.wait(200); document.querySelector('#menuLayer [data-fly-map="rig"]').click();
+  const flyRig = `document.getElementById('menuFly').click(); await I.wait(200); document.querySelector('#menuLayer [data-fly-map="rig"]').click(); document.getElementById('menuFreestyle').click();
     await I.until(() => !document.body.classList.contains('menu-open'), 3000); await I.wait(600); return 1;`;
 
   try {
@@ -1052,7 +1053,7 @@ test('first flights in Chrome: the input pick, the arm said, the arm frame', { t
         h = await a.js(`await I.until(() => document.body.classList.contains('menu-open'), 3000); document.getElementById('menuHome').click(); await I.frames(2);
           return JSON.stringify({ menu: document.body.classList.contains('menu-open'), inFlight: document.getElementById('startMenu').classList.contains('in-flight'), armed: !!s.coreState().armed });`);
         assert.ok(h.menu && !h.inFlight && h.armed, 'Home: the launch card, the quad held armed: ' + JSON.stringify(h));
-        await a.tapSel('#menuTune');
+        await a.js(`document.getElementById('menuTune').click(); return JSON.stringify(1);`); // under MENU, which a link's flight opens as the pause menu
         h = await a.js(`await I.until(() => document.getElementById('panel').classList.contains('open'), 3000); await I.frames(4);
           return JSON.stringify({ open: document.getElementById('panel').classList.contains('open'), paused: s.resultCard().paused, armed: !!s.coreState().armed });`);
         assert.ok(h.open && h.paused && h.armed, 'the launch card\'s Tune holds the armed quad: ' + JSON.stringify(h));
@@ -1077,7 +1078,7 @@ test('first flights in Chrome: the input pick, the arm said, the arm frame', { t
         await a.js(NO_SLIDE);
         let r = await a.js(CARD_UP);
         assert.ok(r.menu && !r.inFlight && r.fly, 'the launch card: ' + JSON.stringify(r));
-        await a.tapSel('#menuTune');
+        await a.tapSel('#doorMenu'); await a.tapSel('#menuTune');
         r = await a.js(TUNE_UP);
         assert.ok(r.open && !r.menu && r.paused, 'Tune, the card gone, the backdrop held (touch sticks): ' + JSON.stringify(r));
         await a.tapSel('#panelClose');
@@ -1089,7 +1090,7 @@ test('first flights in Chrome: the input pick, the arm said, the arm frame', { t
         let r = await a.js(CARD_UP);
         assert.ok(r.menu && !r.inFlight && r.fly, 'the launch card: ' + JSON.stringify(r));
         for (const how of ['close', 'tab', 'esc']) {
-          await a.clickSel('#menuTune');
+          await a.clickSel('#doorMenu'); await a.clickSel('#menuTune');
           r = await a.js(TUNE_UP);
           assert.ok(r.open && !r.menu && !r.paused, how + ': Tune, the card gone, the backdrop live (a keyboard): ' + JSON.stringify(r));
           if (how === 'close') await a.clickSel('#panelClose'); else await a.key(how);
@@ -1097,7 +1098,7 @@ test('first flights in Chrome: the input pick, the arm said, the arm frame', { t
           assert.ok(r.menu && !r.inFlight && r.fly && !r.open, how + ': the launch card again: ' + JSON.stringify(r));
         }
         // Armed under it, the trip is over: Tab closes Tune and the flight goes on; Esc is the in-flight menu.
-        await a.clickSel('#menuTune');
+        await a.clickSel('#doorMenu'); await a.clickSel('#menuTune');
         await a.js(TUNE_UP);
         await a.hold(true, 'w');
         r = await a.js(`await I.until(() => s.coreState().armed, 10000); await I.frames(3); ${CARD}`);

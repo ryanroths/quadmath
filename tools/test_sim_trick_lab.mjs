@@ -7,7 +7,8 @@ import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { createTricks } from '../sim-tricks.js';
 import { COLS, sampleAt, unpackF32 } from '../sim-trick-log.js';
-import { createTrickLab, DEFS_FILE, LAB_KIND, LAB_TRICKS, NEW_TRICKS, PILOT_WORDS, REP_S } from '../sim-trick-lab.js';
+import { createTrickLab, DEFS_FILE, DEFS_KEY, LAB_KIND, LAB_TRICKS, NEW_TRICKS, PILOT_WORDS, REP_S } from '../sim-trick-lab.js';
+import { hasPrivate, inRepo, privateFile } from './private_files.mjs';
 import { callsOf, scoreboard, verdict } from './replay_trick_lab.mjs';
 
 const read = (p) => readFileSync(new URL('../' + p, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
@@ -23,10 +24,10 @@ function lab(o = {}) {
   const tricks = createTricks({ document: null, storage: null, muted: () => true, now: () => 0, runs: true });
   tricks.setActive(true, 'depot');
   const made = [], heard = {}, saved = [], state = { why: '', open: false };
-  const el = (tag) => { const e = { tagName: tag.toUpperCase(), kids: [], appendChild(k) { this.kids.push(k); }, blur() {} }; made.push(e); return e; };
+  const el = (tag) => { const e = { tagName: tag.toUpperCase(), kids: [], appendChild(k) { this.kids.push(k); }, blur() {}, click() { this.clicked = true; } }; made.push(e); return e; };
   const doc = { createElement: el, head: { appendChild() {} }, body: { appendChild() {}, classList: { contains: () => state.open } } };
   const l = createTrickLab({
-    document: doc, window: { addEventListener: (k, f) => { heard[k] = f; } }, tricks, ready: () => state.why, load: o.load,
+    document: doc, window: { addEventListener: (k, f) => { heard[k] = f; } }, tricks, ready: () => state.why, storage: o.storage,
     info: () => ({ key: 'f.depot.deadbeef.65.acro.p9', core: 'bf' }), date: () => new Date(2026, 11, 23, 18, 5),
     save: o.save || ((parts, name) => saved.push({ name, lab: JSON.parse(parts.join('')) })),
   });
@@ -153,37 +154,71 @@ test('the scoreboard: right, wrong as what, missed, and a trick called on anothe
   assert.equal(rows[2].missed, 1);
 });
 
-test('a definition shows when the local file is there; without it, or with a broken one, the name only', async () => {
-  const text = (t) => t.made.find((e) => e.tagName === 'P').textContent, settle = () => new Promise((r) => setTimeout(r, 0));
-  const asked = [], t = lab({ load: (f) => { asked.push(f); return Promise.resolve({ 'Mavvy Roll': 'Our test words.' }); } });
-  await settle();
-  assert.deepEqual(asked, [DEFS_FILE]);
+const settle = () => new Promise((r) => setTimeout(r, 0));
+const words = (t) => t.made.find((e) => e.tagName === 'P').textContent;
+function shelf(o = {}) { return { o, getItem: (k) => (k in o ? o[k] : null), setItem(k, v) { o[k] = String(v); }, removeItem(k) { delete o[k]; } }; }
+
+test('the definitions are a file the pilot picks: shown, kept in this browser, and cleared; without it, or with another file, the name only', async () => {
+  const store = shelf(), t = lab({ storage: store }), text = JSON.stringify({ 'Mavvy Roll': 'Our test words.' });
+  const button = (u) => u.made.find((e) => /DEFINITIONS$/.test(e.textContent) && e.tagName === 'BUTTON');
   t.l.pick('Mavvy Roll');
-  assert.equal(text(t), 'Our test words.');
-  t.l.pick('Whiplash');
-  assert.equal(text(t), '');
-  for (const load of [undefined, () => Promise.resolve(null), () => Promise.reject(new Error('no'))]) {
-    const u = lab({ load });
+  assert.equal(words(t), '');
+  assert.equal(button(t).textContent, 'LOAD DEFINITIONS');
+  button(t).onclick();
+  const input = t.made.find((e) => e.tagName === 'INPUT');
+  assert.ok(input.clicked && input.type === 'file');
+  for (const other of ['no json', '[]', 'null', '{"kind":"other"}']) {
+    input.files = [{ text: () => Promise.resolve(other) }];
+    input.onchange();
     await settle();
-    u.l.pick('Mavvy Roll');
-    assert.equal(text(u), '');
+    assert.equal(t.said(), 'NOT A DEFINITIONS FILE');
+    assert.deepEqual(store.o, {});
+  }
+  input.files = [{ text: () => Promise.resolve(text) }];
+  input.onchange();
+  await settle();
+  assert.equal(words(t), 'Our test words.');
+  t.l.pick('Whiplash');
+  assert.equal(words(t), '');
+  // The next visit has them, until they are cleared.
+  const u = lab({ storage: store });
+  u.l.pick('Mavvy Roll');
+  assert.equal(words(u), 'Our test words.');
+  assert.equal(button(u).textContent, 'CLEAR DEFINITIONS');
+  button(u).onclick();
+  assert.equal(words(u), '');
+  assert.deepEqual(store.o, {});
+  // No storage, a broken one, or broken text in it: names only.
+  const broken = { getItem() { throw new Error('no'); }, setItem() { throw new Error('no'); }, removeItem() { throw new Error('no'); } };
+  for (const storage of [undefined, broken, shelf({ [DEFS_KEY]: '{' })]) {
+    const v = lab({ storage });
+    v.l.pick('Mavvy Roll');
+    assert.equal(words(v), '');
+    assert.ok(v.l.setDefs(text), 'they still show for the visit');
+    assert.equal(words(v), 'Our test words.');
   }
 });
 
-test('the pilot\'s own words show for the tricks of the second sitting, with or without the local file', async () => {
-  const text = (t) => t.made.find((e) => e.tagName === 'P').textContent, settle = () => new Promise((r) => setTimeout(r, 0));
+test('the pilot\'s own words show for the tricks of the second sitting, with or without the definitions', () => {
   const waiting = ['Flip Invert', 'Roll Invert', 'Open Trippy', 'Knife Edge', 'Inverted Uh-uh'];
   assert.deepEqual(Object.keys(PILOT_WORDS), waiting);
-  for (const load of [undefined, () => Promise.resolve({ 'Mavvy Roll': 'x' })]) {
-    const t = lab({ load });
-    await settle();
-    for (const k of waiting) { t.l.pick(k); assert.equal(text(t), PILOT_WORDS[k]); }
+  for (const storage of [undefined, shelf({ [DEFS_KEY]: JSON.stringify({ 'Mavvy Roll': 'x' }) })]) {
+    const t = lab({ storage });
+    for (const k of waiting) { t.l.pick(k); assert.equal(words(t), PILOT_WORDS[k]); }
   }
 });
 
-test('the definitions file stays out of the repo', () => {
+test('the definitions file stays out of the repo, and the page never fetches it', () => {
   assert.ok(read('.gitignore').split('\n').includes(DEFS_FILE));
   assert.ok(!read('scripts/ci/stamp_asset_cache.py').includes(DEFS_FILE));
+  assert.ok(!/\bfetch\(|XMLHttpRequest|sendBeacon|WebSocket/.test(read('sim-trick-lab.js')));
+  assert.match(read('sim.html'), /createTrickLab\(\{[^;]*storage:localStorage/);
+});
+
+test('the pilot\'s own file loads', hasPrivate() ? {} : { skip: 'on the owner\'s computer only' }, () => {
+  const at = privateFile(DEFS_FILE);
+  assert.ok(!inRepo(at));
+  assert.ok(lab({ storage: shelf() }).l.setDefs(readFileSync(at, 'utf8')));
 });
 
 test('every new trick is in the list, each trick once', () => {
