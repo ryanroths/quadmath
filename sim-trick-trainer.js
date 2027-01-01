@@ -206,6 +206,7 @@ const PAUSE_S = 0.8;     // the ghost holds its last pose before it flies again
 const SAY_MS = 5000;
 const OFF_S = 0.6;       // disarmed this long: back to the start
 
+const BETWEEN = 'body:has(#trainer.on[data-phase=fly]):not(:has(#trFlyRow[style*=none]))';
 const CSS = '#trainer{position:fixed;inset:0;z-index:21;display:none;pointer-events:none;color:var(--txt);font-size:15px;line-height:1.4}'
   + '#trainer.on{display:block}'
   + '#trainer .tr-card{pointer-events:auto;box-sizing:border-box;background:var(--glass);border:1px solid var(--line);border-radius:16px;padding:16px}'
@@ -226,9 +227,18 @@ const CSS = '#trainer{position:fixed;inset:0;z-index:21;display:none;pointer-eve
   + '#trSay{position:absolute;left:50%;top:24%;transform:translateX(-50%);width:max-content;max-width:min(720px,92vw);box-sizing:border-box;padding:10px 18px;border-radius:12px;'
   + 'background:rgba(8,10,14,.82);font-size:22px;font-weight:700;text-align:center;opacity:0}#trSay.show{opacity:1}#trSay.good{color:#7dffb0}'
   // The tip makes the card reach down to the miss line, on all but a tall screen: the tip goes first.
-  + '@media (max-height:960px),(max-width:600px){#trainer:has(#trTip.show) #trSay{display:none}}'
+  + '@media (max-height:960px),(max-width:1200px){#trainer:has(#trTip.show) #trSay{display:none}}'
   // The keys, the flight's readouts and the touch sticks have no use before a try, and sit over the ghost's view.
   + 'body:has(#trainer.on:not([data-phase=fly])) :is(#legend,#feelHud,.osd,#touchBtns,#touchLayer,#touchLandscape,#stickOverlay){visibility:hidden!important}'
+  // The same between tries (the card's buttons are there only while disarmed): all but the touch controls and
+  // the arm hint, which says why it will not arm and takes the status card's place. Back at the next arm.
+  + `${BETWEEN} :is(#legend,#feelHud .feel-meta,.osd,#touchLandscape,#stickOverlay){visibility:hidden!important}`
+  + `${BETWEEN}:not(.touch-on) #hudArmSlot{bottom:0}`
+  // ACRO is in that card: out of Acro the trainer asks for it, so it alone stays, over the arm hint.
+  + `${BETWEEN}:not(.touch-on) #hudAcro:not(.on){visibility:visible;position:absolute;right:0;bottom:66px}`
+  // Where the card would reach MENU and the touch bar, it sits under them, and the miss line under it, over the arm hint.
+  + `@media (max-width:1200px){${BETWEEN} #trFly{top:calc(max(12px,env(safe-area-inset-top,0px)) + 42px);width:max-content}${BETWEEN} #trSay{top:auto;bottom:124px}}`
+  + `@media (max-width:1200px) and (max-height:480px){${BETWEEN} #trSay{top:224px;bottom:auto}${BETWEEN}:not(.touch-on) #hudArmSlot{bottom:-44px}${BETWEEN}:not(.touch-on) #hudAcro:not(.on){bottom:-10px}}`
   + '#trainer .tr-pack{display:block;width:auto;min-height:0;margin:0 0 8px;padding:4px 0;border:0;background:none;color:var(--txt);font-size:13px;text-align:left;text-decoration:underline}#trainer .tr-pack.bad{color:var(--orange)}#trFly .tr-pack{margin:6px auto 0;text-align:center}'
   + '@media (max-height:480px){#trWatch p:has(#trGhost),#trWatch p:has(#trWatchPad){display:none}}'
   + 'body.menu-open #trainer{display:none!important}#trFlyRow{justify-content:center;margin-top:8px}';
