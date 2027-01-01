@@ -31,8 +31,10 @@ export function debugModeIsRaw(debugMode) {
 
 /* Every Betaflight setting we care about lives in the header block. The
    wrapper exposes recognised ones as properties and the rest under
-   `unknown`, which for tuning purposes is where all the good stuff is. */
-export function readSettings(headers) {
+   `unknown`, which for tuning purposes is where all the good stuff is. A few
+   it reads but hands out nowhere (motorOutput, minthrottle): those come from
+   `lines`, the header as written in the file (rawHeader in blackbox-repair.js). */
+export function readSettings(headers, lines = headers.unknown) {
   const u = headers.unknown;
   const g = k => (u.has(k) ? u.get(k) : undefined);
   const pid = k => { const l = list(g(k)); return l ? { p: l[0], i: l[1], d: l[2], f: l[3] ?? null } : null; };
@@ -76,8 +78,8 @@ export function readSettings(headers) {
       gyroLpf2: 'gyro_lowpass2_hz', dtermLpf2: 'dterm_lowpass2_hz', rpm: 'gyro_rpm_notch_harmonics',
       ff: ['feedforward_weight'],
     },
-    motorOutput: list(g('motorOutput')),
-    minthrottle: num(g('minthrottle')), maxthrottle: num(g('maxthrottle')),
+    motorOutput: list(lines.get('motorOutput')),
+    minthrottle: num(lines.get('minthrottle')), maxthrottle: num(g('maxthrottle')),
     dynIdle: num(g('dyn_idle_min_rpm')) ?? num(g('dshot_idle_value')),
     simplifiedTuning: { master: num(g('simplified_master_multiplier')), dGain: num(g('simplified_d_gain')), pi: num(g('simplified_pi_gain')) },
     raw: Object.fromEntries(u.entries()),
@@ -158,7 +160,7 @@ export function extractLog(headers, dataParser, settings) {
   // Motor value range. DShot logs run 0..2000-ish, PWM logs 1000..2000; the
   // header says which when present, else infer from the data.
   let motorRange;
-  if (settings.motorOutput && settings.motorOutput.length === 2) motorRange = settings.motorOutput;
+  if (settings.motorOutput && settings.motorOutput.length === 2 && settings.motorOutput[1] > settings.motorOutput[0]) motorRange = settings.motorOutput;
   else {
     let mn = Infinity, mx = -Infinity;
     for (const m of motors) for (let i = 0; i < n; i++) { if (m[i] < mn) mn = m[i]; if (m[i] > mx) mx = m[i]; }

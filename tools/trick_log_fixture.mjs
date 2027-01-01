@@ -19,6 +19,7 @@ import { dirname, join, basename } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { gzipSync } from 'node:zlib';
 import { SimCore } from '../vendor/sim-core/sim-core.js';
+import { rawHeader, repaired } from '../blackbox-repair.js';
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 export const SLOT_US = 4000;
@@ -41,14 +42,15 @@ function args(argv) {
 export async function readSticks(file, li) {
   const { Parser, getWasm } = await import(pathToFileURL(join(root, 'vendor', 'blackbox-log.module.js')).href);
   const parser = await Parser.init(await getWasm());
-  const log = parser.loadFile(new Uint8Array(readFileSync(file)));
+  const bytes = new Uint8Array(readFileSync(file));
+  const log = parser.loadFile(bytes);
   if (!(li >= 0 && li < log.logCount)) throw new Error(`log ${li} not in file (${log.logCount} logs)`);
   const h = log.parseHeaders(li);
   const hiRes = Number(new Map(h.unknown).get('blackbox_high_resolution')) ? 10 : 1;
   const rows = [];
   let mask = null;
   let dropped = 0;
-  for (const ev of h.getDataParser()) {
+  for (const ev of repaired(h.getDataParser(), rawHeader(bytes, li))) {
     if (ev.kind === 'slow' && ev.data && ev.data.fields) {
       const m = ev.data.fields.get('flightModeFlags');
       if (m != null) mask = m;

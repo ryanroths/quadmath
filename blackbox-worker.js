@@ -5,6 +5,7 @@
 
 import { Parser, getWasm } from './vendor/blackbox-log.module.js';
 import { readSettings, extractLog, decimate, envelope } from './blackbox-extract.js';
+import { rawHeader, repaired } from './blackbox-repair.js';
 import { analyze } from './blackbox-metrics.js';
 import { buildFindings, advisorPayload } from './blackbox-rules.js';
 
@@ -15,6 +16,7 @@ function parser() {
 }
 
 let file = null; // current LogFile, kept so log switching does not re-parse the container
+let bytes = null; // the same file, for the header lines the parser does not expose
 
 self.onmessage = async e => {
   const { id, type } = e.data;
@@ -22,7 +24,8 @@ self.onmessage = async e => {
     if (type === 'load') {
       const p = await parser();
       if (file) { try { file.free(); } catch (_) { /* already gone */ } }
-      file = p.loadFile(new Uint8Array(e.data.buffer));
+      bytes = new Uint8Array(e.data.buffer);
+      file = p.loadFile(bytes);
       const logs = [];
       for (let i = 0; i < file.logCount; i++) {
         try {
@@ -37,9 +40,10 @@ self.onmessage = async e => {
       if (!file) throw new Error('No file loaded');
       const h = file.parseHeaders(e.data.index);
       if (!h) throw new Error('Log index out of range');
-      const settings = readSettings(h);
+      const header = rawHeader(bytes, e.data.index);
+      const settings = readSettings(h, header);
       self.postMessage({ id, type: 'progress', stage: 'decoding' });
-      const log = extractLog(h, h.getDataParser(), settings);
+      const log = extractLog(h, repaired(h.getDataParser(), header), settings);
       self.postMessage({ id, type: 'progress', stage: 'analyzing' });
       const m = analyze(log);
       m.droppedFrames = log.droppedFrames;
