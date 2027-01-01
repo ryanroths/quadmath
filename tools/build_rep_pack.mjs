@@ -1,6 +1,7 @@
 // Builds the Trick Trainer's rep pack (sim-trick-trainer.js) from the pilot's
 // own saved flights: a few good ones of each trick, 6 s before the call to
-// 1.5 s after. For the pilot's computer only: it reads the private folder
+// 1.5 s after. Beside them, how far apart all his good ones are in each
+// measure, for the trainer's tip. For the pilot's computer only: it reads the private folder
 // (tools/private_files.mjs) and will not write inside the repo.
 //
 //   node tools/build_rep_pack.mjs [--out <file>] [flight files]
@@ -14,6 +15,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { COLS, unpackF32 } from '../sim-trick-log.js';
 import { LESSONS, PACK_HZ, PACK_KIND, PACK_V, packClip } from '../sim-trick-trainer.js';
+import { byObject, rangesOf } from '../sim-trick-tip.js';
 import { trickName } from '../sim-tricks.js';
 import { mapOf } from './replay_trick_log.mjs';
 import { judgeLog, readFlight } from './replay_trick_judge.mjs';
@@ -69,15 +71,33 @@ function startSide(r, l, ws) {
   return (-r[2] / ws - cx) * (l.spot[0] - cx) + (-r[0] / ws - cy) * (l.spot[1] - cy) > 0;
 }
 
-export function makePack(found, made) {
+// Every good rep in one log, measured (the judge's numbers as it was called).
+// at: by the object the lesson faces.
+export function goodOf(log, map) {
+  if (!map.same || log.good === false) return [];
+  const { by } = judgeLog(log, map), out = [];
+  for (const id in by) {
+    if (log.trick && log.trick !== trickName(id)) continue;
+    const l = LESSONS.find((x) => x.id === id);
+    for (const { called, fail, x } of by[id].tries) {
+      if (!called || fail.length || !x) continue;
+      out.push({ trick: id, x, at: l.map === log.map && byObject(x, l.target[0]) });
+    }
+  }
+  return out;
+}
+
+export function makePack(found, made, reps = []) {
   const by = {};
   for (const f of found) (by[f.clip.trick] ||= []).push(f);
-  return { kind: PACK_KIND, v: PACK_V, made, clips: Object.keys(by).sort().flatMap((k) => by[k].sort((a, b) => a.rank - b.rank || b.clip.call - a.clip.call).slice(0, EACH).map((f) => f.clip)) };
+  const good = {};
+  for (const l of LESSONS) good[l.id] = rangesOf(reps.filter((r) => r.trick === l.id));
+  return { kind: PACK_KIND, v: PACK_V, made, good, clips: Object.keys(by).sort().flatMap((k) => by[k].sort((a, b) => a.rank - b.rank || b.clip.call - a.clip.call).slice(0, EACH).map((f) => f.clip)) };
 }
 
 async function main(args) {
   const o = args.indexOf('--out'), out = outsideRepo(resolve(o >= 0 ? args.splice(o, 2)[1] : join(PRIVATE_DIR, 'rep-pack', 'quadmath-rep-pack.json')));
-  const dir = join(PRIVATE_DIR, 'flights'), maps = new Map(), found = [], seen = new Set();
+  const dir = join(PRIVATE_DIR, 'flights'), maps = new Map(), found = [], reps = [], seen = new Set();
   for (const f of args.length ? args : readdirSync(dir).sort().map((n) => join(dir, n))) {
     const file = readFlight(f);
     for (const r of file.reps || [file]) {
@@ -86,12 +106,13 @@ async function main(args) {
       seen.add(id);
       if (!maps.has(r.key)) maps.set(r.key, await mapOf(r));
       found.push(...clipsOf(r, maps.get(r.key)));
+      reps.push(...goodOf(r, maps.get(r.key)));
     }
   }
-  const pack = makePack(found, new Date().toISOString().slice(0, 10)), text = JSON.stringify(pack);
+  const pack = makePack(found, new Date().toISOString().slice(0, 10), reps), text = JSON.stringify(pack);
   mkdirSync(dirname(out), { recursive: true });
   writeFileSync(out, text);
-  for (const l of LESSONS) console.log(`${l.id}: ${found.filter((f) => f.clip.trick === l.id).length} usable, ${found.filter((f) => f.clip.trick === l.id && f.on).length} by the lesson's object`);
+  for (const l of LESSONS) console.log(`${l.id}: ${found.filter((f) => f.clip.trick === l.id).length} usable, ${found.filter((f) => f.clip.trick === l.id && f.on).length} by the lesson's object; ${reps.filter((r) => r.trick === l.id).length} measured, ${reps.filter((r) => r.trick === l.id && r.at).length} there`);
   console.log(`${pack.clips.length} clips of ${new Set(pack.clips.map((c) => c.trick)).size} tricks, ${(text.length / 1e6).toFixed(1)} MB: ${out}`);
 }
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) await main(process.argv.slice(2));

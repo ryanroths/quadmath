@@ -2,7 +2,8 @@
 // try it, and hear in one line what a near miss failed (sim-trick-judge.js).
 // Its own screen from the front door (sim.html openTrainer), Acro on the
 // Betaflight core. It scores nothing and keeps one thing of its own:
-// how the last five tries at each trick went (TRAINER_KEY).
+// how the last five tries at each trick went, a miss with its numbers
+// (TRAINER_KEY). The same miss three times in those gets a tip (sim-trick-tip.js).
 //
 // The ghosts come from a rep pack: one file of the pilot's own flights, made
 // on their computer (tools/build_rep_pack.mjs), picked or dropped in here and
@@ -10,7 +11,8 @@
 // browser, and this file has no way to send anything
 // (tools/test_sim_trick_trainer.mjs). Without a pack all else works the same.
 export { makeTrainerQuad } from './sim-trainer-quad.js?v=66e88d555426';
-import { createJudge, JUDGED } from './sim-trick-judge.js?v=b49aee10bb4a';
+import { noteOf, readNote, readRanges, repeated, tipLine } from './sim-trick-tip.js?v=e9f14bce300c';
+import { createJudge, JUDGED } from './sim-trick-judge.js?v=382fe0a26174';
 
 export const TRAINER_KEY = 'quadmathSimTrickTrainer';
 export const LAST = 5, NEED = 3; // learned: NEED clean of the last LAST
@@ -33,7 +35,10 @@ export function loadProgress(storage) {
     const v = JSON.parse(storage.getItem(TRAINER_KEY) || '{}');
     for (const l of LESSONS) {
       const p = v && v[l.id];
-      if (p && Array.isArray(p.last)) out[l.id] = { last: p.last.slice(-LAST).map((x) => (x ? 1 : 0)), learned: !!p.learned };
+      if (p && Array.isArray(p.last)) {
+        const last = p.last.slice(-LAST).map((x) => (x ? 1 : 0)), why = Array.isArray(p.why) && p.why.length === p.last.length ? p.why.slice(-LAST) : [];
+        out[l.id] = { last, why: last.map((x, i) => (x ? null : readNote(why[i]))), learned: !!p.learned, told: typeof p.told === 'string' ? p.told : '' };
+      }
     }
   } catch (e) { /* none kept */ }
   return out;
@@ -42,11 +47,22 @@ export function saveProgress(storage, p) {
   try { storage.setItem(TRAINER_KEY, JSON.stringify(p)); } catch (e) { /* this visit only */ }
 }
 // One try in: clean or a miss that was told. True when this one made it learned.
-export function noteTry(p, id, clean) {
-  const m = p[id] || (p[id] = { last: [], learned: false });
+// why: the miss, as noteOf has it.
+export function noteTry(p, id, clean, why = null) {
+  const m = p[id] || (p[id] = { last: [], why: [], learned: false, told: '' });
   m.last = [...m.last, clean ? 1 : 0].slice(-LAST);
+  m.why = [...m.why, clean ? null : why].slice(-LAST);
+  const r = repeated(m.why);
+  if (m.told && !(r && r.k === m.told)) m.told = ''; // another miss, or over it: told again if it comes back
   if (m.learned || cleanOf(p, id) < NEED) return false;
   return (m.learned = true);
+}
+// The tip due after those tries, once each time a miss sets in: '' for none.
+export function dueTip(p, id, good) {
+  const m = p[id], r = m && repeated(m.why);
+  if (!r || m.told === r.k) return '';
+  m.told = r.k;
+  return tipLine(id, r, m.last.length, good, JUDGED[id].maxS);
 }
 export function cleanOf(p, id) { return p[id] ? p[id].last.reduce((a, b) => a + b, 0) : 0; }
 export function progressLine(p, id) {
@@ -71,7 +87,9 @@ export function stepStick(state, s) {
 // camDeg, quad (the class flown, when known), data }] }. data: base64 of n rows of 16-bit whole numbers: the
 // position from p0 in 1 / POS of a scene unit, then the attitude (scene, x y z
 // w) and the sticks (roll, pitch, yaw, throttle) in 1 / 32767. call: the
-// second the trick was called at.
+// second the trick was called at. good, when it has one: { trick: { measure:
+// [lowest, first quarter, third quarter, highest] } } over all the pilot's
+// good reps, not only these (sim-trick-tip.js rangesOf).
 export const PACK_KIND = 'quadmath-rep-pack', PACK_V = 1;
 export const PACK_COLS = 11, PACK_HZ = 125;
 const POS = 200, ONE = 32767, MAX_FILE = 64 * 1024 * 1024;
@@ -110,7 +128,7 @@ export function readPack(text) {
     clips.push({ trick: c.trick, map: c.map, geo: String(c.geo || ''), camDeg: Number.isFinite(c.camDeg) ? c.camDeg : 25, frame: +(/^whoop(\d\d)$/.exec(c.quad) || [])[1] || 0, call: +c.call || 0, hz: c.hz, n: c.n, s: (c.n - 1) / c.hz, rows });
   }
   if (!clips.length) bad('That rep pack is empty');
-  return { made: String(p.made || ''), clips };
+  return { made: String(p.made || ''), clips, good: readRanges(p.good) };
 }
 // The clip at t seconds in, between its rows, into out: { x, y, z, qx, qy, qz, qw, r, p, y: yaw as `yaw`, t }.
 export function clipAt(c, t, out = {}) {
@@ -188,6 +206,7 @@ const PAUSE_S = 0.8;     // the ghost holds its last pose before it flies again
 const SAY_MS = 5000;
 const OFF_S = 0.6;       // disarmed this long: back to the start
 
+const BETWEEN = 'body:has(#trainer.on[data-phase=fly]):not(:has(#trFlyRow[style*=none]))';
 const CSS = '#trainer{position:fixed;inset:0;z-index:21;display:none;pointer-events:none;color:var(--txt);font-size:15px;line-height:1.4}'
   + '#trainer.on{display:block}'
   + '#trainer .tr-card{pointer-events:auto;box-sizing:border-box;background:var(--glass);border:1px solid var(--line);border-radius:16px;padding:16px}'
@@ -202,12 +221,24 @@ const CSS = '#trainer{position:fixed;inset:0;z-index:21;display:none;pointer-eve
   + '#trainer[data-phase=watch] #trWatch{display:block}'
   + '#trSticks{display:none;position:absolute;right:16px;bottom:56px;padding:10px!important}#trainer[data-phase=watch].ghost #trSticks{display:block}'
   + '#trSticks canvas{position:static!important;display:block}'
-  + '#trFly{display:none;position:absolute;left:50%;top:max(12px,env(safe-area-inset-top,0px));transform:translateX(-50%);padding:8px 14px!important;text-align:center;max-width:94vw}'
+  + '#trFly{display:none;position:absolute;left:50%;top:max(12px,env(safe-area-inset-top,0px));transform:translateX(-50%);padding:8px 14px!important;text-align:center;max-width:94vw}#trFly:has(#trTip.show){width:max-content}'
   + '#trainer[data-phase=fly] #trFly{display:block}'
+  + '#trainer #trTip{display:none;margin:8px auto 0;max-width:560px;font-size:16px;font-weight:600}#trainer #trTip.show{display:block}'
   + '#trSay{position:absolute;left:50%;top:24%;transform:translateX(-50%);width:max-content;max-width:min(720px,92vw);box-sizing:border-box;padding:10px 18px;border-radius:12px;'
   + 'background:rgba(8,10,14,.82);font-size:22px;font-weight:700;text-align:center;opacity:0}#trSay.show{opacity:1}#trSay.good{color:#7dffb0}'
+  // The tip makes the card reach down to the miss line, on all but a tall screen: the tip goes first.
+  + '@media (max-height:960px),(max-width:1200px){#trainer:has(#trTip.show) #trSay{display:none}}'
   // The keys, the flight's readouts and the touch sticks have no use before a try, and sit over the ghost's view.
   + 'body:has(#trainer.on:not([data-phase=fly])) :is(#legend,#feelHud,.osd,#touchBtns,#touchLayer,#touchLandscape,#stickOverlay){visibility:hidden!important}'
+  // The same between tries (the card's buttons are there only while disarmed): all but the touch controls and
+  // the arm hint, which says why it will not arm and takes the status card's place. Back at the next arm.
+  + `${BETWEEN} :is(#legend,#feelHud .feel-meta,.osd,#touchLandscape,#stickOverlay){visibility:hidden!important}`
+  + `${BETWEEN}:not(.touch-on) #hudArmSlot{bottom:0}`
+  // ACRO is in that card: out of Acro the trainer asks for it, so it alone stays, over the arm hint.
+  + `${BETWEEN}:not(.touch-on) #hudAcro:not(.on){visibility:visible;position:absolute;right:0;bottom:66px}`
+  // Where the card would reach MENU and the touch bar, it sits under them, and the miss line under it, over the arm hint.
+  + `@media (max-width:1200px){${BETWEEN} #trFly{top:calc(max(12px,env(safe-area-inset-top,0px)) + 42px);width:max-content}${BETWEEN} #trSay{top:auto;bottom:124px}}`
+  + `@media (max-width:1200px) and (max-height:480px){${BETWEEN} #trSay{top:224px;bottom:auto}${BETWEEN}:not(.touch-on) #hudArmSlot{bottom:-44px}${BETWEEN}:not(.touch-on) #hudAcro:not(.on){bottom:-10px}}`
   + '#trainer .tr-pack{display:block;width:auto;min-height:0;margin:0 0 8px;padding:4px 0;border:0;background:none;color:var(--txt);font-size:13px;text-align:left;text-decoration:underline}#trainer .tr-pack.bad{color:var(--orange)}#trFly .tr-pack{margin:6px auto 0;text-align:center}'
   + '@media (max-height:480px){#trWatch p:has(#trGhost),#trWatch p:has(#trWatchPad){display:none}}'
   + 'body.menu-open #trainer{display:none!important}#trFlyRow{justify-content:center;margin-top:8px}';
@@ -234,7 +265,7 @@ export function createTrainer(o) {
     + '<button type="button" id="trGo">Try it</button><button type="button" id="trSpeed"></button><button type="button" id="trView"></button><button type="button" id="trLoadW">Load rep pack</button><button type="button" id="trBack">Back</button></div>'
     + '<p style="margin:8px 0 0"><small id="trWatchPad"></small></p></div>'
     + '<div class="tr-card" id="trSticks"><small>Ghost\'s sticks</small><canvas></canvas></div>'
-    + '<div class="tr-card" id="trFly"><b id="trFlyName"></b><small id="trFlyLine"></small><button type="button" class="tr-pack" id="trPackF" aria-live="polite"></button>'
+    + '<div class="tr-card" id="trFly"><b id="trFlyName"></b><small id="trFlyLine"></small><p id="trTip" role="status" aria-live="polite"></p><button type="button" class="tr-pack" id="trPackF" aria-live="polite"></button>'
     + '<div class="tr-row" id="trFlyRow"><button type="button" id="trAgain">Watch</button><button type="button" id="trLoadF">Load rep pack</button><button type="button" id="trNext"></button></div></div>'
     + '<div id="trSay" role="status" aria-live="polite"></div>';
   doc.body.appendChild(root);
@@ -345,6 +376,7 @@ export function createTrainer(o) {
     el.className = 'show' + (good ? ' good' : '');
     sayUntil = o.now() + SAY_MS;
   }
+  function tip(text) { set('trTip', text); $('trTip').classList.toggle('show', !!text); }
   function hush() { sayUntil = 0; $('trSay').className = ''; }
 
   function list() { phase = 'list'; clip = null; judge.pick(''); hush(); stick = {}; paint(); }
@@ -366,7 +398,7 @@ export function createTrainer(o) {
   }
   function fly(how) {
     if (phase !== 'watch') return;
-    phase = 'fly'; clip = null; armed = false; off = OFF_S; stick = {};
+    phase = 'fly'; clip = null; armed = false; off = OFF_S; stick = {}; tip('');
     judge.pick(lesson().id, lesson().target);
     paint();
     o.fly(how);
@@ -399,7 +431,7 @@ export function createTrainer(o) {
     if (!e) return;
     const l = lesson();
     if (e.kind === 'clean' || e.kind === 'miss') {
-      const now = noteTry(progress, l.id, e.kind === 'clean');
+      const now = noteTry(progress, l.id, e.kind === 'clean', e.kind === 'miss' && e.x ? noteOf(l.id, e.fail, e.x, l.target) : null);
       saveProgress(o.storage, progress);
       if (e.kind === 'miss') say(e.line);
       else say(now ? lessonName(l) + ' learned! Disarm, then roll right for the next one' : 'Clean! ' + cleanOf(progress, l.id) + ' of the last ' + progress[l.id].last.length, true);
@@ -451,9 +483,17 @@ export function createTrainer(o) {
     // Each frame of the live sim: s, its seconds. Disarmed after a flight: back to the start.
     live(isArmed, s) {
       if (phase !== 'fly') return;
-      if (isArmed) { if (!armed) { armed = true; hush(); flyLine(); } off = 0; return; }
-      if (armed) { armed = false; heard(judge.end('disarm')); flyLine(); off = 0; }
-      if (off < OFF_S) { const was = off; off += s; if (off >= OFF_S && was < OFF_S) { o.respot(lesson()); judge.reset(); stick = {}; } }
+      if (isArmed) { if (!armed) { armed = true; hush(); tip(''); flyLine(); } off = 0; return; }
+      if (armed) {
+        armed = false; heard(judge.end('disarm')); flyLine(); off = 0;
+      }
+      if (off < OFF_S) { const was = off; off += s; if (off >= OFF_S && was < OFF_S) {
+          o.respot(lesson()); judge.reset(); stick = {};
+          // Back at the start: the tip, when one is due, until the next arm. (Not at the disarm: a turtle's is over in a moment, and would use it up.)
+          const id = lesson().id, due = o.blocked() ? '' : dueTip(progress, id, pack && pack.good[id]);
+          if (due) { tip(due); saveProgress(o.storage, progress); }
+        }
+      }
       if (lineWas !== o.blocked()) flyLine();
     },
     // Each drawn frame: the ghost's pose now, or null. dt: wall seconds.
@@ -469,7 +509,7 @@ export function createTrainer(o) {
       return pose;
     },
     // Tests.
-    state: () => ({ phase, sel, trick: phase ? lesson().id : '', speed: SPEEDS[speed], view, t, clip: clip ? { trick: clip.trick, n: clip.n } : null, pack: pack ? pack.clips.length : 0, armed, said: $('trSay').className ? $('trSay').textContent : '', progress: JSON.parse(JSON.stringify(progress)) }),
+    state: () => ({ phase, sel, trick: phase ? lesson().id : '', speed: SPEEDS[speed], view, t, clip: clip ? { trick: clip.trick, n: clip.n } : null, pack: pack ? pack.clips.length : 0, armed, said: $('trSay').className ? $('trSay').textContent : '', tip: $('trTip').textContent, progress: JSON.parse(JSON.stringify(progress)) }),
     take, heard,
   };
 }
