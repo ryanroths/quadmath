@@ -327,7 +327,7 @@ export function motorStats(motors, throttle, mask, range) {
     let sat = 0, sum = 0, c = 0, sat100 = 0;
     for (let i = 0; i < a.length; i++) {
       if (mask && !mask[i]) continue;
-      const v = (a[i] - lo) / span;
+      const v = Math.max(0, (a[i] - lo) / span); // a stopped motor is logged as 0, below the range
       sum += v; c++;
       if (v >= 0.98) sat++;
       if (v >= 0.999) sat100++;

@@ -12,6 +12,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { readSettings, extractLog, debugModeIsRaw } from '../blackbox-extract.js';
+import { rawHeader, repaired } from '../blackbox-repair.js';
 import { analyze } from '../blackbox-metrics.js';
 import { buildFindings } from '../blackbox-rules.js';
 
@@ -219,12 +220,14 @@ if (cliPath) {
   const { Parser, getWasm } = await import('../vendor/blackbox-log.module.js');
   const which = +(process.argv[3] || 0);
   const parser = await Parser.init(await getWasm());
-  const file = parser.loadFile(fs.readFileSync(cliPath));
+  const bytes = new Uint8Array(fs.readFileSync(cliPath));
+  const file = parser.loadFile(bytes);
   console.log(`${file.logCount} log(s) in file`);
   const h = file.parseHeaders(which);
-  const s = readSettings(h);
+  const header = rawHeader(bytes, which);
+  const s = readSettings(h, header);
   const t0 = performance.now();
-  const log = extractLog(h, h.getDataParser(), s);
+  const log = extractLog(h, repaired(h.getDataParser(), header), s);
   const t1 = performance.now();
   const m = analyze(log);
   m.droppedFrames = log.droppedFrames;

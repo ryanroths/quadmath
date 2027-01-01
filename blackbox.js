@@ -472,13 +472,15 @@ function drawMotors() {
   const pad = { l: 44, r: 10, t: 8, b: 24 };
   const fr = frame(ctx, w, h, pad, t0, t1, 0, 100);
   gridLines(ctx, fr, ticks(t0, t1, 8), [0, 25, 50, 75, 100], v => `${(v - t0).toFixed(0)}s`, v => `${v}%`);
+  // A stopped motor is logged as 0, below the range: show it as 0%.
+  const pct = v => Math.max(0, Math.min(100, (v - lo) / span * 100));
   tr.motors.forEach((m, i) => {
-    const pts = []; for (let k = 0; k < n; k++) pts.push([fr.X(t[k]), fr.Y(Math.max(0, Math.min(100, (m[k] - lo) / span * 100)))]);
+    const pts = []; for (let k = 0; k < n; k++) pts.push([fr.X(t[k]), fr.Y(pct(m[k]))]);
     line(ctx, pts, AXIS_COLOR[i % AXIS_COLOR.length], 1);
   });
   tooltip('motorCanvas', 'motorTip', (x) => {
     if (x < pad.l || x > pad.l + fr.pw) return null;
     const i = Math.min(n - 1, Math.max(0, Math.round((x - pad.l) / fr.pw * (n - 1))));
-    return `t ${(t[i] - t0).toFixed(2)}s<br>` + tr.motors.map((m, k) => `<span style="color:${AXIS_COLOR[k % 4]}">■</span> M${k + 1} ${((m[i] - lo) / span * 100).toFixed(0)}%`).join('<br>');
+    return `t ${(t[i] - t0).toFixed(2)}s<br>` + tr.motors.map((m, k) => `<span style="color:${AXIS_COLOR[k % 4]}">■</span> M${k + 1} ${pct(m[i]).toFixed(0)}%`).join('<br>');
   });
 }
